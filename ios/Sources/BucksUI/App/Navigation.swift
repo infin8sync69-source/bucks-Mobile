@@ -9,6 +9,8 @@ public enum Route: Hashable {
     case vehicles, vehicleEdit(String?), vehicleStats, paymentQr, editProfile, invites, account
     // Discover
     case search, listing(String)
+    /// Property listings (ASSET) for a deal (RENT, LEASE, SELL) and an optional property type.
+    case spaces(deal: String, type: String?)
     // Commerce
     case cart, order(String), myOrders, vendorOrders(String), deliveryTrack(String)
     // Studio (my listings)

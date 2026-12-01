@@ -226,6 +226,7 @@ struct MainStack: View {
         case .invites: InvitesScreen()
         case .search: CloudSearchScreen().tabBarSpace(true)
         case .listing(let id): ListingProfileScreen(id: id)
+        case .spaces(let deal, let type): SpacesScreen(deal: deal, type: type)
         case .cart: CloudCartScreen()
         case .order(let id): CloudOrderScreen(id: id)
         case .myOrders: MyOrdersScreen()

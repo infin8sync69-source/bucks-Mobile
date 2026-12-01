@@ -1,49 +1,58 @@
 import SwiftUI
 import BucksCore
 
-/// Chips for searching live listings: the categories shops and pros pick from when they list (not "Other").
-private let cloudCategories: [String] = {
-    let business = businessServices.flatMap { serviceDef($0)?.categories ?? [] }
-    let skills = ["Plumber", "Electrician", "Tutor", "Doctor", "Carpenter", "Painter", "Cleaner", "Driver", "Designer", "Software developer", "Other"]
-    var seen = Set<String>()
-    return (business + skills).filter { $0 != "Other" && seen.insert($0).inserted }
-}()
 /// "Skills A to Z": the first 18 of Bucks' skill list.
 private let skillChips = ["Plumber", "Electrician", "Doctor", "Gym trainer", "Photographer", "Software developer", "Carpenter", "Painter", "Tutor", "Yoga instructor", "Lawyer", "Accountant",
                           "Mechanic", "AC technician", "Beautician", "Driver (hire)", "Cook", "Tailor"]
 
-/// The Services tab: a map of me with a foldable sheet holding a tile for every service (locked ones explain what unlocks them),
-/// the search pill, category chips and skills.
+/// The six tiles of the Services tab (design board "Services"): do something now. Each opens a panel of what exists today.
+enum ServiceTab: String, CaseIterable, Identifiable {
+    case ride, send, shop, skills, jobs, spaces
+    var id: String { rawValue }
+    var label: String { switch self { case .ride: "Ride"; case .send: "Send"; case .shop: "Shop"; case .skills: "Skills"; case .jobs: "Jobs"; case .spaces: "Spaces" } }
+    /// Filled icons: Services tiles are the one place filled icons are used.
+    var icon: String {
+        switch self {
+        case .ride: "car.fill"; case .send: "shippingbox.fill"; case .shop: "bag.fill"; case .skills: "wrench.and.screwdriver.fill"
+        case .jobs: "briefcase.fill"; case .spaces: "building.2.fill"
+        }
+    }
+}
+
+/// The Services tab: a large title, six filled tiles (Ride, Send, Shop, Skills, Jobs, Spaces) and one white panel for the chosen
+/// tile with its single ink button. Every row goes to a flow that already exists; the server still decides which services are
+/// open here (a locked one explains what unlocks it).
 struct ServicesScreen: View {
     @Environment(AppSession.self) private var session
     @Environment(Router.self) private var router
-    @Environment(\.openBucksMenu) private var openMenu
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var sheetFor: ServiceDef?
-    @State private var folded = false
-    @State private var contentHeight: CGFloat = 400
+    @AppStorage("services.tab") private var tabRaw = ServiceTab.ride.rawValue
+    @State private var shipped = false
+    @State private var deal = "RENT"
 
+    private var tab: ServiceTab { ServiceTab(rawValue: tabRaw) ?? .ride }
     private struct Spot: Hashable { var lat: Int; var lng: Int }
     /// Which services are open here is read when the screen opens and whenever I move a real distance (the counts are per place).
     private var spot: Spot? { session.hereKnown ? Spot(lat: Int(session.here.lat * 200), lng: Int(session.here.lng * 200)) : nil }
 
     var body: some View {
-        GeometryReader { geo in
-            let sheetMax = max(0, min(geo.size.height * 0.6, geo.size.height - 120))
-            ZStack(alignment: .bottom) {
-                BucksMap(pins: [MapPin(id: "me", at: session.here, title: "You", tint: driverMeColor, isMe: true)]).ignoresSafeArea()
-                VStack(spacing: 0) {
-                    BucksTopBar(onMenu: openMenu, unread: session.chat.unread, onChat: { router.push(.messages) })
-                        .background(LinearGradient(colors: [BucksColor.background.opacity(0.9), BucksColor.background.opacity(0)], startPoint: .top, endPoint: .bottom))
-                    Spacer(minLength: 0)
+        ScrollView {
+            VStack(alignment: .leading, spacing: BucksSpace.l) {
+                GlassHeader(large: "Services") {
+                    GlassIconButton("magnifyingglass", label: "Search services") { session.discover.useService(nil); router.push(.search) }
                 }
-                panel(maxHeight: sheetMax)
+                .padding(.horizontal, -BucksSpace.edge)
+                tiles
+                if let e = session.services.error { Muted("Couldn't check which services are open here. \(e)") }
+                if !session.hereKnown { Muted("Turn on location to see which services are open where you are.") }
+                panel
             }
+            .padding(.horizontal, Gutter).padding(.bottom, BucksSpace.xl)
         }
         .bucksBackground()
         .bucksHideNavigationBar()
         .task(id: spot) { if spot != nil { session.services.refresh() } }
-        .onAppear { session.dispatch.mapShown() }
-        .onDisappear { session.dispatch.mapHidden() }
         .sheet(item: $sheetFor) { def in
             ServiceLockSheet(def: def, onDismiss: { sheetFor = nil },
                              onList: { sheetFor = nil; listService(def.key) },
@@ -51,71 +60,164 @@ struct ServicesScreen: View {
         }
     }
 
-    // MARK: sheet
+    // MARK: tiles
 
-    private func panel(maxHeight: CGFloat) -> some View {
-        VStack(spacing: 0) {
-            handle
-            if !folded {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 0) {
-                        tiles
-                        if let e = session.services.error { Muted("Couldn't check which services are open here. \(e)").padding(.top, 8) }
-                        if !session.hereKnown { Muted("Turn on location to see which services are open where you are.").padding(.top, 8) }
-                        SearchPill(hint: "Search or ask anything") { session.discover.useService(nil); router.push(.search) }.padding(.top, 14)
-                        SectionTitle("Categories").padding(.top, 18).padding(.bottom, 10)
-                        FlowChips(cloudCategories) { openQuery(session, router, $0.lowercased()) }
-                        SectionTitle("Skills A to Z").padding(.top, 18).padding(.bottom, 10)
-                        FlowChips(skillChips) { openQuery(session, router, $0.lowercased()) }
-                        // Room under the last chip row so scrolling to the end never leaves it sliced by the sheet edge.
-                        Spacer().frame(height: 24)
-                    }
-                    .background(GeometryReader { g in Color.clear.preference(key: ContentHeightKey.self, value: g.size.height) })
-                }
-                .scrollBounceBehavior(.basedOnSize)
-                .frame(height: min(contentHeight, max(0, maxHeight - 64)))
-                .onPreferenceChange(ContentHeightKey.self) { contentHeight = $0 }
-            }
-        }
-        .padding(.horizontal, 20).padding(.bottom, folded ? 12 : 16)
-        .frame(maxWidth: .infinity)
-        .background(UnevenRoundedRectangle(topLeadingRadius: BucksRadius.sheet, topTrailingRadius: BucksRadius.sheet, style: .continuous)
-            .fill(BucksColor.surface).shadow(color: .black.opacity(0.18), radius: 12, y: -2).ignoresSafeArea(edges: .bottom))
-        .animation(.easeOut(duration: 0.25), value: folded)
-    }
-
-    /// Drag the handle down to fold the panel away and see the map; drag up or tap to open.
-    private var handle: some View {
-        VStack(spacing: 0) {
-            Capsule().fill(BucksColor.outline).frame(width: 36, height: 4)
-            HStack {
-                Text("Services near you").bucks(.titleMedium).foregroundStyle(BucksColor.onSurface).frame(maxWidth: .infinity, alignment: .leading)
-                if folded && session.cloud { Muted("\(session.services.openCount) of \(serviceCatalog.count) open").padding(.trailing, 6) }
-                Image(systemName: folded ? "chevron.up" : "chevron.down").font(.system(size: 16, weight: .semibold)).foregroundStyle(BucksColor.onSurfaceVariant)
-                    .accessibilityLabel(folded ? "Show services" : "Hide services")
-            }.padding(.top, 12).padding(.bottom, folded ? 0 : 14)
-        }
-        .padding(.top, 12).contentShape(Rectangle())
-        .onTapGesture { folded.toggle() }
-        .gesture(DragGesture(minimumDistance: 12).onEnded { v in
-            if v.translation.height > 60 { folded = true } else if v.translation.height < -60 { folded = false }
-        })
-    }
-
-    /// Every service gets a tile, 5 per row (the last row padded so tiles keep their width). Locked ones open a sheet saying
-    /// what unlocks them here; open ones go straight in; quiet ones go in with a word about nobody being online.
+    /// Six across; three across at the accessibility text sizes so the labels still fit.
     private var tiles: some View {
-        VStack(spacing: 6) {
-            ForEach(Array(serviceCatalog.chunked(5).enumerated()), id: \.offset) { _, row in
-                HStack(spacing: 4) {
-                    ForEach(row) { def in
-                        let st = session.services.state(def.key)
-                        ServiceTile(def: def, state: st, index: serviceCatalog.firstIndex(of: def) ?? 0) { tapped(def, st) }
+        let cols = Array(repeating: GridItem(.flexible(), spacing: 4), count: typeSize.isAccessibilitySize ? 3 : 6)
+        return LazyVGrid(columns: cols, spacing: BucksSpace.m) {
+            ForEach(ServiceTab.allCases) { t in
+                let on = t == tab
+                Button { withAnimation(.snappy(duration: 0.2)) { tabRaw = t.rawValue } } label: {
+                    VStack(spacing: 6) {
+                        Image(systemName: t.icon).font(.system(size: 22))
+                            .foregroundStyle(on ? BucksColor.onSecondary : BucksColor.onSurface)
+                            .frame(maxWidth: 56).frame(height: 54)
+                            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(on ? BucksColor.secondary : BucksColor.surface)
+                                .shadow(color: .black.opacity(on ? 0.22 : 0.05), radius: on ? 10 : 4, y: on ? 8 : 3))
+                            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(on ? Color.clear : BucksColor.outlineVariant, lineWidth: 1))
+                        Text(t.label).font(.bucks(.labelSmall)).fontWeight(on ? .heavy : .bold)
+                            .foregroundStyle(on ? BucksColor.onSurface : BucksColor.onSurfaceVariant).lineLimit(2).multilineTextAlignment(.center)
                     }
-                    ForEach(0..<(5 - row.count), id: \.self) { _ in Color.clear.frame(maxWidth: .infinity) }
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .accessibilityLabel(t.label).accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
             }
         }
+    }
+
+    // MARK: panel
+
+    private var panel: some View {
+        VStack(alignment: .leading, spacing: BucksSpace.l) {
+            switch tab {
+            case .ride: ridePanel
+            case .send: sendPanel
+            case .shop: shopPanel
+            case .skills: skillsPanel
+            case .jobs: jobsPanel
+            case .spaces: spacesPanel
+            }
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: BucksRadius.sheet, style: .continuous).fill(BucksColor.surface).shadow(color: .black.opacity(0.06), radius: 16, y: 12))
+        .overlay(RoundedRectangle(cornerRadius: BucksRadius.sheet, style: .continuous).strokeBorder(BucksColor.outlineVariant, lineWidth: 1))
+        .animation(.snappy(duration: 0.2), value: tab)
+    }
+
+    private func panelTitle(_ t: String) -> some View {
+        Text(t).glass(.section).foregroundStyle(BucksColor.onSurface).accessibilityAddTraits(.isHeader).fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// Bike, auto and cab are outline icons: vehicle photos are not in the app yet, and a list uses photos only when every row has one.
+    @ViewBuilder private var ridePanel: some View {
+        let near = session.dispatch.drivers.filter { $0.online && $0.at != nil }.count
+        HStack {
+            panelTitle("Ride")
+            Spacer(minLength: 8)
+            HStack(spacing: 6) {
+                Circle().fill(near > 0 ? BucksColor.good : BucksColor.outline).frame(width: 8, height: 8)
+                Text(near == 1 ? "1 driver nearby" : "\(near) drivers nearby").bucks(.bodySmall).foregroundStyle(BucksColor.onSurfaceVariant)
+            }.accessibilityElement(children: .combine)
+        }
+        Button { session.startRide(); router.push(.destination) } label: {
+            HStack(spacing: BucksSpace.m) {
+                Image(systemName: "magnifyingglass").font(.system(size: 18, weight: .semibold))
+                Text("Where to?").bucks(.bodyLarge).fontWeight(.semibold)
+                Spacer(minLength: 0)
+            }
+            .foregroundStyle(BucksColor.onSurface).padding(.horizontal, 18).frame(maxWidth: .infinity, minHeight: 52)
+            .background(Capsule(style: .continuous).fill(BucksColor.surfaceVariant)).contentShape(Capsule())
+        }.buttonStyle(.plain)
+        VStack(spacing: 0) {
+            ForEach(VehicleKind.passenger, id: \.self) { k in
+                let key = k == .cab ? "TAXI" : "AUTO"
+                serviceRow(key, title: k.label, subtitle: rideSubtitle(k), icon: k.systemImage)
+            }
+        }.padding(.horizontal, -Gutter)
+        DarkButton("Choose a ride") { session.startRide(); router.push(.destination) }
+    }
+    private func rideSubtitle(_ k: VehicleKind) -> String {
+        let n = session.onlineCount(k)
+        return (n == 0 ? "No \(k.label.lowercased())s online nearby" : "\(n) online nearby") + " · up to \(k.maxPassengers) people"
+    }
+
+    /// Send any size is Phase 2 (it needs a goods booking on the server). Today Bucks sends small parcels by bike.
+    @ViewBuilder private var sendPanel: some View {
+        panelTitle("Send a parcel")
+        Muted("A driver on a bike picks it up and drops it nearby. Pay after the trip, cash or UPI.")
+        VStack(spacing: 0) { serviceRow("PARCEL", title: "Small parcel", subtitle: "By bike, nearby", icon: "shippingbox") }.padding(.horizontal, -Gutter)
+        DarkButton("Send a parcel") { open("PARCEL") }
+    }
+
+    /// Nearby shops deliver in minutes; some shops also ship to an address (chosen at checkout where a shop offers it).
+    @ViewBuilder private var shopPanel: some View {
+        panelTitle("Shop")
+        SegmentedControl([(value: false, label: "Nearby · minutes"), (value: true, label: "Anywhere · shipped")], selection: $shipped)
+        if shipped {
+            Muted("Some shops also ship to an address in another city. Open a shop and choose Shipped at checkout where it's offered.")
+            DarkButton("See all shops") { session.discover.useService(nil); session.discover.selectKind(.shops); router.push(.search) }
+        } else {
+            Muted("Stores around you, delivered to your door in minutes.")
+            VStack(spacing: 0) {
+                ForEach(["FOOD", "GROCERY", "VEGETABLES", "MEAT", "SHOPPING"], id: \.self) { key in
+                    if let def = serviceDef(key) { serviceRow(key, title: def.label, subtitle: def.categories.prefix(3).joined(separator: ", "), icon: outline(def.icon)) }
+                }
+            }.padding(.horizontal, -Gutter)
+            DarkButton("See all stores") { session.discover.useService(nil); session.discover.selectKind(.shops); router.push(.search) }
+        }
+    }
+
+    @ViewBuilder private var skillsPanel: some View {
+        panelTitle("Hire any skill")
+        Muted("From a plumber nearby to a professional who works remotely.")
+        FlowChips(skillChips) { openQuery(session, router, $0.lowercased()) }
+        ListRow("Offer your own skills", onTap: { router.push(.listingEdit(id: nil, kind: "SKILL", service: nil)) },
+                leading: { RowIcon("plus") }, trailing: { Image(systemName: "chevron.right").foregroundStyle(BucksColor.onSurfaceVariant) })
+            .padding(.horizontal, -Gutter)
+        DarkButton("Find a professional") { open("GIGS") }
+    }
+
+    @ViewBuilder private var jobsPanel: some View {
+        panelTitle("Jobs near you")
+        Muted("Open jobs at businesses on Bucks. Apply in a tap; the business messages you.")
+        VStack(spacing: 0) {
+            ListRow("My applications", onTap: { router.push(.myApplications) }, leading: { RowIcon("doc.text") },
+                    trailing: { Image(systemName: "chevron.right").foregroundStyle(BucksColor.onSurfaceVariant) })
+            ListRow("Post a job from your business", onTap: { router.push(.myListings) }, leading: { RowIcon("plus") },
+                    trailing: { Image(systemName: "chevron.right").foregroundStyle(BucksColor.onSurfaceVariant) })
+        }.padding(.horizontal, -Gutter)
+        DarkButton("See all jobs") { open("JOBS") }
+    }
+
+    /// Spaces are property listings (ASSET) with a deal type of Rent, Lease or Sell, listed by owners or agents.
+    @ViewBuilder private var spacesPanel: some View {
+        panelTitle("Rent, lease or buy a space")
+        SegmentedControl(SpaceDeal.all.map { (value: $0.key, label: $0.label) }, selection: $deal)
+        FlowChips(SpaceDeal.types.map(\.label)) { label in
+            router.push(.spaces(deal: deal, type: SpaceDeal.types.first { $0.label == label }?.key))
+        }
+        DarkButton("Browse spaces") { router.push(.spaces(deal: deal, type: nil)) }
+    }
+
+    /// One service row: open services go in; locked ones explain what unlocks them here.
+    private func serviceRow(_ key: String, title: String, subtitle: String, icon: String) -> some View {
+        let st = session.services.state(key)
+        let locked = !(st?.usable ?? false)
+        return ListRow(title, subtitle: locked ? (st?.state == "SOON" ? "Coming soon" : "Not open near you yet") : subtitle,
+                       onTap: { open(key) }, leading: { RowIcon(icon) }, trailing: {
+            Image(systemName: locked ? "lock" : "chevron.right").font(.system(size: 14, weight: .semibold)).foregroundStyle(BucksColor.onSurfaceVariant)
+        })
+        .accessibilityHint(locked ? "Explains what opens it here" : "")
+    }
+
+    private func outline(_ icon: String) -> String { icon.replacingOccurrences(of: ".fill", with: "") }
+
+    private func open(_ key: String) {
+        guard let def = serviceDef(key) else { return }
+        tapped(def, session.services.state(key))
     }
 
     private func tapped(_ def: ServiceDef, _ st: ServiceState?) {
@@ -126,7 +228,7 @@ struct ServicesScreen: View {
         openService(def.key)
     }
 
-    /// An open (or quiet) tile: taxi and auto book a ride of that kind, jobs open jobs near me, the rest search that service.
+    /// An open (or quiet) service: taxi and auto book a ride of that kind, jobs open jobs near me, the rest search that service.
     private func openService(_ key: String) {
         switch key {
         case "TAXI": startRide(session, router, kind: .cab)
@@ -165,11 +267,3 @@ struct SearchPill: View {
     }
 }
 
-private extension Array {
-    func chunked(_ n: Int) -> [[Element]] { stride(from: 0, to: count, by: n).map { Array(self[$0..<Swift.min($0 + n, count)]) } }
-}
-
-private struct ContentHeightKey: PreferenceKey {
-    static let defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
-}
