@@ -21,9 +21,20 @@ import BucksCore
 /// "Share trip" that sends the live link (fetched when tapped).
 struct LiveShareAction: View {
     let taskId: String?; let cloud: Bool; let fallback: String; let text: (String) -> String
+    /// Glass ride screens: a full-width secondary pill instead of the round icon.
+    var wide = false
     @State private var item: String?
     var body: some View {
-        IconAction("square.and.arrow.up", "Share trip") { Task { item = await liveTripText(taskId, cloud: cloud, fallback: fallback, text: text) } }
+        Group {
+            if wide {
+                Button { Task { item = await liveTripText(taskId, cloud: cloud, fallback: fallback, text: text) } } label: {
+                    Label("Share trip", systemImage: "square.and.arrow.up").font(.bucks(.labelLarge)).foregroundStyle(BucksColor.onSurface)
+                        .frame(maxWidth: .infinity, minHeight: 48).background(Capsule().fill(BucksColor.secondaryContainer)).contentShape(Capsule())
+                }.buttonStyle(.plain)
+            } else {
+                IconAction("square.and.arrow.up", "Share trip") { Task { item = await liveTripText(taskId, cloud: cloud, fallback: fallback, text: text) } }
+            }
+        }
             .sheet(item: Binding(get: { item.map(ShareItem.init) }, set: { item = $0?.text })) { s in ShareSheetView(text: s.text) }
     }
 }
@@ -42,9 +53,20 @@ private struct ShareSheetView: View {
 /// The SOS button for a trip screen. `here` is read when it is pressed.
 struct SosAction: View {
     let taskId: String?; let here: () -> LatLng?
+    /// Glass ride screens: a red "SOS" pill on Regular glass over the map. Red is a status colour; it never follows the theme.
+    var pill = false
     @State private var open = false
     var body: some View {
-        IconAction("sos", "SOS") { open = true }
+        Group {
+            if pill {
+                Button { open = true } label: {
+                    Label("SOS", systemImage: "exclamationmark.shield").font(.bucks(.labelLarge)).fontWeight(.heavy).foregroundStyle(BucksColor.bad)
+                        .padding(.horizontal, 14).frame(minHeight: 44).bucksGlass(.regular).contentShape(Capsule())
+                }.buttonStyle(.plain).accessibilityLabel("SOS, get help now")
+            } else {
+                IconAction("sos", "SOS") { open = true }
+            }
+        }
             .sheet(isPresented: $open) { SosSheet(taskId: taskId, at: here()) }
     }
 }

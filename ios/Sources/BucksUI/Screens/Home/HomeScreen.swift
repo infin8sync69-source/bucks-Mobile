@@ -82,6 +82,23 @@ struct HomeScreen: View {
             }
             .buttonStyle(.plain).accessibilityLabel("You")
             Spacer(minLength: 0)
+            // Driver online (board "Driver"): the status and today's earnings in one Regular-glass capsule; a tap opens the online sheet.
+            if d.online {
+                Button { showOnline = true } label: {
+                    HStack(spacing: 10) {
+                        Circle().fill(BucksColor.good).frame(width: 10, height: 10).overlay(Circle().stroke(BucksColor.good.opacity(0.25), lineWidth: 4))
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text("Online").bucks(.titleMedium).fontWeight(.heavy).foregroundStyle(BucksColor.onSurface)
+                            Text(d.cloudVehicle.map { "\($0.plate) · \($0.vehicleKind.label)" } ?? "Today ₹\(session.earningsToday)")
+                                .bucks(.bodySmall).foregroundStyle(BucksColor.glassMuted).lineLimit(1)
+                        }
+                        Text("₹\(session.earningsToday)").bucks(.titleMedium).fontWeight(.heavy).foregroundStyle(BucksColor.onSurface).padding(.leading, 4)
+                    }
+                    .padding(.horizontal, 14).frame(minHeight: 48).bucksGlass(.regular).contentShape(Capsule())
+                }
+                .buttonStyle(.plain).accessibilityLabel("You're online. Today \(session.earningsToday) rupees").accessibilityHint("Opens your vehicle and earnings")
+                Spacer(minLength: 0)
+            }
             GlassIconButton("tray", label: inboxCount > 0 ? "Inbox, \(inboxCount) new" : "Inbox", size: 48, dot: inboxCount > 0) { router.push(.messages) }
         }
         .padding(.horizontal, BucksSpace.edge).padding(.top, BucksSpace.s)

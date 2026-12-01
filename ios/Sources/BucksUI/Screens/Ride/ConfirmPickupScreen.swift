@@ -32,7 +32,7 @@ struct ConfirmPickupScreen: View {
                      onCenterChange: { center = $0 }, commands: cmds)
                 .ignoresSafeArea()
             // The pin stays in the middle; the map moves under it.
-            Image(systemName: "mappin").font(.system(size: 40, weight: .semibold)).foregroundStyle(BucksColor.primary)
+            Image(systemName: "mappin").font(.system(size: 40, weight: .semibold)).foregroundStyle(BucksColor.accent)
                 .padding(.bottom, 40).allowsHitTesting(false).accessibilityLabel("Pick-up")
             VStack(spacing: 0) {
                 searchBar
