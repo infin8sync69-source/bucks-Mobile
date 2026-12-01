@@ -84,7 +84,7 @@ struct PersonScreen: View {
     private var menu: some View {
         Menu {
             if synced {
-                Button(close ? "Remove from close friends" : "Add to close friends", systemImage: "heart") { social.setClose(id, on: !close) }
+                Button(close ? "Remove from close friends" : "Add to close friends", systemImage: "person.2") { social.setClose(id, on: !close) }
                 Button("Unsync", systemImage: "person.badge.minus") { social.unsync(id) }
             }
             Button("Report", systemImage: "flag") { session.reportTarget = ReportTarget(kind: "PROFILE", targetId: id, ownerId: id, ownerName: person?.name ?? "") }

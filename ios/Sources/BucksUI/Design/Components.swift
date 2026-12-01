@@ -598,7 +598,7 @@ public func postCountsShown(up: Int, down: Int, my: Int) -> (up: Int?, down: Int
     return up >= down ? (up > 0 ? up : nil, nil) : (nil, down)
 }
 
-/// ↑ | ↓ in one rounded pill (Android's VotePill). One tap votes; tapping the arrow I already chose takes my vote back. The arrow hops
+/// Recommend | Not recommend thumbs in one rounded pill (Android's VotePill). One tap votes; tapping the arrow I already chose takes my vote back. The arrow hops
 /// when it lights up and the number rolls to its new value.
 public struct VotePill: View {
     let my: Int, up: Int, down: Int; let onVote: (Int) -> Void
@@ -606,24 +606,26 @@ public struct VotePill: View {
     public var body: some View {
         let shown = postCountsShown(up: up, down: down, my: my)
         HStack(spacing: 0) {
-            half("arrow.up", 1, shown.up, BucksColor.good, label: "Recommend, \(up)", hint: my == 1 ? "Remove recommendation" : "Recommend")
+            half("hand.thumbsup", 1, shown.up, label: "Recommend, \(up)", hint: my == 1 ? "Remove recommendation" : "Recommend")
             Rectangle().fill(BucksColor.outlineVariant).frame(width: 1, height: 20)
-            half("arrow.down", -1, shown.down, BucksColor.bad, label: "Not for me, \(down)", hint: my == -1 ? "Take back my vote" : "Not for me")
+            half("hand.thumbsdown", -1, shown.down, label: "Not recommend, \(down)", hint: my == -1 ? "Take back my vote" : "Not recommend")
         }
         .background(Capsule().fill(BucksColor.surfaceContainer))
         .animation(bucksReduceMotion ? nil : Motion.emphasized(), value: up)
         .animation(bucksReduceMotion ? nil : Motion.emphasized(), value: down)
     }
-    private func half(_ icon: String, _ v: Int, _ n: Int?, _ on: Color, label: String, hint: String) -> some View {
-        let color = my == v ? on : BucksColor.onSurfaceVariant
+    /// Glass: my choice is ink with a filled thumb (shape, not colour alone); green and red stay for verified and SOS.
+    private func half(_ icon: String, _ v: Int, _ n: Int?, label: String, hint: String) -> some View {
+        let color = my == v ? BucksColor.onSurface : BucksColor.onSurfaceVariant
         return Button { onVote(v) } label: {
             HStack(spacing: 0) {
-                Image(systemName: icon).font(.system(size: 16, weight: .semibold)).nudgeWhen(my == v, dir: CGFloat(v))
+                Image(systemName: my == v ? icon + ".fill" : icon).font(.system(size: 16, weight: .semibold)).nudgeWhen(my == v, dir: CGFloat(v))
                 if let n { Text(" \(n)").bucks(.labelLarge).contentTransition(.numericText(value: Double(n))) }
             }
             .foregroundStyle(color).padding(.horizontal, 12).frame(minHeight: 44).contentShape(Capsule())
         }
         .buttonStyle(.plain).accessibilityLabel(label).accessibilityHint(hint)
+        .accessibilityAddTraits(my == v ? .isSelected : [])
     }
 }
 

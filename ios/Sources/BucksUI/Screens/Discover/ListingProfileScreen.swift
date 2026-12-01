@@ -1,8 +1,10 @@
 import SwiftUI
 import BucksCore
 
-/// The universal public profile of a listing: the same header for a shop, a pro and a driver, then tabs by kind.
-/// BUSINESS: Feed, About, Products, Jobs, Reviews (opens on Products when it has any). SKILL: Services, Portfolio, Feed, About, Reviews.
+/// The universal public profile of a listing: the same header for a shop, a pro and a driver, then tabs by kind (glass boards
+/// "Business page with recommend" and "Skill page with recommend": page-level Recommend / Not recommend with a comment sheet and the
+/// "% recommend" badge, all on the existing `rate_listing`; per-product and per-service votes are Phase 2 and not shown).
+/// BUSINESS: About, Products, Posts, Jobs, Reviews (opens on Products when it has any). SKILL: Services, Portfolio, Posts, About, Reviews.
 /// DRIVER: About, Photos, Reviews, plus Book. Anyone but the owner can recommend or not recommend it with a comment.
 struct ListingProfileScreen: View {
     let id: String
@@ -31,8 +33,8 @@ struct ListingProfileScreen: View {
         let photos = !l.gallery.isEmpty
         switch l.kind {
         // A business reads like a page: what it posts, who it is (photos live in About), what it sells, who it hires, what people say.
-        case "BUSINESS": return [("feed", "Feed"), ("about", "About"), ("products", "Products"), ("jobs", "Jobs"), ("reviews", "Reviews")]
-        case "SKILL": return [("services", "Services")] + (photos ? [("photos", "Portfolio")] : []) + [("feed", "Feed"), ("about", "About"), ("reviews", "Reviews")]
+        case "BUSINESS": return [("about", "About"), ("products", "Products"), ("feed", "Posts"), ("jobs", "Jobs"), ("reviews", "Reviews")]
+        case "SKILL": return [("services", "Services")] + (photos ? [("photos", "Portfolio")] : []) + [("feed", "Posts"), ("about", "About"), ("reviews", "Reviews")]
         case "ASSET": return [("about", "Details")] + (photos ? [("photos", "Photos")] : []) + [("reviews", "Reviews")]
         default: return [("about", "About")] + (photos ? [("photos", "Photos")] : []) + [("reviews", "Reviews")]
         }
@@ -68,16 +70,33 @@ struct ListingProfileScreen: View {
                     case "reviews": ReviewsTab(profile: p, mine: myDirect) { rateVote = $0 }
                     default: EmptyView()
                     }
-                    Spacer().frame(height: 24)
+                    Spacer().frame(height: l.kind == "SKILL" && !p.mine ? 110 : 24)
                 }
             }
+            .background(BucksColor.surfaceVariant)
             .scrollBounceBehavior(.basedOnSize)
             .ignoresSafeArea(edges: .top)
             .sheet(isPresented: Binding(get: { rateVote != nil }, set: { if !$0 { rateVote = nil } })) {
                 RecommendSheet(listing: l, mine: myDirect, initial: rateVote ?? 1) { rateVote = nil; tab = "reviews"; d.open(id) }
+                    .bucksSheet(.medium)
             }
             if l.kind == "BUSINESS" && l.online && cartCount > 0 && current == "products" {
                 DarkButton("View cart · \(plural(cartCount, "item"))") { router.push(.cart) }.padding(Gutter)
+            }
+            if l.kind == "SKILL" && !p.mine {
+                // Skill board: Message and Enquire pinned on glass, Enquire (the commit button) twice as wide. Both open the existing chat.
+                HStack(spacing: 10) {
+                    Button(action: message) {
+                        Text("Message").font(.bucks(.labelLarge)).fontWeight(.heavy).foregroundStyle(BucksColor.onSurface).lineLimit(2).multilineTextAlignment(.center)
+                            .frame(maxWidth: .infinity, minHeight: 56).background(Capsule().fill(BucksColor.surfaceVariant)).contentShape(Capsule())
+                    }.buttonStyle(.plain).disabled(d.chatStarting)
+                    PrimaryButton("Enquire", enabled: !d.chatStarting) {
+                        d.startListingChat(id, firstLine: "Hi, I'd like to ask about your \(l.category.isEmpty ? "services" : l.category.lowercased()). Are you available?") { router.push(.chat($0)) }
+                    }
+                    .frame(maxWidth: .infinity).layoutPriority(1)
+                }
+                .padding(12).bucksGlass(.thick, in: RoundedRectangle(cornerRadius: BucksCorner.sheet, style: .continuous))
+                .padding(.horizontal, BucksSpace.s).padding(.bottom, BucksSpace.s)
             }
         } }
     }
@@ -119,7 +138,7 @@ private struct ProfilePlaceholder: View {
     }
 }
 
-/// Cover band (primary gradient), back and share on top, the photo or initials overlapping the bottom edge.
+/// Cover band (neutral, or the first photo), back and share on top, the photo or initials overlapping the bottom edge.
 private struct ProfileCover: View {
     @Environment(AppSession.self) private var session
     let listing: ListingRow
@@ -148,19 +167,23 @@ private struct ProfileCover: View {
                 }
                 ShareLink(item: shareText) { coverIcon("square.and.arrow.up") }.buttonStyle(.plain).accessibilityLabel("Share")
             }.padding(8).padding(.top, top).frame(maxHeight: .infinity, alignment: .top)
+            // Boards: a business is a rounded square, a person (skill, driver) a circle; ink with white initials when there's no photo.
+            let shape = RoundedRectangle(cornerRadius: listing.kind == "BUSINESS" || listing.kind == "ASSET" ? 22 : 48, style: .continuous)
             ZStack {
-                Circle().fill(BucksColor.primaryContainer)
+                shape.fill(BucksColor.ink)
                 if let url = Backend.shared.listingPhoto(listing.photoUrl) {
-                    RemotePhoto(url: url) { initialsFace }.clipShape(Circle())
+                    RemotePhoto(url: url) { initialsFace }.clipShape(shape)
                 } else { initialsFace }
             }
-            .padding(4).background(Circle().fill(BucksColor.surface)).frame(width: 96, height: 96).padding(.leading, Gutter)
+            .frame(width: 80, height: 80)
+            .padding(4).background(shape.fill(BucksColor.surfaceVariant)).padding(.leading, Gutter)
+            .accessibilityHidden(true)
         }
         .frame(height: 170 + top)
         .accessibilityElement(children: .contain)
     }
     private var initialsFace: some View {
-        Text(initials(listing.title).isEmpty ? "?" : initials(listing.title)).bucks(.headlineMedium).foregroundStyle(BucksColor.onPrimaryContainer)
+        Text(initials(listing.title).isEmpty ? "?" : initials(listing.title)).font(.bucks(.headlineSmall)).fontWeight(.heavy).foregroundStyle(.white)
     }
     /// Round Regular-glass buttons over the photo, as on the Space listing board.
     private func coverIcon(_ name: String) -> some View {
@@ -195,8 +218,9 @@ private struct ProfileHeader: View {
         let synced = d.isSynced(l.id)
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 6) {
-                Text(l.title).bucks(.headlineSmall).foregroundStyle(BucksColor.onSurface).lineLimit(2)
-                if l.status == "LIVE" { Image(systemName: "checkmark.seal.fill").font(.system(size: 20)).foregroundStyle(BucksColor.primary).accessibilityLabel("Verified by locals") }
+                Text(l.title).glass(.section).foregroundStyle(BucksColor.onSurface).lineLimit(2).accessibilityAddTraits(.isHeader)
+                // Green is kept for verified: a live page was vouched for in person by locals.
+                if l.status == "LIVE" { Image(systemName: "checkmark.seal.fill").font(.system(size: 20)).foregroundStyle(BucksColor.good).accessibilityLabel("Verified by locals") }
                 Spacer(minLength: 0)
             }
             HStack(spacing: 8) {
@@ -211,35 +235,36 @@ private struct ProfileHeader: View {
             if l.kind == "ASSET" {
                 Text(assetPriceLine(l.details)).glass(.section).foregroundStyle(BucksColor.onSurface).padding(.top, 8)
             }
-            HStack { TrustBadge(up: l.trustUp, down: l.trustDown); Spacer(minLength: 0) }.padding(.top, 10)
-            StatsRow(stats: stats(p)).padding(.top, 10)
+            // Boards: the "% recommend" badge, then the plain counts, then Recommend / Not recommend (opens the comment sheet).
+            HStack(spacing: 10) {
+                TrustBadge(up: l.trustUp, down: l.trustDown, compact: true)
+                if l.trustUp + l.trustDown > 0 {
+                    Text("\(l.trustUp) recommend · \(l.trustDown) don't").glass(.caption).foregroundStyle(BucksColor.onSurfaceVariant).lineLimit(2)
+                }
+                Spacer(minLength: 0)
+            }.padding(.top, 10)
             if !p.mine {
                 HStack(spacing: 8) {
                     RateButton(up: true, mine: myVote == 1) { onRate(1) }
                     RateButton(up: false, mine: myVote == -1) { onRate(-1) }
-                }.padding(.top, 10)
+                }.padding(.top, 12)
             }
+            StatsRow(stats: stats(p)).padding(.top, 12)
             if !p.mine && l.kind == "BUSINESS" {
                 Muted(synced ? "You're synced: \(l.title)'s posts show in your Feed and you'll get a notification when they post." : "Sync to see \(l.title)'s posts in your Feed and get notified.").padding(.top, 6)
             }
             if p.mine {
                 Notice("This is your listing. Edit it, its products and its team from Menu > Bucks Pro.").padding(.top, 12)
             } else {
+                // Board: equal tiles, icon over label (labels wrap to two lines). Sync stays: it is how a page's posts reach the Feed.
                 HStack(spacing: 8) {
-                    Button(action: onMessage) {
-                        HStack(spacing: 6) {
-                            Image(systemName: "message.fill").font(.system(size: 16))
-                            Text("Message").bucks(.labelLarge).lineLimit(1)
-                        }
-                        .foregroundStyle(BucksColor.onSecondary).padding(.horizontal, 12).frame(minWidth: 0, maxWidth: .infinity).frame(minHeight: 44)
-                        .background(Capsule(style: .continuous).fill(BucksColor.secondary)).opacity(d.chatStarting ? 0.4 : 1)
-                    }.buttonStyle(.plain).disabled(d.chatStarting)
-                    SyncButton(synced: synced, busy: d.syncing.contains(l.id)) { d.syncListing(l.id, on: !synced) }
-                    ShareLink(item: shareText) { HeaderIconFace(systemImage: "square.and.arrow.up") }.buttonStyle(.plain).accessibilityLabel("Share")
-                    if let at = p.at { HeaderIcon(systemImage: "mappin.and.ellipse", label: "Directions") { openMapsTo(router, name: l.title, detail: l.area, at: at) } }
+                    // A skill page has Message pinned at the bottom instead.
+                    if l.kind != "SKILL" { ActionTile(systemImage: "message", label: "Message", busy: d.chatStarting, action: onMessage) }
+                    ActionTile(systemImage: synced ? "checkmark" : "arrow.triangle.2.circlepath", label: synced ? "Synced" : "Sync", on: synced, busy: d.syncing.contains(l.id)) { d.syncListing(l.id, on: !synced) }
+                    if let at = p.at { ActionTile(systemImage: "location", label: "Directions") { openMapsTo(router, name: l.title, detail: l.area, at: at) } }
+                    ShareLink(item: shareText) { ActionTileFace(systemImage: "square.and.arrow.up", label: "Share") }.buttonStyle(.plain)
                     if l.kind == "BUSINESS" && cartHere && l.online {
-                        HeaderIcon(systemImage: "cart.fill", label: "Order", on: true, action: onCart)
-                            .overlay(alignment: .topTrailing) { Text("\(session.commerce.count)").bucks(.labelSmall).foregroundStyle(.white).padding(.horizontal, 5).background(Capsule().fill(BucksColor.error)).offset(x: 6, y: -6) }
+                        ActionTile(systemImage: "bag", label: "Cart · \(session.commerce.count)", on: true, action: onCart)
                     }
                 }.padding(.top, 12)
             }
@@ -278,55 +303,56 @@ private struct ProfileHeader: View {
     }
 }
 
-private struct SyncButton: View {
-    let synced: Bool; let busy: Bool; var action: () -> Void
+/// One of the header's action tiles (board: Message · Directions · Share · Cart): icon over a label, white on the page, ink when `on`.
+private struct ActionTileFace: View {
+    let systemImage: String; let label: String; var on = false; var busy = false
     var body: some View {
-        let c = synced ? BucksColor.onPrimaryContainer : BucksColor.onSurface
-        Button(action: action) {
-            HStack(spacing: 6) {
-                if busy { ProgressView().controlSize(.small).tint(c).frame(width: 18, height: 18) } else { Image(systemName: synced ? "checkmark" : "arrow.triangle.2.circlepath").font(.system(size: 15, weight: .semibold)).foregroundStyle(c) }
-                Text(synced ? "Synced" : "Sync").bucks(.labelLarge).foregroundStyle(c).lineLimit(1)
-            }
-            .padding(.horizontal, 12).frame(minWidth: 0, maxWidth: .infinity).frame(height: 44)
-            .background(RoundedRectangle(cornerRadius: BucksRadius.small, style: .continuous).fill(synced ? BucksColor.primaryContainer : BucksColor.surfaceContainer))
-            .contentShape(Rectangle())
-        }.buttonStyle(.plain).disabled(busy)
+        VStack(spacing: 3) {
+            if busy { ProgressView().controlSize(.small).frame(height: 18) }
+            else { Image(systemName: systemImage).font(.system(size: 17, weight: .medium)).frame(height: 18).accessibilityHidden(true) }
+            Text(label).font(.bucks(.labelSmall)).fontWeight(.bold).lineLimit(2).multilineTextAlignment(.center).minimumScaleFactor(0.85)
+        }
+        .foregroundStyle(on ? Color.white : BucksColor.onSurface)
+        .padding(.horizontal, 4).padding(.vertical, 8).frame(maxWidth: .infinity, minHeight: 56)
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(on ? BucksColor.ink : BucksColor.surface))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(on ? Color.clear : BucksColor.outlineVariant, lineWidth: 1))
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore).accessibilityLabel(label)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+private struct ActionTile: View {
+    let systemImage: String; let label: String; var on = false; var busy = false; var action: () -> Void
+    var body: some View {
+        Button(action: action) { ActionTileFace(systemImage: systemImage, label: label, on: on, busy: busy) }
+            .buttonStyle(.plain).disabled(busy).accessibilityLabel(label)
     }
 }
 
-/// 44pt tonal icon button for the header's secondary actions; `on` tints it.
-private struct HeaderIconFace: View {
-    let systemImage: String; var on = false
-    var body: some View {
-        Image(systemName: systemImage).font(.system(size: 17)).foregroundStyle(on ? BucksColor.onPrimaryContainer : BucksColor.onSurface)
-            .frame(width: 44, height: 44).background(RoundedRectangle(cornerRadius: BucksRadius.small, style: .continuous).fill(on ? BucksColor.primaryContainer : BucksColor.surfaceContainer)).contentShape(Rectangle())
-    }
-}
-private struct HeaderIcon: View {
-    let systemImage: String; let label: String; var on = false; var action: () -> Void
-    var body: some View { Button(action: action) { HeaderIconFace(systemImage: systemImage, on: on) }.buttonStyle(.plain).accessibilityLabel(label) }
-}
-
-/// Equal-width tabs with a 3 pt indicator under the selected one.
+/// Page tabs (boards: About · Products · Posts · Jobs · Reviews): left-aligned, scroll sideways when they don't fit, the open one heavier
+/// with a 2 pt ink line under it.
 private struct TabStrip: View {
     let tabs: [(key: String, label: String)]
     let current: String
     var onSelect: (String) -> Void
     var body: some View {
-        HStack(spacing: 0) {
-            ForEach(tabs, id: \.key) { t in
-                let on = t.key == current
-                Button { onSelect(t.key) } label: {
-                    VStack(spacing: 0) {
-                        Spacer(minLength: 0)
-                        Text(t.label).bucks(.titleSmall).fontWeight(on ? .semibold : .regular).foregroundStyle(on ? BucksColor.onSurface : BucksColor.onSurfaceVariant).lineLimit(1).padding(.horizontal, 4)
-                        Spacer(minLength: 0)
-                        Rectangle().fill(on ? BucksColor.primary : .clear).frame(height: 3)
-                    }.frame(maxWidth: .infinity).frame(height: 48).contentShape(Rectangle())
-                }.buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 18) {
+                ForEach(tabs, id: \.key) { t in
+                    let on = t.key == current
+                    Button { onSelect(t.key) } label: {
+                        VStack(spacing: 0) {
+                            Spacer(minLength: 0)
+                            Text(t.label).font(.bucks(.labelLarge)).fontWeight(on ? .heavy : .semibold).foregroundStyle(on ? BucksColor.onSurface : BucksColor.onSurfaceVariant).lineLimit(1)
+                            Spacer(minLength: 0)
+                            Rectangle().fill(on ? BucksColor.onSurface : .clear).frame(height: 2)
+                        }.frame(minHeight: 44).contentShape(Rectangle())
+                    }.buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
+                }
             }
+            .padding(.horizontal, Gutter)
         }
-        .background(BucksColor.surface).overlay(alignment: .bottom) { Rectangle().fill(BucksColor.outline).frame(height: 1) }
+        .overlay(alignment: .bottom) { Rectangle().fill(BucksColor.outlineVariant).frame(height: 1) }
     }
 }
 
@@ -352,20 +378,19 @@ private struct StatsRow: View {
     }
 }
 
-/// Recommend / not recommend button; filled when it is my current vote.
+/// Recommend / Not recommend (boards): a 48 pt capsule with a thumb; my current vote is ink with a filled thumb (shape, not colour alone).
 struct RateButton: View {
     let up: Bool; let mine: Bool; let action: () -> Void
     var body: some View {
-        let c = up ? BucksColor.good : BucksColor.bad
         Button(action: action) {
-            HStack(spacing: 6) {
-                Image(systemName: up ? "arrow.up" : "arrow.down").font(.system(size: 15, weight: .semibold))
-                Text(up ? "Recommend" : "Not recommend").bucks(.labelLarge).lineLimit(1)
+            HStack(spacing: 8) {
+                Image(systemName: (up ? "hand.thumbsup" : "hand.thumbsdown") + (mine ? ".fill" : "")).font(.system(size: 16, weight: .semibold)).accessibilityHidden(true)
+                Text(up ? "Recommend" : "Not recommend").font(.bucks(.labelLarge)).fontWeight(.heavy).lineLimit(2).multilineTextAlignment(.center)
             }
-            .foregroundStyle(c).padding(.horizontal, 10).frame(maxWidth: .infinity, minHeight: 44)
-            .background(RoundedRectangle(cornerRadius: BucksRadius.small, style: .continuous).fill(mine ? c.opacity(0.14) : .clear))
-            .overlay(RoundedRectangle(cornerRadius: BucksRadius.small, style: .continuous).strokeBorder(BucksColor.outline, lineWidth: 1))
-            .contentShape(Rectangle())
+            .foregroundStyle(mine ? Color.white : BucksColor.onSurface).padding(.horizontal, 10).frame(maxWidth: .infinity, minHeight: 48)
+            .background(Capsule().fill(mine ? BucksColor.ink : BucksColor.surface))
+            .overlay(Capsule().strokeBorder(mine ? Color.clear : BucksColor.outlineVariant, lineWidth: 1))
+            .contentShape(Capsule())
         }.buttonStyle(.plain).accessibilityAddTraits(mine ? .isSelected : [])
     }
 }
@@ -381,28 +406,33 @@ private struct RecommendSheet: View {
     @State private var text = ""
     @State private var busy = false
 
+    /// Board: "Recommend X?" or "Why don't you recommend it?", an optional comment, the note, then Post.
+    private var title: String {
+        if mine != nil { return "Your recommendation for \(listing.title)" }
+        return vote > 0 ? "Recommend \(listing.title)?" : "Why don't you recommend it?"
+    }
+
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                Text(mine != nil ? "Your recommendation for \(listing.title)" : "Recommend \(listing.title)?").bucks(.titleLarge).foregroundStyle(BucksColor.onSurface)
-                Muted("Your vote and comment are shown in Reviews for everyone.").padding(.top, 4)
+            VStack(alignment: .leading, spacing: 12) {
+                Text(title).glass(.section).foregroundStyle(BucksColor.onSurface).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
                 HStack(spacing: 8) {
                     RateButton(up: true, mine: vote == 1) { vote = 1 }
                     RateButton(up: false, mine: vote == -1) { vote = -1 }
-                }.padding(.top, 14)
-                BucksField(Binding(get: { text }, set: { text = String($0.prefix(500)) }), placeholder: vote > 0 ? "What did you like? (optional)" : "What went wrong? (optional)", singleLine: false, minLines: 3)
-                    .padding(.top, 12)
-                HStack { Spacer(); Muted("\(text.count)/500").fixedSize() }.padding(.top, -10)
-                HStack(spacing: 8) {
-                    SmallButton(busy ? "Sending…" : mine != nil ? "Update" : "Submit", enabled: !busy) { submit() }.fixedSize()
-                    if mine != nil {
-                        Button("Remove mine") { remove() }.buttonStyle(.plain).font(.bucks(.labelLarge)).foregroundStyle(BucksColor.bad).frame(minHeight: 48).disabled(busy)
-                    }
-                }.padding(.top, 8)
+                }
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Add a comment (optional)").font(.bucks(.labelMedium)).fontWeight(.bold).foregroundStyle(BucksColor.onSurfaceVariant)
+                    BucksField(Binding(get: { text }, set: { text = String($0.prefix(500)) }), placeholder: vote > 0 ? "What did you like?" : "What went wrong?", singleLine: false, minLines: 3)
+                    HStack { Spacer(); Muted("\(text.count)/500").fixedSize() }
+                }
+                Muted("Shows on Reviews with your name. You can change or remove it any time.")
+                PrimaryButton(busy ? "Posting…" : mine != nil ? "Update" : "Post", enabled: !busy) { submit() }
+                if mine != nil {
+                    Button("Remove mine") { remove() }.buttonStyle(.plain).font(.bucks(.labelLarge)).foregroundStyle(BucksColor.bad)
+                        .frame(maxWidth: .infinity, minHeight: 44).disabled(busy)
+                }
             }.padding(Gutter).padding(.bottom, 24).frame(maxWidth: .infinity, alignment: .leading)
         }
-        .background(BucksColor.surface.ignoresSafeArea())
-        .presentationDetents([.medium, .large])
         .onAppear { vote = initial; text = mine?.comment ?? "" }
     }
 

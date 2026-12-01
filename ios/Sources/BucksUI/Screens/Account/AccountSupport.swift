@@ -115,31 +115,23 @@ struct AccountChoiceGroup<T: Hashable>: View {
 
 // MARK: profile pieces
 
-/// Cover band with the avatar overlapping its bottom edge. No cover photos exist yet, so a primary gradient stands in.
+/// Cover band with the avatar overlapping its bottom edge. No cover photos exist yet, so a neutral band stands in (no brand colour);
+/// the avatar is ink with a ring in the page colour, as on the "You tab = public social profile" board.
 struct AccountProfileCover: View {
     let initials: String
     var body: some View {
         ZStack(alignment: .bottomLeading) {
-            LinearGradient(colors: [BucksColor.primary, BucksColor.onPrimaryContainer], startPoint: .topLeading, endPoint: .bottomTrailing)
+            BucksColor.glassWash
+                .overlay(alignment: .topTrailing) { Circle().fill(BucksColor.glassWash).frame(width: 180, height: 180).offset(x: 30, y: -40).accessibilityHidden(true) }
+                .clipped()
                 .frame(height: 140).frame(maxHeight: .infinity, alignment: .top)
-            Text(initials.isEmpty ? "?" : initials).bucks(.headlineMedium).foregroundStyle(BucksColor.onPrimaryContainer)
-                .frame(width: 88, height: 88).background(Circle().fill(BucksColor.primaryContainer))
-                .padding(4).background(Circle().fill(BucksColor.surface))
+                .ignoresSafeArea(edges: .top)
+            Text(initials.isEmpty ? "?" : initials).font(.bucks(.headlineMedium)).fontWeight(.heavy).foregroundStyle(.white)
+                .frame(width: 88, height: 88).background(Circle().fill(BucksColor.ink))
+                .padding(4).background(Circle().fill(BucksColor.surfaceVariant))
                 .padding(.leading, Gutter)
+                .accessibilityHidden(true)
         }.frame(height: 170)
-    }
-}
-
-/// A soft rounded button with an icon (ProfileScreens.kt SoftButton).
-struct AccountSoftButton: View {
-    let text: String, systemImage: String
-    let action: () -> Void
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 6) { Image(systemName: systemImage).font(.system(size: 16)); Text(text).bucks(.labelLarge) }
-                .foregroundStyle(BucksColor.onSurface).padding(.horizontal, 14).padding(.vertical, 8).frame(minHeight: 44)
-                .background(RoundedRectangle(cornerRadius: BucksRadius.small, style: .continuous).fill(BucksColor.surfaceContainer))
-        }.buttonStyle(.plain)
     }
 }
 

@@ -154,7 +154,7 @@ struct CloudSearchScreen: View {
             ForEach(saved, id: \.name) { p in
                 ListRow(p.name, subtitle: "Saved place · " + String(format: "%.1f km", Geo.distanceKm(session.mePos, p.at)),
                         onTap: { session.startRide(); session.chooseDestPlace(p.name, at: p.at); router.push(.chooseRide) },
-                        leading: { RowIcon("star") })
+                        leading: { RowIcon("bookmark") })
             }
         }
     }

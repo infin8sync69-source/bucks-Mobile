@@ -1,7 +1,7 @@
 import SwiftUI
 import BucksCore
 
-/// Where to: search the built-in places and the map's address data, star favourites, or drop a pin on the map.
+/// Where to: search the built-in places and the map's address data, save favourites, or drop a pin on the map.
 struct DestinationScreen: View {
     @Environment(AppSession.self) private var session
     @Environment(Router.self) private var router
@@ -86,7 +86,7 @@ struct DestinationScreen: View {
         }
         Button { savedOpen.toggle() } label: {
             HStack(spacing: 10) {
-                Image(systemName: "star.fill").font(.system(size: 16)).foregroundStyle(BucksColor.primary)
+                Image(systemName: "bookmark.fill").font(.system(size: 16)).foregroundStyle(BucksColor.onSurface)
                 Text("Saved places").bucks(.bodyMedium).foregroundStyle(BucksColor.onSurface).frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: savedOpen ? "chevron.up" : "chevron.down").foregroundStyle(BucksColor.onSurface)
             }.padding(.vertical, 14).contentShape(Rectangle())
@@ -184,7 +184,7 @@ private struct PlaceRow: View {
                     }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                 }.buttonStyle(.plain)
                 Button(action: onStar) {
-                    Image(systemName: saved ? "star.fill" : "star").foregroundStyle(saved ? BucksColor.primary : BucksColor.onSurfaceVariant).frame(width: 44, height: 44).contentShape(Rectangle())
+                    Image(systemName: saved ? "bookmark.fill" : "bookmark").foregroundStyle(saved ? BucksColor.onSurface : BucksColor.onSurfaceVariant).frame(width: 44, height: 44).contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityLabel(saved ? "Unsave" : "Save place")
             }
             .padding(.vertical, 10).padding(.horizontal, 4)

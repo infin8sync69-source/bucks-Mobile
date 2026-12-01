@@ -1,11 +1,11 @@
 import SwiftUI
 import BucksCore
 
-/// The You tab. Opens on You (the hub that replaced the side menu); my profile, "Activity" and "Settings" share a tab row. `Router.accountTab` picks which one a link opens.
+/// The You tab. Opens on my public profile (the "You tab = public social profile" board); "Activity" and "Settings" share a tab row
+/// behind it. The Bucks Pro menu stays the side menu. `Router.accountTab` picks which one a link opens.
 struct AccountScreen: View {
     @Environment(AppSession.self) private var session
     @Environment(Router.self) private var router
-    @Environment(\.openBucksMenu) private var openMenu
     @State private var tab = "profile"
     @State private var model = AccountModel()
 
@@ -13,12 +13,11 @@ struct AccountScreen: View {
 
     var body: some View {
         Group {
-            if tab == "you" { YouScreen { t in tab = t; router.accountTab = t } }
-            else if tab == "profile" { AccountProfileView(model: model) }
+            if tab == "profile" || tab == "you" { AccountProfileView(model: model) { tab = "settings"; router.accountTab = "settings" } }
             else {
                 ContentColumn {
                     VStack(spacing: 0) {
-                        BucksTopBar(title: "Account", onBack: { tab = "you"; router.accountTab = "you" }, unread: session.chat.unread, onChat: { router.push(.messages) })
+                        BucksTopBar(title: "Account", onBack: { tab = "profile"; router.accountTab = "profile" }, unread: session.chat.unread, onChat: { router.push(.messages) })
                         tabRow
                         ScrollView {
                             VStack(alignment: .leading, spacing: 0) {
@@ -110,7 +109,7 @@ private struct AccountSettingsHub: View {
             AccountSettingRow(icon: "lock.fill", label: "Privacy", detail: "Who can message you, sync with you and see your Moments") { router.push(.settingsPrivacy) }
             AccountSettingRow(icon: "shield.lefthalf.filled", label: "Safety", detail: "Trusted contacts for SOS and trip sharing") { router.push(.settingsSafety) }
             AccountSettingRow(icon: "nosign", label: "Blocked people") { router.push(.settingsBlocked) }
-            AccountSettingRow(icon: "heart.fill", label: "Close friends", detail: "Who sees Moments you share with close friends") { router.push(.settingsCloseFriends) }
+            AccountSettingRow(icon: "person.2", label: "Close friends", detail: "Who sees Moments you share with close friends") { router.push(.settingsCloseFriends) }
             SectionTitle("App").padding(.top, 22).padding(.bottom, 6)
             AccountSettingRow(icon: "bell.fill", label: "Notifications", detail: "What Bucks tells you about, and quiet hours") { router.push(.settingsNotifications) }
             AccountSettingRow(icon: "paintpalette.fill", label: "Appearance and data", detail: "Theme, text size, motion, media on mobile data") { router.push(.settingsAppearance) }

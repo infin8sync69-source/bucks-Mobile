@@ -43,7 +43,7 @@ struct ServicesTab: View {
             }
             if services.isEmpty {
                 Muted(p.mine ? "No services listed yet. Add them from Menu > Bucks Pro." : "No services listed yet. Describe what you need; \(first) confirms the price before starting.").padding(.top, 8)
-                if !p.mine { PrimaryButton("Request a visit", enabled: !busy) { onRequest("Hi, I need help with \(l.category.trimmingCharacters(in: .whitespaces).isEmpty ? "a job" : l.category.lowercased()). Are you available?") }.padding(.top, 14) }
+                if !p.mine { SmallButton("Request a visit", tonal: true, enabled: !busy) { onRequest("Hi, I need help with \(l.category.trimmingCharacters(in: .whitespaces).isEmpty ? "a job" : l.category.lowercased()). Are you available?") }.padding(.top, 14) }
             } else {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(services.enumerated()), id: \.offset) { i, s in
@@ -112,7 +112,7 @@ private struct ListingPost: View {
                     .clipShape(RoundedRectangle(cornerRadius: BucksRadius.medium, style: .continuous)).padding(.top, 10)
             }
             HStack(spacing: 14) {
-                count("arrow.up", post.up); count("arrow.down", post.down); count("bubble.left", post.comments)
+                count("hand.thumbsup", post.up); count("hand.thumbsdown", post.down); count("bubble.left", post.comments)
             }.padding(.top, 10)
         }.padding(.horizontal, Gutter).padding(.vertical, 14).frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -280,9 +280,12 @@ struct ReviewsTab: View {
                         if r.verified { Text("Verified \(r.orderId != nil ? "order" : "trip")").bucks(.labelSmall).foregroundStyle(BucksColor.good).padding(.top, 4) }
                     }.frame(maxWidth: .infinity, alignment: .leading)
                     VStack(alignment: .trailing, spacing: 4) {
-                        Image(systemName: up ? "arrow.up" : "arrow.down").font(.system(size: 17, weight: .semibold)).foregroundStyle(up ? BucksColor.good : BucksColor.bad)
-                            .accessibilityLabel(up ? "Recommends" : "Doesn't recommend")
-                        if up { PillGood("Recommends") } else { PillBad("Doesn't recommend") }
+                        // Thumb shape plus words, in ink: green stays for verified, red for SOS.
+                        HStack(spacing: 4) {
+                            Image(systemName: up ? "hand.thumbsup.fill" : "hand.thumbsdown.fill").font(.system(size: 12, weight: .semibold)).accessibilityHidden(true)
+                            Text(up ? "Recommends" : "Doesn't recommend").font(.bucks(.labelSmall)).fontWeight(.bold)
+                        }
+                        .foregroundStyle(BucksColor.onSurface).padding(.horizontal, 9).padding(.vertical, 4).background(Capsule().fill(BucksColor.surfaceVariant))
                         if let report {
                             Button { session.reportTarget = report } label: {
                                 Image(systemName: "flag").font(.system(size: 15)).foregroundStyle(BucksColor.onSurfaceVariant)

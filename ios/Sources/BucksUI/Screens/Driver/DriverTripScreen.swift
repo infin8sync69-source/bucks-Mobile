@@ -15,7 +15,8 @@ private struct TripBody: View {
     @Environment(Router.self) private var router
     @State private var pin = ""
     @State private var cash = false
-    @State private var stars = 0
+    /// Recommend (1) or not (-1) for the customer: the only rating model (no stars).
+    @State private var verdict = 0
     @State private var cancel = false
     @State private var endAsk = false
     @State private var road = DriverRoadRoute()
@@ -172,18 +173,16 @@ private struct TripBody: View {
 
     private var rate: some View {
         VStack(spacing: 0) {
-            Text("Rate your customer").bucks(.titleMedium).foregroundStyle(BucksColor.onSurface)
+            Text("Would you recommend this customer?").bucks(.titleMedium).foregroundStyle(BucksColor.onSurface).multilineTextAlignment(.center)
             Avatar(initials: initials(dr.customer), size: 48).padding(.top, 8)
             Text(dr.customer).bucks(.bodyMedium).foregroundStyle(BucksColor.onSurface).padding(.top, 6)
-            HStack(spacing: 0) {
-                ForEach(1...5, id: \.self) { i in
-                    Button { stars = i } label: {
-                        Image(systemName: i <= stars ? "star.fill" : "star").font(.system(size: 30))
-                            .foregroundStyle(i <= stars ? BucksColor.onSurface : BucksColor.onSurfaceVariant).frame(width: 48, height: 48)
-                    }.buttonStyle(.plain).accessibilityLabel("\(i) star\(i > 1 ? "s" : "")")
-                }
+            HStack(spacing: 8) {
+                RateButton(up: true, mine: verdict == 1) { verdict = 1 }
+                RateButton(up: false, mine: verdict == -1) { verdict = -1 }
             }.padding(.vertical, 14)
-            DarkButton("Submit", enabled: stars > 0) { session.driverRateCustomer(stars: stars) }
+            // The session closes the trip and keeps no score today (driverRateCustomer ignores its value), so this maps the vote onto
+            // the existing call unchanged.
+            DarkButton("Submit", enabled: verdict != 0) { session.driverRateCustomer(stars: verdict == 1 ? 5 : 1) }
         }
     }
 
