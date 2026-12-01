@@ -246,3 +246,8 @@ fun VerifiedBadge(text: String, protected: Boolean = false) {
 /** The theme colour pair, for the three places allowed to use it (selected tab, commit button, my map pin). */
 @Composable
 fun themeColour(): Color = MaterialTheme.accent.colour
+
+/** The Search board's field: white pill with a 2 dp ink ring (it is the screen's focus), growing with text size. */
+@Composable
+fun Modifier.glassSearchField(): Modifier = this.heightIn(min = 52.dp).clip(RoundedCornerShape(26.dp)).background(MaterialTheme.colorScheme.surface)
+    .border(2.dp, MaterialTheme.colorScheme.onSurface, RoundedCornerShape(26.dp))
