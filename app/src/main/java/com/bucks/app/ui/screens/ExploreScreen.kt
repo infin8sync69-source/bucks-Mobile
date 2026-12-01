@@ -22,6 +22,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -119,10 +122,20 @@ fun ExploreScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Unit
     val shownPlaces = places.filter { (placeKind == null || it.kind == placeKind) && (q.isBlank() || it.title.contains(q.trim(), true) || it.subtitle.contains(q.trim(), true)) }
 
     ContentColumn(Modifier.fillMaxHeight()) {
-        BucksTopBar(stringResource(R.string.g3_foryou_title), onMenu = onMenu, unread = social.unread, onChat = onMessages)
-        OutlinedTextField(q, { q = it.take(60) }, Modifier.fillMaxWidth().padding(horizontal = Gutter).padding(bottom = 4.dp), placeholder = { Text(stringResource(R.string.r1_explore_search_hint)) },
-            leadingIcon = { Icon(Icons.Rounded.Search, null) }, trailingIcon = { if (q.isNotEmpty()) IconButton({ q = "" }) { Icon(Icons.Rounded.Close, stringResource(R.string.g3_cd_clear)) } },
-            singleLine = true, shape = MaterialTheme.shapes.extraLarge, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }))
+        // Explore board: large title, a soft search pill, then the kind pills (exclusive, filled ink when on).
+        GlassLargeTitle(stringResource(R.string.g3_foryou_title)) {
+            IconButton(onClick = onMessages) { BadgedIcon(androidx.compose.material.icons.Icons.Outlined.Inbox, stringResource(R.string.g4_cd_messages), social.unread, size = 24) }
+        }
+        val hint = stringResource(R.string.r1_explore_search_hint)
+        Row(Modifier.padding(horizontal = Gutter).padding(bottom = 10.dp).fillMaxWidth().heightIn(min = 46.dp).clip(CircleShape).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)).padding(start = 16.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.Search, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant); Spacer(Modifier.width(10.dp))
+            androidx.compose.foundation.text.BasicTextField(q, { q = it.take(60) }, Modifier.weight(1f).padding(vertical = 10.dp).semantics { contentDescription = hint }, singleLine = true,
+                textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface), cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.onSurface),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
+                decorationBox = { inner -> Box { if (q.isEmpty()) Text(hint, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1); inner() } })
+            if (q.isNotEmpty()) IconButton({ q = "" }) { Icon(Icons.Rounded.Close, stringResource(R.string.g3_cd_clear)) }
+        }
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Gutter), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(Triple("ALL", stringResource(R.string.g3_foryou_all), Icons.Rounded.AutoAwesome), Triple("VIDEO", stringResource(R.string.r1_explore_videos), Icons.Rounded.PlayCircleOutline),
                 Triple("IMAGE", stringResource(R.string.r1_explore_images), Icons.Rounded.Image), Triple("FILE", stringResource(R.string.r1_explore_files), Icons.Rounded.Description),

@@ -27,6 +27,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material.icons.outlined.*
+import androidx.compose.material.icons.filled.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.border
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.semantics.heading
@@ -428,28 +431,70 @@ fun ServicesScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Uni
     // Which services are open here: read when the screen opens and whenever I move a real distance (the counts are per place).
     LaunchedEffect(s.me?.let { (it.lat * 200).toInt() to (it.lng * 200).toInt() }) { if (s.me != null) vm.services.refresh() }
     var sheetFor by remember { mutableStateOf<String?>(null) }
-    // Services is for booking and buying: one small icon per service, each opening its own flow. Finding anything else is Home's search.
-    ContentColumn(Modifier.fillMaxHeight()) { BucksTopBar(stringResource(R.string.g3_services_title), onMenu = onMenu, unread = vm.unreadCount(chats), onChat = onMessages)
+    // Services (Services board): a large title, six tiles (Ride, Send, Shop, Skills, Jobs, Spaces) that switch the panel below, each panel
+    // built from the existing services and their unlock state. Everything else the catalog offers stays reachable under "All services".
+    var cat by rememberSaveable { mutableStateOf("ride") }
+    var reach by rememberSaveable { mutableStateOf(0) }
+    val drivers by vm.repo.drivers.collectAsState()
+    fun open(key: String) { val st = vm.services.state(key)
+        when { st == null || !st.usable -> sheetFor = key
+            st.state == "QUIET" && st.minOnline > 0 -> { vm.toast(if (st.delivery) Str.get(R.string.g3_services_quiet_delivery, st.supplyNoun) else Str.get(R.string.g3_services_quiet_online, st.supplyNoun)); onOpenService(key) }
+            else -> onOpenService(key) } }
+    val tiles: @Composable (List<String>) -> Unit = { keys -> Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { keys.mapNotNull { serviceDef(it) }.chunked(4).forEach { row ->
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { row.forEach { def -> ServiceTile(def, vm.services.state(def.key), SERVICE_CATALOG.indexOf(def), Modifier.weight(1f)) { open(def.key) } }; repeat(4 - row.size) { Spacer(Modifier.weight(1f)) } } } } }
+    ContentColumn(Modifier.fillMaxHeight()) {
+        GlassLargeTitle(stringResource(R.string.g3_services_title)) {
+            IconButton(onClick = onSearch) { Icon(Icons.Rounded.Search, stringResource(R.string.gl_cd_search_services)) }
+            IconButton(onClick = onMessages) { BadgedIcon(Icons.Outlined.Inbox, stringResource(R.string.g4_cd_messages), vm.unreadCount(chats), size = 24) }
+        }
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = Gutter).padding(bottom = 24.dp)) {
+            val cats = listOf(Triple("ride", R.string.gl_svc_ride, Icons.Filled.DirectionsCar), Triple("send", R.string.gl_svc_send, Icons.Filled.LocalShipping), Triple("shop", R.string.gl_svc_shop, Icons.Filled.ShoppingBag),
+                Triple("skills", R.string.gl_svc_skills, Icons.Filled.Handyman), Triple("jobs", R.string.gl_svc_jobs, Icons.Filled.Work), Triple("spaces", R.string.gl_svc_spaces, Icons.Filled.Apartment))
+            // Filled icons: Services tiles are the one place they are used. The chosen tile is filled ink and bold, not only a colour change.
+            Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(10.dp)) { cats.chunked(3).forEach { row -> Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { row.forEach { (id, label, icon) ->
+                val on = cat == id; val ink = MaterialTheme.colorScheme.onSurface
+                Column(Modifier.weight(1f).heightIn(min = 88.dp).clip(RoundedCornerShape(20.dp)).background(if (on) ink else MaterialTheme.colorScheme.surface)
+                    .then(if (on) Modifier else Modifier.border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(20.dp)))
+                    .selectable(on, role = androidx.compose.ui.semantics.Role.Tab) { cat = id }.padding(vertical = 12.dp, horizontal = 6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                    Icon(icon, null, Modifier.size(28.dp), tint = if (on) MaterialTheme.colorScheme.surface else ink)
+                    Text(stringResource(label), style = MaterialTheme.typography.labelMedium.copy(fontWeight = if (on) androidx.compose.ui.text.font.FontWeight.ExtraBold else androidx.compose.ui.text.font.FontWeight.Bold),
+                        color = if (on) MaterialTheme.colorScheme.surface else ink, modifier = Modifier.padding(top = 6.dp), maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                } } } } }
             if (vm.social.enabled) {
-                val open = SERVICE_CATALOG.count { vm.services.state(it.key)?.usable == true }
-                Muted(if (s.me == null) stringResource(R.string.g3_services_need_location) else stringResource(R.string.g3_services_open_count, open, SERVICE_CATALOG.size), Modifier.padding(top = 4.dp, bottom = 12.dp))
+                val openCount = SERVICE_CATALOG.count { vm.services.state(it.key)?.usable == true }
+                Muted(if (s.me == null) stringResource(R.string.g3_services_need_location) else stringResource(R.string.g3_services_open_count, openCount, SERVICE_CATALOG.size), Modifier.padding(top = 12.dp))
             }
-            // Locked tiles open a sheet saying what unlocks them here; open ones go straight in; quiet ones go in with a word about nobody online.
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { SERVICE_CATALOG.chunked(4).forEach { row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    row.forEach { def -> val st = vm.services.state(def.key)
-                        ServiceTile(def, st, SERVICE_CATALOG.indexOf(def), Modifier.weight(1f)) {
-                            when {
-                                st == null || !st.usable -> sheetFor = def.key
-                                st.state == "QUIET" && st.minOnline > 0 -> { vm.toast(if (st.delivery) Str.get(R.string.g3_services_quiet_delivery, st.supplyNoun) else Str.get(R.string.g3_services_quiet_online, st.supplyNoun)); onOpenService(def.key) }
-                                else -> onOpenService(def.key)
-                            }
+            BucksCard(Modifier.padding(top = 14.dp), padding = 16) {
+                when (cat) {
+                    "ride" -> {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(stringResource(R.string.gl_svc_ride), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
+                            val online = drivers.count { it.online }
+                            if (online > 0) { Box(Modifier.size(8.dp).clip(CircleShape).background(MaterialTheme.status.good)); Spacer(Modifier.width(6.dp)); Text(pluralStringResource(R.plurals.gl_drivers_nearby, online, online), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                         }
+                        Spacer(Modifier.height(12.dp)); tiles(listOf("TAXI", "AUTO")); Spacer(Modifier.height(14.dp))
+                        PrimaryButton(stringResource(R.string.gl_where_to), onClick = onRide)
                     }
-                    repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+                    "send" -> {
+                        Text(stringResource(R.string.gl_svc_send), style = MaterialTheme.typography.headlineSmall); Muted(stringResource(R.string.gl_svc_send_body), Modifier.padding(top = 4.dp, bottom = 12.dp))
+                        tiles(listOf("PARCEL")); Spacer(Modifier.height(14.dp)); PrimaryButton(stringResource(R.string.gl_svc_send_cta)) { open("PARCEL") }
+                    }
+                    "shop" -> {
+                        Text(stringResource(R.string.gl_svc_shop), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(bottom = 12.dp))
+                        SegmentedControl(listOf(stringResource(R.string.gl_shop_nearby), stringResource(R.string.gl_shop_anywhere)), reach, { reach = it })
+                        if (reach == 0) { Muted(stringResource(R.string.gl_shop_nearby_body), Modifier.padding(vertical = 12.dp)); tiles(listOf("FOOD", "GROCERY", "VEGETABLES", "MEAT", "SHOPPING")) }
+                        else { Muted(stringResource(R.string.gl_shop_anywhere_body), Modifier.padding(vertical = 12.dp)); PrimaryButton(stringResource(R.string.gl_shop_anywhere_cta), onClick = onSearch) }
+                    }
+                    "skills" -> { Text(stringResource(R.string.gl_svc_skills), style = MaterialTheme.typography.headlineSmall); Muted(stringResource(R.string.gl_svc_skills_body), Modifier.padding(top = 4.dp, bottom = 12.dp)); tiles(listOf("GIGS", "LOCAL_SERVICES", "BIZ_PRO")) }
+                    "jobs" -> { Text(stringResource(R.string.gl_svc_jobs), style = MaterialTheme.typography.headlineSmall); Muted(stringResource(R.string.gl_svc_jobs_body), Modifier.padding(top = 4.dp, bottom = 12.dp)); PrimaryButton(stringResource(R.string.gl_svc_jobs_cta)) { open("JOBS") } }
+                    else -> { Text(stringResource(R.string.gl_svc_spaces), style = MaterialTheme.typography.headlineSmall); Muted(stringResource(R.string.gl_svc_spaces_body), Modifier.padding(top = 4.dp, bottom = 12.dp))
+                        PrimaryButton(stringResource(R.string.gl_svc_spaces_cta)) { open("PROPERTIES") }
+                        SecondaryButton(stringResource(R.string.gl_svc_spaces_list), Modifier.padding(top = 8.dp)) { onListService("PROPERTIES") } }
                 }
-            } }
+            }
+            SectionTitle(stringResource(R.string.gl_all_services), Modifier.padding(top = 22.dp, bottom = 10.dp))
+            tiles(SERVICE_CATALOG.map { it.key })
             vm.services.error?.let { Muted(stringResource(R.string.g3_services_error, it), Modifier.padding(top = 8.dp)) }
         }
     }

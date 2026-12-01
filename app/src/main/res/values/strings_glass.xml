@@ -13,4 +13,27 @@
     <string name="gl_search_empty">Type at least 3 letters to search places, people, shops, professionals and drivers.</string>
     <string name="gl_search_places">Places</string>
     <string name="gl_search_on_bucks">On Bucks</string>
+    <!-- Services -->
+    <string name="gl_cd_search_services">Search services</string>
+    <string name="gl_svc_ride">Ride</string>
+    <string name="gl_svc_send">Send</string>
+    <string name="gl_svc_shop">Shop</string>
+    <string name="gl_svc_skills">Skills</string>
+    <string name="gl_svc_jobs">Jobs</string>
+    <string name="gl_svc_spaces">Spaces</string>
+    <string name="gl_where_to">Where to?</string>
+    <string name="gl_svc_send_body">Parcels go by bike with a driver nearby.</string>
+    <string name="gl_svc_send_cta">Send a parcel</string>
+    <string name="gl_shop_nearby">Nearby · minutes</string>
+    <string name="gl_shop_anywhere">Anywhere · shipped</string>
+    <string name="gl_shop_nearby_body">Stores around you, delivered to your door in minutes.</string>
+    <string name="gl_shop_anywhere_body">Shops that ship, from anywhere.</string>
+    <string name="gl_shop_anywhere_cta">Search shops</string>
+    <string name="gl_svc_skills_body">Hire a professional: in person or online.</string>
+    <string name="gl_svc_jobs_body">Jobs near you, and work you can do from anywhere.</string>
+    <string name="gl_svc_jobs_cta">See jobs</string>
+    <string name="gl_svc_spaces_body">Homes, shops, offices and land to rent, lease or buy, listed by owners and agents.</string>
+    <string name="gl_svc_spaces_cta">Browse spaces</string>
+    <string name="gl_svc_spaces_list">List a space</string>
+    <string name="gl_all_services">All services</string>
 </resources>
