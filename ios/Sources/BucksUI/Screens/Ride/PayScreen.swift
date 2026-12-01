@@ -66,7 +66,7 @@ private struct CloudPayPanel: View {
                 Notice("\(first) hasn't added a UPI QR yet. Pay ₹\(ride.fare) in cash.")
             }
             if loaded { GhostButton(paying ? "Saving…" : "Paid in cash", enabled: !paying) { confirmCash = true } }
-            Muted("Only tap after you've paid. Your rider sees what you chose; Bucks can't check it.", align: .center)
+            Muted("Only tap after you've paid. Your driver sees what you chose; Bucks can't check it.", align: .center)
         }
         .task(id: ride.id) {
             contact = (try? await session.dispatch.contact(taskId: ride.id)) ?? nil

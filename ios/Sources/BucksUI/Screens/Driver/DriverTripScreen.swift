@@ -53,7 +53,7 @@ private struct TripBody: View {
         // Handing back needs a reason (release_task): the customer or shop hears why, and it counts against the driver's record.
         .confirmationDialog(cancelTitle, isPresented: $cancel, titleVisibility: .visible) {
             ForEach(CancelReasons.driver) { why in
-                Button(why.label, role: .destructive) { Task { if await d.driverCancel(reason: why.code) { session.toast("Handed back. Other riders will be rung for it.") } } }
+                Button(why.label, role: .destructive) { Task { if await d.driverCancel(reason: why.code) { session.toast("Handed back. Other drivers will be rung for it.") } } }
             }
             Button(delivery ? "Keep delivery" : "Keep ride", role: .cancel) {}
         } message: { Text(cancelMessage + " Choose why.") }
@@ -148,7 +148,7 @@ private struct TripBody: View {
                 .padding(.top, 20).padding(.bottom, 8)
             // Wrong PINs keep the boxes filled and count down; the fifth locks the trip (the server says so) and only a hand-back is left.
             if dr.pinAttempts > 0 {
-                Text(dr.pinLocked ? "Too many wrong PINs. This trip is locked: hand it back so another rider can take it." : "That PIN didn't match. \(left) \(left == 1 ? "try" : "tries") left.")
+                Text(dr.pinLocked ? "Too many wrong PINs. This trip is locked: hand it back so another driver can take it." : "That PIN didn't match. \(left) \(left == 1 ? "try" : "tries") left.")
                     .bucks(.bodySmall).foregroundStyle(BucksColor.error).multilineTextAlignment(.center).padding(.bottom, 8)
                     .accessibilityAddTraits(.updatesFrequently)
             }
@@ -192,7 +192,7 @@ private struct TripBody: View {
     private var atPickup: Bool { dr.status == .arrived }
     private var cancelTitle: String { atPickup ? "Hand this \(delivery ? "delivery" : "ride") back?" : (delivery ? "Cancel this delivery?" : "Cancel this ride?") }
     private var cancelMessage: String {
-        atPickup ? (delivery ? "Use this when you can't collect the order. " : "Use this when the customer isn't there. ") + "It goes to the next rider and you won't be rung for it again."
-                 : "The \(delivery ? "order" : "customer") goes to the next rider."
+        atPickup ? (delivery ? "Use this when you can't collect the order. " : "Use this when the customer isn't there. ") + "It goes to the next driver and you won't be rung for it again."
+                 : "The \(delivery ? "order" : "customer") goes to the next driver."
     }
 }

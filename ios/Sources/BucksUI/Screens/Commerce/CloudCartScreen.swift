@@ -78,10 +78,10 @@ struct CloudCartScreen: View {
         guard near, let agents else { return nil }
         switch mode {
         case "MARKETPLACE":
-            return agents.isEmpty ? "No Bucks delivery agent is online within \(commerce.deliveryRadiusLabel) of \(shop) right now, so this delivery may find nobody. Agents can come online at any time. I'll pick up works without a rider." : nil
+            return agents.isEmpty ? "No Bucks delivery agent is online within \(commerce.deliveryRadiusLabel) of \(shop) right now, so this delivery may find nobody. Agents can come online at any time. I'll pick up works without a driver." : nil
         case "STORE_RIDER":
             guard let riderIds, !riderIds.contains(where: agents.contains) else { return nil }
-            return "None of \(shop)'s own riders is online right now, so this delivery may wait or find nobody. I'll pick up works without a rider."
+            return "None of \(shop)'s own drivers is online right now, so this delivery may wait or find nobody. I'll pick up works without a driver."
         default: return nil
         }
     }
@@ -143,9 +143,9 @@ struct CloudCartScreen: View {
                     if needsDrop {
                         BucksField(Binding(get: { dropLabel }, set: { dropLabel = String($0.prefix(120)) }), label: "Deliver to", placeholder: "e.g. 4th block, near the park, 2nd floor")
                         if here == nil {
-                            Notice("Turn on location to get it delivered. The rider needs your exact drop point, and the fee is worked out from it. You can still choose \"I'll pick up\".").padding(.bottom, 14)
+                            Notice("Turn on location to get it delivered. The driver needs your exact drop point, and the fee is worked out from it. You can still choose \"I'll pick up\".").padding(.bottom, 14)
                         } else {
-                            Muted("Your current location is used as the drop point for every delivery. The label helps the rider find the door.").padding(.bottom, 14)
+                            Muted("Your current location is used as the drop point for every delivery. The label helps the driver find the door.").padding(.bottom, 14)
                         }
                     }
                     Spacer().frame(height: 12)
@@ -184,8 +184,8 @@ struct CloudCartScreen: View {
             FlowLayout(spacing: 8) {
                 if ships(st) { BucksChip("Ship to my address", selected: mode == "SHIP", systemImage: "truck.box.fill") { modes[shop.id] = "SHIP" } }
                 if near(st) {
-                    BucksChip("Delivery by a Bucks rider", selected: mode == "MARKETPLACE", systemImage: "bicycle") { modes[shop.id] = "MARKETPLACE" }
-                    if hasRiders[shop.id] == true { BucksChip("Store's own rider", selected: mode == "STORE_RIDER", systemImage: "storefront.fill") { modes[shop.id] = "STORE_RIDER" } }
+                    BucksChip("Delivery by a Bucks driver", selected: mode == "MARKETPLACE", systemImage: "bicycle") { modes[shop.id] = "MARKETPLACE" }
+                    if hasRiders[shop.id] == true { BucksChip("Store's own driver", selected: mode == "STORE_RIDER", systemImage: "storefront.fill") { modes[shop.id] = "STORE_RIDER" } }
                     BucksChip("I'll pick up", selected: mode == "PICKUP", systemImage: "figure.walk") { modes[shop.id] = "PICKUP" }
                 }
             }
@@ -237,14 +237,14 @@ struct CloudCartScreen: View {
                 + " \(shop.title) has 24 hours to accept, then ships it with a tracking number."
         }
         if mode == "PICKUP" { return "No delivery fee. Collect it from \(shop.title)" + (shop.area.isEmpty ? "" : " in \(shop.area)") + " once they mark it ready." }
-        if freeDelivery { return "Free delivery: \(shop.title) pays the rider's fee on this order. You pay for the items only." }
-        if mode == "STORE_RIDER" { return "Delivery fee is ₹20 + ₹8 per km from the shop to your drop point. It goes to \(shop.title) with the items, since it's their rider." }
-        return "Delivery fee is ₹20 + ₹8 per km from the shop to your drop point. You pay it to the Bucks rider at the door (UPI or cash); the order page shows the amount."
+        if freeDelivery { return "Free delivery: \(shop.title) pays the driver's fee on this order. You pay for the items only." }
+        if mode == "STORE_RIDER" { return "Delivery fee is ₹20 + ₹8 per km from the shop to your drop point. It goes to \(shop.title) with the items, since it's their driver." }
+        return "Delivery fee is ₹20 + ₹8 per km from the shop to your drop point. You pay it to the Bucks driver at the door (UPI or cash); the order page shows the amount."
     }
 
     private func payNote(mode: String, payment: String, freeDelivery: Bool) -> String {
-        if payment == "COD" { return mode == "SHIP" ? "Pay the courier in cash when it arrives." : "Pay the store's rider in cash when it arrives." }
-        if mode == "MARKETPLACE" && !freeDelivery { return "You pay the shop for the items through your UPI app from the order page; the shop's QR is filled in for you. The rider's fee is paid to the rider." }
+        if payment == "COD" { return mode == "SHIP" ? "Pay the courier in cash when it arrives." : "Pay the store's driver in cash when it arrives." }
+        if mode == "MARKETPLACE" && !freeDelivery { return "You pay the shop for the items through your UPI app from the order page; the shop's QR is filled in for you. The driver's fee is paid to the driver." }
         return "You pay the shop through your UPI app from the order page; the shop's QR is filled in for you."
     }
 

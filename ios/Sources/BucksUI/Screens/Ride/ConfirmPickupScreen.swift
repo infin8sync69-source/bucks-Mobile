@@ -106,8 +106,8 @@ struct ConfirmPickupScreen: View {
         Sheet {
             Text("Pick-up").bucks(.labelMedium).foregroundStyle(BucksColor.onSurfaceVariant)
             Text(waiting && !moved ? "Finding where you are…" : label).bucks(.titleMedium).foregroundStyle(BucksColor.onSurface).lineLimit(2)
-            Muted(movedM > 50 ? "\(mapsDistance(movedM)) from where you are. The rider comes to the pin. Riders within 5 km of it are rung."
-                              : "Drag the map to move the pin. Riders within 5 km are rung; the first to accept comes here.").padding(.vertical, 8)
+            Muted(movedM > 50 ? "\(mapsDistance(movedM)) from where you are. The driver comes to the pin. Drivers within 5 km of it are rung."
+                              : "Drag the map to move the pin. Drivers within 5 km are rung; the first to accept comes here.").padding(.vertical, 8)
             if noFix || (waiting && !moved) { LocationNotice().padding(.bottom, 12) }
             DarkButton(busy ? "Checking the route…" : "Confirm pick-up", enabled: !busy && !session.dispatch.busy, action: confirm)
         }

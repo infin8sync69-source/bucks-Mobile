@@ -248,9 +248,9 @@ private struct ProfileHeader: View {
             if l.kind == "DRIVER" && !p.mine {
                 if let vk, vk.carriesPassengers {
                     PrimaryButton("Book a \(vk.label.lowercased())") { onBook(vk) }.padding(.top, 12)
-                    Muted("Bucks rings the nearest online \(vk.label.lowercased()) rider, so it may not be \(l.title.split(separator: " ").first.map(String.init) ?? l.title). Pay after the trip, cash or UPI.").padding(.top, 6)
+                    Muted("Bucks rings the nearest online \(vk.label.lowercased()) driver, so it may not be \(l.title.split(separator: " ").first.map(String.init) ?? l.title). Pay after the trip, cash or UPI.").padding(.top, 6)
                 } else {
-                    Notice("Bike riders carry parcels only, never passengers. Order from a shop nearby and a rider delivers it.").padding(.top, 12)
+                    Notice("Bike drivers carry parcels only, never passengers. Order from a shop nearby and a driver delivers it.").padding(.top, 12)
                 }
             }
         }

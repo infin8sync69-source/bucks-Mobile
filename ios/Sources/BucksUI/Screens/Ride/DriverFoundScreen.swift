@@ -21,7 +21,7 @@ struct DriverFoundScreen: View {
         let car = r.driverPoint ?? me
         let first = d.name.components(separatedBy: " ")[0]
         let cancelling = session.dispatch.cancelling
-        let headline = arrived ? "Your rider is here" : (etaText(r.etaMin).map { "Pick-up in \($0)" } ?? "Your rider is on the way")
+        let headline = arrived ? "Your driver is here" : (etaText(r.etaMin).map { "Pick-up in \($0)" } ?? "Your driver is on the way")
         return VStack(spacing: 0) {
             BucksMap(pins: [MapPin(id: "me", at: me, title: "You", tint: BucksColor.primary, isMe: true), MapPin(id: "car", at: car, title: first, tint: BucksColor.good)],
                      route: MapServices.RoadRoute.line(loader.route, car, me), zoomMeters: 1500)
@@ -50,7 +50,7 @@ struct DriverFoundScreen: View {
                         Muted(d.model, align: .trailing); Muted(d.name, align: .trailing)
                     }
                 }
-                Muted("Share this PIN with your rider when they arrive.").padding(.top, 6)
+                Muted("Share this PIN with your driver when they arrive.").padding(.top, 6)
                 MessageBar(hint: "Message your driver", onCall: { reach(d, first) { dial($0) } }, onMessage: { reach(d, first) { sms($0) } }).padding(.vertical, 14)
                 RoutePoints(pickup: r.pickupLabel.isEmpty ? "Pick-up point" : r.pickupLabel, drop: r.dest.name) {
                     ShareLink(item: tripShareText(r, d)) {

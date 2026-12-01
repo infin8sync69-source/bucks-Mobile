@@ -109,13 +109,19 @@ struct MainStack: View {
     var body: some View {
         @Bindable var router = router
         ZStack {
-            // The bar is laid out explicitly under the stack (a safeAreaInset on a NavigationStack does not reach the screens inside it on every iOS version).
+            // The glass bar floats over the stack. A safeAreaInset on a NavigationStack does not reach the screens inside it on every
+            // iOS version, so each screen that shows the bar reserves the space itself (`tabBarSpace`), and maps run on under the bar.
             VStack(spacing: 0) {
                 if tripElsewhere { tripBar }
                 NavigationStack(path: $router.path) {
-                    tabRoot.navigationDestination(for: Route.self) { destination($0) }
+                    tabRoot.tabBarSpace(!onTrip).navigationDestination(for: Route.self) { destination($0) }
                 }
-                if showBottomBar { BucksBottomBar(current: router.tab) { router.select($0) } }
+            }
+            if showBottomBar {
+                BucksBottomBar(current: router.tab) { router.select($0) }
+                    .frame(maxHeight: .infinity, alignment: .bottom)
+                    .ignoresSafeArea(.keyboard, edges: .bottom)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             // A ringing request is a card over whatever screen is showing; it never moves anyone away from a ride in progress.
             if let dr = session.dispatch.driverRide, dr.status == .ringing {
@@ -162,7 +168,7 @@ struct MainStack: View {
             Button("Continue") { session.location.requestPermission() }
             Button("Not now", role: .cancel) {}
         } message: {
-            Text("Bucks uses your location to find riders, shops and services near you and to set your pick-up point. If you go online as a driver, Bucks keeps sharing your location while you're online, even when the app is closed, so nearby customers can ring you. It stops when you go offline.")
+            Text("Bucks uses your location to find drivers, shops and services near you and to set your pick-up point. If you go online as a driver, Bucks keeps sharing your location while you're online, even when the app is closed, so nearby customers can ring you. It stops when you go offline.")
         }
         .alert("Turn on notifications", isPresented: Binding(get: { notifHelp != nil }, set: { if !$0 { notifHelp = nil } })) {
             Button("Open settings") { notifHelp = nil; openSettings() }
@@ -178,7 +184,7 @@ struct MainStack: View {
         case .feed: FeedScreen()
         case .services: ServicesScreen()
         case .recommended: ExploreScreen()
-        case .account: AccountScreen()
+        case .account: AccountScreen().tabBarSpace(true)
         }
     }
 
@@ -186,11 +192,12 @@ struct MainStack: View {
     private var tripBar: some View {
         Button { router.select(.home) } label: {
             HStack {
-                Text("Trip in progress").font(.bucks(.titleSmall)).foregroundStyle(BucksColor.onPrimary).frame(maxWidth: .infinity, alignment: .leading)
-                Text("Return").font(.bucks(.labelLarge)).foregroundStyle(BucksColor.onPrimary)
+                Circle().fill(BucksColor.good).frame(width: 8, height: 8)
+                Text("Trip in progress").font(.bucks(.titleSmall)).foregroundStyle(BucksColor.onSurface).frame(maxWidth: .infinity, alignment: .leading)
+                Text("Return").font(.bucks(.labelLarge)).foregroundStyle(BucksColor.onSurface)
             }
-            .padding(.horizontal, 16).padding(.vertical, 12)
-            .background(BucksColor.primary, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .padding(.horizontal, 16).padding(.vertical, 12).frame(minHeight: 48)
+            .bucksGlass(.regular, in: Capsule(style: .continuous))
             .padding(.horizontal, 12).padding(.vertical, 6)
         }
         .buttonStyle(.plain).accessibilityLabel("Trip in progress. Return to the trip")
@@ -217,7 +224,7 @@ struct MainStack: View {
         case .vehicleStats: VehicleStatsScreen()
         case .paymentQr: PaymentQrScreen()
         case .invites: InvitesScreen()
-        case .search: CloudSearchScreen()
+        case .search: CloudSearchScreen().tabBarSpace(true)
         case .listing(let id): ListingProfileScreen(id: id)
         case .cart: CloudCartScreen()
         case .order(let id): CloudOrderScreen(id: id)
@@ -261,7 +268,7 @@ struct MainStack: View {
         case .feedback: FeedbackBoardScreen()
         case .maps: MapsScreen()
         case .editProfile: CreateProfileScreen(editing: true)
-        case .account: AccountScreen()
+        case .account: AccountScreen().tabBarSpace(true)
         }
     }
 
@@ -280,8 +287,8 @@ struct MainStack: View {
         guard old.status != status else { return }
         switch status {
         case .matched: router.showRide(.driverFound)
-        case .searching: session.toast("Your rider cancelled. Ringing others nearby."); router.showRide(.searching)
-        case .arrived: session.toast("Your rider is here. Share PIN \(ride.pin) to start.")
+        case .searching: session.toast("Your driver cancelled. Ringing others nearby."); router.showRide(.searching)
+        case .arrived: session.toast("Your driver is here. Share PIN \(ride.pin) to start.")
         case .inRide: router.showRide(.inRide)
         case .completed: router.showRide(.pay)
         case .paid: router.showRide(.rateRide)

@@ -103,12 +103,14 @@ struct RecommendedControls: View {
     private func chip(_ text: String, _ selected: Bool, _ icon: String? = nil, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 4) {
-                if let icon { Image(systemName: icon).font(.system(size: 13, weight: .semibold)) }
+                if selected { Image(systemName: "checkmark").font(.system(size: 11, weight: .heavy)) }
+                else if let icon { Image(systemName: icon).font(.system(size: 13, weight: .semibold)) }
                 Text(text).bucks(.labelLarge).lineLimit(1)
             }
-            .foregroundStyle(selected ? BucksColor.onPrimaryContainer : BucksColor.onSurface)
+            .foregroundStyle(selected ? BucksColor.onSecondary : BucksColor.onSurface)
             .padding(.horizontal, 12).frame(minHeight: 40)
-            .background(Capsule().fill(selected ? BucksColor.primaryContainer : BucksColor.surface).shadow(color: .black.opacity(0.16), radius: 3, y: 1))
+            // Solid, not glass: Home already has its two blurred surfaces (sheet and tab bar) besides the capsules.
+            .background(Capsule().fill(selected ? BucksColor.secondary : BucksColor.surface).shadow(color: .black.opacity(0.16), radius: 3, y: 1))
             .contentShape(Capsule())
         }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
     }

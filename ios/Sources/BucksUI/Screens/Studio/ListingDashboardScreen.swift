@@ -185,7 +185,7 @@ private struct OverviewTab: View {
                     if l.kind != "DRIVER" { StatTile(value: c.map { "\($0.members)" } ?? "–", label: "Team") }
                 }
                 AboutCard(l: l, manage: manage) { goTo("EDIT") }
-                if manage { manageTiles } else { Notice("You're a store rider here: you deliver its orders. Only the owner and admins change the listing.") }
+                if manage { manageTiles } else { Notice("You're a store driver here: you deliver its orders. Only the owner and admins change the listing.") }
             }.padding(Gutter)
         }
         .task { let d: Dispatch = session.dispatch; if session.cloud && !d.paymentLinkLoaded { d.refreshPaymentLink() } }
@@ -275,7 +275,7 @@ private struct AboutCard: View {
             if !d.sStr("hours").isEmpty { out.append(("Hours", d.sStr("hours"))) }
             if let r = d.sInt("delivery_radius_km") { out.append(("Delivers within", "\(r) km")) }
             out.append(("Delivery", d.sBool("free_delivery") ? "Free for customers" : "Customer pays"))
-            if d.sBool("cod") { out.append(("Cash on delivery", "With your own riders")) }
+            if d.sBool("cod") { out.append(("Cash on delivery", "With your own drivers")) }
         case "SKILL":
             if !d.sStr("rate").isEmpty { out.append(("Rate", d.sStr("rate"))) }
             if !d.sStr("level").isEmpty { out.append(("Experience", d.sStr("level"))) }
@@ -312,13 +312,13 @@ private struct StoreRidersReminder: View {
     var body: some View {
         let none = riders.isEmpty, radius = session.commerce.deliveryRadiusLabel
         BucksCard {
-            Text("Add your own delivery riders").bucks(.titleMedium).foregroundStyle(BucksColor.onSurface)
+            Text("Add your own delivery drivers").bucks(.titleMedium).foregroundStyle(BucksColor.onSurface)
             Muted(none
-                  ? "You have no store riders yet. When no Bucks delivery agent is online within \(radius) of the shop, a delivery order finds nobody, and all you can do is ring again or cancel it. With your own riders you can send one yourself, and offer cash on delivery."
-                  : "None of your store riders has a checked bike yet, so they can't be rung for deliveries. Each one adds a bike under My listings > Vehicles and waits for Bucks to check it.").padding(.top, 4)
+                  ? "You have no store drivers yet. When no Bucks delivery agent is online within \(radius) of the shop, a delivery order finds nobody, and all you can do is ring again or cancel it. With your own drivers you can send one yourself, and offer cash on delivery."
+                  : "None of your store drivers has a checked bike yet, so they can't be rung for deliveries. Each one adds a bike under My listings > Vehicles and waits for Bucks to check it.").padding(.top, 4)
             if none { Muted(storeRiderNeeds(radius)).padding(.top, 6) }
             HStack(spacing: 8) {
-                if none { SmallButton("Invite a store rider", action: onTeam).fixedSize() }
+                if none { SmallButton("Invite a store driver", action: onTeam).fixedSize() }
                 ShareSmallButton(title: "Send them the Bucks app", text: Invite.shareText(Invite.storeRider(shop: l.title)), tonal: true).fixedSize()
             }.padding(.top, 10)
         }

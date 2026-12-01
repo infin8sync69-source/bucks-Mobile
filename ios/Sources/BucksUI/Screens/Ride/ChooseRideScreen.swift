@@ -67,7 +67,7 @@ struct ChooseRideScreen: View {
                     .foregroundStyle(nearest != nil ? BucksColor.onSurface : BucksColor.outline)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(k.label).bucks(.titleSmall).foregroundStyle(BucksColor.onSurface)
-                    Muted(away.map { "\($0) \($0 == 1 ? "min" : "mins") away · ETA \(eta ?? "")" } ?? "No riders online nearby")
+                    Muted(away.map { "\($0) \($0 == 1 ? "min" : "mins") away · ETA \(eta ?? "")" } ?? "No drivers online nearby")
                     Muted("Max \(k.maxPassengers) · ₹\(k.farePerKm)/per km")
                 }.frame(maxWidth: .infinity, alignment: .leading)
                 Text("₹\(f)–\(Int(Double(f) * 1.15))").bucks(.titleSmall).foregroundStyle(BucksColor.onSurface)

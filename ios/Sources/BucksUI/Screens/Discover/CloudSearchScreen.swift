@@ -22,17 +22,22 @@ struct CloudSearchScreen: View {
 
     var body: some View {
         @Bindable var d = session.discover
+        // Glass Search (design board "Search"): a back capsule and the field with an ink ring on a frosted bar; under it the filters,
+        // then the sections Places, On Bucks, People and Saved.
         ContentColumn {
             VStack(spacing: 0) {
-                BucksTopBar(title: "Search", onBack: { router.pop() })
-                field(query: $d.query)
+                HStack(spacing: 10) {
+                    GlassIconButton("chevron.left", label: "Back") { router.pop() }
+                    field(query: $d.query)
+                }
+                .padding(.horizontal, Gutter).padding(.top, 8).padding(.bottom, 12)
                 kindChips
                 if let st = d.service.flatMap({ session.services.state($0) }), st.delivery, !st.deliveryNow {
-                    Notice("No Bucks riders are online near you right now. Order for pickup, or from shops with their own riders.").padding(.horizontal, Gutter).padding(.top, 10)
+                    Notice("No Bucks drivers are online near you right now. Order for pickup, or from shops with their own drivers.").padding(.horizontal, Gutter).padding(.top, 10)
                 }
                 radiusChips
                 // Fixed-height slot so the list doesn't jump while a search runs.
-                ZStack { if d.searching { ProgressView().progressViewStyle(.linear).tint(BucksColor.primary) } }
+                ZStack { if d.searching { ProgressView().progressViewStyle(.linear).tint(BucksColor.onSurface) } }
                     .frame(height: 12).padding(.horizontal, Gutter).padding(.vertical, 4)
                 results
             }
@@ -63,24 +68,29 @@ struct CloudSearchScreen: View {
     }
 
     private func field(query: Binding<String>) -> some View {
-        HStack(spacing: 14) {
-            Image(systemName: "magnifyingglass").font(.system(size: 20)).foregroundStyle(BucksColor.onSurface)
-            TextField("", text: query, prompt: Text("Shops, pros, drivers or an item, like sugar").foregroundStyle(BucksColor.onSurfaceVariant))
-                .bucksFont(.bodyLarge).foregroundStyle(BucksColor.onSurface).tint(BucksColor.primary).focused($focused)
+        HStack(spacing: 10) {
+            Image(systemName: "magnifyingglass").font(.system(size: 18, weight: .semibold)).foregroundStyle(BucksColor.onSurface)
+            TextField("", text: query, prompt: Text("Places, shops, people or an item").foregroundStyle(BucksColor.onSurfaceVariant))
+                .bucksFont(.bodyLarge).fontWeight(.semibold).foregroundStyle(BucksColor.onSurface).tint(BucksColor.onSurface).focused($focused)
                 .submitLabel(.search).onSubmit { d.search() }
+                .accessibilityLabel("Search")
             if !d.query.isEmpty {
-                Button { d.clear() } label: { Image(systemName: "xmark").font(.system(size: 16, weight: .semibold)).foregroundStyle(BucksColor.onSurfaceVariant).frame(width: 40, height: 40).contentShape(Rectangle()) }
-                    .buttonStyle(.plain).accessibilityLabel("Clear search")
+                Button { d.clear() } label: {
+                    Image(systemName: "xmark").font(.system(size: 13, weight: .bold)).foregroundStyle(BucksColor.onSurface)
+                        .frame(width: 36, height: 36).background(Circle().fill(BucksColor.glassWash)).frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).accessibilityLabel("Clear search")
             }
         }
-        .padding(.leading, 18).padding(.trailing, 4).frame(height: 56)
-        .background(RoundedRectangle(cornerRadius: BucksRadius.medium, style: .continuous).fill(BucksColor.surfaceContainer))
-        .padding(.horizontal, Gutter)
+        .padding(.leading, 16).padding(.trailing, 4).frame(minHeight: 52)
+        .background(Capsule(style: .continuous).fill(BucksColor.surface))
+        .overlay(Capsule(style: .continuous).strokeBorder(focused ? BucksColor.onSurface : BucksColor.outline, lineWidth: focused ? 2 : 1))
     }
 
+    /// Filter chips wrap onto a second line instead of scrolling sideways.
     private var kindChips: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
+        FlowLayout(spacing: 8) {
+            Group {
                 // Opened from a Services tile: that service is the first chip; tapping it widens the search to everything.
                 if let key = d.service, let def = serviceDef(key) {
                     BucksChip("\(def.label) ✕", selected: true, systemImage: def.icon) { d.useService(nil); d.search() }
@@ -88,17 +98,19 @@ struct CloudSearchScreen: View {
                 ForEach(KindFilter.allCases, id: \.self) { k in
                     BucksChip(k.label, selected: d.kind == k && d.service == nil, systemImage: k.kinds?.first.map(kindIcon)) { d.useService(nil); d.selectKind(k); d.search() }
                 }
-            }.padding(.horizontal, Gutter)
-        }.padding(.top, 12)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, Gutter)
     }
 
     private var radiusChips: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                Muted("Within")
+        HStack(spacing: 8) {
+            Text("Within").bucks(.bodySmall).foregroundStyle(BucksColor.onSurfaceVariant).fixedSize()
+            FlowLayout(spacing: 8) {
                 ForEach(radiusChoices, id: \.self) { km in BucksChip("\(km) km", selected: d.radiusKm == km) { d.setRadius(km) } }
-            }.padding(.horizontal, Gutter)
-        }.padding(.top, 4)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, Gutter)
     }
 
     private var results: some View {
@@ -108,31 +120,52 @@ struct CloudSearchScreen: View {
                     Notice("Turn on location to see what's near you. Until then, results are around Jayanagar.").padding(.horizontal, Gutter).padding(.vertical, 4)
                 }
                 if wantsRide { RideBanner { startRide(session, router, kind: $0) } }
+                // Places: a tap books a ride there (Home › Search a place › Book a ride); the trailing button opens directions instead.
                 if !places.isEmpty {
-                    Text("Places").bucks(.titleMedium).foregroundStyle(BucksColor.onSurface).padding(.horizontal, Gutter).padding(.vertical, 8)
+                    GlassSectionLabel("Places").padding(.horizontal, Gutter)
                     ForEach(places, id: \.self) { h in
-                        ListRow(h.name, subtitle: h.detail, onTap: { MapsPick.place = h; router.push(.maps) }, leading: { Avatar(systemImage: "mappin.circle.fill", size: 40) }, trailing: { Muted("Directions") })
-                        BucksDivider()
+                        ListRow(h.name, subtitle: h.detail, onTap: { session.startRide(); session.chooseDestPlace(h.name, at: h.at); router.push(.chooseRide) },
+                                leading: { RowIcon("mappin.and.ellipse") }, trailing: {
+                            Button { MapsPick.place = h; router.push(.maps) } label: {
+                                Image(systemName: "arrow.triangle.turn.up.right.diamond").font(.system(size: 17, weight: .medium)).foregroundStyle(BucksColor.onSurface)
+                                    .frame(width: 44, height: 44).contentShape(Rectangle())
+                            }.buttonStyle(.plain).accessibilityLabel("Directions to \(h.name)")
+                        })
+                        BucksDivider().padding(.leading, Gutter + 54)
                     }
                 }
-                HStack {
-                    Text(d.query.trimmingCharacters(in: .whitespaces).isEmpty ? "Everything nearby" : "Results for “\(d.query.trimmingCharacters(in: .whitespaces))”").bucks(.titleMedium).foregroundStyle(BucksColor.onSurface)
-                    Spacer(minLength: 8)
-                    if !d.results.isEmpty { Muted("\(d.results.count) within \(d.radiusKm) km") }
-                }.padding(.horizontal, Gutter).padding(.vertical, 8)
+                HStack(alignment: .firstTextBaseline) {
+                    GlassSectionLabel(d.query.trimmingCharacters(in: .whitespaces).isEmpty ? "On Bucks nearby" : "On Bucks")
+                    if !d.results.isEmpty { Text("\(d.results.count) within \(d.radiusKm) km").bucks(.bodySmall).foregroundStyle(BucksColor.onSurfaceVariant).fixedSize() }
+                }.padding(.horizontal, Gutter).padding(.bottom, 4)
                 ForEach(d.results) { h in DiscoverListingCard(hit: h).padding(.horizontal, Gutter).padding(.bottom, 12) }
                 if d.searched && !d.searching && d.results.isEmpty { EmptyResults() }
+                PeopleResults(query: d.query).padding(.horizontal, Gutter)
+                savedPlaces
             }.padding(.bottom, 24)
         }.scrollDismissesKeyboard(.interactively)
+    }
+
+    /// Places starred in the ride flow; a tap books a ride there.
+    @ViewBuilder private var savedPlaces: some View {
+        let saved = session.savedPlaces.compactMap { n in Geo.place(named: n).map { (name: n, at: $0) } }
+        if !saved.isEmpty {
+            GlassSectionLabel("Saved").padding(.horizontal, Gutter)
+            ForEach(saved, id: \.name) { p in
+                ListRow(p.name, subtitle: "Saved place · " + String(format: "%.1f km", Geo.distanceKm(session.mePos, p.at)),
+                        onTap: { session.startRide(); session.chooseDestPlace(p.name, at: p.at); router.push(.chooseRide) },
+                        leading: { RowIcon("star") })
+            }
+        }
     }
 }
 
 private struct RideBanner: View {
     var onRide: (VehicleKind) -> Void
     var body: some View {
-        BucksCard(tint: true) {
+        BucksCard {
             Text("Need a ride now?").bucks(.titleMedium).foregroundStyle(BucksColor.onSurface)
-            Muted("Bucks rings the nearest online rider. Pay after the trip, cash or UPI.").padding(.top, 2)
+            Muted("Bucks rings the nearest online driver. Pay after the trip, cash or UPI.").padding(.top, 2)
             HStack(spacing: 8) {
                 SmallButton("Book an auto") { onRide(.auto) }.fixedSize()
                 SmallButton("Book a cab", tonal: true) { onRide(.cab) }.fixedSize()
@@ -147,7 +180,7 @@ private struct EmptyResults: View {
     var body: some View {
         let d: DiscoverStore = session.discover; let wider = d.widerRadius, q = d.query.trimmingCharacters(in: .whitespacesAndNewlines)
         VStack(spacing: 0) {
-            Image(systemName: "magnifyingglass").font(.system(size: 36)).foregroundStyle(BucksColor.onSurfaceVariant)
+            Image(systemName: "magnifyingglass").font(.system(size: 36, weight: .light)).foregroundStyle(BucksColor.onSurfaceVariant).accessibilityHidden(true)
             Text(q.isEmpty ? "Nothing listed within \(d.radiusKm) km yet" : "No results for “\(q)” within \(d.radiusKm) km").bucks(.titleMedium).foregroundStyle(BucksColor.onSurface)
                 .multilineTextAlignment(.center).padding(.top, 12)
             Muted(wider != nil ? "Widen the search to see more."

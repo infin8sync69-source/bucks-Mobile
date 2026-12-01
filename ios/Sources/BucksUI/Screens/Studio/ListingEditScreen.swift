@@ -209,7 +209,7 @@ private struct ListingForm: View {
         BucksField(limited($hours, 80), label: "Opening hours", placeholder: "9 am - 9 pm, closed Sundays")
         BucksField(limited($area, 60), label: "Area", placeholder: "Jayanagar")
         SectionTitle("Delivery and payment").padding(.top, 6).padding(.bottom, 4)
-        SwitchRow(title: "Free delivery", detail: "You pay the rider's fee instead of the customer.", isOn: $freeDelivery)
+        SwitchRow(title: "Free delivery", detail: "You pay the driver's fee instead of the customer.", isOn: $freeDelivery)
         BucksField(digits($radius, 2), label: "Delivery radius (km)", placeholder: "3", keyboard: .number)
         FieldLabel("Delivery time")
         FlowLayout(spacing: 8) {
@@ -219,14 +219,14 @@ private struct ListingForm: View {
         }
         Muted("How soon you usually deliver after you accept an order. Customers see it on your page and in the cart. Pick one you can keep: with a Bucks delivery agent it also depends on one being free near you. Tap it again to clear it. You can change it any time.").padding(.top, 6).padding(.bottom, 10)
         BucksField(limited($deliverySlot, DeliveryTime.slotMax), label: "Preferred delivery time (optional)", placeholder: "6 pm to 9 pm, or mornings only")
-        SwitchRow(title: "Cash on delivery", detail: "With your own store riders, or with the courier on shipped orders. You collect the cash.", isOn: $cod)
+        SwitchRow(title: "Cash on delivery", detail: "With your own store drivers, or with the courier on shipped orders. You collect the cash.", isOn: $cod)
             .task(id: existing?.id) {
                 await session.commerce.loadDeliveryRadius()
                 if let id = existing?.id { riderCount = (try? await Backend.shared.storeRiders(id))?.count } else { riderCount = 0 }
             }
         // A new shop has no riders of its own, and Bucks delivery agents may not be near it yet: say so while it is being set up.
         if riderCount == 0 {
-            Notice("Add your own delivery riders. A delivery goes to your own store rider, or to a Bucks delivery agent (someone on a bike for pick-up and drop) who is online near your shop, and there may be none near you yet. After you save, open Team and invite each rider by their Bucks ID as Store rider.").padding(.top, 4)
+            Notice("Add your own delivery drivers. A delivery goes to your own store driver, or to a Bucks delivery agent (someone on a bike for pick-up and drop) who is online near your shop, and there may be none near you yet. After you save, open Team and invite each driver by their Bucks ID as Store driver.").padding(.top, 4)
             Muted(storeRiderNeeds(session.commerce.deliveryRadiusLabel)).padding(.top, 6).padding(.bottom, 8)
         }
         SectionTitle("Ship across India").padding(.top, 14).padding(.bottom, 4)
@@ -316,7 +316,7 @@ private struct ListingForm: View {
 
     @ViewBuilder private var driver: some View {
         BucksCard(padding: 12) {
-            Muted("Shown to riders as")
+            Muted("Shown to customers as")
             Text(driverTitle).bucks(.titleMedium).foregroundStyle(BucksColor.onSurface)
         }.padding(.bottom, 14)
         FieldLabel("What you drive")
