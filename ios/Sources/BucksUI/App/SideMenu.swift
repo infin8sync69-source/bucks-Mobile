@@ -119,7 +119,7 @@ struct SideMenu: View {
                 Image(systemName: "chevron.right").foregroundStyle(.white)
             }
             .padding(14)
-            .background(LinearGradient(colors: [Color(hex: 0x811FF0), Color(hex: 0x4A0AA6)], startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .background(Color(hex: 0x1E1A26), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
         .buttonStyle(.plain).padding(.horizontal, 12).accessibilityLabel("Bucks Pro ID, show card")
     }

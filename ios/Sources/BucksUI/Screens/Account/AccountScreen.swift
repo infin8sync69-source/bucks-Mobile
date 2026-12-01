@@ -1,7 +1,7 @@
 import SwiftUI
 import BucksCore
 
-/// Account tab. Opens on my profile; "Activity" and "Settings" share a tab row. `Router.accountTab` picks which one a link opens.
+/// The You tab. Opens on You (the hub that replaced the side menu); my profile, "Activity" and "Settings" share a tab row. `Router.accountTab` picks which one a link opens.
 struct AccountScreen: View {
     @Environment(AppSession.self) private var session
     @Environment(Router.self) private var router
@@ -13,11 +13,12 @@ struct AccountScreen: View {
 
     var body: some View {
         Group {
-            if tab == "profile" { AccountProfileView(model: model) }
+            if tab == "you" { YouScreen { t in tab = t; router.accountTab = t } }
+            else if tab == "profile" { AccountProfileView(model: model) }
             else {
                 ContentColumn {
                     VStack(spacing: 0) {
-                        BucksTopBar(title: "Account", onMenu: openMenu, unread: session.chat.unread, onChat: { router.push(.messages) })
+                        BucksTopBar(title: "Account", onBack: { tab = "you"; router.accountTab = "you" }, unread: session.chat.unread, onChat: { router.push(.messages) })
                         tabRow
                         ScrollView {
                             VStack(alignment: .leading, spacing: 0) {
@@ -39,9 +40,9 @@ struct AccountScreen: View {
                 ForEach(tabs, id: \.0) { key, label in
                     Button { tab = key; router.accountTab = key } label: {
                         VStack(spacing: 0) {
-                            Text(label).bucks(.labelLarge).foregroundStyle(tab == key ? BucksColor.primary : BucksColor.onSurfaceVariant)
+                            Text(label).bucks(.labelLarge).fontWeight(tab == key ? .heavy : .semibold).foregroundStyle(tab == key ? BucksColor.onSurface : BucksColor.onSurfaceVariant)
                                 .frame(maxWidth: .infinity, minHeight: 46)
-                            Rectangle().fill(tab == key ? BucksColor.primary : .clear).frame(height: 3)
+                            Rectangle().fill(tab == key ? BucksColor.onSurface : .clear).frame(height: 3)
                         }.contentShape(Rectangle())
                     }.buttonStyle(.plain).accessibilityAddTraits(tab == key ? .isSelected : [])
                 }

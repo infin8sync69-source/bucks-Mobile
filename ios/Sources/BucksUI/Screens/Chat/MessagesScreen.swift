@@ -18,7 +18,8 @@ struct MessagesScreen: View {
     var body: some View {
         ContentColumn {
             VStack(spacing: 0) {
-                BucksTopBar(title: tab == 0 ? "Messages" : "Notifications", onBack: { router.pop() }) {
+                // Inbox (board "Inbox"): one title, Messages and Alerts as a segmented control (counts in the labels).
+                BucksTopBar(title: "Inbox", onBack: { router.pop() }) {
                     if tab == 0 {
                         topAction("person.2.badge.plus", "New group") { router.push(.newGroup) }
                         topAction("person.badge.plus", "Sync with someone") { router.push(.sync) }
@@ -26,7 +27,9 @@ struct MessagesScreen: View {
                         topAction("checkmark", "Mark all as read") { chat.markAllNotesRead() }
                     }
                 }
-                tabRow
+                SegmentedControl([(value: 0, label: chatUnread > 0 ? "Messages · \(chatUnread)" : "Messages"),
+                                  (value: 1, label: chat.notesUnread > 0 ? "Alerts · \(chat.notesUnread)" : "Alerts")], selection: $tab)
+                    .padding(.horizontal, Gutter).padding(.bottom, 8)
                 if tab == 1 { NotificationsList().task { session.social.refreshSyncs() } } else { conversations }
             }.frame(maxHeight: .infinity, alignment: .top)
         }
