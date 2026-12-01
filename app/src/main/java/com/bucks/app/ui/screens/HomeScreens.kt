@@ -26,6 +26,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.foundation.border
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.semantics.heading
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -56,7 +60,8 @@ import com.bucks.app.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.pluralStringResource
 
-val MeColor = Color(0xFF1D4ED8)
+/** My own pin: one of the three places the theme colour appears (ink for Glass). */
+val MeColor: Color @Composable @androidx.compose.runtime.ReadOnlyComposable get() = com.bucks.app.ui.theme.LocalAccent.current.colour
 
 @Composable
 fun SearchBar(hint: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
@@ -66,12 +71,12 @@ fun SearchBar(hint: String, modifier: Modifier = Modifier, onClick: () -> Unit) 
 }
 
 /**
- * The home search, typed into right here: after 3 letters the nearest matching places (streets, landmarks, towns) list under the field;
- * tapping one opens it on the map with directions, and the search key (or the last row) searches shops, pros and drivers instead.
+ * Search results for [q]: after 3 letters the nearest matching places (streets, landmarks, towns), people by name or Bucks ID, and the row
+ * that searches shops, pros and drivers on Bucks. Shared by the Search screen and the wide layout's inline search.
  */
 @Composable
-fun HomeSearch(vm: BucksViewModel, hint: String, onSearchAll: (String) -> Unit, onPlace: () -> Unit) {
-    var q by remember { mutableStateOf("") }; var places by remember { mutableStateOf<List<com.bucks.app.data.MapServices.PlaceHit>>(emptyList()) }
+private fun SearchResults(vm: BucksViewModel, q: String, onPlacePicked: () -> Unit, onSearchAll: (String) -> Unit, headed: Boolean) {
+    var places by remember { mutableStateOf<List<com.bucks.app.data.MapServices.PlaceHit>>(emptyList()) }
     val near = vm.state.collectAsState().value.me ?: vm.mePos
     LaunchedEffect(q) {
         places = emptyList(); val t = q.trim(); if (t.length < 3) return@LaunchedEffect
@@ -89,31 +94,98 @@ fun HomeSearch(vm: BucksViewModel, hint: String, onSearchAll: (String) -> Unit, 
         runCatching { social.namesFor(people.map { it.id }) }
     }
     fun syncState(h: com.bucks.app.data.PersonHit) = when { h.synced || social.synced.any { it.id == h.id } -> "SYNCED"; social.incoming.any { it.id == h.id } -> "INCOMING"; sent[h.id] == true -> "SENT"; else -> "NONE" }
-    Column(Modifier.imePadding()) {
+    @Composable fun head(text: String) { if (headed) Text(text.uppercase(), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = Gutter, end = Gutter, top = 18.dp, bottom = 4.dp).semantics { heading() }) }
+    val placeIcon: @Composable () -> Unit = { Box(Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) { Icon(Icons.Outlined.Place, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurface) } }
+    Column {
+        if (q.trim().length >= 3 && places.isNotEmpty()) {
+            head(stringResource(R.string.gl_search_places))
+            places.forEach { h -> ListRow(h.name, h.detail, leading = placeIcon, trailing = { Muted(stringResource(R.string.g3_home_directions)) }, onClick = { com.bucks.app.ui.screens.MapsPick.place = h; onPlacePicked() }) }
+        }
         if (people.isNotEmpty()) {
-            Text(stringResource(R.string.r1_people), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 6.dp))
-            (if (allPeople) people else people.take(3)).forEachIndexed { i, h ->
-                com.bucks.app.ui.social.PersonResultCard(vm, h, syncState(h), Modifier.padding(bottom = 8.dp).enterStagger(minOf(i, 6)), onOpen = { com.bucks.app.data.Analytics.log(com.bucks.app.data.Analytics.PEOPLE_RESULT_TAP); openPerson(h.id) },
-                    onSync = { if (syncState(h) == "INCOMING") social.acceptSync(h.id) else { sent[h.id] = true; social.syncWith(h.id, h.name) } },
-                    onMessage = { social.openDirect(h.id) { vm.open(com.bucks.app.ui.nav.Routes.chat(it)) } })
+            head(stringResource(R.string.r1_people))
+            Column(Modifier.padding(horizontal = if (headed) Gutter else 0.dp)) {
+                (if (allPeople) people else people.take(3)).forEachIndexed { i, h ->
+                    com.bucks.app.ui.social.PersonResultCard(vm, h, syncState(h), Modifier.padding(bottom = 8.dp).enterStagger(minOf(i, 6)), onOpen = { com.bucks.app.data.Analytics.log(com.bucks.app.data.Analytics.PEOPLE_RESULT_TAP); openPerson(h.id) },
+                        onSync = { if (syncState(h) == "INCOMING") social.acceptSync(h.id) else { sent[h.id] = true; social.syncWith(h.id, h.name) } },
+                        onMessage = { social.openDirect(h.id) { vm.open(com.bucks.app.ui.nav.Routes.chat(it)) } })
+                }
+                if (!allPeople && people.size > 3) TextButton({ allPeople = true }) { Text(pluralStringResource(R.plurals.r1_more_people, people.size - 3, people.size - 3)) }
             }
-            if (!allPeople && people.size > 3) TextButton({ allPeople = true }) { Text(pluralStringResource(R.plurals.r1_more_people, people.size - 3, people.size - 3)) }
         }
         if (q.trim().length >= 3) {
-            places.forEach { h ->
-                ListRow(h.name, h.detail, leading = { Icon(Icons.Rounded.Place, null, tint = MaterialTheme.colorScheme.primary) }, trailing = { Muted(stringResource(R.string.g3_home_directions)) }, onClick = { com.bucks.app.ui.screens.MapsPick.place = h; q = ""; onPlace() })
-            }
-            ListRow(stringResource(R.string.g3_home_search_all, q.trim()), null, leading = { Icon(Icons.Rounded.Search, null) }, onClick = { onSearchAll(q.trim()); q = "" })
+            head(stringResource(R.string.gl_search_on_bucks))
+            ListRow(stringResource(R.string.g3_home_search_all, q.trim()), null, leading = { Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Search, null, Modifier.size(18.dp)) } }, onClick = { onSearchAll(q.trim()) })
         }
-        Surface(Modifier.fillMaxWidth().height(56.dp), shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer) {
-            Row(Modifier.padding(start = 20.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.Search, null, Modifier.size(24.dp)); Spacer(Modifier.width(16.dp))
-                androidx.compose.foundation.text.BasicTextField(q, { q = it }, Modifier.weight(1f), singleLine = true, textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
-                    cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
-                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
-                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { if (q.isNotBlank()) { onSearchAll(q.trim()); q = "" } }),
-                    decorationBox = { inner -> Box { if (q.isEmpty()) Text(hint, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1); inner() } })
-                if (q.isNotEmpty()) IconButton({ q = "" }) { Icon(Icons.Rounded.Close, stringResource(R.string.g3_cd_clear), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+    }
+}
+
+/** The search field: Thick-glass white with an ink ring while it has focus (Search board). */
+@Composable
+private fun SearchField(q: String, onChange: (String) -> Unit, hint: String, onSubmit: () -> Unit, modifier: Modifier = Modifier, focus: androidx.compose.ui.focus.FocusRequester? = null) {
+    Row(modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedCornerShape(26.dp)).background(MaterialTheme.colorScheme.surface)
+        .border(2.dp, MaterialTheme.colorScheme.onSurface, RoundedCornerShape(26.dp)).padding(start = 16.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Rounded.Search, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurface); Spacer(Modifier.width(10.dp))
+        androidx.compose.foundation.text.BasicTextField(q, onChange, Modifier.weight(1f).padding(vertical = 12.dp).then(if (focus != null) Modifier.focusRequester(focus) else Modifier).semantics { contentDescription = hint },
+            singleLine = true, textStyle = MaterialTheme.typography.titleLarge.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface),
+            cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.onSurface),
+            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
+            keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { onSubmit() }),
+            decorationBox = { inner -> Box { if (q.isEmpty()) Text(hint, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2); inner() } })
+        if (q.isNotEmpty()) IconButton({ onChange("") }) { Box(Modifier.size(32.dp).clip(CircleShape).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Close, stringResource(R.string.g3_cd_clear), Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurface) } }
+    }
+}
+
+/** The home search, typed into right here (wide layout's side panel). */
+@Composable
+fun HomeSearch(vm: BucksViewModel, hint: String, onSearchAll: (String) -> Unit, onPlace: () -> Unit) {
+    var q by remember { mutableStateOf("") }
+    Column(Modifier.imePadding()) {
+        SearchResults(vm, q, onPlacePicked = { q = ""; onPlace() }, onSearchAll = { onSearchAll(it); q = "" }, headed = false)
+        SearchField(q, { q = it }, hint, onSubmit = { if (q.isNotBlank()) { onSearchAll(q.trim()); q = "" } })
+    }
+}
+
+/**
+ * Search (from Home's capsule), full screen: back, the focused field, then Places, People and On Bucks. No Ask Bucks row in Phase 1.
+ * Before 3 letters it says what can be searched.
+ */
+@Composable
+fun HomeSearchScreen(vm: BucksViewModel, onBack: () -> Unit, onSearchAll: (String) -> Unit, onPlace: () -> Unit) {
+    var q by rememberSaveable { mutableStateOf("") }
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    BackHandler(onBack = onBack)
+    val tabBar = LocalTabBar.current
+    DisposableEffect(tabBar) { tabBar.hidden = true; onDispose { tabBar.hidden = false } }
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).navigationBarsPadding().imePadding()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            GlassBackButton(onBack)
+            SearchField(q, { q = it }, stringResource(R.string.gl_search_hint), onSubmit = { if (q.isNotBlank()) onSearchAll(q.trim()) }, Modifier.weight(1f), focus)
+        }
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+            if (q.trim().length < 3) Muted(stringResource(R.string.gl_search_empty), Modifier.padding(horizontal = Gutter, vertical = 16.dp))
+            SearchResults(vm, q, onPlacePicked = onPlace, onSearchAll = onSearchAll, headed = true)
+        }
+    }
+}
+
+/** Home's top capsule (Regular glass): the search entry, then cart and alerts when there are any, Messages, and me (the menu). */
+@Composable
+private fun HomeTopCapsule(vm: BucksViewModel, source: GlassSource?, unread: Int, onSearch: () -> Unit, onMessages: () -> Unit, onMenu: () -> Unit, modifier: Modifier = Modifier) {
+    val hint = stringResource(R.string.gl_home_where_to)
+    GlassSurface(modifier.fillMaxWidth(), tier = GlassTier.REGULAR, shape = RoundedCornerShape(28.dp), source = source) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp)).clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = hint, onClick = onSearch).padding(start = 12.dp, end = 4.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.Search, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSurface); Spacer(Modifier.width(12.dp))
+                Text(hint, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            LocalCartAction.current?.takeIf { it.count > 0 }?.let { c -> IconButton(onClick = c.open) { BadgedIcon(Icons.Outlined.ShoppingCart, pluralStringResource(R.plurals.g4_cd_cart_items, c.count, c.count), c.count, size = 22) } }
+            LocalNotifAction.current?.let { n -> IconButton(onClick = n.open) { BadgedIcon(Icons.Outlined.Notifications, if (n.count > 0) pluralStringResource(R.plurals.r1_cd_notifications_new, n.count, n.count) else stringResource(R.string.r1_cd_notifications), n.count, size = 22, ring = true) } }
+            IconButton(onClick = onMessages) { BadgedIcon(Icons.Outlined.Inbox, if (unread > 0) pluralStringResource(R.plurals.r1_cd_messages_unread, unread, unread) else stringResource(R.string.g4_cd_messages), unread, size = 22) }
+            val me = vm.social.me; val name = me?.name ?: vm.state.collectAsState().value.user?.name.orEmpty()
+            Box(Modifier.size(44.dp).clip(CircleShape).clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = stringResource(R.string.gl_cd_you_menu), onClick = onMenu).semantics { contentDescription = Str.get(R.string.gl_cd_you_menu) }, contentAlignment = Alignment.Center) {
+                Avatar(initials(name.ifBlank { "?" }), size = 40, tinted = true, photoUrl = me?.photoUrl)
             }
         }
     }
@@ -180,6 +252,7 @@ fun HomeScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Unit, o
     // Cloud dispatch polls online drivers every 15 s only while a map is on screen.
     DisposableEffect(Unit) { vm.dispatch.mapShown(); onDispose { vm.dispatch.mapHidden() } }
     var showOnline by remember { mutableStateOf(false) }
+    var searching by rememberSaveable { mutableStateOf(false) }
     var showActivity by remember { mutableStateOf(false) }
     val activity = activityItems(vm)
     // Keep my orders and listings fresh while Home is on screen, so the activity button and the online button follow the server.
@@ -239,24 +312,42 @@ fun HomeScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Unit, o
                     if (showFab) OnlineFab(Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 32.dp), live = vm.providerOnline) { showOnline = true } }
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(Gutter), content = panel) }
         }
-        // Phone: full-bleed map with the wordmark bar laid over it; the sheet holds the search pill, services live in the Services tab.
+        // Phone (Android Home board): full-bleed map; a Regular glass capsule on top with the search entry, Messages and me; the map buttons
+        // on Clear glass; a Thick glass sheet at the bottom; the floating tab bar (BucksAppUi) sits over the sheet. The capsule and the sheet
+        // are the screen's two blurred surfaces (Glass.kt); everything else draws the solid glass fallback.
         else Box(Modifier.fillMaxSize()) {
-            BucksMap(Modifier.fillMaxSize(), pins, commands = cmds, recentre = s.me == null, onPinTap = onPinTap, onUserMove = onMapMoved, onMyLocation = ::locate, locating = locating)
-            BucksTopBar(onMenu = onMenu, unread = unread, onChat = onMessages)
-            if (cloud) RecommendedControls(rec, Modifier.align(Alignment.TopCenter).padding(top = 64.dp))
-            // Kept clear of the top bar; a panel taller than the space left (large text, ride card and notes together) scrolls instead of pushing off screen.
-            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(top = 64.dp)) {
+            val glass = rememberGlassSource()
+            val tabBar = LocalTabBarInset.current
+            BucksMap(Modifier.fillMaxSize(), pins, commands = cmds, recentre = s.me == null, onPinTap = onPinTap, onUserMove = onMapMoved, onMyLocation = ::locate, locating = locating, glassSource = glass)
+            HomeTopCapsule(vm, glass, unread, onSearch = { searching = true }, onMessages = onMessages, onMenu = onMenu, Modifier.align(Alignment.TopCenter).padding(horizontal = Gutter, vertical = 8.dp))
+            if (cloud) RecommendedControls(rec, Modifier.align(Alignment.TopCenter).padding(top = 76.dp))
+            // Kept clear of the capsule; a panel taller than the space left (large text, ride card and notes together) scrolls instead of pushing off screen.
+            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(top = 76.dp)) {
                 MapFooter(Modifier.padding(horizontal = Gutter, vertical = 8.dp), shops = shopPins.isNotEmpty())
-                Sheet(Modifier.weight(1f, fill = false), scrollable = true) { panel()
+                Sheet(Modifier.weight(1f, fill = false), scrollable = true, source = glass) {
+                    val online = drivers.count { it.online }
+                    if (online > 0) Row(Modifier.padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(8.dp).clip(CircleShape).background(MaterialTheme.status.good)); Spacer(Modifier.width(6.dp))
+                        Text(pluralStringResource(R.plurals.gl_drivers_nearby, online, online), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    s.ride?.let { r -> ActiveRideCard(r, onReturnToRide) }
+                    vm.waitingVehicle?.takeIf { !showFab }?.let { v -> Column(Modifier.padding(bottom = 12.dp)) {
+                        val vName = v.model.ifBlank { stringResource(R.string.g3_vehicle_generic) }
+                        Notice(if (v.status == "SUSPENDED") stringResource(R.string.g3_vehicle_suspended, vName, v.plate) else stringResource(R.string.g3_vehicle_checking, vName, v.plate))
+                        SmallButton(stringResource(R.string.g3_menu_manage_listings), Modifier.padding(top = 8.dp), tonal = true, onClick = onListings) } }
+                    if (cloud) RecommendedSheetContent(vm, rec, s.me, onListing = onListing, onPlace = onPlace, onPost = onPost)
+                    else if (!vm.social.enabled) SearchBar(stringResource(R.string.g3_home_search_hint), onClick = onSearch)
                     // A shop or pro owner who is offline gets this small chip; a driver with a checked vehicle has the button instead.
                     if (vm.canGoOnline && !showFab) Box(Modifier.padding(top = 6.dp)) { Chip(stringResource(R.string.g3_home_offline_chip), icon = Icons.Rounded.PowerSettingsNew) { showOnline = true } }
-                    Spacer(Modifier.height(24.dp)) }
+                    // Room for the floating tab bar, which sits over the bottom of the sheet.
+                    Spacer(Modifier.height(tabBar + 8.dp)) }
             }
             // While I'm online as anything, and always for a driver with a checked vehicle (as on tablets and iOS): going online is one tap,
             // not a chip at the bottom of the sheet under the Recommended list. The rings show only while online.
-            if (vm.providerOnline || showFab) OnlineFab(Modifier.align(Alignment.BottomEnd).padding(end = Gutter - 16.dp, bottom = 174.dp), live = vm.providerOnline) { showOnline = true }
+            if (vm.providerOnline || showFab) OnlineFab(Modifier.align(Alignment.BottomEnd).padding(end = Gutter - 16.dp, bottom = 174.dp + tabBar), live = vm.providerOnline) { showOnline = true }
             // A customer with a ride or an order open: what is happening, one tap away.
-            if (activity.isNotEmpty()) ActivityFab(activity, Modifier.align(Alignment.BottomStart).padding(start = Gutter - 4.dp, bottom = 198.dp)) { if (activity.size == 1) vm.open(activity[0].route) else showActivity = true }
+            if (activity.isNotEmpty()) ActivityFab(activity, Modifier.align(Alignment.BottomStart).padding(start = Gutter - 4.dp, bottom = 198.dp + tabBar)) { if (activity.size == 1) vm.open(activity[0].route) else showActivity = true }
+            if (searching) HomeSearchScreen(vm, onBack = { searching = false }, onSearchAll = { q -> searching = false; onQuery(q) }, onPlace = { searching = false; onPlace() })
         }
     }
     // A ringing request is a card over whichever screen is showing (BucksAppUi), so nothing rings here.

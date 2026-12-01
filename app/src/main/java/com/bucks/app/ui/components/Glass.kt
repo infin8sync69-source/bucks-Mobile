@@ -124,3 +124,10 @@ fun Modifier.glass(tier: GlassTier, shape: Shape, source: GlassSource? = null, e
 @Composable
 fun GlassSurface(modifier: Modifier = Modifier, tier: GlassTier, shape: Shape, source: GlassSource? = null, elevated: Boolean = true, content: @Composable BoxScope.() -> Unit) =
     Box(modifier.glass(tier, shape, source, elevated), content = content)
+
+/** How much of the bottom the floating tab bar covers on screens it floats over (Home), so a sheet can leave room; 0 elsewhere. */
+val LocalTabBarInset = staticCompositionLocalOf { 0.dp }
+
+/** Lets a full-screen layer on a tab (Home's Search) hide the floating tab bar while it is open. */
+class TabBarState { var hidden by mutableStateOf(false) }
+val LocalTabBar = staticCompositionLocalOf { TabBarState() }

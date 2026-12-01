@@ -2,4 +2,15 @@
 <!-- Glass redesign, Phase 1 (docs/design/GLASS_REDESIGN_HANDOFF.md). English only for now; other languages fall back to these. -->
 <resources>
     <string name="gl_step_of">%1$d of %2$d</string>
+    <!-- Home (search-first) and Search -->
+    <string name="gl_home_where_to">Where to, or what do you need?</string>
+    <string name="gl_cd_you_menu">You and Bucks Pro</string>
+    <plurals name="gl_drivers_nearby">
+        <item quantity="one">%d driver nearby</item>
+        <item quantity="other">%d drivers nearby</item>
+    </plurals>
+    <string name="gl_search_hint">Search a place, a shop, a person</string>
+    <string name="gl_search_empty">Type at least 3 letters to search places, people, shops, professionals and drivers.</string>
+    <string name="gl_search_places">Places</string>
+    <string name="gl_search_on_bucks">On Bucks</string>
 </resources>

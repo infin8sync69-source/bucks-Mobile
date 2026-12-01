@@ -195,6 +195,9 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, onStartRouteHandl
         val onTrip = s.driverRide != null && s.driverRide?.status != com.bucks.app.data.DriverRideStatus.RINGING && current == Routes.HOME
         val showBottomBar = !onTrip && width == Width.COMPACT && (current in listOf(Routes.HOME, Routes.FEED, Routes.SERVICES, Routes.RECOMMENDED, Routes.SEARCH) || current.startsWith("provider/") || current.startsWith("account"))
         val showRail = width != Width.COMPACT && loggedIn
+        // The tab bar floats over Home's map; a full-screen layer there (Search) can hide it.
+        val floatBar = current == Routes.HOME
+        val tabBarState = remember { TabBarState() }
         fun tab(t: BottomTab) { nav.navigate(TAB_ROUTES[t]!!) { popUpTo(Routes.HOME) { inclusive = t == BottomTab.HOME }; launchSingleTop = true } }
         // A request ringing for me (I'm online as a driver): play the driver tune and bring Home, where the accept card is, to the front.
         val ringing = s.driverRide?.status == com.bucks.app.data.DriverRideStatus.RINGING
@@ -295,8 +298,13 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, onStartRouteHandl
             } }
         }) {
             // The welcome screen is purple edge to edge, including behind the status and navigation bars.
-            Scaffold(containerColor = if (current == Routes.SPLASH) com.bucks.app.ui.theme.Purple else MaterialTheme.colorScheme.surface, snackbarHost = { SnackbarHost(snack) { d -> Snackbar(d, shape = MaterialTheme.shapes.medium, containerColor = MaterialTheme.colorScheme.inverseSurface, contentColor = MaterialTheme.colorScheme.inverseOnSurface, modifier = Modifier.padding(horizontal = 4.dp)) } }, bottomBar = { if (showBottomBar) BucksBottomBar(currentTab) { tab(it) } }) { pad ->
-                Row(Modifier.padding(pad).consumeWindowInsets(pad).fillMaxSize()) {
+            CompositionLocalProvider(LocalTabBar provides tabBarState) {
+            Scaffold(containerColor = if (current == Routes.SPLASH) com.bucks.app.ui.theme.Purple else MaterialTheme.colorScheme.surface, snackbarHost = { SnackbarHost(snack) { d -> Snackbar(d, shape = MaterialTheme.shapes.medium, containerColor = MaterialTheme.colorScheme.inverseSurface, contentColor = MaterialTheme.colorScheme.inverseOnSurface, modifier = Modifier.padding(horizontal = 4.dp)) } }, bottomBar = { if (showBottomBar && !tabBarState.hidden) BucksBottomBar(currentTab) { tab(it) } }) { pad ->
+                // On Home the tab bar floats over the map and its sheet (Android Home board): the content runs to the bottom edge and Home
+                // leaves room through LocalTabBarInset. Every other tab keeps its content above the bar.
+                val applied = if (floatBar) PaddingValues(top = pad.calculateTopPadding()) else pad
+                CompositionLocalProvider(LocalTabBarInset provides (if (floatBar) pad.calculateBottomPadding() else 0.dp)) {
+                Row(Modifier.padding(applied).consumeWindowInsets(applied).fillMaxSize()) {
                     if (showRail) BucksRail(currentTab) { tab(it) }
                     Column(Modifier.weight(1f).fillMaxHeight()) {
                         // The trip screen is Home; from any other screen a driver on a trip gets a way back to it (above the content, so no button is covered).
@@ -487,6 +495,8 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, onStartRouteHandl
                         }
                     }
                 }
+                }
+            }
             }
         }
         if (showIntro) com.bucks.app.ui.components.BrandIntro { showIntro = false }
