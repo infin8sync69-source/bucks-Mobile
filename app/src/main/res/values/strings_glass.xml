@@ -65,18 +65,28 @@
     <string name="gl_item_vote_has_comment">You left a comment with this vote. Open the item to change or remove it.</string>
     <string name="gl_item_vote_failed">Couldn\'t save your vote. Try again.</string>
     <!-- Feed and Explore -->
-    <string name="gl_feed_newest">Newest</string>
-    <string name="gl_most_recommended">Most recommended</string>
-    <string name="gl_feed_filter_empty">None of the posts loaded so far match. Load more to look further.</string>
-    <plurals name="gl_feed_filter_note">
-        <item quantity="one">From the %d post loaded so far.</item>
-        <item quantity="other">From the %d posts loaded so far.</item>
-    </plurals>
     <string name="gl_explore_sub">Recommended by people you sync with</string>
-    <string name="gl_cd_sort">Sort: %1$s</string>
     <!-- Home search groups -->
     <string name="gl_search_products">Products and services</string>
     <string name="gl_search_businesses">Businesses</string>
     <string name="gl_search_skills">Skills</string>
     <string name="gl_rec_pct_votes">%1$d%% · %2$d</string>
+    <!-- Cold start (Feed empty, Explore fallback) -->
+    <string name="gl_feed_empty_title">Your Feed fills up as you sync</string>
+    <string name="gl_feed_empty_body">Sync with people and pages, and their posts and moments show here.</string>
+    <string name="gl_people_may_know">People you may know</string>
+    <string name="gl_pages_near">Pages near you</string>
+    <string name="gl_lives_near">Lives near you</string>
+    <plurals name="gl_synced_recommend">
+        <item quantity="one">%d sync recommends</item>
+        <item quantity="other">%d syncs recommend</item>
+    </plurals>
+    <string name="gl_sync">Sync</string>
+    <string name="gl_synced">Synced</string>
+    <string name="gl_requested">Requested</string>
+    <string name="gl_accept">Accept</string>
+    <string name="gl_feed_see_popular">See what\'s popular near you</string>
+    <string name="gl_popular_near">Popular near you</string>
+    <string name="gl_popular_near_note">Pages near you that people recommend most. Not from people you sync with.</string>
+    <string name="gl_public_posts">Public posts</string>
 </resources>

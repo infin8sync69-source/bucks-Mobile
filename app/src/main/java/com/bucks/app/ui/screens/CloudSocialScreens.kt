@@ -15,7 +15,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.*
@@ -43,6 +42,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
@@ -135,28 +136,16 @@ fun MomentVideo(url: String, paused: Boolean, modifier: Modifier = Modifier, loo
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CloudFeedScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Unit, onOpenMoments: (String) -> Unit, onNewMoment: () -> Unit, onFindPeople: () -> Unit = {}) {
+fun CloudFeedScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Unit, onOpenMoments: (String) -> Unit, onNewMoment: () -> Unit, onFindPeople: () -> Unit = {}, onExplore: () -> Unit = {}) {
     val social = vm.social; val ctx = LocalContext.current
     var compose by remember { mutableStateOf(false) }; var comments by remember { mutableStateOf<String?>(null) }
     var muteFor by remember { mutableStateOf<TrayRow?>(null) }; var showMuted by remember { mutableStateOf(false) }
     LaunchedEffect(social.me?.id) { if (social.me != null) social.refreshFeed() }
     var hintSeen by remember { mutableStateOf(com.bucks.app.data.Prefs.voteHintSeen) }
-    // Feed board: filter chips Newest (default) · Most recommended · Videos · Images · Files. The server's feed() has no sort or kind
-    // parameter, so the chips sort and filter the posts already loaded (Load more fetches the next page); the note under the chips says so.
-    var filter by rememberSaveable { mutableIntStateOf(0) }
-    val feed = social.feed
-    val shown = remember(feed, filter) { when (filter) {
-        1 -> feed.sortedWith(compareByDescending<FeedRow> { it.up - it.down }.thenByDescending { it.up }.thenByDescending { it.createdAt })
-        2 -> feed.filter { it.hasMediaKind("VIDEO") }; 3 -> feed.filter { it.hasMediaKind("IMAGE") }; 4 -> feed.filter { it.hasMediaKind("FILE") }
-        else -> feed } }
     ContentColumn(Modifier.fillMaxHeight()) {
         GlassLargeTitle(stringResource(R.string.g2_feed_title)) {
             IconButton(onClick = { compose = true }) { Icon(Icons.Rounded.Add, stringResource(R.string.g5_cd_create_post)) }
             IconButton(onClick = onMessages) { BadgedIcon(androidx.compose.material.icons.Icons.Rounded.Inbox, stringResource(R.string.g4_cd_messages), social.unread, size = 24) }
-        }
-        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Gutter).padding(bottom = 6.dp).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(stringResource(R.string.gl_feed_newest), stringResource(R.string.gl_most_recommended), stringResource(R.string.r1_explore_videos), stringResource(R.string.r1_explore_images), stringResource(R.string.r1_explore_files))
-                .forEachIndexed { i, label -> Chip(label, selected = filter == i) { filter = i } }
         }
         LazyColumn {
             item { MomentsTray(social.tray, myName = social.me?.name ?: stringResource(R.string.g2_you), onOpen = onOpenMoments, onNew = onNewMoment, onMute = { muteFor = it }, onMore = { showMuted = true }) }
@@ -172,11 +161,9 @@ fun CloudFeedScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Un
                 }
             }
             // The Feed is the people you've synced with (and pages you sync with); strangers' posts never land here.
-            if (social.feed.isEmpty()) item { Column(Modifier.padding(Gutter)) {
-                Muted(stringResource(R.string.g2_feed_empty))
-                SmallButton(stringResource(R.string.g2_feed_find_people), Modifier.padding(top = 10.dp), tonal = true, onClick = onFindPeople) } }
-            else if (filter != 0) item { Muted(if (shown.isEmpty()) stringResource(R.string.gl_feed_filter_empty) else pluralStringResource(R.plurals.gl_feed_filter_note, feed.size, feed.size), Modifier.padding(horizontal = Gutter, vertical = 6.dp)) }
-            items(shown, key = { it.id }) { p -> CloudPostCard(vm, p, onVote = { social.vote(p.id, it); if (!hintSeen) { hintSeen = true; com.bucks.app.data.Prefs.voteHintSeen = true } }, onComments = { comments = p.id }, onShare = { shareText(ctx, Str.get(R.string.g2_share_post, p.authorName, p.body)) }, onDelete = { social.deletePost(p.id) }) }
+            // Cold start (spec v1.1 §6b): an empty Feed suggests people (suggest_people) and pages near me (suggest_listings) to sync with.
+            if (social.feed.isEmpty()) item { FeedColdStart(vm, onFindPeople, onExplore) }
+            items(social.feed, key = { it.id }) { p -> CloudPostCard(vm, p, onVote = { social.vote(p.id, it); if (!hintSeen) { hintSeen = true; com.bucks.app.data.Prefs.voteHintSeen = true } }, onComments = { comments = p.id }, onShare = { shareText(ctx, Str.get(R.string.g2_share_post, p.authorName, p.body)) }, onDelete = { social.deletePost(p.id) }) }
             if (social.feed.isNotEmpty() && !social.feedEnd) item { TextButton({ social.loadMoreFeed() }, Modifier.fillMaxWidth().padding(8.dp)) { Text(stringResource(R.string.g2_load_more)) } }
             item { Spacer(Modifier.height(24.dp)) }
         }
@@ -753,4 +740,75 @@ private fun NotificationsList(vm: BucksViewModel, onRoute: (String) -> Unit) {
         }
         Divider()
     } }
+}
+
+
+/**
+ * The empty Feed (board "Phase 1a · Feed empty and sync suggestions"): why it is empty, people I may know (suggest_people: mutual
+ * syncs, then nearby) and pages near me (suggest_listings: recommended by my syncs, then ↑−↓, then distance), each with Sync, and a
+ * way to Explore. Nothing here claims a sync recommended something unless suggest_listings counted one.
+ */
+@Composable
+private fun FeedColdStart(vm: BucksViewModel, onFindPeople: () -> Unit, onExplore: () -> Unit) {
+    val social = vm.social; val d = vm.discover
+    var pages by remember { mutableStateOf<List<ListingSuggestion>?>(null) }
+    val sent = remember { androidx.compose.runtime.mutableStateMapOf<String, Boolean>() }
+    LaunchedEffect(social.me?.id) {
+        if (social.me == null) return@LaunchedEffect
+        social.refreshSuggestions(); social.refreshSyncs()
+        pages = runCatching { Backend.suggestListings(social.here) }.getOrDefault(emptyList()).filter { it.kind == "BUSINESS" || it.kind == "SKILL" }
+    }
+    val ink = MaterialTheme.colorScheme.onSurface
+    @Composable fun syncButton(state: String, onClick: () -> Unit) {
+        val filled = state == "NONE" || state == "INCOMING"
+        Box(Modifier.heightIn(min = 40.dp).clip(CircleShape).background(if (filled) ink else MaterialTheme.colorScheme.surfaceContainerHigh)
+            .clickable(enabled = filled, role = androidx.compose.ui.semantics.Role.Button, onClick = onClick).padding(horizontal = 14.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
+            Text(stringResource(when (state) { "SYNCED" -> R.string.gl_synced; "SENT" -> R.string.gl_requested; "INCOMING" -> R.string.gl_accept; else -> R.string.gl_sync }),
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold), color = if (filled) MaterialTheme.colorScheme.surface else ink, maxLines = 1)
+        }
+    }
+    Column(Modifier.padding(horizontal = Gutter, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(MaterialTheme.colorScheme.surface).border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(24.dp)).padding(20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(Modifier.size(64.dp).clip(RoundedCornerShape(22.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Group, null, Modifier.size(30.dp), tint = ink) }
+            Text(stringResource(R.string.gl_feed_empty_title), style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold), textAlign = TextAlign.Center)
+            Text(stringResource(R.string.gl_feed_empty_body), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+        }
+        val people = social.suggestions.take(6)
+        if (people.isNotEmpty()) Column {
+            Text(stringResource(R.string.gl_people_may_know).uppercase(), style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            people.forEach { p ->
+                val state = when { social.synced.any { it.id == p.id } -> "SYNCED"; social.incoming.any { it.id == p.id } -> "INCOMING"; sent[p.id] == true -> "SENT"; else -> "NONE" }
+                Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.weight(1f).opensProfile(p.id, p.name), verticalAlignment = Alignment.CenterVertically) {
+                        Avatar(initials(p.name), size = 44, photoUrl = social.photoOf(p.id))
+                        Column(Modifier.padding(horizontal = 12.dp)) { Text(p.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Muted(if (p.mutual > 0) pluralStringResource(R.plurals.g7_id_mutual, p.mutual, p.mutual) else stringResource(R.string.gl_lives_near), maxLines = 1) } }
+                    syncButton(state) { if (state == "INCOMING") social.acceptSync(p.id) else { sent[p.id] = true; social.syncWith(p.id, p.name) } }
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            }
+        }
+        val pg = pages.orEmpty().take(6)
+        if (pg.isNotEmpty()) Column {
+            Text(stringResource(R.string.gl_pages_near).uppercase(), style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            pg.forEach { l ->
+                val state = if (d.isSynced(l.id)) "SYNCED" else "NONE"
+                Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.weight(1f).clickable(role = androidx.compose.ui.semantics.Role.Button) { vm.open(com.bucks.app.ui.nav.Routes.listing(l.id)) }, verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(ink), contentAlignment = Alignment.Center) { Text(initials(l.title.ifBlank { "?" }), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.surface) }
+                        Column(Modifier.padding(horizontal = 12.dp)) { Text(l.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Muted(listOfNotNull(l.category.ifBlank { null }, if (l.syncedRecommenders > 0) pluralStringResource(R.plurals.gl_synced_recommend, l.syncedRecommenders, l.syncedRecommenders) else null,
+                                l.distanceM?.let { com.bucks.app.ui.formatDistance(it) }).joinToString(" · "), maxLines = 1) } }
+                    if (l.id in d.syncing) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) else syncButton(state) { d.syncListing(l.id, true) }
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            }
+        }
+        if (people.isEmpty() && pg.isEmpty() && pages != null) SmallButton(stringResource(R.string.g2_feed_find_people), tonal = true, onClick = onFindPeople)
+        Box(Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surface).border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
+            .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onExplore).padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
+            Text(stringResource(R.string.gl_feed_see_popular), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold), color = ink)
+        }
+    }
 }

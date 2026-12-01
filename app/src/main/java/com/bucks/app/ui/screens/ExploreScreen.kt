@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.heading
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -43,6 +44,7 @@ import com.bucks.app.data.Backend
 import com.bucks.app.data.ExploreBackend
 import com.bucks.app.data.FeedRow
 import com.bucks.app.data.ForYouItem
+import com.bucks.app.data.ListingSuggestion
 import com.bucks.app.data.Str
 import com.bucks.app.ui.BucksViewModel
 import com.bucks.app.ui.FileOpener
@@ -86,8 +88,6 @@ private fun FeedRow.mediaItems(): List<PostMediaItem> = media.mapNotNull { e ->
 }
 /** A piece of content in the viewer's order: the post it belongs to, which of the post's media it is, and the media. */
 private class Flat(val post: FeedRow, val index: Int, val item: PostMediaItem)
-/** For the Feed's filter chips: does this post carry a video ("VIDEO"), a photo ("IMAGE") or a document ("FILE")? */
-internal fun FeedRow.hasMediaKind(kind: String) = matches(kind)
 private fun FeedRow.matches(kind: String) = when (kind) { "VIDEO" -> mediaItems().any { it.isVideo }; "IMAGE" -> mediaItems().any { it.isImage }; "FILE" -> mediaItems().any { it.isFile }; else -> true }
 private fun FeedRow.headline(fallback: String) = body.lineSequence().firstOrNull { it.isNotBlank() }?.trim()?.take(120) ?: fallback
 
@@ -109,6 +109,10 @@ fun ExploreScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Unit
         runCatching { social.namesFor(got.map { it.authorId }) }
     }
     LaunchedEffect(social.me?.id) { if (social.me != null) places = runCatching { ExploreBackend.places() }.getOrDefault(emptyList()) }
+    // Cold start (spec v1.1 §6b): with no recommendation from my syncs, "Popular near you" shows pages near me ranked by the server
+    // (suggest_listings: ↑ − ↓, then distance), labelled as not coming from syncs. explore()'s other posts are public posts, newest first.
+    var popular by remember { mutableStateOf<List<ListingSuggestion>>(emptyList()) }
+    LaunchedEffect(social.me?.id) { if (social.me != null) popular = runCatching { Backend.suggestListings(social.here) }.getOrDefault(emptyList()).filter { it.kind == "BUSINESS" || it.kind == "SKILL" || it.kind == "ASSET" } }
     fun vote(p: FeedRow, v: Int) { val me = social.me?.id ?: return
         val cur = rows?.firstOrNull { it.id == p.id } ?: return; val prev = cur.myVote ?: 0; val next = if (prev == v) 0 else v
         // The arrow answers at once; the server call follows, and a failure puts the numbers back.
@@ -116,11 +120,9 @@ fun ExploreScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Unit
         shift(prev, next)
         scope.launch { runCatching { Backend.vote(p.id, me, next) }.onFailure { shift(next, prev); vm.toast(Str.get(R.string.g5_something_wrong)) } } }
 
-    // Default sort: most recommended (owner decision 2026-12-01): by how many of my synced people recommended it, then ↑ − ↓, then newest.
-    // explore() already returns that order; sorting here keeps it when the call falls back to the feed, and lets Newest re-sort the page.
-    var newest by rememberSaveable { mutableStateOf(false) }
-    val list = rows.orEmpty().let { l -> if (newest) l.sortedByDescending { it.createdAt }
-        else l.sortedWith(compareByDescending<FeedRow> { it.recommenders }.thenByDescending { it.up - it.down }.thenByDescending { it.createdAt }) }
+    // Order is the server's: explore() puts what my synced people recommended first (most recommended), then other public posts.
+    // No client-side re-sort (spec v1.1 §6a: sorting one loaded page is not "most recommended").
+    val list = rows.orEmpty()
     // Everything the viewer can step through on this page: the page's kind of media, in the order the page shows it.
     val flat = list.flatMap { p -> p.mediaItems().mapIndexed { i, m -> Flat(p, i, m) } }.filter { when (kind) { "VIDEO" -> it.item.isVideo; "IMAGE" -> it.item.isImage; else -> it.item.isVideo || it.item.isImage } }
     fun openMedia(p: FeedRow, index: Int) { flat.indexOfFirst { it.post.id == p.id && it.index == index }.takeIf { it >= 0 }?.let { viewing = it } }
@@ -130,18 +132,6 @@ fun ExploreScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Unit
     ContentColumn(Modifier.fillMaxHeight()) {
         // Explore board: large title, a soft search pill, then the kind pills (exclusive, filled ink when on).
         GlassLargeTitle(stringResource(R.string.g3_foryou_title)) {
-            Box {
-                var sortMenu by remember { mutableStateOf(false) }
-                val sortLabel = stringResource(if (newest) R.string.gl_feed_newest else R.string.gl_most_recommended)
-                Row(Modifier.heightIn(min = 40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh).clickable(onClickLabel = stringResource(R.string.gl_cd_sort, sortLabel)) { sortMenu = true }
-                    .padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(sortLabel, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), maxLines = 1)
-                    Icon(Icons.Rounded.KeyboardArrowDown, null, Modifier.size(18.dp)) }
-                DropdownMenu(sortMenu, { sortMenu = false }) {
-                    DropdownMenuItem({ Text(stringResource(R.string.gl_most_recommended)) }, { newest = false; sortMenu = false }, trailingIcon = { if (!newest) Icon(Icons.Rounded.Check, null) })
-                    DropdownMenuItem({ Text(stringResource(R.string.gl_feed_newest)) }, { newest = true; sortMenu = false }, trailingIcon = { if (newest) Icon(Icons.Rounded.Check, null) })
-                }
-            }
             IconButton(onClick = onMessages) { BadgedIcon(androidx.compose.material.icons.Icons.Outlined.Inbox, stringResource(R.string.g4_cd_messages), social.unread, size = 24) }
         }
         Muted(stringResource(R.string.gl_explore_sub), Modifier.padding(horizontal = Gutter).padding(bottom = 8.dp))
@@ -189,7 +179,7 @@ fun ExploreScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Unit
                         trailing = { if (p.recommenders > 0) VoteMark(p.recommenders, 0) },
                         onClick = { scope.launch { vm.toast(opening); if (!FileOpener.open(ctx, social, "posts", m.path, name + (if (ext.isNotBlank()) ".${ext.lowercase()}" else ""), m.mime)) vm.toast(cantOpen) } })
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant) } } }
-            else -> if (list.isEmpty() && shownPlaces.isEmpty()) empty(stringResource(R.string.r1_explore_empty_body))
+            else -> if (list.isEmpty() && shownPlaces.isEmpty() && popular.isEmpty()) empty(stringResource(R.string.r1_explore_empty_body))
                 else LazyColumn(contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp)) {
                     // Shops, pros and products my people recommend: a row of cards above the posts.
                     if (shownPlaces.isNotEmpty()) {
@@ -198,7 +188,21 @@ fun ExploreScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Unit
                             items(shownPlaces, key = { it.kind + it.id }) { r -> PlaceCard(r) { r.listingId?.let(onListing) } } } }
                         item(key = "places-gap") { Spacer(Modifier.height(10.dp)) }
                     }
-                    items(list, key = { it.id }) { p ->
+                    val fromSyncs = list.filter { it.recommenders > 0 }; val others = list.filter { it.recommenders <= 0 }
+                    if (fromSyncs.isEmpty() && popular.isNotEmpty() && q.isBlank()) {
+                        item(key = "popular-title") { Column(Modifier.padding(start = Gutter, end = Gutter, top = 6.dp, bottom = 4.dp)) {
+                            Text(stringResource(R.string.gl_popular_near), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold), modifier = Modifier.semantics { heading() })
+                            Muted(stringResource(R.string.gl_popular_near_note)) } }
+                        items(popular.take(8), key = { "pop-" + it.id }) { l -> PopularRow(l) { onListing(l.id) } }
+                        item(key = "popular-gap") { Spacer(Modifier.height(12.dp)) }
+                    }
+                    items(fromSyncs, key = { it.id }) { p ->
+                        SocialPostCard(vm, p, onVote = { vote(p, it) }, onComments = { comments = p.id }, onDelete = {}, onOpenMedia = { i -> openMedia(p, i) },
+                            header = { RecommendedBy(p.recommenderName, p.recommenders) })
+                    }
+                    if (others.isNotEmpty() && fromSyncs.isNotEmpty() || (others.isNotEmpty() && popular.isNotEmpty() && q.isBlank())) item(key = "public-title") {
+                        Text(stringResource(R.string.gl_public_posts), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold), modifier = Modifier.padding(start = Gutter, end = Gutter, top = 10.dp, bottom = 4.dp).semantics { heading() }) }
+                    items(others, key = { it.id }) { p ->
                         SocialPostCard(vm, p, onVote = { vote(p, it) }, onComments = { comments = p.id }, onDelete = {}, onOpenMedia = { i -> openMedia(p, i) },
                             header = if (p.recommenders > 0) ({ RecommendedBy(p.recommenderName, p.recommenders) }) else null)
                     }
@@ -211,6 +215,20 @@ fun ExploreScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Unit
         MediaViewer(vm, flat.map { it.item.viewer }, start = start,
             titleAt = { i -> flat.getOrNull(i)?.post?.let { it.listingTitle ?: it.authorName } },
             voteAt = { i -> flat.getOrNull(i)?.post?.let { fp -> (rows?.firstOrNull { it.id == fp.id } ?: fp).let { now -> ViewerVote(now.up, now.down, now.myVote ?: 0) { v -> vote(now, v) } } } }) { viewing = null }
+    }
+}
+
+/** A page near me in "Popular near you": name, category, ↑ % from its votes is not in suggest_listings, so category and distance only. */
+@Composable
+private fun PopularRow(l: ListingSuggestion, onOpen: () -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onOpen).padding(horizontal = Gutter, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(44.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.onSurface), contentAlignment = Alignment.Center) {
+            Text(initials(l.title.ifBlank { "?" }), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.surface) }
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            Text(l.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Muted(listOfNotNull(l.category.ifBlank { null }, l.area.ifBlank { null }, l.distanceM?.let { com.bucks.app.ui.formatDistance(it) }).joinToString(" · "), maxLines = 1)
+        }
+        Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
