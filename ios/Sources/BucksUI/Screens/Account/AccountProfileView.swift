@@ -1,10 +1,10 @@
 import SwiftUI
 import BucksCore
 
-/// The You tab (design board "You tab = public social profile"): my public profile, restyled in glass. A neutral cover band with the
-/// Settings and Bucks Pro menu buttons on clear glass, the avatar, Edit profile and Share, name, area and bio, a stats strip, "My pages"
-/// (my business and skill pages, plus New), Create a post, then the Feed / Media / Files / Recommended tabs with ±1 votes on posts.
-/// The person's own trust line is left out: iOS has no read of `profile_votes` totals, and Phase 1 adds no server calls.
+/// The You tab: my own profile on the universal profile (`UniversalProfile`). Settings and the Bucks Pro menu on glass over the cover;
+/// name with area and Bucks ID; stats (synced · posts · locals I recommended); Edit profile, Create a post and Share; then bio, the
+/// synced and contacts links and "My pages"; tabs Feed · About · Media · Recommendations. Media also holds the files from my chats
+/// (only I see this view). No person "% recommend": person trust is never computed (handoff §6a, B5).
 struct AccountProfileView: View {
     @Environment(AppSession.self) private var session
     @Environment(Router.self) private var router
@@ -12,7 +12,7 @@ struct AccountProfileView: View {
     let model: AccountModel
     /// Opens the Account tab's Settings page.
     var onSettings: () -> Void = {}
-    @State private var tab = 0
+    @State private var tab = "feed"
     @State private var posts: [PostRow]?
     @State private var failed = false
     @State private var votes: [String: Int] = [:]
@@ -31,101 +31,47 @@ struct AccountProfileView: View {
     }
 
     var body: some View {
-        ContentColumn {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    AccountProfileCover(initials: initials(name))
-                    header
-                    stats.padding(.horizontal, Gutter).padding(.top, BucksSpace.m)
-                    myPages.padding(.top, BucksSpace.m)
-                    composer
-                    tabRow
-                    switch tab {
-                    case 0: feedTab
-                    case 1: AccountMediaTab(posts: posts, failed: failed)
-                    case 2: AccountFilesTab()
-                    default: AccountRecommendationsTab()
-                    }
-                    Spacer(minLength: 24)
+        UniversalProfile(
+            coverButtons: [ProfileCoverButton(systemImage: "gearshape", label: "Settings", action: onSettings),
+                           ProfileCoverButton(systemImage: "line.3.horizontal", label: "Bucks Pro menu", action: openMenu)],
+            initials: initials(name), name: name,
+            line: [area.isEmpty ? nil : area, session.me.map { "Bucks ID \(BucksIdCode.pretty($0.shortCode))" }].compactMap { $0 }.joined(separator: " · "),
+            stats: [ProfileStat(value: "\(model.syncedCount)", label: "synced", go: { router.push(.sync) }),
+                    ProfileStat(value: posts.map { "\($0.count)" } ?? "–", label: posts?.count == 1 ? "post" : "posts", go: { tab = "feed" }),
+                    ProfileStat(value: recommended.map { "\($0)" } ?? "–", label: "locals I recommended", go: { tab = "recommendations" })],
+            actions: [ProfileAction(systemImage: "square.and.pencil", label: "Edit profile") { router.push(.editProfile) },
+                      ProfileAction(systemImage: "plus", label: "Create a post") { router.push(.createPost) },
+                      ProfileAction(systemImage: "square.and.arrow.up", label: "Share", share: shareText)],
+            tabs: ProfileTabs.of(kind: "PERSON", hasProducts: false, hasServices: false, hasJobs: false), tab: $tab,
+            extra: {
+                VStack(alignment: .leading, spacing: BucksSpace.s) {
+                    if !bio.isEmpty { Text(bio).glass(.body).foregroundStyle(BucksColor.onSurface).fixedSize(horizontal: false, vertical: true) }
+                    Button { router.push(.contacts) } label: {
+                        HStack(spacing: 4) { Image(systemName: "person.2").font(.system(size: 14)).accessibilityHidden(true); Text("Contacts").bucks(.labelLarge) }
+                            .foregroundStyle(BucksColor.onSurfaceVariant).frame(minHeight: 44)
+                    }.buttonStyle(.plain)
+                    myPages.padding(.horizontal, -Gutter)
                 }
-            }
-        }
-        .frame(maxHeight: .infinity, alignment: .top)
-        .background(BucksColor.surfaceVariant.ignoresSafeArea())
-        .overlay(alignment: .topTrailing) {
-            // Board: Settings and the Bucks Pro menu float over the cover on glass. Messages and alerts live in Inbox (Home).
-            HStack(spacing: BucksSpace.s) {
-                GlassIconButton("gearshape", label: "Settings", action: onSettings)
-                GlassIconButton("line.3.horizontal", label: "Bucks Pro menu", action: openMenu)
-            }
-            .padding(.trailing, Gutter).padding(.top, BucksSpace.s)
-        }
+            },
+            content: { key in
+                switch key {
+                case "about": PersonAboutTab(name: name, area: area, bio: bio, code: session.me?.shortCode)
+                case "media":
+                    AccountMediaTab(posts: posts, failed: failed, emptyText: "Photos, videos and files you add to posts collect here.")
+                    GlassSectionLabel("Files from your chats").padding(.horizontal, Gutter)
+                    AccountFilesTab()
+                case "recommendations": AccountRecommendationsTab()
+                default: feedTab
+                }
+            })
         .task(id: session.me?.id) { await load() }
         .bucksConfirm(isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), title: "Delete this post?", confirmTitle: "Delete", destructive: true) {
             if let p = deleting { Task { await delete(p) } }
         }
     }
 
-    // MARK: header
-
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: BucksSpace.s) {
-                Spacer(minLength: 0)
-                Button { router.push(.editProfile) } label: {
-                    Text("Edit profile").font(.bucks(.labelLarge)).fontWeight(.bold).foregroundStyle(BucksColor.onSurface)
-                        .padding(.horizontal, 14).frame(minHeight: 44)
-                        .background(Capsule().fill(BucksColor.surface)).overlay(Capsule().strokeBorder(BucksColor.outlineVariant, lineWidth: 1))
-                        .contentShape(Capsule())
-                }.buttonStyle(.plain)
-                ShareLink(item: shareText) {
-                    Image(systemName: "square.and.arrow.up").font(.system(size: 16, weight: .medium)).foregroundStyle(BucksColor.onSurface)
-                        .frame(width: 44, height: 44)
-                        .background(Circle().fill(BucksColor.surface)).overlay(Circle().strokeBorder(BucksColor.outlineVariant, lineWidth: 1))
-                        .contentShape(Circle())
-                }.buttonStyle(.plain).accessibilityLabel("Share profile")
-            }
-            .padding(.top, -48)
-            Text(name).glass(.section).foregroundStyle(BucksColor.onSurface).padding(.top, BucksSpace.s).accessibilityAddTraits(.isHeader)
-            Muted([area.isEmpty ? nil : area, session.me.map { "Bucks ID \($0.shortCode)" }].compactMap { $0 }.joined(separator: " · "), maxLines: 2)
-            if !bio.isEmpty { Text(bio).glass(.body).foregroundStyle(BucksColor.onSurface).padding(.top, 6).fixedSize(horizontal: false, vertical: true) }
-            HStack(spacing: 16) {
-                Button { router.push(.sync) } label: {
-                    HStack(alignment: .lastTextBaseline, spacing: 0) { Text("\(model.syncedCount)").bucks(.titleSmall).foregroundStyle(BucksColor.onSurface); Muted(" synced") }
-                        .frame(minHeight: 44)
-                }.buttonStyle(.plain)
-                Button { router.push(.contacts) } label: {
-                    HStack(spacing: 4) { Image(systemName: "person.2").font(.system(size: 14)).accessibilityHidden(true); Text("Contacts").bucks(.labelLarge) }
-                        .foregroundStyle(BucksColor.onSurfaceVariant).frame(minHeight: 44)
-                }.buttonStyle(.plain)
-            }
-        }
-        .padding(.horizontal, Gutter)
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
     private var shareText: String {
         "\(name) on Bucks" + (session.me.map { " · Bucks ID \($0.shortCode)" } ?? "") + (area.isEmpty ? "" : " · \(area)")
-    }
-
-    /// Posts and the locals I recommended in person. No "% recommend" for the person: see the type's note.
-    private var stats: some View {
-        HStack(spacing: 0) {
-            stat(posts.map { "\($0.count)" } ?? "–", posts?.count == 1 ? "post" : "posts")
-            Rectangle().fill(BucksColor.outlineVariant).frame(width: 1).padding(.vertical, 4)
-            stat(recommended.map { "\($0)" } ?? "–", "locals I recommended")
-        }
-        .padding(.vertical, 12).padding(.horizontal, 6)
-        .background(RoundedRectangle(cornerRadius: BucksCorner.card, style: .continuous).fill(BucksColor.surface))
-    }
-
-    private func stat(_ value: String, _ label: String) -> some View {
-        VStack(spacing: 2) {
-            Text(value).glass(.bodyStrong).foregroundStyle(BucksColor.onSurface).monospacedDigit()
-            Text(label).glass(.caption).foregroundStyle(BucksColor.onSurfaceVariant).multilineTextAlignment(.center).lineLimit(2)
-        }
-        .frame(maxWidth: .infinity)
-        .accessibilityElement(children: .combine)
     }
 
     /// "My pages": my business and skill pages as they look to others, then New (business, skill, space or vehicle).
@@ -170,42 +116,6 @@ struct AccountProfileView: View {
                 .padding(.horizontal, Gutter)
             }
         }
-    }
-
-    private var composer: some View {
-        Button { router.push(.createPost) } label: {
-            HStack(spacing: 10) {
-                Avatar(initials: initials(name), size: 36)
-                Text("Create a post").glass(.body).foregroundStyle(BucksColor.onSurfaceVariant).frame(maxWidth: .infinity, alignment: .leading)
-                Image(systemName: "plus").font(.system(size: 18, weight: .medium)).foregroundStyle(BucksColor.onSurface).accessibilityHidden(true)
-            }
-            .padding(.horizontal, 12).frame(minHeight: 56)
-            .background(RoundedRectangle(cornerRadius: BucksCorner.card, style: .continuous).fill(BucksColor.surface))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Create a post")
-        .padding(.horizontal, Gutter).padding(.vertical, BucksSpace.m)
-    }
-
-    /// Feed · Media · Files · Recommended: ink text and an ink underline on the open one (never colour alone: it is also heavier).
-    private var tabRow: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 0) {
-                ForEach(Array(["Feed", "Media", "Files", "Recommended"].enumerated()), id: \.offset) { i, l in
-                    Button { tab = i } label: {
-                        VStack(spacing: 0) {
-                            Text(l).font(.bucks(.labelLarge)).fontWeight(tab == i ? .heavy : .semibold).lineLimit(1).minimumScaleFactor(0.8)
-                                .foregroundStyle(tab == i ? BucksColor.onSurface : BucksColor.onSurfaceVariant)
-                                .frame(maxWidth: .infinity, minHeight: 44)
-                            Rectangle().fill(tab == i ? BucksColor.onSurface : .clear).frame(height: 2)
-                        }.contentShape(Rectangle())
-                    }.buttonStyle(.plain).accessibilityAddTraits(tab == i ? .isSelected : [])
-                }
-            }
-            BucksDivider()
-        }
-        .padding(.horizontal, Gutter)
     }
 
     // MARK: feed

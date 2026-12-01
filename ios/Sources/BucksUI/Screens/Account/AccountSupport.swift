@@ -115,26 +115,6 @@ struct AccountChoiceGroup<T: Hashable>: View {
 
 // MARK: profile pieces
 
-/// Cover band with the avatar overlapping its bottom edge. No cover photos exist yet, so a neutral band stands in (no brand colour);
-/// the avatar is ink with a ring in the page colour, as on the "You tab = public social profile" board.
-struct AccountProfileCover: View {
-    let initials: String
-    var body: some View {
-        ZStack(alignment: .bottomLeading) {
-            BucksColor.glassWash
-                .overlay(alignment: .topTrailing) { Circle().fill(BucksColor.glassWash).frame(width: 180, height: 180).offset(x: 30, y: -40).accessibilityHidden(true) }
-                .clipped()
-                .frame(height: 140).frame(maxHeight: .infinity, alignment: .top)
-                .ignoresSafeArea(edges: .top)
-            Text(initials.isEmpty ? "?" : initials).font(.bucks(.headlineMedium)).fontWeight(.heavy).foregroundStyle(.white)
-                .frame(width: 88, height: 88).background(Circle().fill(BucksColor.ink))
-                .padding(4).background(Circle().fill(BucksColor.surfaceVariant))
-                .padding(.leading, Gutter)
-                .accessibilityHidden(true)
-        }.frame(height: 170)
-    }
-}
-
 /// A small icon in a round tinted badge followed by a title and subtitle: the activity lists' compact row.
 struct AccountCompactRow: View {
     let systemImage: String, title: String, subtitle: String

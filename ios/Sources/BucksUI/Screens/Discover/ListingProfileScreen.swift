@@ -1,16 +1,15 @@
 import SwiftUI
 import BucksCore
 
-/// The universal public profile of a listing: the same header for a shop, a pro and a driver, then tabs by kind (glass boards
-/// "Business page with recommend" and "Skill page with recommend": page-level Recommend / Not recommend with a comment sheet and the
-/// "% recommend" badge, all on the existing `rate_listing`; per-product and per-service votes are Phase 2 and not shown).
-/// BUSINESS: About, Products, Posts, Jobs, Reviews (opens on Products when it has any). SKILL: Services, Portfolio, Posts, About, Reviews.
-/// DRIVER: About, Photos, Reviews, plus Book. Anyone but the owner can recommend or not recommend it with a comment.
+/// A business, skill, space or driver page on the universal profile (`UniversalProfile`, board "Universal profile system"): the shared
+/// header (cover, photo, name and one line, "% recommend" with ↑ n / ↓ n on `rate_listing`, stats, Sync · Message · Share + one type
+/// action), then Feed · About · Media · [Products · Services · Jobs for a business, Services for a skill page] · Recommendations, with
+/// empty type tabs hidden. Recommendations is what others say (the ↑ / ↓ and comments that were the Reviews tab).
 struct ListingProfileScreen: View {
     let id: String
     @Environment(AppSession.self) private var session
     @Environment(Router.self) private var router
-    @State private var tab: String?
+    @State private var tab = ""
     /// Recommend (1) / not recommend (-1) tapped: the comment sheet is open with that vote.
     @State private var rateVote: Int?
 
@@ -29,76 +28,101 @@ struct ListingProfileScreen: View {
         .cartSwitchDialog()
     }
 
-    private func tabs(_ l: ListingRow) -> [(key: String, label: String)] {
-        let photos = !l.gallery.isEmpty
-        switch l.kind {
-        // A business reads like a page: what it posts, who it is (photos live in About), what it sells, who it hires, what people say.
-        case "BUSINESS": return [("about", "About"), ("products", "Products"), ("feed", "Posts"), ("jobs", "Jobs"), ("reviews", "Reviews")]
-        case "SKILL": return [("services", "Services")] + (photos ? [("photos", "Portfolio")] : []) + [("feed", "Posts"), ("about", "About"), ("reviews", "Reviews")]
-        case "ASSET": return [("about", "Details")] + (photos ? [("photos", "Photos")] : []) + [("reviews", "Reviews")]
-        default: return [("about", "About")] + (photos ? [("photos", "Photos")] : []) + [("reviews", "Reviews")]
-        }
+    private func tabs(_ p: ListingProfile) -> [(key: String, label: String)] {
+        ProfileTabs.of(kind: p.listing.kind, hasProducts: !p.products.isEmpty, hasServices: !p.services.isEmpty, hasJobs: p.openJobs > 0)
     }
 
     private func profile(_ p: ListingProfile) -> some View {
         let l = p.listing
-        let tabs = tabs(l)
-        // A shop with products opens on them; the Feed is often still empty.
-        let initial = l.kind == "BUSINESS" && !p.products.isEmpty ? "products" : tabs[0].key
-        let current = tabs.contains { $0.key == tab } ? (tab ?? initial) : initial
+        let tabs = tabs(p)
+        // A shop with products opens on them (its Feed is often still empty); everything else opens on the first tab.
+        let initial = tabs.contains { $0.key == "products" } ? "products" : tabs[0].key
+        let current = tabs.contains { $0.key == tab } ? tab : initial
         let cartCount = session.commerce.count
         let myDirect = p.reviews.first { $0.authorId == session.me?.id && !$0.verified }
-        return GeometryReader { geo in ZStack(alignment: .bottom) {
-            ScrollView {
-                VStack(spacing: 0) {
-                    ProfileCover(listing: l, top: geo.safeAreaInsets.top, onBack: { router.pop() }, shareText: shareText(l))
-                    ProfileHeader(profile: p, cartHere: cartCount > 0, myVote: myDirect?.vote, shareText: shareText(l), onMessage: message, onBook: { startRide(session, router, kind: $0) },
-                                  onCart: { router.push(.cart) }, onTab: { tab = $0 }, onRate: { rateVote = $0 })
-                    TabStrip(tabs: tabs, current: current) { tab = $0 }
-                    switch current {
-                    case "products": StoreProducts(profile: p, onMessage: message, onCart: { router.push(.cart) }); Spacer().frame(height: cartCount > 0 ? 96 : 24)
-                    case "jobs": JobsTab(profile: p) { router.push(.listingJobs(id)) }
-                    case "services": ServicesTab(profile: p) { line in session.discover.startListingChat(id, firstLine: line) { router.push(.chat($0)) } }
-                    case "feed": FeedTab(profile: p)
-                    case "photos": GalleryTab(listing: l)
-                    case "about":
-                        AboutTab(profile: p, onOpenListing: { router.push(.listing($0)) }).task(id: l.id) { session.services.loadBadges(l.id) }
-                        if l.kind == "BUSINESS" && !l.gallery.isEmpty {
-                            SectionTitle("Photos").padding(.horizontal, Gutter).padding(.top, 8)
-                            GalleryTab(listing: l)
-                        }
-                    case "reviews": ReviewsTab(profile: p, mine: myDirect) { rateVote = $0 }
-                    default: EmptyView()
-                    }
-                    Spacer().frame(height: l.kind == "SKILL" && !p.mine ? 110 : 24)
-                }
-            }
-            .background(BucksColor.surfaceVariant)
-            .scrollBounceBehavior(.basedOnSize)
-            .ignoresSafeArea(edges: .top)
+        let synced = d.isSynced(l.id)
+        let distance = p.at.map { formatDistance(Geo.distanceKm(session.here, $0) * 1000) }
+        let square = l.kind == "BUSINESS" || l.kind == "ASSET"
+        return ZStack(alignment: .bottom) {
+            UniversalProfile(
+                coverPhoto: l.gallery.first.flatMap { URL(string: $0.url) },
+                onBack: { router.pop() },
+                coverButtons: l.ownerId == session.me?.id ? [] : [ProfileCoverButton(systemImage: "flag", label: "Report this page") {
+                    session.reportTarget = ReportTarget(kind: "LISTING", targetId: l.id, ownerId: l.ownerId, ownerName: l.title)
+                }],
+                initials: initials(l.title), photo: Backend.shared.listingPhoto(l.photoUrl), square: square,
+                name: l.title,
+                line: [l.category.isEmpty ? kindLabel(l.kind) : l.category, l.area.isEmpty ? nil : l.area, onlineText(l.kind, l.online), distance.map { "\($0) away" }]
+                    .compactMap { $0 }.joined(separator: " · "),
+                verified: l.status == "LIVE",
+                trust: ProfileTrust(up: l.trustUp, down: l.trustDown, mine: myDirect?.vote, canVote: !p.mine, subject: l.title) { rateVote = $0 },
+                stats: stats(p),
+                actions: actions(p, synced: synced, cartCount: cartCount),
+                tabs: tabs, tab: Binding(get: { current }, set: { tab = $0 }),
+                extra: { PageExtra(profile: p, synced: synced, onBook: { startRide(session, router, kind: $0) }) },
+                content: { key in tabContent(key, p, myDirect: myDirect, cartCount: cartCount) })
             .sheet(isPresented: Binding(get: { rateVote != nil }, set: { if !$0 { rateVote = nil } })) {
-                RecommendSheet(listing: l, mine: myDirect, initial: rateVote ?? 1) { rateVote = nil; tab = "reviews"; d.open(id) }
+                RecommendSheet(listing: l, mine: myDirect, initial: rateVote ?? 1) { rateVote = nil; tab = "recommendations"; d.open(id) }
                     .bucksSheet(.medium)
             }
             if l.kind == "BUSINESS" && l.online && cartCount > 0 && current == "products" {
                 DarkButton("View cart · \(plural(cartCount, "item"))") { router.push(.cart) }.padding(Gutter)
             }
-            if l.kind == "SKILL" && !p.mine {
-                // Skill board: Message and Enquire pinned on glass, Enquire (the commit button) twice as wide. Both open the existing chat.
-                HStack(spacing: 10) {
-                    Button(action: message) {
-                        Text("Message").font(.bucks(.labelLarge)).fontWeight(.heavy).foregroundStyle(BucksColor.onSurface).lineLimit(2).multilineTextAlignment(.center)
-                            .frame(maxWidth: .infinity, minHeight: 56).background(Capsule().fill(BucksColor.surfaceVariant)).contentShape(Capsule())
-                    }.buttonStyle(.plain).disabled(d.chatStarting)
-                    PrimaryButton("Enquire", enabled: !d.chatStarting) {
-                        d.startListingChat(id, firstLine: "Hi, I'd like to ask about your \(l.category.isEmpty ? "services" : l.category.lowercased()). Are you available?") { router.push(.chat($0)) }
-                    }
-                    .frame(maxWidth: .infinity).layoutPriority(1)
-                }
-                .padding(12).bucksGlass(.thick, in: RoundedRectangle(cornerRadius: BucksCorner.sheet, style: .continuous))
-                .padding(.horizontal, BucksSpace.s).padding(.bottom, BucksSpace.s)
+        }
+    }
+
+    @ViewBuilder private func tabContent(_ key: String, _ p: ListingProfile, myDirect: ReviewRow?, cartCount: Int) -> some View {
+        let l = p.listing
+        switch key {
+        case "products": StoreProducts(profile: p, onMessage: message, onCart: { router.push(.cart) }); Spacer().frame(height: cartCount > 0 ? 96 : 0)
+        case "services": ServicesTab(profile: p) { line in d.startListingChat(id, firstLine: line) { router.push(.chat($0)) } }
+        case "jobs": JobsTab(profile: p) { router.push(.listingJobs(id)) }
+        case "about": AboutTab(profile: p, onOpenListing: { router.push(.listing($0)) }).task(id: l.id) { session.services.loadBadges(l.id) }
+        case "media":
+            // Gallery (the page's own photos, a skill's portfolio) first, then what its posts carry.
+            if !l.gallery.isEmpty { GalleryTab(listing: l).padding(.top, BucksSpace.m) }
+            if l.gallery.isEmpty || p.posts.contains(where: { !$0.media.isEmpty }) {
+                AccountMediaTab(posts: p.posts, failed: false, emptyText: "\(l.title) hasn't added photos, videos or files yet.")
             }
-        } }
+        case "recommendations": ReviewsTab(profile: p, mine: myDirect) { rateVote = $0 }
+        default: FeedTab(profile: p)
+        }
+    }
+
+    /// Synced · posts · one type stat (products, services, or the recommendations).
+    private func stats(_ p: ListingProfile) -> [ProfileStat] {
+        let l = p.listing
+        var out = [ProfileStat(value: p.syncs.formatted(), label: "synced"), ProfileStat(value: p.posts.count.formatted(), label: p.posts.count == 1 ? "post" : "posts", go: { tab = "feed" })]
+        if l.kind == "BUSINESS" && !p.products.isEmpty { out.append(ProfileStat(value: p.products.count.formatted(), label: "products", go: { tab = "products" })) }
+        else if l.kind == "SKILL" && !p.services.isEmpty { out.append(ProfileStat(value: p.services.count.formatted(), label: "services", go: { tab = "services" })) }
+        else { out.append(ProfileStat(value: l.trustUp.formatted(), label: "recommend", go: { tab = "recommendations" })) }
+        return out
+    }
+
+    /// Sync · Message · Share + one type action (Cart or Directions for a business, Enquire for a skill, Directions for a space).
+    /// My own page: Share and Edit.
+    private func actions(_ p: ListingProfile, synced: Bool, cartCount: Int) -> [ProfileAction] {
+        let l = p.listing
+        let share = ProfileAction(systemImage: "square.and.arrow.up", label: "Share", share: shareText(l))
+        if p.mine { return [share, ProfileAction(systemImage: "square.and.pencil", label: "Edit") { router.push(.studio(l.id)) }] }
+        var out = [
+            ProfileAction(systemImage: synced ? "checkmark" : "arrow.triangle.2.circlepath", label: synced ? "Synced" : "Sync", on: synced, busy: d.syncing.contains(l.id)) {
+                d.syncListing(l.id, on: !synced)
+            },
+            ProfileAction(systemImage: "message", label: "Message", busy: d.chatStarting, action: message),
+            share,
+        ]
+        switch l.kind {
+        case "BUSINESS" where cartCount > 0 && l.online:
+            out.append(ProfileAction(systemImage: "bag", label: "Cart · \(cartCount)", on: true) { router.push(.cart) })
+        case "SKILL":
+            out.append(ProfileAction(systemImage: "paperplane", label: "Enquire", busy: d.chatStarting) {
+                d.startListingChat(l.id, firstLine: "Hi, I'd like to ask about your \(l.category.isEmpty ? "services" : l.category.lowercased()). Are you available?") { router.push(.chat($0)) }
+            })
+        default:
+            if let at = p.at { out.append(ProfileAction(systemImage: "location", label: "Directions") { openMapsTo(router, name: l.title, detail: l.area, at: at) }) }
+        }
+        return out
     }
 
     private func message() { d.startListingChat(id) { router.push(.chat($0)) } }
@@ -138,75 +162,12 @@ private struct ProfilePlaceholder: View {
     }
 }
 
-/// Cover band (neutral, or the first photo), back and share on top, the photo or initials overlapping the bottom edge.
-private struct ProfileCover: View {
-    @Environment(AppSession.self) private var session
-    let listing: ListingRow
-    /// The status bar's height: the band runs under it.
-    let top: CGFloat
-    var onBack: () -> Void
-    let shareText: String
-
-    var body: some View {
-        ZStack(alignment: .bottomLeading) {
-            ZStack(alignment: .top) {
-                // Neutral band (no brand colour); a photo, when there is one, fills it.
-                LinearGradient(colors: [BucksColor.surfaceContainerHigh, BucksColor.surfaceVariant], startPoint: .topLeading, endPoint: .bottomTrailing)
-                // The first gallery photo fills the band, darkened at the top so back and share stay readable.
-                if let g = listing.gallery.first, let url = URL(string: g.url) {
-                    RemotePhoto(url: url) { Color.clear }.frame(maxWidth: .infinity).frame(height: 140 + top).clipped()
-                    LinearGradient(colors: [.black.opacity(0.45), .clear], startPoint: .top, endPoint: .bottom).frame(height: 140 + top)
-                }
-            }
-            .frame(height: 140 + top).frame(maxHeight: .infinity, alignment: .top).clipped()
-            HStack {
-                coverButton("chevron.left", "Back", onBack)
-                Spacer()
-                if listing.ownerId != session.me?.id {
-                    coverButton("flag", "Report this page") { session.reportTarget = ReportTarget(kind: "LISTING", targetId: listing.id, ownerId: listing.ownerId, ownerName: listing.title) }
-                }
-                ShareLink(item: shareText) { coverIcon("square.and.arrow.up") }.buttonStyle(.plain).accessibilityLabel("Share")
-            }.padding(8).padding(.top, top).frame(maxHeight: .infinity, alignment: .top)
-            // Boards: a business is a rounded square, a person (skill, driver) a circle; ink with white initials when there's no photo.
-            let shape = RoundedRectangle(cornerRadius: listing.kind == "BUSINESS" || listing.kind == "ASSET" ? 22 : 48, style: .continuous)
-            ZStack {
-                shape.fill(BucksColor.ink)
-                if let url = Backend.shared.listingPhoto(listing.photoUrl) {
-                    RemotePhoto(url: url) { initialsFace }.clipShape(shape)
-                } else { initialsFace }
-            }
-            .frame(width: 80, height: 80)
-            .padding(4).background(shape.fill(BucksColor.surfaceVariant)).padding(.leading, Gutter)
-            .accessibilityHidden(true)
-        }
-        .frame(height: 170 + top)
-        .accessibilityElement(children: .contain)
-    }
-    private var initialsFace: some View {
-        Text(initials(listing.title).isEmpty ? "?" : initials(listing.title)).font(.bucks(.headlineSmall)).fontWeight(.heavy).foregroundStyle(.white)
-    }
-    /// Round Regular-glass buttons over the photo, as on the Space listing board.
-    private func coverIcon(_ name: String) -> some View {
-        Image(systemName: name).font(.system(size: 18, weight: .medium)).foregroundStyle(BucksColor.glassInk)
-            .frame(width: 44, height: 44).bucksGlass(.regular, in: Circle()).padding(2).contentShape(Rectangle())
-    }
-    private func coverButton(_ name: String, _ label: String, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) { coverIcon(name) }.buttonStyle(.plain).accessibilityLabel(label)
-    }
-}
-
-/// Name, badges, status line, trust, counts and the action row (Message, Sync, Share, Directions, cart) or the Book / Enquire button.
-private struct ProfileHeader: View {
+/// What a page shows under the shared header, by kind: its status, a space's price and safety line with Enquire, a driver's Book
+/// button, the sync hint for a business, and the owner's note on their own page.
+private struct PageExtra: View {
     let profile: ListingProfile
-    let cartHere: Bool
-    /// My own direct recommendation of this listing (1 / -1), if I gave one.
-    let myVote: Int?
-    let shareText: String
-    var onMessage: () -> Void
+    let synced: Bool
     var onBook: (VehicleKind) -> Void
-    var onCart: () -> Void
-    var onTab: (String) -> Void
-    var onRate: (Int) -> Void
     @Environment(AppSession.self) private var session
     @Environment(Router.self) private var router
 
@@ -214,52 +175,20 @@ private struct ProfileHeader: View {
         let p = profile, l = p.listing
         let d: DiscoverStore = session.discover
         let vk = l.kind == "DRIVER" ? driverKind(l.details, category: l.category) : nil
-        let distance = p.at.map { formatDistance(Geo.distanceKm(session.here, $0) * 1000) }
-        let synced = d.isSynced(l.id)
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 6) {
-                Text(l.title).glass(.section).foregroundStyle(BucksColor.onSurface).lineLimit(2).accessibilityAddTraits(.isHeader)
-                // Green is kept for verified: a live page was vouched for in person by locals.
-                if l.status == "LIVE" { Image(systemName: "checkmark.seal.fill").font(.system(size: 20)).foregroundStyle(BucksColor.good).accessibilityLabel("Verified by locals") }
-                Spacer(minLength: 0)
+        VStack(alignment: .leading, spacing: BucksSpace.m) {
+            switch l.status {
+            case "PENDING": PillWarn("Not live yet")
+            case "SUSPENDED": PillBad("Suspended")
+            default: EmptyView()
             }
-            HStack(spacing: 8) {
-                KindBadge(kind: l.kind)
-                if !l.category.isEmpty { Muted(l.category, maxLines: 1) }
-                switch l.status { case "PENDING": PillWarn("Not live yet"); case "SUSPENDED": PillBad("Suspended"); default: EmptyView() }
-            }.padding(.top, 6)
-            HStack(spacing: 6) {
-                OnlineDot(online: l.online)
-                Muted([onlineText(l.kind, l.online), distance.map { "\($0) away" }, l.area.isEmpty ? nil : l.area].compactMap { $0 }.joined(separator: " · "), maxLines: 1)
-            }.padding(.top, 6)
             if l.kind == "ASSET" {
-                Text(assetPriceLine(l.details)).glass(.section).foregroundStyle(BucksColor.onSurface).padding(.top, 8)
+                Text(assetPriceLine(l.details)).glass(.section).foregroundStyle(BucksColor.onSurface)
             }
-            // Owner decision (arrows only): the "% recommend" badge with the page's own ↑ n / ↓ n beside it. An arrow opens the comment
-            // sheet with that vote (rate_listing); on my own page the counts show but can't be tapped.
-            HStack(spacing: 10) {
-                TrustBadge(up: l.trustUp, down: l.trustDown, compact: true)
-                Spacer(minLength: 0)
-                ArrowVotes(up: l.trustUp, down: l.trustDown, mine: myVote, enabled: !p.mine, subject: l.title) { onRate($0) }
-            }.padding(.top, 10)
-            StatsRow(stats: stats(p)).padding(.top, 12)
             if !p.mine && l.kind == "BUSINESS" {
-                Muted(synced ? "You're synced: \(l.title)'s posts show in your Feed and you'll get a notification when they post." : "Sync to see \(l.title)'s posts in your Feed and get notified.").padding(.top, 6)
+                Muted(synced ? "You're synced: \(l.title)'s posts show in your Feed and you'll get a notification when they post." : "Sync to see \(l.title)'s posts in your Feed and get notified.")
             }
             if p.mine {
-                Notice("This is your listing. Edit it, its products and its team from Menu > Bucks Pro.").padding(.top, 12)
-            } else {
-                // Board: equal tiles, icon over label (labels wrap to two lines). Sync stays: it is how a page's posts reach the Feed.
-                HStack(spacing: 8) {
-                    // A skill page has Message pinned at the bottom instead.
-                    if l.kind != "SKILL" { ActionTile(systemImage: "message", label: "Message", busy: d.chatStarting, action: onMessage) }
-                    ActionTile(systemImage: synced ? "checkmark" : "arrow.triangle.2.circlepath", label: synced ? "Synced" : "Sync", on: synced, busy: d.syncing.contains(l.id)) { d.syncListing(l.id, on: !synced) }
-                    if let at = p.at { ActionTile(systemImage: "location", label: "Directions") { openMapsTo(router, name: l.title, detail: l.area, at: at) } }
-                    ShareLink(item: shareText) { ActionTileFace(systemImage: "square.and.arrow.up", label: "Share") }.buttonStyle(.plain)
-                    if l.kind == "BUSINESS" && cartHere && l.online {
-                        ActionTile(systemImage: "bag", label: "Cart · \(session.commerce.count)", on: true, action: onCart)
-                    }
-                }.padding(.top, 12)
+                Notice("This is your page. Edit it, its products and its team from Edit, or from Menu > Bucks Pro.")
             }
             if l.kind == "ASSET" && !p.mine {
                 // Board "Space listing": the safety line. "Book a visit" is not shown: there is no visit request on the server yet.
@@ -268,105 +197,20 @@ private struct ProfileHeader: View {
                     Text("Never pay before you visit. Don't send a token amount to hold a space.").bucks(.bodySmall).foregroundStyle(BucksColor.onSurface)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .padding(12).background(RoundedRectangle(cornerRadius: BucksRadius.small, style: .continuous).fill(BucksColor.surfaceVariant)).padding(.top, 12)
+                .padding(12).background(RoundedRectangle(cornerRadius: BucksRadius.small, style: .continuous).fill(BucksColor.surface))
                 .accessibilityElement(children: .combine)
                 PrimaryButton(l.details.str("mode") == "SELL" ? "Enquire about buying" : "Enquire about renting", enabled: !d.chatStarting) {
                     d.startListingChat(l.id, firstLine: "Hi, I'm interested in \(l.title). Is it still available?") { router.push(.chat($0)) }
-                }.padding(.top, 12)
+                }
             }
             if l.kind == "DRIVER" && !p.mine {
                 if let vk, vk.carriesPassengers {
-                    PrimaryButton("Book a \(vk.label.lowercased())") { onBook(vk) }.padding(.top, 12)
-                    Muted("Bucks rings the nearest online \(vk.label.lowercased()) driver, so it may not be \(l.title.split(separator: " ").first.map(String.init) ?? l.title). Pay after the trip, cash or UPI.").padding(.top, 6)
+                    PrimaryButton("Book a \(vk.label.lowercased())") { onBook(vk) }
+                    Muted("Bucks rings the nearest online \(vk.label.lowercased()) driver, so it may not be \(l.title.split(separator: " ").first.map(String.init) ?? l.title). Pay after the trip, cash or UPI.")
                 } else {
-                    Notice("Bike drivers carry parcels only, never passengers. Order from a shop nearby and a driver delivers it.").padding(.top, 12)
+                    Notice("Bike drivers carry parcels only, never passengers. Order from a shop nearby and a driver delivers it.")
                 }
             }
-        }
-        .padding(.horizontal, Gutter).padding(.vertical, 8)
-    }
-
-    private func stats(_ p: ListingProfile) -> [StatsRow.Stat] {
-        let l = p.listing
-        var out = [StatsRow.Stat(n: p.syncs, label: "Synced", go: nil)]
-        if l.kind == "BUSINESS" && !p.products.isEmpty { out.append(StatsRow.Stat(n: p.products.count, label: "Products", go: { onTab("products") })) }
-        out.append(StatsRow.Stat(n: l.trustUp, label: "Recommendations", go: { onTab("reviews") }))
-        if p.members > 1 { out.append(StatsRow.Stat(n: p.members, label: "Team", go: nil)) }
-        return out
-    }
-}
-
-/// One of the header's action tiles (board: Message · Directions · Share · Cart): icon over a label, white on the page, ink when `on`.
-private struct ActionTileFace: View {
-    let systemImage: String; let label: String; var on = false; var busy = false
-    var body: some View {
-        VStack(spacing: 3) {
-            if busy { ProgressView().controlSize(.small).frame(height: 18) }
-            else { Image(systemName: systemImage).font(.system(size: 17, weight: .medium)).frame(height: 18).accessibilityHidden(true) }
-            Text(label).font(.bucks(.labelSmall)).fontWeight(.bold).lineLimit(2).multilineTextAlignment(.center).minimumScaleFactor(0.85)
-        }
-        .foregroundStyle(on ? Color.white : BucksColor.onSurface)
-        .padding(.horizontal, 4).padding(.vertical, 8).frame(maxWidth: .infinity, minHeight: 56)
-        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(on ? BucksColor.ink : BucksColor.surface))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(on ? Color.clear : BucksColor.outlineVariant, lineWidth: 1))
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .ignore).accessibilityLabel(label)
-        .accessibilityAddTraits(on ? .isSelected : [])
-    }
-}
-private struct ActionTile: View {
-    let systemImage: String; let label: String; var on = false; var busy = false; var action: () -> Void
-    var body: some View {
-        Button(action: action) { ActionTileFace(systemImage: systemImage, label: label, on: on, busy: busy) }
-            .buttonStyle(.plain).disabled(busy).accessibilityLabel(label)
-    }
-}
-
-/// Page tabs (boards: About · Products · Posts · Jobs · Reviews): left-aligned, scroll sideways when they don't fit, the open one heavier
-/// with a 2 pt ink line under it.
-private struct TabStrip: View {
-    let tabs: [(key: String, label: String)]
-    let current: String
-    var onSelect: (String) -> Void
-    var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 18) {
-                ForEach(tabs, id: \.key) { t in
-                    let on = t.key == current
-                    Button { onSelect(t.key) } label: {
-                        VStack(spacing: 0) {
-                            Spacer(minLength: 0)
-                            Text(t.label).font(.bucks(.labelLarge)).fontWeight(on ? .heavy : .semibold).foregroundStyle(on ? BucksColor.onSurface : BucksColor.onSurfaceVariant).lineLimit(1)
-                            Spacer(minLength: 0)
-                            Rectangle().fill(on ? BucksColor.onSurface : .clear).frame(height: 2)
-                        }.frame(minHeight: 44).contentShape(Rectangle())
-                    }.buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
-                }
-            }
-            .padding(.horizontal, Gutter)
-        }
-        .overlay(alignment: .bottom) { Rectangle().fill(BucksColor.outlineVariant).frame(height: 1) }
-    }
-}
-
-/// Numbers under the name: synced, products, recommendations (opens Reviews) and team size. A stat with an action is tappable.
-private struct StatsRow: View {
-    struct Stat { var n: Int; var label: String; var go: (() -> Void)? }
-    let stats: [Stat]
-    var body: some View {
-        HStack(spacing: 20) {
-            ForEach(Array(stats.enumerated()), id: \.offset) { _, s in
-                if let go = s.go {
-                    Button(action: go) { face(s).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityLabel("\(s.n) \(s.label)").accessibilityHint("See \(s.label)")
-                } else { face(s).accessibilityElement(children: .ignore).accessibilityLabel("\(s.n) \(s.label)") }
-            }
-            Spacer(minLength: 0)
-        }
-    }
-    private func face(_ s: Stat) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(s.n.formatted()).bucks(.titleMedium).foregroundStyle(BucksColor.onSurface)
-            Muted(s.label, maxLines: 1).fixedSize()
         }
     }
 }

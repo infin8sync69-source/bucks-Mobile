@@ -270,7 +270,7 @@ struct ReviewsTab: View {
                 ArrowVotes(up: l.trustUp, down: l.trustDown, mine: mine?.vote, enabled: !p.mine, subject: l.title) { onWrite($0) }
             }
             if p.mine { Muted("Reviews come from customers. You can't rate or remove them.").padding(.top, 8) }
-            else { PrimaryButton(mine != nil ? "Edit my review" : "Write a review") { onWrite(mine?.vote ?? 1) }.padding(.top, 12) }
+            else { PrimaryButton(mine != nil ? "Change my recommendation" : "Recommend or not, with a comment") { onWrite(mine?.vote ?? 1) }.padding(.top, 12) }
             if p.reviews.isEmpty {
                 Muted(p.mine ? "No reviews yet." : "No reviews yet. Be the first to recommend \(l.title).").padding(.vertical, 16)
             }

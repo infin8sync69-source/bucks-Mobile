@@ -3,47 +3,79 @@ import BucksCore
 
 private struct OpenFile: Identifiable { let bucket: String, path: String, mime: String; var id: String { bucket + path } }
 
-/// Photos and videos from my posts, three to a row; tap for full size or to play.
+/// The universal profile's Media tab body: photos and videos from posts, three to a row (tap for full size or to play), then files
+/// attached to posts as rows (spec: Files moves into Media). Works for my posts (PostRow) and anyone's (FeedRow).
 struct AccountMediaTab: View {
-    let posts: [PostRow]?
+    /// Every attachment of the posts, in order; nil while loading.
+    let media: [JSONValue]?
     let failed: Bool
+    var emptyText = "Photos, videos and files added to posts collect here."
     @State private var open: OpenFile?
+    @State private var opening: AttachmentRef?
 
-    private var items: [(path: String, mime: String)] {
-        (posts ?? []).flatMap { p in p.media.compactMap { m -> (String, String)? in
+    init(posts: [PostRow]?, failed: Bool, emptyText: String? = nil) {
+        media = posts.map { $0.flatMap(\.media) }; self.failed = failed
+        if let emptyText { self.emptyText = emptyText }
+    }
+    init(feed: [FeedRow]?, failed: Bool, emptyText: String? = nil) {
+        media = feed.map { $0.flatMap(\.media) }; self.failed = failed
+        if let emptyText { self.emptyText = emptyText }
+    }
+
+    private var all: [(path: String, mime: String)] {
+        (media ?? []).compactMap { m -> (String, String)? in
             guard let path = m["path"]?.string, !path.isEmpty else { return nil }
             return (path, m["mime"]?.string ?? "")
-        } }
+        }
     }
+    private static func isVideo(_ path: String, _ mime: String) -> Bool { mime.hasPrefix("video/") || path.lowercased().hasSuffix(".mp4") || path.lowercased().hasSuffix(".mov") }
+    private static func isImage(_ path: String, _ mime: String) -> Bool {
+        if mime.hasPrefix("image/") { return true }
+        if !mime.isEmpty { return false }
+        let ext = path.split(separator: ".").last.map { $0.lowercased() } ?? ""
+        return ["jpg", "jpeg", "png", "heic", "webp", "gif"].contains(ext)
+    }
+    private var items: [(path: String, mime: String)] { all.filter { Self.isVideo($0.path, $0.mime) || Self.isImage($0.path, $0.mime) } }
+    private var files: [(path: String, mime: String)] { all.filter { !Self.isVideo($0.path, $0.mime) && !Self.isImage($0.path, $0.mime) } }
 
     var body: some View {
         Group {
-            if posts == nil && !failed { BucksLoader().frame(maxWidth: .infinity).padding(.top, 40) }
-            else if failed { Muted("Couldn't load your media. Check your connection and open this tab again.").padding(Gutter) }
-            else if items.isEmpty {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("No photos or videos yet").bucks(.titleMedium).foregroundStyle(BucksColor.onSurface)
-                    Muted("Photos and videos you add to posts collect here.")
-                }.padding(Gutter).frame(maxWidth: .infinity, alignment: .leading)
+            if media == nil && !failed { BucksLoader().frame(maxWidth: .infinity).padding(.top, 40) }
+            else if failed { LoadError("Check your connection and try again.", title: "Couldn't load media") {}.padding(Gutter) }
+            else if all.isEmpty {
+                StateView(icon: "photo.on.rectangle", title: "No media yet", message: emptyText).padding(Gutter)
             } else {
-                let rows = stride(from: 0, to: items.count, by: 3).map { Array(items[$0..<min($0 + 3, items.count)]) }
-                VStack(spacing: 6) {
-                    ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                        HStack(spacing: 6) {
-                            ForEach(Array(row.enumerated()), id: \.offset) { _, it in tile(it.path, it.mime) }
-                            ForEach(0..<(3 - row.count), id: \.self) { _ in Color.clear.aspectRatio(1, contentMode: .fit) }
+                VStack(alignment: .leading, spacing: 0) {
+                    if !items.isEmpty {
+                        let rows = stride(from: 0, to: items.count, by: 3).map { Array(items[$0..<min($0 + 3, items.count)]) }
+                        VStack(spacing: 6) {
+                            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                                HStack(spacing: 6) {
+                                    ForEach(Array(row.enumerated()), id: \.offset) { _, it in tile(it.path, it.mime) }
+                                    ForEach(0..<(3 - row.count), id: \.self) { _ in Color.clear.aspectRatio(1, contentMode: .fit) }
+                                }
+                            }
+                        }.padding(.horizontal, Gutter).padding(.vertical, 12)
+                    }
+                    if !files.isEmpty {
+                        GlassSectionLabel("Files").padding(.horizontal, Gutter)
+                        ForEach(Array(files.enumerated()), id: \.offset) { _, f in
+                            let name = String(f.path.split(separator: "/").last ?? Substring(f.path))
+                            ListRow(name, subtitle: f.mime.isEmpty ? nil : f.mime, onTap: { opening = AttachmentRef(bucket: "posts", path: f.path, name: name, mime: f.mime) },
+                                    leading: { RowIcon(f.mime == "application/pdf" ? "doc.richtext" : "doc") })
                         }
                     }
-                }.padding(.horizontal, Gutter).padding(.vertical, 12)
+                }
             }
         }
         .bucksFullScreenCover(isPresented: Binding(get: { open != nil }, set: { if !$0 { open = nil } })) {
             if let o = open { AccountAttachmentViewer(bucket: o.bucket, path: o.path, mime: o.mime) { open = nil } }
         }
+        .bucksAttachmentViewer(item: $opening)
     }
 
     private func tile(_ path: String, _ mime: String) -> some View {
-        let video = mime.hasPrefix("video/") || path.lowercased().hasSuffix(".mp4")
+        let video = Self.isVideo(path, mime)
         return Button { open = OpenFile(bucket: "posts", path: path, mime: video ? "video/mp4" : "image/jpeg") } label: {
             ZStack {
                 if video { Color.black; Image(systemName: "play.fill").font(.system(size: 28)).foregroundStyle(.white) }
