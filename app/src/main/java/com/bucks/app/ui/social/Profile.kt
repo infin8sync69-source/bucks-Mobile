@@ -69,7 +69,7 @@ fun MeScreen(vm: BucksViewModel, onEditProfile: () -> Unit, onSettings: () -> Un
         item {
             ProfileHeader(vm, name = name, code = me?.shortCode, area = me?.area ?: s.user?.area.orEmpty(), bio = me?.bio ?: s.user?.bio.orEmpty(),
                 synced = social.synced.size, postCount = posts?.rows?.size, onSynced = onSynced, photoUrl = me?.photoUrl, coverUrl = me?.coverUrl, editable = me != null,
-                topEnd = { IconButton(onSettings) { Icon(Icons.Rounded.Settings, stringResource(R.string.g4_cd_settings), tint = androidx.compose.ui.graphics.Color.White) } })
+                topEnd = { Box(Modifier.padding(8.dp)) { GlassIconButton(Icons.Rounded.Settings, stringResource(R.string.g4_cd_settings), onClick = onSettings) } })
             Row(Modifier.padding(horizontal = Gutter, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 FilledTonalButton(onEditProfile, Modifier.weight(1f), shape = MaterialTheme.shapes.large) { Icon(Icons.Rounded.Edit, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.g4_profile_edit)) }
                 FilledTonalButton(onBucksId, Modifier.weight(1f), shape = MaterialTheme.shapes.large) { Icon(Icons.Rounded.QrCode2, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.g4_profile_my_id)) }
@@ -120,12 +120,12 @@ fun PersonScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onOpenChat:
             item {
                 ProfileHeader(vm, name = p?.name ?: "", code = p?.shortCode, area = p?.area.orEmpty(), bio = p?.bio.orEmpty(), synced = null, postCount = posts.rows?.size, onSynced = {},
                     photoUrl = p?.photoUrl, coverUrl = p?.coverUrl,
-                    topStart = { IconButton(onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.g4_cd_back), tint = androidx.compose.ui.graphics.Color.White) } },
+                    topStart = { Box(Modifier.padding(8.dp)) { GlassBackButton(onBack) } },
                     topEnd = {
                         Box {
-                            IconButton({ menu = true }) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.g4_cd_more_options), tint = androidx.compose.ui.graphics.Color.White) }
+                            Box(Modifier.padding(8.dp)) { GlassIconButton(Icons.Rounded.MoreVert, stringResource(R.string.g4_cd_more_options)) { menu = true } }
                             DropdownMenu(menu, { menu = false }) {
-                                if (synced) DropdownMenuItem({ Text(if (close) stringResource(R.string.g4_profile_close_remove) else stringResource(R.string.g4_profile_close_add)) }, { menu = false; social.setClose(id, !close) }, leadingIcon = { Icon(Icons.Rounded.Favorite, null) })
+                                if (synced) DropdownMenuItem({ Text(if (close) stringResource(R.string.g4_profile_close_remove) else stringResource(R.string.g4_profile_close_add)) }, { menu = false; social.setClose(id, !close) }, leadingIcon = { Icon(Icons.Rounded.PeopleAlt, null) })
                                 if (synced) DropdownMenuItem({ Text(stringResource(R.string.g4_profile_unsync)) }, { menu = false; social.unsync(id) }, leadingIcon = { Icon(Icons.Rounded.SyncDisabled, null) })
                                 if (report != null) DropdownMenuItem({ Text(stringResource(R.string.g4_fb_report)) }, { menu = false; report(ReportTarget("PROFILE", id, id, p?.name.orEmpty())) }, leadingIcon = { Icon(Icons.Rounded.OutlinedFlag, null) })
                                 DropdownMenuItem({ Text(stringResource(R.string.g4_profile_block), color = MaterialTheme.colorScheme.error) }, { menu = false; confirmBlock = true }, leadingIcon = { Icon(Icons.Rounded.Block, null, tint = MaterialTheme.colorScheme.error) })

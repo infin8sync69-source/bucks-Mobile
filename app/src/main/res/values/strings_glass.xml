@@ -49,4 +49,15 @@
         <item quantity="one">Inbox, %d new</item>
         <item quantity="other">Inbox, %d new</item>
     </plurals>
+    <!-- You and business / skill pages -->
+    <string name="gl_cd_settings">Settings</string>
+    <string name="gl_my_pages">My pages</string>
+    <string name="gl_new_page">New</string>
+    <string name="gl_cd_new_page">Create a business or skill page</string>
+    <string name="gl_recommend">Recommend</string>
+    <string name="gl_not_recommend">Not recommend</string>
+    <string name="gl_rec_pct">%1$d%% recommend</string>
+    <string name="gl_rec_new">New</string>
+    <string name="gl_rec_counts">%1$d recommend · %2$d don\'t</string>
+    <string name="gl_cart">Cart</string>
 </resources>

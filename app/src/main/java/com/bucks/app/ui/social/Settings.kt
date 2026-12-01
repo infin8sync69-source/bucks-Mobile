@@ -57,7 +57,7 @@ fun SettingsList(vm: BucksViewModel, onOpen: (String) -> Unit, onEditProfile: ()
             Item(Icons.Rounded.Lock, stringResource(R.string.g2_set_privacy), stringResource(R.string.g2_set_privacy_d)) { onOpen(Routes.SETTINGS_PRIVACY) }
             Item(Icons.Rounded.Block, stringResource(R.string.g2_set_blocked), null) { onOpen(Routes.SETTINGS_BLOCKED) }
             Item(Icons.Rounded.Place, stringResource(R.string.g2_set_map), stringResource(R.string.g2_set_map_d)) { onOpen(Routes.SETTINGS_MAP) }
-            Item(Icons.Rounded.Favorite, stringResource(R.string.g2_close_friends), stringResource(R.string.g2_set_close_d)) { onOpen(Routes.SETTINGS_CLOSE) }
+            Item(Icons.Rounded.PeopleAlt, stringResource(R.string.g2_close_friends), stringResource(R.string.g2_set_close_d)) { onOpen(Routes.SETTINGS_CLOSE) }
             Group(stringResource(R.string.g2_set_app))
             Item(Icons.Rounded.Notifications, stringResource(R.string.g2_notifications), stringResource(R.string.g2_set_notifs_d)) { onOpen(Routes.SETTINGS_NOTIFS) }
             Item(Icons.Rounded.Language, stringResource(R.string.g2_set_language), com.bucks.app.data.AppLanguages.current().native) { onOpen(Routes.LANGUAGE) }

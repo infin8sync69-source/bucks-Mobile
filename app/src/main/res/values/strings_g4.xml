@@ -395,7 +395,7 @@
     <string name="g4_ride_matches">Matches</string>
     <string name="g4_ride_no_place">No place with that name. Try another spelling, or pick it on the map.</string>
     <string name="g4_ride_saved_places">Saved places</string>
-    <string name="g4_ride_star_to_save">Star a place to save it.</string>
+    <string name="g4_ride_star_to_save">Tap the bookmark on a place to save it.</string>
     <string name="g4_ride_select_on_map">Select on map</string>
     <string name="g4_ride_place_km_away">%1$s · %2$s km away</string>
     <string name="g4_ride_km_away">%1$s km away</string>

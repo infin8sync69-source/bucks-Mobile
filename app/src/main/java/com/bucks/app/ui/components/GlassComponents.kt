@@ -15,6 +15,10 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.filled.ThumbUp as ThumbUpFilled
+import androidx.compose.material.icons.filled.ThumbDown as ThumbDownFilled
+import androidx.compose.material.icons.outlined.ThumbUp as ThumbUpOutline
+import androidx.compose.material.icons.outlined.ThumbDown as ThumbDownOutline
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.DropdownMenu
@@ -251,3 +255,78 @@ fun themeColour(): Color = MaterialTheme.accent.colour
 @Composable
 fun Modifier.glassSearchField(): Modifier = this.heightIn(min = 52.dp).clip(RoundedCornerShape(26.dp)).background(MaterialTheme.colorScheme.surface)
     .border(2.dp, MaterialTheme.colorScheme.onSurface, RoundedCornerShape(26.dp))
+
+/* ---------- Profiles and pages (boards "You tab = public social profile", "Business page…", "Skill page…") ---------- */
+
+/** A 44 dp Regular glass circle with one icon, for buttons that sit over a cover photo or the map. [label] is spoken. */
+@Composable
+fun GlassIconButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, source: GlassSource? = null, onClick: () -> Unit) {
+    GlassSurface(Modifier.size(GlassSpace.tap).clip(CircleShape).clickable(role = Role.Button, onClickLabel = label, onClick = onClick).semantics { contentDescription = label },
+        tier = GlassTier.REGULAR, shape = CircleShape, source = source) {
+        Icon(icon, null, Modifier.align(Alignment.Center).size(20.dp), tint = MaterialTheme.colorScheme.onSurface)
+    }
+}
+
+/** Equal-width tabs with an ink underline under the chosen one (profile tabs). The chosen tab is also bold, never colour alone. */
+@Composable
+fun UnderlineTabs(labels: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
+    val ink = MaterialTheme.colorScheme.onSurface
+    Column(modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().selectableGroup()) {
+            labels.forEachIndexed { i, l ->
+                val on = i == selected
+                Box(Modifier.weight(1f).heightIn(min = GlassSpace.tap).selectable(on, role = Role.Tab) { onSelect(i) }, contentAlignment = Alignment.Center) {
+                    Text(l, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = if (on) FontWeight.ExtraBold else FontWeight.SemiBold),
+                        color = if (on) ink else MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 10.dp))
+                    if (on) Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(2.dp).background(ink))
+                }
+            }
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.outline))
+    }
+}
+
+/**
+ * Page-level Recommend / Not recommend (rate_listing). Outlined pill; my current vote is filled ink with a filled thumb and is announced
+ * as selected, so the choice never rests on colour alone. Recommend / not recommend is the only rating model: no stars, hearts or likes.
+ */
+@Composable
+fun RecommendPill(up: Boolean, on: Boolean, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
+    val ink = MaterialTheme.colorScheme.onSurface; val bg = MaterialTheme.colorScheme.surface
+    val label = stringResource(if (up) R.string.gl_recommend else R.string.gl_not_recommend)
+    val icon = when { up && on -> Icons.Filled.ThumbUpFilled; up -> Icons.Outlined.ThumbUpOutline; on -> Icons.Filled.ThumbDownFilled; else -> Icons.Outlined.ThumbDownOutline }
+    Row(modifier.heightIn(min = 48.dp).clip(CircleShape).background(if (on) ink else bg).border(1.dp, if (on) ink else MaterialTheme.colorScheme.outline, CircleShape)
+        .toggleable(on, enabled = enabled, role = Role.Button) { onClick() }.padding(horizontal = 14.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, Modifier.size(18.dp), tint = if (on) bg else ink)
+        Text(label, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.ExtraBold), color = if (on) bg else ink, maxLines = 2,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(start = 8.dp))
+    }
+}
+
+/** "96% recommend" plus "148 recommend · 9 don't". Neutral ink, because green is reserved for verified and protected; below 60% / 40% it warns. */
+@Composable
+fun RecommendSummary(up: Int, down: Int, modifier: Modifier = Modifier) {
+    val total = up + down; val pct = if (total == 0) null else up * 100 / total; val st = MaterialTheme.status
+    val (fg, bg) = when { pct == null || pct >= 60 -> MaterialTheme.colorScheme.onSurface to MaterialTheme.colorScheme.surfaceContainerHigh; pct >= 40 -> st.warn to st.warnTint; else -> st.bad to st.badTint }
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.heightIn(min = 32.dp).clip(CircleShape).background(bg).padding(horizontal = 12.dp, vertical = 6.dp), contentAlignment = Alignment.Center) {
+            Text(if (pct == null) stringResource(R.string.gl_rec_new) else stringResource(R.string.gl_rec_pct, pct), style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold), color = fg, maxLines = 1)
+        }
+        if (total > 0) Text(stringResource(R.string.gl_rec_counts, up, down), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 10.dp))
+    }
+}
+
+/** One of the page's action tiles (Message, Directions, Share, Cart): icon over a two-line label, min 56 high, 16 corners. */
+@Composable
+fun ActionTile(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, modifier: Modifier = Modifier, on: Boolean = false, busy: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(16.dp); val ink = MaterialTheme.colorScheme.onSurface
+    Column(modifier.heightIn(min = 56.dp).clip(shape).background(if (on) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface)
+        .border(1.dp, MaterialTheme.colorScheme.outline, shape).clickable(enabled = enabled && !busy, role = Role.Button, onClick = onClick).padding(horizontal = 4.dp, vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+        if (busy) androidx.compose.material3.CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = ink) else Icon(icon, null, Modifier.size(18.dp), tint = ink)
+        Text(label, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = ink, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = 2.dp))
+    }
+}

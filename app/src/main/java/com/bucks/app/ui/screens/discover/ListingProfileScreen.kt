@@ -94,7 +94,6 @@ fun ListingProfileScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onO
     // A page opens on its catalogue when it has something in it, else on About (a new page's Feed is often empty).
     var tab by rememberSaveable(id) { mutableStateOf(if (catalogueCount(p, cat) > 0 || l.kind == "ASSET" || l.kind == "DRIVER") "catalogue" else "about") }
     val tabKey = if (tabs.any { it.first == tab }) tab else tabs.first().first
-    val trust = Trust(l.trustUp, l.trustDown)
     val meId = vm.social.me?.id
     val myDirect = p.reviews.firstOrNull { it.authorId == meId && !it.verified }
     var rateVote by remember { mutableStateOf<Int?>(null) }
@@ -114,12 +113,13 @@ fun ListingProfileScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onO
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
             // The page's cover (until one is set, its first gallery photo) and its round picture; owners and admins change both here.
-            val white = androidx.compose.ui.graphics.Color.White
             ProfileMediaHeader(vm, l.title, Backend.listingPhoto(l.photoUrl), l.coverUrl ?: l.gallery.firstOrNull()?.url,
                 editable = p.mine, busy = d.mediaBusy?.takeIf { it.first == id }?.second,
                 onPick = { slot, picked -> d.setListingPicture(id, slot, picked) }, onRemove = { d.clearListingPicture(id, it) },
-                coverHeight = 140.dp, topStart = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.g3_cd_back), tint = white) } },
-                topEnd = { IconButton(onClick = { share() }) { Icon(Icons.Rounded.IosShare, stringResource(R.string.g3_cd_share), tint = white) } })
+                coverHeight = 140.dp, topStart = { Box(Modifier.padding(start = 12.dp, top = 8.dp)) { GlassBackButton(onBack) } },
+                topEnd = { Row(Modifier.padding(top = 8.dp, end = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (!p.mine) com.bucks.app.ui.social.LocalReporter.current?.let { rep -> GlassIconButton(Icons.Rounded.OutlinedFlag, stringResource(R.string.g3_cd_report_page)) { rep(com.bucks.app.ui.social.ReportTarget("LISTING", id, l.ownerId, l.title)) } }
+                    GlassIconButton(Icons.Rounded.IosShare, stringResource(R.string.g3_cd_share)) { share() } } })
             Column(Modifier.padding(horizontal = Gutter, vertical = 8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(l.title, style = MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
@@ -137,7 +137,7 @@ fun ListingProfileScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onO
                     Muted(listOfNotNull(onlineText(l.kind, l.online), distance?.let { stringResource(R.string.g3_lp_away, it) }, l.area.ifBlank { null }).joinToString(" · "), maxLines = 1)
                 }
                 if (l.kind == "ASSET") Text(assetPrice(l.details), style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 8.dp))
-                Row(Modifier.padding(top = 10.dp)) { TrustBadge(trust) }
+                RecommendSummary(l.trustUp, l.trustDown, Modifier.padding(top = 10.dp))
                 // The catalogue count is the type's: products for a shop, services, programs or events for the others.
                 val catalogueStat: Triple<Int, String, (() -> Unit)?>? = catalogueCount(p, cat).takeIf { it > 0 }?.let { n -> Triple(n, cat.label, { tab = "catalogue" }) }
                 val openReviews: () -> Unit = { tab = "reviews" }
@@ -155,15 +155,13 @@ fun ListingProfileScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onO
                     if (type != null && !type.isShop && type.cta != "CART" && (type.cta != "DIRECTIONS" || p.at != null)) PrimaryButton(type.ctaLabel, Modifier.padding(top = 12.dp), enabled = type.cta == "DIRECTIONS" || !d.chatStarting) {
                         if (type.cta == "DIRECTIONS") directions() else d.startListingChat(id, onOpenChat, PageTypes.ctaMessage(type, l.title))
                     }
-                    Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Button({ message() }, Modifier.weight(1f).height(44.dp), enabled = !d.chatStarting, shape = MaterialTheme.shapes.small, contentPadding = PaddingValues(horizontal = 12.dp)) {
-                            Icon(Icons.Rounded.Sms, null, Modifier.size(18.dp)); Text(stringResource(R.string.g3_lp_message), style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 6.dp)) }
-                        SyncButton(synced, busy = id in d.syncing, Modifier.weight(1f)) { d.syncListing(id, !synced) }
-                        phone?.let { num -> HeaderIcon(Icons.Rounded.Call, stringResource(R.string.g3_cd_call)) { com.bucks.app.ui.dial(ctx, num) } }
-                        HeaderIcon(Icons.Rounded.IosShare, stringResource(R.string.g3_cd_share)) { share() }
-                        if (!p.mine) com.bucks.app.ui.social.LocalReporter.current?.let { rep -> HeaderIcon(Icons.Rounded.OutlinedFlag, stringResource(R.string.g3_cd_report_page)) { rep(com.bucks.app.ui.social.ReportTarget("LISTING", id, l.ownerId, l.title)) } }
-                        if (p.at != null) HeaderIcon(Icons.Rounded.Place, stringResource(R.string.g3_home_directions)) { directions() }
-                        if (sellsProducts && cartHere && l.online) BadgedBox(badge = { Badge { Text("$cartCount") } }) { HeaderIcon(Icons.Rounded.ShoppingCart, stringResource(R.string.g3_cd_order), on = true, onClick = onCart) }
+                    Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ActionTile(Icons.Rounded.ChatBubbleOutline, stringResource(R.string.g3_lp_message), Modifier.weight(1f), enabled = !d.chatStarting) { message() }
+                        ActionTile(if (synced) Icons.Rounded.Check else Icons.Rounded.Sync, if (synced) stringResource(R.string.g3_lp_stat_synced) else stringResource(R.string.g3_lp_sync), Modifier.weight(1f), on = synced, busy = id in d.syncing) { d.syncListing(id, !synced) }
+                        phone?.let { num -> ActionTile(Icons.Rounded.Call, stringResource(R.string.g3_cd_call), Modifier.weight(1f)) { com.bucks.app.ui.dial(ctx, num) } }
+                        if (p.at != null) ActionTile(Icons.Rounded.NearMe, stringResource(R.string.g3_home_directions), Modifier.weight(1f)) { directions() }
+                        ActionTile(Icons.Rounded.IosShare, stringResource(R.string.g3_cd_share), Modifier.weight(1f)) { share() }
+                        if (sellsProducts && cartHere && l.online) BadgedBox(badge = { Badge { Text("$cartCount") } }, modifier = Modifier.weight(1f)) { ActionTile(Icons.Rounded.ShoppingBag, stringResource(R.string.gl_cart), Modifier.fillMaxWidth(), on = true, onClick = onCart) }
                     }
                 }
                 if (l.kind == "ASSET" && !p.mine) PrimaryButton(if (l.details.str("mode") == "SELL") stringResource(R.string.g3_lp_enquire_buy) else stringResource(R.string.g3_lp_enquire_rent), Modifier.padding(top = 12.dp), enabled = !d.chatStarting) {
@@ -230,15 +228,6 @@ private fun ProfilePlaceholder(vm: BucksViewModel, id: String, onBack: () -> Uni
     }
 }
 
-/** Cover band (primary gradient), back and share on top, the photo or initials overlapping the bottom edge. */
-@Composable
-private fun SyncButton(synced: Boolean, busy: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) =
-    Row(modifier.minimumInteractiveComponentSize().height(44.dp).clip(MaterialTheme.shapes.small).background(if (synced) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer).clickable(enabled = !busy, onClick = onClick).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-        val c = if (synced) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
-        if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = c) else Icon(if (synced) Icons.Rounded.Check else Icons.Rounded.Sync, null, Modifier.size(18.dp), tint = c)
-        Text(if (synced) stringResource(R.string.g3_lp_stat_synced) else stringResource(R.string.g3_lp_sync), style = MaterialTheme.typography.labelLarge, color = c, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 6.dp))
-    }
-
 /** Numbers under the name: synced, products, recommendations (opens Reviews) and team size. A stat with an action is tappable. */
 @Composable
 private fun StatsRow(stats: List<Triple<Int, String, (() -> Unit)?>>, modifier: Modifier = Modifier) = Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
@@ -253,13 +242,7 @@ private fun friendly(e: Throwable) = Regex("\"message\"\\s*:\\s*\"([^\"]+)\"").f
 
 /** Recommend / not recommend button; filled when it is my current vote. */
 @Composable
-private fun RateButton(up: Boolean, mine: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    val st = MaterialTheme.status; val c = if (up) st.good else st.bad
-    OutlinedButton(onClick, modifier.heightIn(min = 44.dp), shape = MaterialTheme.shapes.small, contentPadding = PaddingValues(horizontal = 10.dp),
-        colors = ButtonDefaults.outlinedButtonColors(containerColor = if (mine) c.copy(alpha = 0.14f) else androidx.compose.ui.graphics.Color.Transparent, contentColor = c)) {
-        Icon(if (up) Icons.Rounded.ArrowUpward else Icons.Rounded.ArrowDownward, if (up) stringResource(R.string.g3_cd_recommend) else stringResource(R.string.g3_cd_not_recommend), Modifier.size(22.dp))
-    }
-}
+private fun RateButton(up: Boolean, mine: Boolean, modifier: Modifier, onClick: () -> Unit) = RecommendPill(up, mine, modifier, onClick = onClick)
 
 /** Comment box that opens on a recommend / not recommend tap; the vote and comment land in the Reviews tab. Works for shops, pros, assets and drivers. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -291,12 +274,6 @@ private fun RecommendSheet(vm: BucksViewModel, l: ListingRow, mine: ReviewRow?, 
     }
 }
 
-/** 44dp tonal icon button (48dp touch) for the header's secondary actions; [on] tints it. */
-@Composable
-private fun HeaderIcon(icon: ImageVector, label: String, on: Boolean = false, onClick: () -> Unit) =
-    Box(Modifier.minimumInteractiveComponentSize().size(44.dp).clip(MaterialTheme.shapes.small).background(if (on) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer).clickable(onClickLabel = label, onClick = onClick), contentAlignment = Alignment.Center) {
-        Icon(icon, label, Modifier.size(20.dp), tint = if (on) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface) }
-
 /* ---------- BUSINESS: Products and Jobs ---------- */
 
 /** Open jobs, or volunteer roles on an NGO page ([volunteer]); the card opens the listing's jobs. */
@@ -304,7 +281,7 @@ private fun HeaderIcon(icon: ImageVector, label: String, on: Boolean = false, on
 private fun JobsTab(p: ListingProfile, volunteer: Boolean = false, onJobs: () -> Unit) = Column(Modifier.padding(Gutter)) {
     BucksCard(onClick = onJobs) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(44.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) { Icon(if (volunteer) Icons.Rounded.Favorite else Icons.Rounded.Work, null, tint = MaterialTheme.colorScheme.onPrimaryContainer) }
+            Box(Modifier.size(44.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) { Icon(if (volunteer) Icons.Rounded.Handshake else Icons.Rounded.Work, null, tint = MaterialTheme.colorScheme.onPrimaryContainer) }
             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                 Text(if (volunteer) stringResource(R.string.g3_lp_volunteer_with, p.listing.title) else stringResource(R.string.g3_lp_jobs_at, p.listing.title), style = MaterialTheme.typography.titleMedium)
                 Muted(when {
@@ -418,7 +395,7 @@ private fun ProgramsTab(vm: BucksViewModel, p: ListingProfile, type: PageType?, 
     val rows = if (events) p.events else p.programs
     val noun = if (events) stringResource(R.string.g3_lp_noun_event) else stringResource(R.string.g3_lp_noun_program)
     val action = if (events) stringResource(R.string.g3_lp_act_join) else stringResource(R.string.g3_lp_act_enquire)
-    val icon = if (events) Icons.Rounded.CalendarMonth else Icons.Rounded.Favorite
+    val icon = if (events) Icons.Rounded.CalendarMonth else Icons.Rounded.Handshake
     Column(Modifier.padding(Gutter)) {
         if (rows.isEmpty()) {
             Muted(if (p.mine) { if (events) stringResource(R.string.g3_lp_events_mine_empty) else stringResource(R.string.g3_lp_programs_mine_empty) } else { if (events) stringResource(R.string.g3_lp_events_empty, l.title) else stringResource(R.string.g3_lp_programs_empty, l.title) })
@@ -590,14 +567,10 @@ private fun AboutRow(icon: ImageVector, label: String, value: String) = Row(Modi
 @Composable
 private fun ReviewsTab(vm: BucksViewModel, p: ListingProfile, mine: ReviewRow?, onWrite: (Int) -> Unit) = Column(Modifier.padding(Gutter)) {
     val st = MaterialTheme.status; val l = p.listing
-    val total = l.trustUp + l.trustDown
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        TrustBadge(Trust(l.trustUp, l.trustDown))
-        if (total > 0) Muted("  " + pluralStringResource(R.plurals.g3_lp_people, total, total))
-    }
+    RecommendSummary(l.trustUp, l.trustDown)
     if (p.mine) Muted(stringResource(R.string.g3_lp_reviews_mine), Modifier.padding(top = 8.dp))
     else Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        VoteArrow(true, mine?.vote == 1, Modifier.weight(1f)) { onWrite(1) }; VoteArrow(false, mine?.vote == -1, Modifier.weight(1f)) { onWrite(-1) } }
+        RecommendPill(true, mine?.vote == 1, Modifier.weight(1f)) { onWrite(1) }; RecommendPill(false, mine?.vote == -1, Modifier.weight(1f)) { onWrite(-1) } }
     if (p.reviews.isEmpty()) Muted(if (p.mine) stringResource(R.string.g3_lp_no_votes) else stringResource(R.string.g3_lp_reviews_empty, l.title), Modifier.padding(vertical = 16.dp))
     p.reviews.forEach { r ->
         val up = r.vote > 0
@@ -611,7 +584,7 @@ private fun ReviewsTab(vm: BucksViewModel, p: ListingProfile, mine: ReviewRow?, 
                 if (r.verified) Text(if (r.orderId != null) stringResource(R.string.g3_lp_verified_customer) else stringResource(R.string.g3_lp_verified_rider), style = MaterialTheme.typography.labelSmall, color = st.good, modifier = Modifier.padding(top = 4.dp))
             }
             Column(horizontalAlignment = Alignment.End) {
-                Icon(if (up) Icons.Rounded.ArrowUpward else Icons.Rounded.ArrowDownward, if (up) stringResource(R.string.g3_cd_recommends) else stringResource(R.string.g3_cd_not_recommends), Modifier.size(20.dp), tint = if (up) st.good else st.bad)
+                Icon(if (up) Icons.Rounded.ThumbUp else Icons.Rounded.ThumbDown, if (up) stringResource(R.string.g3_cd_recommends) else stringResource(R.string.g3_cd_not_recommends), Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurface)
                 if (r.authorId != vm.social.me?.id && r.comment.isNotBlank()) com.bucks.app.ui.social.LocalReporter.current?.let { rep ->
                     IconButton({ rep(com.bucks.app.ui.social.ReportTarget("REVIEW", r.id, r.authorId, vm.social.nameOf(r.authorId))) }, Modifier.size(40.dp)) {
                         Icon(Icons.Rounded.OutlinedFlag, stringResource(R.string.g3_cd_report_rec), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) } }

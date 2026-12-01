@@ -142,8 +142,8 @@
     <string name="g1_notif_test_body">If you can read this, notifications work on this phone.</string>
     <string name="g1_notif_on">This phone shows Bucks notifications</string>
     <string name="g1_notif_off">Notifications are off for Bucks on this phone</string>
-    <string name="g1_notif_on_detail">Still missing a comment, like or message? Tap Send test. Also check Do Not Disturb and battery saver are off.</string>
-    <string name="g1_notif_off_detail">Comments, likes, messages and orders reach this phone, but Android hides them. Turn on notifications for Bucks.</string>
+    <string name="g1_notif_on_detail">Still missing a comment, vote or message? Tap Send test. Also check Do Not Disturb and battery saver are off.</string>
+    <string name="g1_notif_off_detail">Comments, votes, messages and orders reach this phone, but Android hides them. Turn on notifications for Bucks.</string>
     <string name="g1_notif_turn_on">Turn on</string>
     <string name="g1_notif_phone_settings">Phone settings</string>
     <string name="g1_notif_send_test">Send test</string>
