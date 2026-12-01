@@ -65,19 +65,22 @@ struct ExploreScreen: View {
     var body: some View {
         ContentColumn {
             VStack(spacing: 0) {
-                BucksTopBar(title: "Explore", onMenu: openMenu, unread: session.chat.unread, onChat: { router.push(.messages) })
+                // Glass Explore (board "Explore"): large title with Inbox, the search capsule, then the kinds as chips that wrap.
+                GlassHeader(large: "Explore") {
+                    let n = session.chat.unread + session.chat.notesUnread
+                    GlassIconButton("tray", label: n > 0 ? "Inbox, \(n) new" : "Inbox", dot: n > 0) { router.push(.messages) }
+                }
                 searchField
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) { ForEach(ExploreKind.allCases, id: \.self) { k in BucksChip(k.label, selected: kind == k, systemImage: k.icon) { kind = k } } }
-                        .padding(.horizontal, Gutter)
-                }.padding(.vertical, 6)
-                if loading && kind.placeKind == nil { ProgressView().progressViewStyle(.linear).tint(BucksColor.primary).padding(.horizontal, Gutter) }
+                FlowLayout(spacing: 8) { ForEach(ExploreKind.allCases, id: \.self) { k in BucksChip(k.label, selected: kind == k, systemImage: k.icon) { kind = k } } }
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, Gutter).padding(.vertical, 6)
+                if loading && kind.placeKind == nil { ProgressView().progressViewStyle(.linear).tint(BucksColor.onSurface).padding(.horizontal, Gutter) }
                 page.frame(maxHeight: .infinity, alignment: .top)
             }.frame(maxHeight: .infinity, alignment: .top)
         }
         .bucksBackground().bucksHideNavigationBar()
         .task(id: "\(session.me?.id ?? "")|\(kind.postKind)|\(q)") { await load() }
         .task(id: session.me?.id) { if session.me != nil { places = (try? await Backend.shared.forYouNamed()) ?? [] } }
+        .task { if !session.discover.topLoaded { session.discover.loadTop() } }
         .sheet(item: Binding(get: { commentsFor.map(ExploreId.init) }, set: { commentsFor = $0?.id })) { b in CommentsSheet(postId: b.id) }
         .bucksFullScreenCover(isPresented: Binding(get: { viewing != nil }, set: { if !$0 { viewing = nil } })) {
             if let start = viewing, !flat.isEmpty { ExploreViewer(items: flat, start: min(start, flat.count - 1), votes: { id in list.first { $0.id == id } }, onVote: vote, onClose: { viewing = nil }) }
@@ -88,15 +91,16 @@ struct ExploreScreen: View {
     private var searchField: some View {
         HStack(spacing: 10) {
             Image(systemName: "magnifyingglass").foregroundStyle(BucksColor.onSurfaceVariant)
-            TextField("", text: Binding(get: { q }, set: { q = String($0.prefix(60)) }), prompt: Text("Search Explore").foregroundStyle(BucksColor.onSurfaceVariant))
+            TextField("", text: Binding(get: { q }, set: { q = String($0.prefix(60)) }), prompt: Text("Products, businesses, people").foregroundStyle(BucksColor.onSurfaceVariant))
                 .bucksFont(.bodyLarge).foregroundStyle(BucksColor.onSurface).submitLabel(.search)
             if !q.isEmpty {
-                Button { q = "" } label: { Image(systemName: "xmark").foregroundStyle(BucksColor.onSurfaceVariant).frame(width: 36, height: 36) }
+                Button { q = "" } label: { Image(systemName: "xmark").font(.system(size: 13, weight: .bold)).foregroundStyle(BucksColor.onSurface).frame(width: 36, height: 36).background(Circle().fill(BucksColor.glassWash)).frame(width: 44, height: 44) }
                     .buttonStyle(.plain).accessibilityLabel("Clear")
             }
         }
-        .padding(.leading, 16).padding(.trailing, 4).frame(height: 48)
-        .background(Capsule().fill(BucksColor.surfaceContainer))
+        .padding(.leading, 16).padding(.trailing, 4).frame(minHeight: 52)
+        .background(Capsule().fill(BucksColor.surface))
+        .overlay(Capsule().strokeBorder(BucksColor.outline, lineWidth: 1))
         .padding(.horizontal, Gutter).padding(.bottom, 4)
     }
 
@@ -144,8 +148,9 @@ struct ExploreScreen: View {
                     } }.padding(.top, 8) }
                 }
             default:
-                if list.isEmpty && shownPlaces.isEmpty { empty("Public posts, and what the people you're synced with recommend, show up here.") } else {
+                if list.isEmpty && shownPlaces.isEmpty && nearHits.isEmpty { empty("Public posts, and what the people you're synced with recommend, show up here.") } else {
                     ScrollView { LazyVStack(alignment: .leading, spacing: 0) {
+                        nearYou
                         if !shownPlaces.isEmpty {
                             Text("Recommended by people you know").bucks(.titleMedium).foregroundStyle(BucksColor.onSurface).padding(.horizontal, Gutter).padding(.top, 6).padding(.bottom, 8)
                             ScrollView(.horizontal, showsIndicators: false) {
@@ -162,10 +167,36 @@ struct ExploreScreen: View {
         }
     }
 
+    /// "Near you · in minutes": live shops and pros nearby, best reviewed first (the same search the old Recommended tab used).
+    private var nearHits: [SearchHit] { searchingText ? [] : Array(session.discover.top.prefix(10)) }
+    private var searchingText: Bool { !q.trimmingCharacters(in: .whitespaces).isEmpty }
+    @ViewBuilder private var nearYou: some View {
+        if !nearHits.isEmpty {
+            GlassSectionLabel("Near you · in minutes").padding(.horizontal, Gutter)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 10) {
+                    ForEach(nearHits) { h in
+                        Button { router.push(.listing(h.id)) } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                ShimmerImage(url: Backend.shared.listingPhoto(h.photoUrl)).frame(width: 168, height: 112)
+                                    .overlay { if h.photoUrl == nil { Text(initials(h.title)).bucks(.headlineSmall).foregroundStyle(BucksColor.onSurfaceVariant) } }
+                                    .clipShape(RoundedRectangle(cornerRadius: BucksRadius.small, style: .continuous))
+                                Text(h.title).bucks(.titleMedium).foregroundStyle(BucksColor.onSurface).lineLimit(2).padding(.top, 6)
+                                Text([h.category, formatDistance(h.distanceM)].filter { !$0.isEmpty }.joined(separator: " · ")).bucks(.bodySmall).foregroundStyle(BucksColor.onSurfaceVariant).lineLimit(2)
+                            }
+                            .frame(width: 168, alignment: .leading).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain).accessibilityElement(children: .combine)
+                    }
+                }.padding(.horizontal, Gutter)
+            }.padding(.bottom, 10)
+        }
+    }
+
     private func upCount(_ n: Int, dark: Bool = true) -> some View {
         HStack(spacing: 2) { Image(systemName: "arrow.up").font(.system(size: 10, weight: .bold)); Text("\(n)").bucks(.labelSmall) }
-            .foregroundStyle(dark ? .white : BucksColor.primary).padding(.horizontal, 6).padding(.vertical, 2)
-            .background(Capsule().fill(dark ? Color.black.opacity(0.55) : BucksColor.primaryContainer))
+            .foregroundStyle(dark ? .white : BucksColor.onSurface).padding(.horizontal, 6).padding(.vertical, 2)
+            .background(Capsule().fill(dark ? Color.black.opacity(0.55) : BucksColor.surfaceVariant))
             .accessibilityLabel("Recommended by \(n)")
     }
 

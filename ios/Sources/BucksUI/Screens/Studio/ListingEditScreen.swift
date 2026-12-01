@@ -138,7 +138,7 @@ private struct ListingForm: View {
     }
     private var screenTitle: String {
         if existing == nil {
-            switch kind { case "BUSINESS": return "Add a business"; case "SKILL": return "Add a skill"; case "ASSET": return "List an asset"; default: return "Your driver profile" }
+            switch kind { case "BUSINESS": return "Add a business"; case "SKILL": return "Add a skill"; case "ASSET": return service == "PROPERTIES" ? "List a space" : "List an asset"; default: return "Your driver profile" }
         }
         return "Edit \(Studio.kindLabel(kind).lowercased())"
     }
@@ -172,7 +172,11 @@ private struct ListingForm: View {
                     SmallButton("Documents for Bucks to check", tonal: true) { router.push(.listingDocs(existing.id)) }.padding(.bottom, 6)
                 }
                 if existing != nil && owner { BadButton("Delete this \(Studio.kindLabel(kind).lowercased())") { confirmDelete = true }.padding(.top, 4) }
-            }.padding(.horizontal, Gutter).padding(.vertical, 12)
+            }
+            // Pinned action bar (component 8): the form scrolls under the Save button on Regular glass.
+            .padding(10)
+            .bucksGlass(.regular, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .padding(.horizontal, Gutter).padding(.bottom, 8).padding(.top, 4)
         }
         .onAppear { if !areaSeeded { areaSeeded = true; if area.isEmpty { area = initialArea } } }
         .bucksPhotoPicker(isPresented: $picking, maxCount: 1) { files in

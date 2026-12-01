@@ -131,7 +131,8 @@ private struct ProfileCover: View {
     var body: some View {
         ZStack(alignment: .bottomLeading) {
             ZStack(alignment: .top) {
-                LinearGradient(colors: [BucksColor.primary, BucksColor.onPrimaryContainer], startPoint: .topLeading, endPoint: .bottomTrailing)
+                // Neutral band (no brand colour); a photo, when there is one, fills it.
+                LinearGradient(colors: [BucksColor.surfaceContainerHigh, BucksColor.surfaceVariant], startPoint: .topLeading, endPoint: .bottomTrailing)
                 // The first gallery photo fills the band, darkened at the top so back and share stay readable.
                 if let g = listing.gallery.first, let url = URL(string: g.url) {
                     RemotePhoto(url: url) { Color.clear }.frame(maxWidth: .infinity).frame(height: 140 + top).clipped()
@@ -161,8 +162,10 @@ private struct ProfileCover: View {
     private var initialsFace: some View {
         Text(initials(listing.title).isEmpty ? "?" : initials(listing.title)).bucks(.headlineMedium).foregroundStyle(BucksColor.onPrimaryContainer)
     }
+    /// Round Regular-glass buttons over the photo, as on the Space listing board.
     private func coverIcon(_ name: String) -> some View {
-        Image(systemName: name).font(.system(size: 20, weight: .semibold)).foregroundStyle(BucksColor.onPrimary).frame(width: 48, height: 48).contentShape(Rectangle())
+        Image(systemName: name).font(.system(size: 18, weight: .medium)).foregroundStyle(BucksColor.glassInk)
+            .frame(width: 44, height: 44).bucksGlass(.regular, in: Circle()).padding(2).contentShape(Rectangle())
     }
     private func coverButton(_ name: String, _ label: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) { coverIcon(name) }.buttonStyle(.plain).accessibilityLabel(label)
@@ -206,7 +209,7 @@ private struct ProfileHeader: View {
                 Muted([onlineText(l.kind, l.online), distance.map { "\($0) away" }, l.area.isEmpty ? nil : l.area].compactMap { $0 }.joined(separator: " · "), maxLines: 1)
             }.padding(.top, 6)
             if l.kind == "ASSET" {
-                Text(assetPriceLine(l.details)).bucks(.titleLarge).fontWeight(.semibold).foregroundStyle(BucksColor.primary).padding(.top, 8)
+                Text(assetPriceLine(l.details)).glass(.section).foregroundStyle(BucksColor.onSurface).padding(.top, 8)
             }
             HStack { TrustBadge(up: l.trustUp, down: l.trustDown); Spacer(minLength: 0) }.padding(.top, 10)
             StatsRow(stats: stats(p)).padding(.top, 10)
@@ -228,8 +231,8 @@ private struct ProfileHeader: View {
                             Image(systemName: "message.fill").font(.system(size: 16))
                             Text("Message").bucks(.labelLarge).lineLimit(1)
                         }
-                        .foregroundStyle(BucksColor.onPrimary).padding(.horizontal, 12).frame(minWidth: 0, maxWidth: .infinity).frame(height: 44)
-                        .background(RoundedRectangle(cornerRadius: BucksRadius.small, style: .continuous).fill(BucksColor.primary)).opacity(d.chatStarting ? 0.4 : 1)
+                        .foregroundStyle(BucksColor.onSecondary).padding(.horizontal, 12).frame(minWidth: 0, maxWidth: .infinity).frame(minHeight: 44)
+                        .background(Capsule(style: .continuous).fill(BucksColor.secondary)).opacity(d.chatStarting ? 0.4 : 1)
                     }.buttonStyle(.plain).disabled(d.chatStarting)
                     SyncButton(synced: synced, busy: d.syncing.contains(l.id)) { d.syncListing(l.id, on: !synced) }
                     ShareLink(item: shareText) { HeaderIconFace(systemImage: "square.and.arrow.up") }.buttonStyle(.plain).accessibilityLabel("Share")
@@ -241,6 +244,14 @@ private struct ProfileHeader: View {
                 }.padding(.top, 12)
             }
             if l.kind == "ASSET" && !p.mine {
+                // Board "Space listing": the safety line. "Book a visit" is not shown: there is no visit request on the server yet.
+                HStack(alignment: .top, spacing: 8) {
+                    Image(systemName: "shield").font(.system(size: 14, weight: .medium)).foregroundStyle(BucksColor.onSurface).padding(.top, 2).accessibilityHidden(true)
+                    Text("Never pay before you visit. Don't send a token amount to hold a space.").bucks(.bodySmall).foregroundStyle(BucksColor.onSurface)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .padding(12).background(RoundedRectangle(cornerRadius: BucksRadius.small, style: .continuous).fill(BucksColor.surfaceVariant)).padding(.top, 12)
+                .accessibilityElement(children: .combine)
                 PrimaryButton(l.details.str("mode") == "SELL" ? "Enquire about buying" : "Enquire about renting", enabled: !d.chatStarting) {
                     d.startListingChat(l.id, firstLine: "Hi, I'm interested in \(l.title). Is it still available?") { router.push(.chat($0)) }
                 }.padding(.top, 12)
