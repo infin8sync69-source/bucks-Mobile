@@ -1,0 +1,108 @@
+import SwiftUI
+import BucksCore
+
+/// Cold start (handoff §6b, board "Feed empty and sync suggestions"): with few syncs the Feed is empty, so it explains how it fills up and
+/// offers people (`suggest_people`) and pages near me (`suggest_listings`) to sync with, then a way to Explore's popular posts.
+/// Both calls already exist on the server; nothing is shown as recommended by a sync unless the server says so.
+struct FeedColdStart: View {
+    @Environment(AppSession.self) private var session
+    @Environment(Router.self) private var router
+    @State private var pages: [ListingSuggestion] = []
+    @State private var requested: Set<String> = []
+
+    private var social: SocialStore { session.social }
+    private var d: DiscoverStore { session.discover }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: BucksSpace.m) {
+            VStack(spacing: 8) {
+                Image(systemName: "person.2").font(.system(size: 28, weight: .regular)).foregroundStyle(BucksColor.onSurface)
+                    .frame(width: 64, height: 64).background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(BucksColor.surfaceVariant))
+                    .accessibilityHidden(true)
+                Text("Your Feed fills up as you sync").glass(.bodyStrong).foregroundStyle(BucksColor.onSurface).multilineTextAlignment(.center)
+                    .accessibilityAddTraits(.isHeader)
+                Text("Sync with people and pages, and their posts and moments show here.").glass(.body).foregroundStyle(BucksColor.onSurfaceVariant)
+                    .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity).padding(20)
+            .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(BucksColor.surface))
+
+            if !social.suggestions.isEmpty {
+                GlassSectionLabel("People you may know")
+                ForEach(social.suggestions.prefix(6)) { s in
+                    let sent = requested.contains(s.id)
+                    row(initials: initials(s.name), square: false, title: s.name,
+                        detail: s.mutual > 0 ? "\(s.mutual) mutual sync\(s.mutual == 1 ? "" : "s")" : (s.area.isEmpty ? "Lives near you" : s.area),
+                        button: sent ? "Requested" : "Sync", on: sent, busy: false,
+                        open: { router.push(.person(s.id)) },
+                        action: { if !sent { requested.insert(s.id); social.syncWith(s.id, name: s.name) } })
+                }
+            }
+            if !pages.isEmpty {
+                GlassSectionLabel("Pages near you")
+                ForEach(pages.prefix(6)) { p in
+                    let synced = d.isSynced(p.id)
+                    row(initials: initials(p.title), square: p.kind == "BUSINESS" || p.kind == "ASSET", title: p.title,
+                        detail: [p.category.isEmpty ? nil : p.category,
+                                 p.syncedRecommenders > 0 ? "\(p.syncedRecommenders) you sync with recommend" : nil,
+                                 p.distanceM.map { formatDistance($0) }].compactMap { $0 }.joined(separator: " · "),
+                        button: synced ? "Synced" : "Sync", on: synced, busy: d.syncing.contains(p.id),
+                        open: { router.push(.listing(p.id)) },
+                        action: { d.syncListing(p.id, on: !synced) })
+                }
+            }
+            Button { router.select(.recommended) } label: {
+                HStack(spacing: 8) {
+                    Text("See what's popular near you").font(.bucks(.labelLarge)).fontWeight(.heavy)
+                    Image(systemName: "chevron.right").font(.system(size: 13, weight: .bold)).accessibilityHidden(true)
+                }
+                .foregroundStyle(BucksColor.onSurface).frame(maxWidth: .infinity, minHeight: 52)
+                .background(Capsule().fill(BucksColor.surface)).overlay(Capsule().strokeBorder(BucksColor.outlineVariant, lineWidth: 1))
+                .contentShape(Capsule())
+            }
+            .buttonStyle(.plain).padding(.top, BucksSpace.s)
+        }
+        .padding(.horizontal, Gutter).padding(.vertical, BucksSpace.m)
+        .task(id: session.me?.id) {
+            guard session.me != nil else { return }
+            social.refreshSuggestions()
+            d.refreshSyncs()
+            pages = (try? await Backend.shared.suggestListings(at: session.here)) ?? []
+        }
+    }
+
+    private func row(initials: String, square: Bool, title: String, detail: String, button: String, on: Bool, busy: Bool,
+                     open: @escaping () -> Void, action: @escaping () -> Void) -> some View {
+        HStack(spacing: 12) {
+            Button(action: open) {
+                HStack(spacing: 12) {
+                    Text(initials.isEmpty ? "?" : initials).font(.bucks(.labelLarge)).fontWeight(.heavy)
+                        .foregroundStyle(square ? Color.white : BucksColor.onSurface)
+                        .frame(width: 44, height: 44)
+                        .background(RoundedRectangle(cornerRadius: square ? 14 : 22, style: .continuous).fill(square ? BucksColor.ink : BucksColor.surfaceVariant))
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(title).glass(.body).foregroundStyle(BucksColor.onSurface).lineLimit(2)
+                        if !detail.isEmpty { Text(detail).font(.bucks(.labelMedium)).foregroundStyle(BucksColor.onSurfaceVariant).lineLimit(2) }
+                    }
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            Button(action: action) {
+                Group {
+                    if busy { ProgressView().controlSize(.small) }
+                    else { Text(button).font(.bucks(.labelMedium)).fontWeight(.heavy) }
+                }
+                .foregroundStyle(on ? BucksColor.onSurface : Color.white)
+                .padding(.horizontal, 14).frame(minHeight: 36)
+                .background(Capsule().fill(on ? BucksColor.surfaceVariant : BucksColor.ink))
+                .frame(minHeight: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).disabled(busy)
+            .accessibilityLabel(on ? "\(button), \(title)" : "Sync with \(title)")
+        }
+        .frame(minHeight: 60)
+    }
+}

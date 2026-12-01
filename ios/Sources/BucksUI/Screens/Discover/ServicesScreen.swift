@@ -62,23 +62,22 @@ struct ServicesScreen: View {
 
     // MARK: tiles
 
-    /// Six across; three across at the accessibility text sizes so the labels still fit.
+    /// Spec v1.1: two rows of three; two across at the accessibility text sizes so the labels still fit.
     private var tiles: some View {
-        let cols = Array(repeating: GridItem(.flexible(), spacing: 4), count: typeSize.isAccessibilitySize ? 3 : 6)
+        let cols = Array(repeating: GridItem(.flexible(), spacing: BucksSpace.m), count: typeSize.isAccessibilitySize ? 2 : 3)
         return LazyVGrid(columns: cols, spacing: BucksSpace.m) {
             ForEach(ServiceTab.allCases) { t in
                 let on = t == tab
                 Button { withAnimation(.snappy(duration: 0.2)) { tabRaw = t.rawValue } } label: {
-                    VStack(spacing: 6) {
-                        Image(systemName: t.icon).font(.system(size: 22))
-                            .foregroundStyle(on ? BucksColor.onSecondary : BucksColor.onSurface)
-                            .frame(maxWidth: 56).frame(height: 54)
-                            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(on ? BucksColor.secondary : BucksColor.surface)
-                                .shadow(color: .black.opacity(on ? 0.22 : 0.05), radius: on ? 10 : 4, y: on ? 8 : 3))
-                            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(on ? Color.clear : BucksColor.outlineVariant, lineWidth: 1))
-                        Text(t.label).font(.bucks(.labelSmall)).fontWeight(on ? .heavy : .bold)
-                            .foregroundStyle(on ? BucksColor.onSurface : BucksColor.onSurfaceVariant).lineLimit(2).multilineTextAlignment(.center)
+                    VStack(spacing: 8) {
+                        Image(systemName: t.icon).font(.system(size: 24)).accessibilityHidden(true)
+                        Text(t.label).font(.bucks(.labelLarge)).fontWeight(on ? .heavy : .bold).lineLimit(2).multilineTextAlignment(.center)
                     }
+                    .foregroundStyle(on ? BucksColor.onSecondary : BucksColor.onSurface)
+                    .padding(.vertical, 14).padding(.horizontal, 6).frame(maxWidth: .infinity, minHeight: 88)
+                    .background(RoundedRectangle(cornerRadius: BucksCorner.card, style: .continuous).fill(on ? BucksColor.secondary : BucksColor.surface)
+                        .shadow(color: .black.opacity(on ? 0.22 : 0.05), radius: on ? 10 : 4, y: on ? 8 : 3))
+                    .overlay(RoundedRectangle(cornerRadius: BucksCorner.card, style: .continuous).strokeBorder(on ? Color.clear : BucksColor.outlineVariant, lineWidth: 1))
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
