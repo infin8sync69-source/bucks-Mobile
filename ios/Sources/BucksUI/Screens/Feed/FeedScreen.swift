@@ -1,28 +1,43 @@
 import SwiftUI
 import BucksCore
 
-/// The Feed tab: the Moments row, a "Share with your neighbours" bar, then the posts nearby (CloudFeedScreen).
+/// The Feed tab (glass board "Feed"): large title with New post on glass, the filter chips (Newest, Most recommended, Videos, Images,
+/// Files), the Moments row, then the posts. The chips filter and sort the posts already loaded (`FeedFilter`): `feed()` has no sort or
+/// kind parameter yet, and Phase 1 adds no server calls. The feed's source is unchanged (synced-only needs the backend change in the
+/// audit's §6.3), so the board's "From people and pages you sync with" line is not shown.
 struct FeedScreen: View {
     @Environment(AppSession.self) private var session
     @Environment(Router.self) private var router
-    @Environment(\.openBucksMenu) private var openMenu
     @State private var compose = false
     @State private var commentsFor: String?
     @State private var muteFor: TrayRow?
     @State private var showMuted = false
+    @State private var filter: FeedFilter = .newest
 
     private var feed: FeedStore { session.feed }
 
     var body: some View {
         VStack(spacing: 0) {
-            BucksTopBar(title: "Feed", onMenu: openMenu, unread: session.chat.unread, onChat: { router.push(.messages) })
+            GlassHeader(large: "Feed") {
+                GlassIconButton("plus", label: "New post") { compose = true }
+            }
+            filterChips
             ScrollView {
                 LazyVStack(spacing: 0) {
                     MomentsTray(tray: feed.tray, myName: session.me?.name ?? "You",
                                 onOpen: { router.push(.moments($0)) }, onNew: { router.push(.momentNew) }, onMute: { muteFor = $0 }, onMore: { showMuted = true })
-                    composeBar
-                    if feed.feed.isEmpty { Muted("Nothing here yet. Sync with people nearby, or be the first to post.").padding(Gutter) }
-                    ForEach(feed.feed) { p in
+                    let shown = filter.apply(feed.feed)
+                    if feed.feed.isEmpty {
+                        StateView(icon: "person.2", title: "Nothing here yet", message: "Sync with people and pages nearby, or be the first to post.",
+                                  primary: (title: "New post", action: { compose = true }))
+                            .padding(Gutter)
+                    } else if shown.isEmpty {
+                        StateView(icon: "line.3.horizontal.decrease.circle", title: "No \(filter.label.lowercased()) yet",
+                                  message: feed.feedEnd ? "None of the posts here have any." : "None in the posts loaded so far. Load more to look further back.",
+                                  primary: (title: "Show newest", action: { filter = .newest }))
+                            .padding(Gutter)
+                    }
+                    ForEach(shown) { p in
                         PostCard(post: p, onVote: { v in Task { await feed.vote(p.id, v) } }, onComments: { commentsFor = p.id }, onDelete: { Task { await feed.deletePost(p.id) } })
                     }
                     if !feed.feed.isEmpty && !feed.feedEnd {
@@ -48,18 +63,18 @@ struct FeedScreen: View {
         }
     }
 
-    private var composeBar: some View {
-        Button { compose = true } label: {
-            HStack(spacing: 16) {
-                Image(systemName: "square.and.pencil").font(.system(size: 20)).foregroundStyle(BucksColor.onSurface).frame(width: 24)
-                Text("Share with your neighbours").bucks(.bodyLarge).foregroundStyle(BucksColor.onSurface)
-                Spacer(minLength: 0)
+    /// One choice at a time; the open chip is ink with a tick (never colour alone).
+    private var filterChips: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: BucksSpace.s) {
+                ForEach(FeedFilter.allCases, id: \.self) { f in
+                    BucksChip(f.label, selected: filter == f) { filter = f }
+                        .accessibilityAddTraits(filter == f ? .isSelected : [])
+                }
             }
-            .padding(.horizontal, 20).frame(height: 56)
-            .background(RoundedRectangle(cornerRadius: BucksRadius.medium, style: .continuous).fill(BucksColor.surfaceContainer))
-            .contentShape(Rectangle())
+            .padding(.horizontal, Gutter).padding(.vertical, BucksSpace.xs)
         }
-        .buttonStyle(.plain).padding(.horizontal, Gutter).padding(.vertical, 8)
+        .accessibilityElement(children: .contain).accessibilityLabel("Filter feed")
     }
 }
 

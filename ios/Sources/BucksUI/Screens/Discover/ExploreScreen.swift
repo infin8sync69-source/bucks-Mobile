@@ -24,6 +24,13 @@ private extension PostMediaItem {
     var isFile: Bool { !isVideo && !isImage }
 }
 
+/// Explore's order (owner decision: default most recommended). `explore()` already returns posts most recommended first (by how many
+/// of my synced people voted them up, then newest), so that order is kept as is; Newest re-sorts the loaded posts on the phone.
+private enum ExploreSort: String, CaseIterable {
+    case recommended, newest
+    var label: String { self == .recommended ? "Most recommended" : "Newest" }
+}
+
 /// A piece of content in the viewer's order: its post, which of the post's media it is, and the media.
 private struct Flat: Identifiable { let post: FeedRow; let index: Int; let item: PostMediaItem; var id: String { item.path } }
 
@@ -43,6 +50,7 @@ struct ExploreScreen: View {
     @Environment(Router.self) private var router
     @Environment(\.openBucksMenu) private var openMenu
     @State private var kind: ExploreKind = .all
+    @State private var sort: ExploreSort = .recommended
     @State private var q = ""
     @State private var rows: [FeedRow]?
     @State private var loading = false
@@ -51,7 +59,10 @@ struct ExploreScreen: View {
     @State private var viewing: Int?
     @State private var opening: AttachmentRef?
 
-    private var list: [FeedRow] { rows ?? [] }
+    private var list: [FeedRow] {
+        let r = rows ?? []
+        return sort == .recommended ? r : r.sorted { $0.createdAt > $1.createdAt }
+    }
     private var flat: [Flat] {
         list.flatMap { p in p.items.enumerated().map { Flat(post: p, index: $0.offset, item: $0.element) } }.filter {
             switch kind { case .video: $0.item.isVideo; case .image: $0.item.isImage; default: $0.item.isVideo || $0.item.isImage }
@@ -59,7 +70,9 @@ struct ExploreScreen: View {
     }
     private var shownPlaces: [ForYouItem] {
         let t = q.trimmingCharacters(in: .whitespaces)
-        return places.filter { (kind.placeKind == nil || $0.kind == kind.placeKind) && (t.isEmpty || $0.title.localizedCaseInsensitiveContains(t) || $0.subtitle.localizedCaseInsensitiveContains(t)) }
+        let hits = places.filter { (kind.placeKind == nil || $0.kind == kind.placeKind) && (t.isEmpty || $0.title.localizedCaseInsensitiveContains(t) || $0.subtitle.localizedCaseInsensitiveContains(t)) }
+        // Places and products carry no date, so both orders put the most recommended first.
+        return hits.enumerated().sorted { a, b in a.element.recommenders != b.element.recommenders ? a.element.recommenders > b.element.recommenders : a.offset < b.offset }.map(\.element)
     }
 
     var body: some View {
@@ -67,6 +80,7 @@ struct ExploreScreen: View {
             VStack(spacing: 0) {
                 // Glass Explore (board "Explore"): large title with Inbox, the search capsule, then the kinds as chips that wrap.
                 GlassHeader(large: "Explore") {
+                    sortMenu
                     let n = session.chat.unread + session.chat.notesUnread
                     GlassIconButton("tray", label: n > 0 ? "Inbox, \(n) new" : "Inbox", dot: n > 0) { router.push(.messages) }
                 }
@@ -86,6 +100,23 @@ struct ExploreScreen: View {
             if let start = viewing, !flat.isEmpty { ExploreViewer(items: flat, start: min(start, flat.count - 1), votes: { id in list.first { $0.id == id } }, onVote: vote, onClose: { viewing = nil }) }
         }
         .bucksAttachmentViewer(item: $opening)
+    }
+
+    /// Board: "Most recommended ▾" on a glass capsule.
+    private var sortMenu: some View {
+        Menu {
+            ForEach(ExploreSort.allCases, id: \.self) { o in
+                Button { sort = o } label: { if sort == o { Label(o.label, systemImage: "checkmark") } else { Text(o.label) } }
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Text(sort.label).font(.bucks(.labelLarge)).fontWeight(.bold).lineLimit(1)
+                Image(systemName: "chevron.down").font(.system(size: 11, weight: .bold)).accessibilityHidden(true)
+            }
+            .foregroundStyle(BucksColor.onSurface).padding(.horizontal, 12).frame(minHeight: 44)
+            .bucksGlass(.regular).contentShape(Capsule())
+        }
+        .accessibilityLabel("Sort, \(sort.label)")
     }
 
     private var searchField: some View {

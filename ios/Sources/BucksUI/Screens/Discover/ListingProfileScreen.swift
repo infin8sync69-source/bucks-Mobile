@@ -235,20 +235,13 @@ private struct ProfileHeader: View {
             if l.kind == "ASSET" {
                 Text(assetPriceLine(l.details)).glass(.section).foregroundStyle(BucksColor.onSurface).padding(.top, 8)
             }
-            // Boards: the "% recommend" badge, then the plain counts, then Recommend / Not recommend (opens the comment sheet).
+            // Owner decision (arrows only): the "% recommend" badge with the page's own ↑ n / ↓ n beside it. An arrow opens the comment
+            // sheet with that vote (rate_listing); on my own page the counts show but can't be tapped.
             HStack(spacing: 10) {
                 TrustBadge(up: l.trustUp, down: l.trustDown, compact: true)
-                if l.trustUp + l.trustDown > 0 {
-                    Text("\(l.trustUp) recommend · \(l.trustDown) don't").glass(.caption).foregroundStyle(BucksColor.onSurfaceVariant).lineLimit(2)
-                }
                 Spacer(minLength: 0)
+                ArrowVotes(up: l.trustUp, down: l.trustDown, mine: myVote, enabled: !p.mine, subject: l.title) { onRate($0) }
             }.padding(.top, 10)
-            if !p.mine {
-                HStack(spacing: 8) {
-                    RateButton(up: true, mine: myVote == 1) { onRate(1) }
-                    RateButton(up: false, mine: myVote == -1) { onRate(-1) }
-                }.padding(.top, 12)
-            }
             StatsRow(stats: stats(p)).padding(.top, 12)
             if !p.mine && l.kind == "BUSINESS" {
                 Muted(synced ? "You're synced: \(l.title)'s posts show in your Feed and you'll get a notification when they post." : "Sync to see \(l.title)'s posts in your Feed and get notified.").padding(.top, 6)
@@ -378,13 +371,14 @@ private struct StatsRow: View {
     }
 }
 
-/// Recommend / Not recommend (boards): a 48 pt capsule with a thumb; my current vote is ink with a filled thumb (shape, not colour alone).
+/// Recommend / Not recommend inside the comment sheet (and the driver's end-of-trip choice): a 48 pt capsule with an arrow; my current
+/// vote is ink with a filled arrow (shape, not colour alone). Pages themselves only show the compact ArrowVotes.
 struct RateButton: View {
     let up: Bool; let mine: Bool; let action: () -> Void
     var body: some View {
         Button(action: action) {
             HStack(spacing: 8) {
-                Image(systemName: (up ? "hand.thumbsup" : "hand.thumbsdown") + (mine ? ".fill" : "")).font(.system(size: 16, weight: .semibold)).accessibilityHidden(true)
+                Image(systemName: (up ? "arrowshape.up" : "arrowshape.down") + (mine ? ".fill" : "")).font(.system(size: 16, weight: .semibold)).accessibilityHidden(true)
                 Text(up ? "Recommend" : "Not recommend").font(.bucks(.labelLarge)).fontWeight(.heavy).lineLimit(2).multilineTextAlignment(.center)
             }
             .foregroundStyle(mine ? Color.white : BucksColor.onSurface).padding(.horizontal, 10).frame(maxWidth: .infinity, minHeight: 48)

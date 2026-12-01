@@ -349,7 +349,7 @@ public struct TrustBadge: View {
         }()
         let text = pct == nil ? (compact ? "New" : "New · no votes yet") : compact ? "\(pct!)% recommend" : "\(pct!)% recommend · \(total) votes"
         let pill = HStack(spacing: 5) {
-            Image(systemName: "hand.thumbsup").font(.system(size: 11, weight: .semibold)).foregroundStyle(fg)
+            Image(systemName: "arrow.up").font(.system(size: 11, weight: .bold)).foregroundStyle(fg)
             Text(text).font(.bucks(.labelMedium)).foregroundStyle(fg).lineLimit(1)
         }.padding(.horizontal, 10).padding(.vertical, 5).background(Capsule().fill(bg))
         if let onTap { Button(action: onTap) { pill }.buttonStyle(.plain).accessibilityHint("How is this ranked") } else { pill }
@@ -598,7 +598,7 @@ public func postCountsShown(up: Int, down: Int, my: Int) -> (up: Int?, down: Int
     return up >= down ? (up > 0 ? up : nil, nil) : (nil, down)
 }
 
-/// Recommend | Not recommend thumbs in one rounded pill (Android's VotePill). One tap votes; tapping the arrow I already chose takes my vote back. The arrow hops
+/// ↑ | ↓ (recommend | not recommend) in one rounded pill (Android's VotePill). One tap votes; tapping the arrow I already chose takes my vote back. The arrow hops
 /// when it lights up and the number rolls to its new value.
 public struct VotePill: View {
     let my: Int, up: Int, down: Int; let onVote: (Int) -> Void
@@ -606,15 +606,15 @@ public struct VotePill: View {
     public var body: some View {
         let shown = postCountsShown(up: up, down: down, my: my)
         HStack(spacing: 0) {
-            half("hand.thumbsup", 1, shown.up, label: "Recommend, \(up)", hint: my == 1 ? "Remove recommendation" : "Recommend")
+            half("arrowshape.up", 1, shown.up, label: "Recommend, \(up)", hint: my == 1 ? "Remove recommendation" : "Recommend")
             Rectangle().fill(BucksColor.outlineVariant).frame(width: 1, height: 20)
-            half("hand.thumbsdown", -1, shown.down, label: "Not recommend, \(down)", hint: my == -1 ? "Take back my vote" : "Not recommend")
+            half("arrowshape.down", -1, shown.down, label: "Not recommend, \(down)", hint: my == -1 ? "Take back my vote" : "Not recommend")
         }
         .background(Capsule().fill(BucksColor.surfaceContainer))
         .animation(bucksReduceMotion ? nil : Motion.emphasized(), value: up)
         .animation(bucksReduceMotion ? nil : Motion.emphasized(), value: down)
     }
-    /// Glass: my choice is ink with a filled thumb (shape, not colour alone); green and red stay for verified and SOS.
+    /// Glass: my choice is ink with a filled arrow (shape, not colour alone); green and red stay for verified and SOS.
     private func half(_ icon: String, _ v: Int, _ n: Int?, label: String, hint: String) -> some View {
         let color = my == v ? BucksColor.onSurface : BucksColor.onSurfaceVariant
         return Button { onVote(v) } label: {
@@ -626,6 +626,39 @@ public struct VotePill: View {
         }
         .buttonStyle(.plain).accessibilityLabel(label).accessibilityHint(hint)
         .accessibilityAddTraits(my == v ? .isSelected : [])
+    }
+}
+
+/// The compact ↑ n / ↓ n pair (owner decision: arrows only, no big Recommend buttons). Used for a page's own vote, and for every
+/// product and service row. `mine` is my vote (1, -1 or nil): that arrow is ink with a filled shape. `onVote` gets the arrow tapped;
+/// the caller decides whether a second tap on my arrow takes the vote back. `enabled` false shows the counts only (my own page).
+public struct ArrowVotes: View {
+    let up: Int; let down: Int; let mine: Int?; var enabled: Bool; var subject: String; let onVote: (Int) -> Void
+    public init(up: Int, down: Int, mine: Int?, enabled: Bool = true, subject: String = "", onVote: @escaping (Int) -> Void) {
+        self.up = up; self.down = down; self.mine = mine; self.enabled = enabled; self.subject = subject; self.onVote = onVote
+    }
+    public var body: some View {
+        HStack(spacing: 6) {
+            arrow(1, up, "Recommend")
+            arrow(-1, down, "Not recommend")
+        }
+    }
+    private func arrow(_ v: Int, _ n: Int, _ word: String) -> some View {
+        let on = mine == v
+        let name = (v == 1 ? "arrowshape.up" : "arrowshape.down") + (on ? ".fill" : "")
+        return Button { onVote(v) } label: {
+            HStack(spacing: 4) {
+                Image(systemName: name).font(.system(size: 13, weight: .semibold)).accessibilityHidden(true)
+                Text("\(n)").font(.bucks(.labelMedium)).fontWeight(.bold).monospacedDigit()
+            }
+            .foregroundStyle(on ? Color.white : BucksColor.onSurface)
+            .padding(.horizontal, 10).frame(minWidth: 44, minHeight: 36)
+            .background(Capsule().fill(on ? BucksColor.ink : BucksColor.surfaceVariant))
+            .frame(minHeight: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).disabled(!enabled)
+        .accessibilityLabel(subject.isEmpty ? "\(word), \(n)" : "\(word) \(subject), \(n)")
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 

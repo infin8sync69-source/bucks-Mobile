@@ -5,6 +5,8 @@ import BucksCore
 /// (Home used to type its search inline; the glass Home opens Search instead, and this part moved here.)
 struct PeopleResults: View {
     let query: String
+    /// The people found (Search orders its groups by how well they match).
+    var onLoaded: ([PersonHit]) -> Void = { _ in }
     @Environment(AppSession.self) private var session
     @Environment(Router.self) private var router
     @State private var people: [PersonHit] = []
@@ -40,10 +42,11 @@ struct PeopleResults: View {
     private func findPeople() async {
         allPeople = false
         let t = peopleQuery(query)
-        guard t.count >= 2, session.me != nil else { people = []; return }
+        guard t.count >= 2, session.me != nil else { people = []; onLoaded([]); return }
         try? await Task.sleep(nanoseconds: 300_000_000)
         if Task.isCancelled { return }
         people = (try? await Backend.shared.searchPeople(t)) ?? []
+        onLoaded(people)
         if people.isEmpty == false { session.social.refreshSyncs() }
     }
 }

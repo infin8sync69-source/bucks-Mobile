@@ -157,7 +157,7 @@ struct AccountRecommendationsTab: View {
                         ListRow(l?.title ?? "A listing", subtitle: [String(r.comment.prefix(70)), accountAgo(r.createdAt)].filter { !$0.isEmpty }.joined(separator: " · "),
                                 onTap: l.map { x in { router.push(.listing(x.id)) } },
                                 leading: {
-                                    Image(systemName: r.vote > 0 ? "hand.thumbsup.fill" : "arrow.down").foregroundStyle(r.vote > 0 ? BucksColor.good : BucksColor.bad)
+                                    Image(systemName: r.vote > 0 ? "arrowshape.up.fill" : "arrowshape.down.fill").foregroundStyle(BucksColor.onSurface)
                                         .frame(width: 40, height: 40).accessibilityLabel(r.vote > 0 ? "Recommended" : "Not recommended")
                                 })
                         BucksDivider()

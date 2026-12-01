@@ -11,6 +11,7 @@ struct CloudSearchScreen: View {
     @FocusState private var focused: Bool
     @State private var started = false
     @State private var places: [MapServices.PlaceHit] = []
+    @State private var people: [PersonHit] = []
 
     private var d: DiscoverStore { session.discover }
 
@@ -120,6 +121,100 @@ struct CloudSearchScreen: View {
                     Notice("Turn on location to see what's near you. Until then, results are around Jayanagar.").padding(.horizontal, Gutter).padding(.vertical, 4)
                 }
                 if wantsRide { RideBanner { startRide(session, router, kind: $0) } }
+                if typed { grouped } else { browse }
+            }.padding(.bottom, 24)
+        }.scrollDismissesKeyboard(.interactively)
+    }
+
+    private var typed: Bool { !d.query.trimmingCharacters(in: .whitespaces).isEmpty }
+
+    // MARK: typed: result cards grouped, groups ordered by best match (Search board; audit §6.5)
+
+    private enum ResultGroup: String, CaseIterable { case products, businesses, pros, drivers, spaces, people, places }
+
+    private func hits(_ g: ResultGroup) -> [SearchHit] {
+        switch g {
+        case .products: d.results.filter { $0.matchedItem != nil }
+        case .businesses: d.results.filter { $0.kind == "BUSINESS" }
+        case .pros: d.results.filter { $0.kind == "SKILL" }
+        case .drivers: d.results.filter { $0.kind == "DRIVER" }
+        case .spaces: d.results.filter { $0.kind == "ASSET" }
+        case .people, .places: []
+        }
+    }
+
+    private func best(_ g: ResultGroup) -> Int {
+        let q = d.query
+        switch g {
+        case .products: return hits(g).map { SearchMatch.score(q, [$0.matchedItem ?? ""]) }.max() ?? -1
+        case .people: return people.isEmpty ? -1 : people.map { SearchMatch.score(q, [$0.name, $0.shortCode]) }.max() ?? -1
+        case .places: return places.isEmpty ? -1 : places.map { SearchMatch.score(q, [$0.name]) }.max() ?? -1
+        default: return hits(g).isEmpty ? -1 : hits(g).map { SearchMatch.score(q, [$0.title, $0.category]) }.max() ?? -1
+        }
+    }
+
+    private var groupOrder: [ResultGroup] { SearchMatch.order(ResultGroup.allCases.map { (key: $0, best: best($0)) }) }
+
+    @ViewBuilder private var grouped: some View {
+        ForEach(groupOrder, id: \.self) { g in
+            switch g {
+            case .people:
+                // People keep their cards (sync and message right there); the section loads itself and reports back for the order.
+                PeopleResults(query: d.query) { people = $0 }.padding(.horizontal, Gutter)
+            case .places: placesSection
+            default: cardRowIfAny(g)
+            }
+        }
+        if d.searched && !d.searching && d.results.isEmpty { EmptyResults() }
+        savedPlaces
+    }
+
+    private func title(_ g: ResultGroup) -> String {
+        switch g {
+        case .products: "Products and services"; case .businesses: "Businesses"; case .pros: "Professionals"
+        case .drivers: "Drivers"; case .spaces: "Spaces"; case .people: "People"; case .places: "Places"
+        }
+    }
+
+    @ViewBuilder private func cardRowIfAny(_ g: ResultGroup) -> some View {
+        let list = hits(g)
+        if !list.isEmpty { cardRow(g, list) }
+    }
+
+    private func cardRow(_ g: ResultGroup, _ list: [SearchHit]) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(title(g)).glass(.bodyStrong).foregroundStyle(BucksColor.onSurface).accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 8)
+                Text(list.count == 1 ? "1 result" : "\(list.count) results").font(.bucks(.labelMedium)).foregroundStyle(BucksColor.onSurfaceVariant)
+            }
+            .padding(.horizontal, Gutter)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(alignment: .top, spacing: 10) {
+                    ForEach(list) { h in
+                        if g == .products { ProductHitCard(hit: h) { router.push(.listing(h.id)) } }
+                        else { PageHitCard(hit: h) { router.push(.listing(h.id)) } }
+                    }
+                }
+                .padding(.horizontal, Gutter)
+            }
+        }
+        .padding(.top, 14)
+    }
+
+    // MARK: empty query: what's nearby, as before
+
+    @ViewBuilder private var browse: some View {
+                HStack(alignment: .firstTextBaseline) {
+                    GlassSectionLabel("On Bucks nearby")
+                    if !d.results.isEmpty { Text("\(d.results.count) within \(d.radiusKm) km").bucks(.bodySmall).foregroundStyle(BucksColor.onSurfaceVariant).fixedSize() }
+                }.padding(.horizontal, Gutter).padding(.bottom, 4)
+                ForEach(d.results) { h in DiscoverListingCard(hit: h).padding(.horizontal, Gutter).padding(.bottom, 12) }
+                if d.searched && !d.searching && d.results.isEmpty { EmptyResults() }
+                savedPlaces
+    }
+
+    @ViewBuilder private var placesSection: some View {
                 // Places: a tap books a ride there (Home › Search a place › Book a ride); the trailing button opens directions instead.
                 if !places.isEmpty {
                     GlassSectionLabel("Places").padding(.horizontal, Gutter)
@@ -134,16 +229,6 @@ struct CloudSearchScreen: View {
                         BucksDivider().padding(.leading, Gutter + 54)
                     }
                 }
-                HStack(alignment: .firstTextBaseline) {
-                    GlassSectionLabel(d.query.trimmingCharacters(in: .whitespaces).isEmpty ? "On Bucks nearby" : "On Bucks")
-                    if !d.results.isEmpty { Text("\(d.results.count) within \(d.radiusKm) km").bucks(.bodySmall).foregroundStyle(BucksColor.onSurfaceVariant).fixedSize() }
-                }.padding(.horizontal, Gutter).padding(.bottom, 4)
-                ForEach(d.results) { h in DiscoverListingCard(hit: h).padding(.horizontal, Gutter).padding(.bottom, 12) }
-                if d.searched && !d.searching && d.results.isEmpty { EmptyResults() }
-                PeopleResults(query: d.query).padding(.horizontal, Gutter)
-                savedPlaces
-            }.padding(.bottom, 24)
-        }.scrollDismissesKeyboard(.interactively)
     }
 
     /// Places starred in the ride flow; a tap books a ride there.
@@ -157,6 +242,72 @@ struct CloudSearchScreen: View {
                         leading: { RowIcon("bookmark") })
             }
         }
+    }
+}
+
+/// A matched product or service: the page's photo (items have none in search_listings), the item, the page and how far. No price: the
+/// search gives the page's cheapest item (min_price), not this item's, so the two are never joined. No item "% recommend" either: that
+/// would take one product_ratings_summary call per page.
+private struct ProductHitCard: View {
+    let hit: SearchHit; let onTap: () -> Void
+    var body: some View {
+        Button(action: onTap) {
+            VStack(alignment: .leading, spacing: 0) {
+                ShimmerImage(url: Backend.shared.listingPhoto(hit.photoUrl)).frame(width: 150, height: 96).clipped()
+                    .overlay { if hit.photoUrl == nil { Image(systemName: "bag").font(.system(size: 22, weight: .light)).foregroundStyle(BucksColor.onSurfaceVariant) } }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(hit.matchedItem ?? hit.title).font(.bucks(.labelLarge)).fontWeight(.heavy).foregroundStyle(BucksColor.onSurface).lineLimit(2)
+                    Text([hit.title, formatDistance(hit.distanceM)].filter { !$0.isEmpty }.joined(separator: " · ")).font(.bucks(.labelMedium))
+                        .foregroundStyle(BucksColor.onSurfaceVariant).lineLimit(2)
+                }
+                .padding(.horizontal, 12).padding(.vertical, 10)
+            }
+            .frame(width: 150, alignment: .leading)
+            .background(BucksColor.surface)
+            .clipShape(RoundedRectangle(cornerRadius: BucksCorner.card, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: BucksCorner.card, style: .continuous).strokeBorder(BucksColor.outlineVariant, lineWidth: 1))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).accessibilityElement(children: .combine)
+    }
+}
+
+/// A business, professional, driver or space: initials or photo, name, category and distance, and its ↑ share with the vote count.
+private struct PageHitCard: View {
+    let hit: SearchHit; let onTap: () -> Void
+    var body: some View {
+        let votes = hit.trustUp + hit.trustDown
+        Button(action: onTap) {
+            HStack(spacing: 10) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: hit.kind == "BUSINESS" || hit.kind == "ASSET" ? 14 : 22, style: .continuous).fill(BucksColor.ink)
+                    if let u = Backend.shared.listingPhoto(hit.photoUrl) { ShimmerImage(url: u) }
+                    else { Text(initials(hit.title).isEmpty ? "?" : initials(hit.title)).font(.bucks(.labelLarge)).fontWeight(.heavy).foregroundStyle(.white) }
+                }
+                .frame(width: 44, height: 44)
+                .clipShape(RoundedRectangle(cornerRadius: hit.kind == "BUSINESS" || hit.kind == "ASSET" ? 14 : 22, style: .continuous))
+                .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(hit.title).font(.bucks(.labelLarge)).fontWeight(.heavy).foregroundStyle(BucksColor.onSurface).lineLimit(2)
+                    Text([hit.category, formatDistance(hit.distanceM)].filter { !$0.isEmpty }.joined(separator: " · ")).font(.bucks(.labelMedium))
+                        .foregroundStyle(BucksColor.onSurfaceVariant).lineLimit(2)
+                    if votes > 0 {
+                        HStack(spacing: 3) {
+                            Image(systemName: "arrow.up").font(.system(size: 10, weight: .bold)).accessibilityHidden(true)
+                            Text("\(hit.trustUp * 100 / votes)% · \(votes)").font(.bucks(.labelMedium)).fontWeight(.bold)
+                        }
+                        .foregroundStyle(BucksColor.onSurface)
+                        .accessibilityElement(children: .ignore).accessibilityLabel("\(hit.trustUp * 100 / votes) percent recommend, \(votes) votes")
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(12).frame(width: 230, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: BucksCorner.card, style: .continuous).fill(BucksColor.surface))
+            .overlay(RoundedRectangle(cornerRadius: BucksCorner.card, style: .continuous).strokeBorder(BucksColor.outlineVariant, lineWidth: 1))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).accessibilityElement(children: .combine)
     }
 }
 
