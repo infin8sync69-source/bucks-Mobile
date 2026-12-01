@@ -106,6 +106,41 @@ Boards listed under "Not designed yet" on the System map have no design. Do not 
 
 Phase 2 must start with a written schema and RPC design approved by the owner before any migration.
 
+## 6a. Phase split (spec v1.1, 2026-12-01)
+
+The canvas labels every board: **Phase 1a**, **Phase 1b**, **Phase 2**, **System**, **On hold**. Phase 2 and On hold boards sit on the canvas page "Phase 2 and on hold".
+
+**Phase 1a: restyle on today's data. Build and ship first.**
+Glass system and components; tab bar; Home; Search (cards from `search_listings` / `search_people` / `search_places`); Services (six tiles, two rows of three); ride and driver surfaces; Inbox; Theme; screen states; Spaces on ASSET listings; business and skill creation; **universal profile** (shared header, tabs Feed · About · Media · [type tabs] · Recommendations, built from existing data); ↑/↓ on pages (`rate_listing`) and items (`rate_product`); cold-start screens (section 6b).
+
+**Phase 1b: social changes that need small backend work first.** Do not fake these on the phone.
+
+| Ticket | Change | Why it can't be client-side |
+|---|---|---|
+| B1 | Feed shows only synced people and pages (`feed_synced`, or drop the Public/Local branches of `feed()`) | Changes who sees what |
+| B2 | Feed `sort` (newest, most recommended) and `kind` (video, image, file) parameters | Sorting one loaded page is not "most recommended" |
+| B3 | Explore "Nearby" kind (local and public posts not from syncs) | No existing call returns exactly this |
+| B4 | Sync auto-accept preference for people; approval flow for page syncs (`listing_syncs` has no status) | Schema change |
+| B5 | Person trust (`profiles.trust_up/down` is never written) | Needed before any person % |
+
+Phase 1b ships only after B1–B3 are designed, reviewed by the owner and migrated. B4–B5 can follow.
+
+## 6b. Cold start (empty-app problem)
+
+With 16 real people and 11 real pages, synced-only Feed and mutual-recommended Explore are empty for most users. Phase 1a must include:
+- **Feed empty state:** "Sync with people and pages to fill your Feed" plus suggestions from `suggest_people` (exists) and pages from `suggest_listings` (exists but never called; wire it up).
+- **Explore fallback:** when there is no recommendation from your syncs, show Nearby and the most recommended overall, labelled as such ("Popular near you"), never pretending a sync recommended it.
+- **After sign-up:** one screen of sync suggestions, skippable.
+Board: "Phase 1a · Feed empty and sync suggestions".
+
+## 6c. Release plan
+
+- **Feature switch:** the glass UI ships behind one remote switch per platform, off by default. The old UI stays available for one release as a fallback.
+- **Staged rollout:** staff and pilot accounts → 10% → 50% → 100%, watching crash rate and the funnels in `docs/CORE_FLOWS.md`.
+- **Translations:** every changed string (driver, You, Recommendations, Sync states, new tabs) in every language the app ships, before 50%.
+- **Dark mode:** each Phase 1a screen gets a dark check before 10%. Most iOS boards have no dark version yet; the sessions build from tokens and attach dark screenshots.
+- **Parity:** a per-screen checklist with iOS and Android screenshots side by side is required before merge.
+
 ## 7. How the build sessions should work
 
 - Each platform works in its own worktree and branch. Do not push or open a PR without the owner's OK.
