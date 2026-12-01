@@ -184,8 +184,10 @@ private fun HomeTopCapsule(vm: BucksViewModel, source: GlassSource?, unread: Int
                 Text(hint, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             LocalCartAction.current?.takeIf { it.count > 0 }?.let { c -> IconButton(onClick = c.open) { BadgedIcon(Icons.Outlined.ShoppingCart, pluralStringResource(R.plurals.g4_cd_cart_items, c.count, c.count), c.count, size = 22) } }
-            LocalNotifAction.current?.let { n -> IconButton(onClick = n.open) { BadgedIcon(Icons.Outlined.Notifications, if (n.count > 0) pluralStringResource(R.plurals.r1_cd_notifications_new, n.count, n.count) else stringResource(R.string.r1_cd_notifications), n.count, size = 22, ring = true) } }
-            IconButton(onClick = onMessages) { BadgedIcon(Icons.Outlined.Inbox, if (unread > 0) pluralStringResource(R.plurals.r1_cd_messages_unread, unread, unread) else stringResource(R.string.g4_cd_messages), unread, size = 22) }
+            // Inbox (Messages + Alerts in one place): one icon, its badge counts both; alerts-only opens on the Alerts side.
+            val alerts = LocalNotifAction.current
+            val total = unread + (alerts?.count ?: 0)
+            IconButton(onClick = { if (unread == 0 && alerts != null && alerts.count > 0) alerts.open() else onMessages() }) { BadgedIcon(Icons.Outlined.Inbox, if (total > 0) pluralStringResource(R.plurals.gl_cd_inbox_new, total, total) else stringResource(R.string.gl_inbox_title), total, size = 22, ring = true) }
             val me = vm.social.me; val name = me?.name ?: vm.state.collectAsState().value.user?.name.orEmpty()
             Box(Modifier.size(44.dp).clip(CircleShape).clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = stringResource(R.string.gl_cd_you_menu), onClick = onMenu).semantics { contentDescription = Str.get(R.string.gl_cd_you_menu) }, contentAlignment = Alignment.Center) {
                 Avatar(initials(name.ifBlank { "?" }), size = 40, tinted = true, photoUrl = me?.photoUrl)

@@ -419,14 +419,13 @@ fun CloudMessagesScreen(vm: BucksViewModel, onBack: (() -> Unit)?, onOpen: (Stri
     val report = com.bucks.app.ui.social.LocalReporter.current
     LaunchedEffect(Unit) { while (true) { social.refreshInbox(); delay(20_000) } }
     val chatUnread = social.inbox.sumOf { it.unread }
-    ContentColumn(Modifier.fillMaxHeight()) { BucksTopBar(stringResource(if (tab == 0) R.string.g2_messages else R.string.g2_notifications), onBack = onBack, actions = {
+    ContentColumn(Modifier.fillMaxHeight()) { BucksTopBar(stringResource(R.string.gl_inbox_title), onBack = onBack, actions = {
             if (tab == 0) { IconButton(onNewGroup) { Icon(Icons.Rounded.GroupAdd, stringResource(R.string.g2_new_group)) }; IconButton(onSync) { Icon(Icons.Rounded.PersonAddAlt, stringResource(R.string.g2_cd_sync_someone)) } }
             else if (social.notesUnread > 0) IconButton({ social.markAllNotesRead() }) { Icon(Icons.Rounded.Done, stringResource(R.string.g2_cd_mark_all_read)) } })
         // Two tabs in one place: conversations, and everything else that needs me (sync requests, invites, orders, recommendations, documents).
-        PrimaryTabRow(selectedTabIndex = tab, containerColor = MaterialTheme.colorScheme.surface, divider = { Divider() }) {
-            Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Row(verticalAlignment = Alignment.CenterVertically) { Text(stringResource(R.string.g2_messages), style = MaterialTheme.typography.labelLarge); if (chatUnread > 0) { Spacer(Modifier.width(6.dp)); CountBadge(chatUnread) } } })
-            Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Row(verticalAlignment = Alignment.CenterVertically) { Text(stringResource(R.string.g2_notifications), style = MaterialTheme.typography.labelLarge); if (social.notesUnread > 0) { Spacer(Modifier.width(6.dp)); CountBadge(social.notesUnread) } } })
-        }
+        // Inbox board: Messages and Alerts as one segmented control; the counts are in the labels.
+        SegmentedControl(listOf(stringResource(R.string.g2_messages) + (if (chatUnread > 0) " · $chatUnread" else ""), stringResource(R.string.gl_inbox_alerts) + (if (social.notesUnread > 0) " · ${social.notesUnread}" else "")),
+            tab, { tab = it }, Modifier.padding(horizontal = Gutter, vertical = 8.dp))
         if (tab == 1) NotificationsList(vm, onRoute) else {
         if (social.inbox.isEmpty()) Column(Modifier.padding(Gutter)) { Muted(stringResource(R.string.g2_inbox_empty))
             SmallButton(stringResource(R.string.g2_new_group), Modifier.padding(top = 12.dp), tonal = true, onClick = onNewGroup) }

@@ -36,4 +36,17 @@
     <string name="gl_svc_spaces_cta">Browse spaces</string>
     <string name="gl_svc_spaces_list">List a space</string>
     <string name="gl_all_services">All services</string>
+    <!-- Settings › Theme -->
+    <string name="gl_theme_title">Theme</string>
+    <string name="gl_theme_appearance">Appearance</string>
+    <string name="gl_theme_preview_book">Book</string>
+    <string name="gl_theme_glass_note">Default · ink on clear glass</string>
+    <string name="gl_theme_colour_note">Selected tab, Book button, your pin</string>
+    <!-- Inbox -->
+    <string name="gl_inbox_title">Inbox</string>
+    <string name="gl_inbox_alerts">Alerts</string>
+    <plurals name="gl_cd_inbox_new">
+        <item quantity="one">Inbox, %d new</item>
+        <item quantity="other">Inbox, %d new</item>
+    </plurals>
 </resources>

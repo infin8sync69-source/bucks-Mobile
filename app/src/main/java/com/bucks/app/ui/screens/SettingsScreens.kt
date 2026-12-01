@@ -8,6 +8,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -132,31 +133,54 @@ fun NotificationsScreen(vm: BucksViewModel, onBack: () -> Unit) {
     com.bucks.app.ui.theme.Accent.PURPLE -> R.string.g1_accent_purple; com.bucks.app.ui.theme.Accent.SAPPHIRE -> R.string.g1_accent_sapphire; com.bucks.app.ui.theme.Accent.EMERALD -> R.string.g1_accent_emerald
     com.bucks.app.ui.theme.Accent.RUBY -> R.string.g1_accent_ruby; com.bucks.app.ui.theme.Accent.GRAPHITE -> R.string.g1_accent_graphite })
 
-/** The colour theme: one swatch each, the chosen one ringed and ticked. The app recolours as soon as one is tapped. */
+/**
+ * Settings › Theme (Theme board): a live preview, then the themes as radio rows (Glass first, the default), then System / Light / Dark.
+ * A colour theme only recolours the selected tab, the commit button and my pin; the preview shows exactly those.
+ */
 @Composable
 private fun AccentPicker() {
-    Label(stringResource(R.string.g1_app_colour))
-    // Each swatch is that theme's own primary for the mode on screen, so what you tap is what the buttons become.
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    Row(Modifier.fillMaxWidth().padding(bottom = 6.dp).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        com.bucks.app.ui.theme.Accent.entries.forEach { a ->
-            val on = a == Prefs.accent; val name = accentLabel(a); val colors = a.scheme(dark)
-            Column(Modifier.weight(1f).clip(MaterialTheme.shapes.medium).selectable(selected = on, role = Role.RadioButton) { Prefs.chooseAccent(a) }.semantics { contentDescription = name }.padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(Modifier.size(48.dp).border(2.dp, if (on) MaterialTheme.colorScheme.onSurface else Color.Transparent, CircleShape).padding(5.dp).background(colors.primary, CircleShape), contentAlignment = Alignment.Center) {
-                    if (on) Icon(Icons.Rounded.Check, null, Modifier.size(20.dp), tint = colors.onPrimary)
+    val chosen = Prefs.accent.colour(dark)
+    // Preview: a tab-bar capsule with Home selected and a Book button, in the chosen theme.
+    Box(Modifier.fillMaxWidth().padding(bottom = 16.dp).heightIn(min = 132.dp).clip(RoundedCornerShape(24.dp)).background(MaterialTheme.colorScheme.surfaceVariant).clearAndSetSemantics {}) {
+        Box(Modifier.align(Alignment.TopEnd).padding(12.dp).clip(CircleShape).background(chosen.colour).padding(horizontal = 16.dp, vertical = 8.dp)) {
+            Text(stringResource(R.string.gl_theme_preview_book), style = MaterialTheme.typography.labelMedium, color = chosen.on) }
+        GlassSurface(Modifier.align(Alignment.BottomCenter).padding(12.dp).fillMaxWidth(), tier = GlassTier.REGULAR, shape = RoundedCornerShape(26.dp)) {
+            Row(Modifier.fillMaxWidth().padding(5.dp)) {
+                listOf(R.string.g4_tab_home, R.string.g4_tab_services, R.string.g4_tab_profile).forEachIndexed { i, l ->
+                    Box(Modifier.weight(1f).heightIn(min = 40.dp).clip(CircleShape).then(if (i == 0) Modifier.background(MaterialTheme.colorScheme.surface) else Modifier), contentAlignment = Alignment.Center) {
+                        Text(stringResource(l), style = MaterialTheme.typography.labelSmall, color = if (i == 0) chosen.colour else MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
-                Text(name, style = MaterialTheme.typography.labelSmall, color = if (on) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, modifier = Modifier.padding(top = 6.dp).clearAndSetSemantics {})
             }
+        }
+    }
+    Label(stringResource(R.string.g1_app_colour))
+    Column(Modifier.fillMaxWidth().padding(bottom = 16.dp).clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.surface).border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(20.dp)).selectableGroup()) {
+        com.bucks.app.ui.theme.Accent.entries.forEachIndexed { i, a ->
+            val on = a == Prefs.accent; val glass = a == com.bucks.app.ui.theme.Accent.GRAPHITE
+            Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).selectable(selected = on, role = Role.RadioButton) { Prefs.chooseAccent(a) }.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(32.dp).clip(CircleShape).background(if (glass) androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color.White, Color(0xFFD9D6DE))) else androidx.compose.ui.graphics.SolidColor(a.colour(dark).colour))
+                    .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f), CircleShape))
+                Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+                    Text(accentLabel(a), style = MaterialTheme.typography.titleMedium)
+                    Text(stringResource(if (glass) R.string.gl_theme_glass_note else R.string.gl_theme_colour_note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                // The chosen row shows a filled dot with a tick; the others an empty ring (shape, not colour alone).
+                Box(Modifier.size(24.dp).clip(CircleShape).then(if (on) Modifier.background(MaterialTheme.colorScheme.onSurface) else Modifier.border(2.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f), CircleShape)), contentAlignment = Alignment.Center) {
+                    if (on) Icon(Icons.Rounded.Check, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.surface) }
+            }
+            if (i < com.bucks.app.ui.theme.Accent.entries.size - 1) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         }
     }
 }
 
 @Composable
 fun AppearanceScreen(onBack: () -> Unit) {
-    ContentColumn(Modifier.fillMaxHeight()) { BucksTopBar(stringResource(R.string.g1_set_appearance), onBack = onBack)
+    ContentColumn(Modifier.fillMaxHeight()) { BucksTopBar(stringResource(R.string.gl_theme_title), onBack = onBack)
         Column(Modifier.verticalScroll(rememberScrollState()).padding(Gutter)) {
-            ChoiceGroup(stringResource(R.string.g1_app_theme), null, Prefs.Theme.entries.map { it to it.label }, Prefs.theme) { Prefs.chooseTheme(it) }
             AccentPicker()
+            Label(stringResource(R.string.gl_theme_appearance))
+            SegmentedControl(Prefs.Theme.entries.map { it.label }, Prefs.Theme.entries.indexOf(Prefs.theme), { Prefs.chooseTheme(Prefs.Theme.entries[it]) }, Modifier.padding(bottom = 20.dp))
             ChoiceGroup(stringResource(R.string.g1_app_text_size), null, Prefs.TextSize.entries.map { it to it.label }, Prefs.textSize) { Prefs.chooseTextSize(it) }
             ToggleRow(stringResource(R.string.g1_app_motion), stringResource(R.string.g1_app_motion_detail), Prefs.reduceMotion) { Prefs.enableReduceMotion(it) }
             ChoiceGroup(stringResource(R.string.g1_app_download), stringResource(R.string.g1_app_download_detail), Prefs.MediaDownload.entries.map { it to it.label }, Prefs.mediaDownload) { Prefs.chooseMediaDownload(it) }

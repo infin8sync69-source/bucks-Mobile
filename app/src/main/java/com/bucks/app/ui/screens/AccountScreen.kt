@@ -14,6 +14,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -82,7 +83,10 @@ private fun CloudPersonalProfile(vm: BucksViewModel, onEditProfile: () -> Unit, 
     val mine = social.feed.filter { it.authorId == me?.id }
     val shareProfile = (me?.let { stringResource(R.string.g5_share_profile_id, name, it.shortCode) } ?: stringResource(R.string.g5_share_profile, name)) + (if (area.isNotBlank()) " · $area" else "")
     val sharePostFmt = stringResource(R.string.g5_share_post)
-    Column(Modifier.fillMaxSize()) { BucksTopBar(stringResource(R.string.g5_profile_title), onMenu = onMenu, unread = unread, onChat = onMessages)
+    // You board: large title "You"; the Bucks Pro menu (ID card, listings, vehicles, skills, business) opens from the menu button here.
+    Column(Modifier.fillMaxSize()) { GlassLargeTitle(stringResource(R.string.g4_tab_profile)) {
+            IconButton(onClick = onMenu) { Icon(androidx.compose.material.icons.Icons.Rounded.Menu, stringResource(R.string.gl_cd_you_menu)) }
+            IconButton(onClick = onMessages) { BadgedIcon(androidx.compose.material.icons.Icons.Outlined.Inbox, stringResource(R.string.gl_inbox_title), unread, size = 24) } }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         ProfileMediaHeader(vm, name, me?.photoUrl, me?.coverUrl, editable = me != null, busy = social.mediaBusy,
             onPick = { slot, picked -> social.setMyPicture(slot, picked) }, onRemove = { social.clearMyPicture(it) })
