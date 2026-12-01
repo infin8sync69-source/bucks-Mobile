@@ -93,7 +93,7 @@
     <string name="g7_drv_arrived">I\'ve arrived</string>
     <string name="g7_drv_enter_pickup_pin">Enter the pickup PIN</string>
     <string name="g7_drv_enter_customer_pin">Enter the customer\'s PIN</string>
-    <string name="g7_drv_pin_locked">Too many wrong PINs. This trip is locked. Hand it back so another rider can take it.</string>
+    <string name="g7_drv_pin_locked">Too many wrong PINs. This trip is locked. Hand it back so another driver can take it.</string>
     <string name="g7_drv_pin_hint_delivery">Call the customer for their 4-digit PIN before you leave the shop. It confirms you have their order.</string>
     <string name="g7_drv_pin_hint_cloud">Ask the customer to read out the 4-digit PIN on their screen.</string>
     <string name="g7_drv_pin_hint">Ask the customer for their 4-digit PIN.</string>
@@ -120,10 +120,10 @@
     <string name="g7_drv_not_yet">Not yet</string>
     <string name="g7_drv_handback_title_delivery">Hand this delivery back?</string>
     <string name="g7_drv_handback_title_ride">Hand this ride back?</string>
-    <string name="g7_drv_handback_msg_pickup_delivery">Use this if you can\'t collect the order. It goes to the next rider, and you won\'t be rung for it again. Cancelling after accepting counts against your recommendations.</string>
-    <string name="g7_drv_handback_msg_pickup_ride">Use this if the customer isn\'t there. It goes to the next rider, and you won\'t be rung for it again. Cancelling after accepting counts against your recommendations.</string>
-    <string name="g7_drv_handback_msg_delivery">The order goes to the next rider. Cancelling after accepting counts against your recommendations.</string>
-    <string name="g7_drv_handback_msg_ride">The customer goes to the next rider. Cancelling after accepting counts against your recommendations.</string>
+    <string name="g7_drv_handback_msg_pickup_delivery">Use this if you can\'t collect the order. It goes to the next driver, and you won\'t be rung for it again. Cancelling after accepting counts against your recommendations.</string>
+    <string name="g7_drv_handback_msg_pickup_ride">Use this if the customer isn\'t there. It goes to the next driver, and you won\'t be rung for it again. Cancelling after accepting counts against your recommendations.</string>
+    <string name="g7_drv_handback_msg_delivery">The order goes to the next driver. Cancelling after accepting counts against your recommendations.</string>
+    <string name="g7_drv_handback_msg_ride">The customer goes to the next driver. Cancelling after accepting counts against your recommendations.</string>
     <string name="g7_drv_hand_back">Hand back</string>
     <string name="g7_drv_keep_it">Keep it</string>
     <string name="g7_drv_handed_back_one">You\'ve handed back 1 trip today.</string>
@@ -162,7 +162,7 @@
     <string name="g7_drv_cd_message">Message</string>
     <string name="g7_drv_install_maps">Install Google Maps for turn-by-turn directions.</string>
     <plurals name="g7_drv_pin_wrong"><item quantity="one">That PIN didn\'t match. %d try left.</item><item quantity="other">That PIN didn\'t match. %d tries left.</item></plurals>
-    <plurals name="g7_drv_handed_back_many"><item quantity="one">You\'ve handed back %d trip today. Customers and shops rely on riders who finish what they accept.</item><item quantity="other">You\'ve handed back %d trips today. Customers and shops rely on riders who finish what they accept.</item></plurals>
+    <plurals name="g7_drv_handed_back_many"><item quantity="one">You\'ve handed back %d trip today. Customers and shops rely on drivers who finish what they accept.</item><item quantity="other">You\'ve handed back %d trips today. Customers and shops rely on drivers who finish what they accept.</item></plurals>
     <string name="g7_id_your_id">Your Bucks ID</string>
     <string name="g7_id_share_note">Share it so people can sync with you. Your number stays private.</string>
     <string name="g7_cd_id_qr">Bucks ID QR code</string>
@@ -305,8 +305,8 @@
     <string name="g7_addr_make_default">Make this my default address</string>
     <string name="g7_addr_move_drop">Move the drop point to where I am</string>
     <string name="g7_addr_pin_here">I\'m here now. Pin it for deliveries.</string>
-    <string name="g7_addr_has_drop">Riders already have a drop point for this address.</string>
-    <string name="g7_addr_pin_here_sub">Riders come to this exact spot when you order to this address, wherever you are.</string>
+    <string name="g7_addr_has_drop">Drivers already have a drop point for this address.</string>
+    <string name="g7_addr_pin_here_sub">Drivers come to this exact spot when you order to this address, wherever you are.</string>
     <string name="g7_addr_cancel">Cancel</string>
     <string name="g7_addr_save">Save address</string>
     <string name="g7_cart_title">Cart</string>
@@ -321,8 +321,8 @@
     <string name="g7_cart_how">How do you want it?</string>
     <string name="g7_cart_too_far">%1$s is too far for local delivery and doesn\'t ship. Remove it, or ask them to turn on shipping.</string>
     <string name="g7_cart_mode_ship">Ship to my address</string>
-    <string name="g7_cart_mode_marketplace">Bucks rider delivery</string>
-    <string name="g7_cart_mode_store_rider">Store\'s own rider</string>
+    <string name="g7_cart_mode_marketplace">Bucks driver delivery</string>
+    <string name="g7_cart_mode_store_rider">Store\'s own driver</string>
     <string name="g7_cart_mode_pickup">I\'ll pick up</string>
     <string name="g7_cart_ship_free">Shipping is free.</string>
     <string name="g7_cart_ship_fee_free_above">Shipping %1$s, free above %2$s.</string>
@@ -331,11 +331,11 @@
     <string name="g7_cart_ship_accept">%1$s has 24 hours to accept, then ships it with a tracking number.</string>
     <string name="g7_cart_pickup_note">No delivery fee. Collect it from %1$s once they mark it ready.</string>
     <string name="g7_cart_pickup_note_area">No delivery fee. Collect it from %1$s in %2$s once they mark it ready.</string>
-    <string name="g7_cart_free_delivery">Free delivery. %1$s pays the rider\'s fee on this order. You pay for the items only.</string>
-    <string name="g7_cart_store_rider_fee">Delivery to your drop point: %1$s. It goes to %2$s with the items, since it\'s their rider.</string>
-    <string name="g7_cart_store_rider_nofee">Delivery to your drop point has a fee. It goes to %1$s with the items, since it\'s their rider.</string>
-    <string name="g7_cart_rider_fee">Delivery to your drop point: %1$s. Pay it to the Bucks rider at the door (UPI or cash).</string>
-    <string name="g7_cart_rider_nofee">Delivery to your drop point has a fee. Pay it to the Bucks rider at the door (UPI or cash).</string>
+    <string name="g7_cart_free_delivery">Free delivery. %1$s pays the driver\'s fee on this order. You pay for the items only.</string>
+    <string name="g7_cart_store_rider_fee">Delivery to your drop point: %1$s. It goes to %2$s with the items, since it\'s their driver.</string>
+    <string name="g7_cart_store_rider_nofee">Delivery to your drop point has a fee. It goes to %1$s with the items, since it\'s their driver.</string>
+    <string name="g7_cart_rider_fee">Delivery to your drop point: %1$s. Pay it to the Bucks driver at the door (UPI or cash).</string>
+    <string name="g7_cart_rider_nofee">Delivery to your drop point has a fee. Pay it to the Bucks driver at the door (UPI or cash).</string>
     <string name="g7_cart_items_plus_delivery">Items %1$s + delivery %2$s</string>
     <string name="g7_cart_items_plus_shipping">Items %1$s + shipping %2$s</string>
     <string name="g7_cart_items_free_shipping">Items %1$s + free shipping</string>
@@ -343,17 +343,17 @@
     <string name="g7_cart_pay_upi">Pay by UPI</string>
     <string name="g7_cart_pay_cod">Cash on delivery</string>
     <string name="g7_cart_cod_courier">Pay the courier in cash when it arrives.</string>
-    <string name="g7_cart_cod_rider">Pay the store\'s rider in cash when it arrives.</string>
-    <string name="g7_cart_upi_note_rider">Pay the shop for the items in your UPI app from the order page. The shop\'s QR is filled in for you. The rider\'s fee goes to the rider.</string>
+    <string name="g7_cart_cod_rider">Pay the store\'s driver in cash when it arrives.</string>
+    <string name="g7_cart_upi_note_rider">Pay the shop for the items in your UPI app from the order page. The shop\'s QR is filled in for you. The driver\'s fee goes to the driver.</string>
     <string name="g7_cart_upi_note">Pay the shop in your UPI app from the order page. The shop\'s QR is filled in for you.</string>
     <string name="g7_cart_ship_to">Ship to</string>
     <string name="g7_cart_where_i_am">Where I am</string>
     <string name="g7_cart_deliver_to">Deliver to</string>
     <string name="g7_cart_deliver_to_hint">e.g. 4th block, near the park, 2nd floor</string>
-    <string name="g7_cart_need_location">Turn on location for delivery. The rider needs your exact drop point, and the fee is based on it. You can still choose \"I\'ll pick up\".</string>
-    <string name="g7_cart_drop_pinned">Riders come to the spot pinned for %1$s. The label helps them find the door.</string>
+    <string name="g7_cart_need_location">Turn on location for delivery. The driver needs your exact drop point, and the fee is based on it. You can still choose \"I\'ll pick up\".</string>
+    <string name="g7_cart_drop_pinned">Drivers come to the spot pinned for %1$s. The label helps them find the door.</string>
     <string name="g7_cart_this_address">this address</string>
-    <string name="g7_cart_drop_here">Your current location is the drop point. The label helps the rider find the door. Pin your home under Addresses to order there from anywhere.</string>
+    <string name="g7_cart_drop_here">Your current location is the drop point. The label helps the driver find the door. Pin your home under Addresses to order there from anywhere.</string>
     <string name="g7_cart_some_failed">Some orders didn\'t go through</string>
     <string name="g7_cart_not_placed">Not placed yet</string>
     <string name="g7_cart_fix_retry">Fix anything above, then tap Place order to try again.</string>
@@ -420,7 +420,7 @@
     <string name="g7_dash_get_recommended">Get recommended</string>
     <string name="g7_dash_recommend_code">Recommend code</string>
     <string name="g7_dash_customer_view">Customer view</string>
-    <string name="g7_dash_store_rider_note">You\'re a store rider here. You deliver its orders. Only the owner and admins can change the listing.</string>
+    <string name="g7_dash_store_rider_note">You\'re a store driver here. You deliver its orders. Only the owner and admins can change the listing.</string>
     <string name="g7_dash_docs_to_show">Documents to show</string>
     <string name="g7_dash_waiting">%1$d waiting</string>
     <string name="g7_dash_docs_to_show_sub">Registrations, licences and certificates you show on your profile, and who may open each. Separate from the documents Bucks checks to take you live.</string>
@@ -435,7 +435,7 @@
     <string name="g7_dash_f_free_customers">Free for customers</string>
     <string name="g7_dash_f_customer_pays">Customer pays</string>
     <string name="g7_dash_f_cod">Cash on delivery</string>
-    <string name="g7_dash_f_own_riders">With your own riders</string>
+    <string name="g7_dash_f_own_riders">With your own drivers</string>
     <string name="g7_dash_f_website">Website</string>
     <string name="g7_dash_f_email">Email</string>
     <string name="g7_dash_f_rate">Rate</string>
@@ -622,17 +622,17 @@
     <string name="g7_dash_f_languages">Languages</string>
     <!-- Delivery riders: reminders for shops, invites from customers. A delivery goes to the shop's own store rider or to a Bucks
          delivery agent (anyone online on a bike, the pick-up and drop vehicle). Every line says "online now", never "none registered". -->
-    <string name="g7_rd_edit_note">Add your own delivery riders. A delivery goes to your own store rider, or to a Bucks delivery agent (someone on a bike for pick-up and drop) who is online near your shop, and there may be none near you yet. After you save, open Team and invite each rider by their Bucks ID as Store rider.</string>
-    <string name="g7_rd_needs">To be rung for deliveries, a store rider accepts the invite, adds a bike under My listings &gt; Vehicles and waits for Bucks to check it, then goes online within %1$s of the shop.</string>
-    <string name="g7_rd_dash_title">Add your own delivery riders</string>
-    <string name="g7_rd_dash_none">You have no store riders yet. When no Bucks delivery agent is online within %1$s of the shop, a delivery order finds nobody, and all you can do is ring again or cancel it. With your own riders you can send one yourself, and offer cash on delivery.</string>
-    <string name="g7_rd_dash_no_bike">None of your store riders has a checked bike yet, so they can\'t be rung for deliveries. Each one adds a bike under My listings &gt; Vehicles and waits for Bucks to check it.</string>
-    <string name="g7_rd_open_team">Invite a store rider</string>
+    <string name="g7_rd_edit_note">Add your own delivery drivers. A delivery goes to your own store driver, or to a Bucks delivery agent (someone on a bike for pick-up and drop) who is online near your shop, and there may be none near you yet. After you save, open Team and invite each driver by their Bucks ID as Store driver.</string>
+    <string name="g7_rd_needs">To be rung for deliveries, a store driver accepts the invite, adds a bike under My listings &gt; Vehicles and waits for Bucks to check it, then goes online within %1$s of the shop.</string>
+    <string name="g7_rd_dash_title">Add your own delivery drivers</string>
+    <string name="g7_rd_dash_none">You have no store drivers yet. When no Bucks delivery agent is online within %1$s of the shop, a delivery order finds nobody, and all you can do is ring again or cancel it. With your own drivers you can send one yourself, and offer cash on delivery.</string>
+    <string name="g7_rd_dash_no_bike">None of your store drivers has a checked bike yet, so they can\'t be rung for deliveries. Each one adds a bike under My listings &gt; Vehicles and waits for Bucks to check it.</string>
+    <string name="g7_rd_open_team">Invite a store driver</string>
     <string name="g7_rd_send_app">Send them the Bucks app</string>
-    <string name="g7_rd_share_store">I\'d like you to deliver for %1$s on Bucks. Install Bucks and send me your Bucks ID (Account &gt; Your Bucks ID) so I can invite you as our store rider. Then add your bike under My listings &gt; Vehicles so Bucks can check it.</string>
+    <string name="g7_rd_share_store">I\'d like you to deliver for %1$s on Bucks. Install Bucks and send me your Bucks ID (Account &gt; Your Bucks ID) so I can invite you as our store driver. Then add your bike under My listings &gt; Vehicles so Bucks can check it.</string>
     <string name="g7_rd_cart_none">No Bucks delivery agent is online within %1$s of %2$s right now, so this delivery may find nobody. Agents can come online at any time.</string>
-    <string name="g7_rd_cart_use_pickup">I\'ll pick up works without a rider.</string>
-    <string name="g7_rd_cart_store_offline">None of %1$s\'s own riders is online right now, so this delivery may wait or find nobody. I\'ll pick up works without a rider.</string>
+    <string name="g7_rd_cart_use_pickup">I\'ll pick up works without a driver.</string>
+    <string name="g7_rd_cart_store_offline">None of %1$s\'s own drivers is online right now, so this delivery may wait or find nobody. I\'ll pick up works without a driver.</string>
     <string name="g7_rd_invite_agents">Invite a delivery agent</string>
     <string name="g7_rd_share_agent">Bucks needs delivery agents near %1$s. If you have a bike, join Bucks, add it under My listings &gt; Vehicles (Bucks checks its papers) and go online to deliver local orders and earn the delivery fee.</string>
     <!-- Delivery time a shop promises (details.delivery_time and delivery_slot; ui/DeliveryTimes.kt). -->

@@ -22,7 +22,7 @@ object Prefs {
     fun init(ctx: Context) {
         sp = ctx.getSharedPreferences("bucks_prefs", Context.MODE_PRIVATE)
         theme = runCatching { Theme.valueOf(sp.getString("theme", null) ?: "") }.getOrDefault(Theme.SYSTEM)
-        accent = runCatching { com.bucks.app.ui.theme.Accent.valueOf(sp.getString("accent", null) ?: "") }.getOrDefault(com.bucks.app.ui.theme.Accent.PURPLE)
+        accent = runCatching { com.bucks.app.ui.theme.Accent.valueOf(sp.getString("accent", null) ?: "") }.getOrDefault(com.bucks.app.ui.theme.Accent.DEFAULT)
         textSize = runCatching { TextSize.valueOf(sp.getString("text", null) ?: "") }.getOrDefault(TextSize.NORMAL)
         mediaDownload = runCatching { MediaDownload.valueOf(sp.getString("media", null) ?: "") }.getOrDefault(MediaDownload.WIFI)
         reduceMotion = sp.getBoolean("reduceMotion", false)
@@ -34,8 +34,8 @@ object Prefs {
     }
 
     var theme by mutableStateOf(Theme.SYSTEM); private set
-    /** The colour theme (purple unless the person picked another in Appearance). */
-    var accent by mutableStateOf(com.bucks.app.ui.theme.Accent.PURPLE); private set
+    /** The theme: Glass (GRAPHITE) for new installs and anyone who never picked one; a saved choice is kept. */
+    var accent by mutableStateOf(com.bucks.app.ui.theme.Accent.DEFAULT); private set
     var textSize by mutableStateOf(TextSize.NORMAL); private set
     var mediaDownload by mutableStateOf(MediaDownload.WIFI); private set
     var reduceMotion by mutableStateOf(false); private set
