@@ -19,10 +19,11 @@ library docs say, and what is still open.
   passes its map as the blur source. Everything else, always on API 26-30, gets the spec's solid fallback: the surface colour at 92% with a
   1 px top highlight.
 - At most two blurred surfaces per screen. Home blurs the search capsule and the sheet; the tab bar and map buttons use the fallback.
-- One switch, `BLUR_OVER_MAP` in `Glass.kt`, turns blur off everywhere if the device test fails.
+- **Ships with blur OFF** (`BLUR_OVER_MAP = false` in `Glass.kt`): every phone gets the solid fallback until the device test below passes.
 
 ## To finish the spike (owner, on a phone)
 
 1. Install the CI debug APK on the slowest phone you support that has Android 12+ and is not a low-RAM ("Go") device.
 2. Open Home, pan and zoom the map for 30 s with the sheet open. Developer options > Profile HWUI rendering > On screen as bars.
-3. Pass: bars mostly under the green line and no visible lag. Fail: set `BLUR_OVER_MAP = false` (solid glass everywhere).
+0. Build with `BLUR_OVER_MAP = true` (it ships false).
+3. Pass: bars mostly under the green line and no visible lag: keep it true. Fail: leave it false (solid glass everywhere).

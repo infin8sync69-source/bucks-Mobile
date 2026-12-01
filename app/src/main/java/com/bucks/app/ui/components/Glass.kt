@@ -43,11 +43,14 @@ import dev.chrisbanes.haze.hazeSource
  * [GlassSource] to at most two surfaces, the rest get null and draw the fallback.
  *
  * Spike (docs/design/ANDROID_GLASS_SPIKE.md): whether Haze can blur the osmdroid map inside AndroidView on a low-end phone has NOT been
- * measured on a device. [BLUR_OVER_MAP] is the one switch if a device test says no.
+ * measured on a device, so it ships OFF: every surface draws the solid fallback until [BLUR_OVER_MAP] is turned on after a phone test.
  */
 
-/** Set false if the device spike shows map blur is too slow; every surface then draws the solid fallback. */
-const val BLUR_OVER_MAP = true
+/**
+ * Haze blur over the map. OFF until the device spike passes (docs/design/ANDROID_GLASS_SPIKE.md); while off, every glass surface is the
+ * solid 92% fallback on every phone. Turn on only after testing on the slowest supported Android 12+ phone.
+ */
+const val BLUR_OVER_MAP = false
 
 enum class GlassTier(val lightAlpha: Float, val darkAlpha: Float, val blur: Dp) {
     CLEAR(0.50f, 0.55f, 14.dp), REGULAR(0.66f, 0.62f, 22.dp), THICK(0.80f, 0.78f, 32.dp)
