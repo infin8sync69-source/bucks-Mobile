@@ -92,7 +92,7 @@ fun RideRequestCard(dr: DriverRide, onAccept: () -> Unit, onDecline: () -> Unit,
     val requestDesc = if (delivery) stringResource(R.string.g7_drv_new_delivery_request) else stringResource(R.string.g7_drv_new_ride_request, dr.kind.label)
     val acceptLabel = stringResource(R.string.g7_drv_accept_request); val acceptingLabel = stringResource(R.string.g7_drv_accepting)
     // Never wider than a phone card (tablets, landscape), and never taller than the screen: the details scroll, the Accept button stays put.
-    Surface(modifier.popIn().widthIn(max = 520.dp).fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), shape = MaterialTheme.shapes.large, border = BorderStroke(2.dp, MaterialTheme.colorScheme.primary), color = MaterialTheme.colorScheme.surface, shadowElevation = 12.dp) {
+    Surface(modifier.popIn().widthIn(max = 520.dp).fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), shape = RoundedCornerShape(32.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline), color = MaterialTheme.colorScheme.surface, shadowElevation = 12.dp) {
         Column(Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) { BrandPill(if (delivery) stringResource(R.string.g7_drv_delivery) else dr.kind.label); Spacer(Modifier.weight(1f)); IconButton(onDecline) { Icon(Icons.Rounded.Close, stringResource(R.string.g7_drv_cd_decline)) } }
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(end = 12.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Assertive; contentDescription = requestDesc }) {
@@ -104,10 +104,10 @@ fun RideRequestCard(dr: DriverRide, onAccept: () -> Unit, onDecline: () -> Unit,
                 Row(Modifier.padding(vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) { Muted(if (delivery) stringResource(R.string.g7_drv_shop_dist, metres(dr.pickupKm)) else stringResource(R.string.g7_drv_pickup_dist, metres(dr.pickupKm))); Muted(stringResource(R.string.g7_drv_drop_dist, stringResource(R.string.g7_dist_km, dr.km.toString()))) }
             }
             // The whole button is the accept target; the thin bar along its foot is the countdown, so the label keeps a solid, readable background.
-            Box(Modifier.padding(end = 12.dp).breathe(amount = if (urgent) 0.035f else 0.015f, periodMs = if (urgent) 450 else 900).fillMaxWidth().height(48.dp).clip(MaterialTheme.shapes.small).background(MaterialTheme.colorScheme.primary)
+            Box(Modifier.padding(end = 12.dp).breathe(amount = if (urgent) 0.035f else 0.015f, periodMs = if (urgent) 450 else 900).fillMaxWidth().heightIn(min = 56.dp).clip(CircleShape).background(com.bucks.app.ui.theme.LocalAccent.current.colour)
                 .clickable(enabled = !busy, role = Role.Button, onClickLabel = acceptLabel, onClick = withHaptic(onAccept)).semantics { contentDescription = if (busy) acceptingLabel else acceptLabel }) {
-                Text(if (busy) stringResource(R.string.g7_drv_accepting_dots) else stringResource(R.string.g7_drv_accept_countdown, dr.secondsLeft), color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.labelLarge, modifier = Modifier.align(Alignment.Center).clearAndSetSemantics { })
-                Box(Modifier.align(Alignment.BottomStart).fillMaxWidth(left).height(4.dp).background(MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.75f)).clearAndSetSemantics { })
+                Text(if (busy) stringResource(R.string.g7_drv_accepting_dots) else stringResource(R.string.g7_drv_accept_countdown, dr.secondsLeft), color = com.bucks.app.ui.theme.LocalAccent.current.on, style = MaterialTheme.typography.labelLarge, modifier = Modifier.align(Alignment.Center).clearAndSetSemantics { })
+                Box(Modifier.align(Alignment.BottomStart).fillMaxWidth(left).height(4.dp).background(com.bucks.app.ui.theme.LocalAccent.current.on.copy(alpha = 0.75f)).clearAndSetSemantics { })
             }
         }
     }
@@ -193,7 +193,7 @@ fun DriverTripScreen(vm: BucksViewModel, onChatWith: (String, String) -> Unit, o
             val road = rememberRoadRoute(car.takeIf { from != to && car != to }, to)
             BucksMap(Modifier.fillMaxSize(), listOf(pinAt(car, stringResource(R.string.g7_drv_you), MeColor, true), pinAt(to, "", MaterialTheme.colorScheme.primary)), route = if (from != to && car != to) road?.points ?: listOf(car, to) else emptyList())
             MapAttribution(Modifier.align(Alignment.BottomEnd).padding(8.dp))
-            Surface(Modifier.align(Alignment.TopStart).padding(12.dp), shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface, shadowElevation = 4.dp) { SosAction(dr.id, cloud) { dr.driver } }
+            GlassSurface(Modifier.align(Alignment.TopStart).padding(12.dp), tier = GlassTier.REGULAR, shape = RoundedCornerShape(16.dp)) { SosAction(dr.id, cloud) { dr.driver } }
             // Turn-by-turn inside Bucks (the Maps screen starts guiding straight away).
             if (from != to) SmallButton(road?.let { stringResource(R.string.g7_drv_navigate_min, it.minutes) } ?: stringResource(R.string.g7_drv_navigate), Modifier.align(Alignment.TopEnd).padding(12.dp)) { vm.openMapsTo(if (dr.status == DriverRideStatus.TO_PICKUP) dr.pickupAt else dr.dropAt, to, autoStart = true) }
         }
