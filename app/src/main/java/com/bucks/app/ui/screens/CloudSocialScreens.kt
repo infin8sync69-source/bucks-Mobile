@@ -15,6 +15,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.*
@@ -32,6 +33,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
@@ -138,7 +141,23 @@ fun CloudFeedScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Un
     var muteFor by remember { mutableStateOf<TrayRow?>(null) }; var showMuted by remember { mutableStateOf(false) }
     LaunchedEffect(social.me?.id) { if (social.me != null) social.refreshFeed() }
     var hintSeen by remember { mutableStateOf(com.bucks.app.data.Prefs.voteHintSeen) }
-    ContentColumn(Modifier.fillMaxHeight()) { BucksTopBar(stringResource(R.string.g2_feed_title), onMenu = onMenu, unread = social.unread, onChat = onMessages)
+    // Feed board: filter chips Newest (default) · Most recommended · Videos · Images · Files. The server's feed() has no sort or kind
+    // parameter, so the chips sort and filter the posts already loaded (Load more fetches the next page); the note under the chips says so.
+    var filter by rememberSaveable { mutableIntStateOf(0) }
+    val feed = social.feed
+    val shown = remember(feed, filter) { when (filter) {
+        1 -> feed.sortedWith(compareByDescending<FeedRow> { it.up - it.down }.thenByDescending { it.up }.thenByDescending { it.createdAt })
+        2 -> feed.filter { it.hasMediaKind("VIDEO") }; 3 -> feed.filter { it.hasMediaKind("IMAGE") }; 4 -> feed.filter { it.hasMediaKind("FILE") }
+        else -> feed } }
+    ContentColumn(Modifier.fillMaxHeight()) {
+        GlassLargeTitle(stringResource(R.string.g2_feed_title)) {
+            IconButton(onClick = { compose = true }) { Icon(Icons.Rounded.Add, stringResource(R.string.g5_cd_create_post)) }
+            IconButton(onClick = onMessages) { BadgedIcon(androidx.compose.material.icons.Icons.Rounded.Inbox, stringResource(R.string.g4_cd_messages), social.unread, size = 24) }
+        }
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Gutter).padding(bottom = 6.dp).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(stringResource(R.string.gl_feed_newest), stringResource(R.string.gl_most_recommended), stringResource(R.string.r1_explore_videos), stringResource(R.string.r1_explore_images), stringResource(R.string.r1_explore_files))
+                .forEachIndexed { i, label -> Chip(label, selected = filter == i) { filter = i } }
+        }
         LazyColumn {
             item { MomentsTray(social.tray, myName = social.me?.name ?: stringResource(R.string.g2_you), onOpen = onOpenMoments, onNew = onNewMoment, onMute = { muteFor = it }, onMore = { showMuted = true }) }
             item { Box(Modifier.padding(horizontal = Gutter, vertical = 8.dp)) { Surface(Modifier.fillMaxWidth().height(56.dp).clip(MaterialTheme.shapes.medium).clickable { compose = true }, shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer) {
@@ -156,7 +175,8 @@ fun CloudFeedScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Un
             if (social.feed.isEmpty()) item { Column(Modifier.padding(Gutter)) {
                 Muted(stringResource(R.string.g2_feed_empty))
                 SmallButton(stringResource(R.string.g2_feed_find_people), Modifier.padding(top = 10.dp), tonal = true, onClick = onFindPeople) } }
-            items(social.feed, key = { it.id }) { p -> CloudPostCard(vm, p, onVote = { social.vote(p.id, it); if (!hintSeen) { hintSeen = true; com.bucks.app.data.Prefs.voteHintSeen = true } }, onComments = { comments = p.id }, onShare = { shareText(ctx, Str.get(R.string.g2_share_post, p.authorName, p.body)) }, onDelete = { social.deletePost(p.id) }) }
+            else if (filter != 0) item { Muted(if (shown.isEmpty()) stringResource(R.string.gl_feed_filter_empty) else pluralStringResource(R.plurals.gl_feed_filter_note, feed.size, feed.size), Modifier.padding(horizontal = Gutter, vertical = 6.dp)) }
+            items(shown, key = { it.id }) { p -> CloudPostCard(vm, p, onVote = { social.vote(p.id, it); if (!hintSeen) { hintSeen = true; com.bucks.app.data.Prefs.voteHintSeen = true } }, onComments = { comments = p.id }, onShare = { shareText(ctx, Str.get(R.string.g2_share_post, p.authorName, p.body)) }, onDelete = { social.deletePost(p.id) }) }
             if (social.feed.isNotEmpty() && !social.feedEnd) item { TextButton({ social.loadMoreFeed() }, Modifier.fillMaxWidth().padding(8.dp)) { Text(stringResource(R.string.g2_load_more)) } }
             item { Spacer(Modifier.height(24.dp)) }
         }
@@ -223,15 +243,15 @@ fun CloudPostCard(vm: BucksViewModel, p: FeedRow, onVote: (Int) -> Unit, onComme
         // The same one-tap vote in the full-screen viewer as on the arrows below the post.
         PostMedia(vm, p.media, vote = com.bucks.app.ui.ViewerVote(p.up, p.down, p.myVote ?: 0, onVote = onVote))
         val my = p.myVote ?: 0
-        // Board: thumbs in ink; my vote is the filled thumb (never colour alone).
+        // Board: ↑ / ↓ in ink; my vote is the bold one on a filled pill (below), never colour alone.
         val upColor = if (my == 1) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant; val downColor = if (my == -1) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
-        // One tap votes; a tap on the thumb I already chose takes my vote back (my own posts too). Saying why is the small box under the arrows.
+        // One tap votes; a tap on the arrow I already chose takes my vote back (my own posts too). Saying why is the small box under the arrows.
         fun tap(v: Int) = onVote(v)
         // Only the larger side carries a number until I vote; then both do (postCountsShown).
         val (upShown, downShown) = postCountsShown(p.up, p.down, my)
         Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.minimumInteractiveComponentSize().clip(MaterialTheme.shapes.small).clickable(onClickLabel = stringResource(R.string.g2_recommend)) { tap(1) }.padding(6.dp), verticalAlignment = Alignment.CenterVertically) { Icon(if (my == 1) Icons.Rounded.ThumbUp else Icons.Rounded.ThumbUpOffAlt, stringResource(R.string.g2_recommend), Modifier.size(20.dp), tint = upColor); upShown?.let { Text(" $it", color = upColor, style = MaterialTheme.typography.labelLarge) } }
-            Row(Modifier.minimumInteractiveComponentSize().clip(MaterialTheme.shapes.small).clickable(onClickLabel = stringResource(R.string.g2_not_recommend)) { tap(-1) }.padding(6.dp), verticalAlignment = Alignment.CenterVertically) { Icon(if (my == -1) Icons.Rounded.ThumbDown else Icons.Rounded.ThumbDownOffAlt, stringResource(R.string.g2_cd_not_recommended), Modifier.size(20.dp), tint = downColor); downShown?.let { Text(" $it", color = downColor, style = MaterialTheme.typography.labelLarge) } }
+            Row(Modifier.minimumInteractiveComponentSize().clip(androidx.compose.foundation.shape.CircleShape).background(if (my == 1) MaterialTheme.colorScheme.surfaceContainerHigh else androidx.compose.ui.graphics.Color.Transparent).semantics { selected = my == 1 }.clickable(onClickLabel = stringResource(R.string.g2_recommend)) { tap(1) }.padding(6.dp), verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Rounded.ArrowUpward, stringResource(R.string.g2_recommend), Modifier.size(20.dp), tint = upColor); upShown?.let { Text(" $it", color = upColor, style = MaterialTheme.typography.labelLarge) } }
+            Row(Modifier.minimumInteractiveComponentSize().clip(androidx.compose.foundation.shape.CircleShape).background(if (my == -1) MaterialTheme.colorScheme.surfaceContainerHigh else androidx.compose.ui.graphics.Color.Transparent).semantics { selected = my == -1 }.clickable(onClickLabel = stringResource(R.string.g2_not_recommend)) { tap(-1) }.padding(6.dp), verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Rounded.ArrowDownward, stringResource(R.string.g2_cd_not_recommended), Modifier.size(20.dp), tint = downColor); downShown?.let { Text(" $it", color = downColor, style = MaterialTheme.typography.labelLarge) } }
             Spacer(Modifier.weight(1f))
             Row(Modifier.minimumInteractiveComponentSize().clip(MaterialTheme.shapes.small).clickable(onClick = onComments).padding(6.dp), verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Rounded.ChatBubbleOutline, stringResource(R.string.g2_comments), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant); Text(" ${p.comments}", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge) }
             IconButton(onClick = onShare) { Icon(Icons.Rounded.IosShare, stringResource(R.string.g2_cd_share), Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }

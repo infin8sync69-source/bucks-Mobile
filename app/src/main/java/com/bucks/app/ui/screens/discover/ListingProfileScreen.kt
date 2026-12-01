@@ -137,17 +137,14 @@ fun ListingProfileScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onO
                     Muted(listOfNotNull(onlineText(l.kind, l.online), distance?.let { stringResource(R.string.g3_lp_away, it) }, l.area.ifBlank { null }).joinToString(" · "), maxLines = 1)
                 }
                 if (l.kind == "ASSET") Text(assetPrice(l.details), style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 8.dp))
-                RecommendSummary(l.trustUp, l.trustDown, Modifier.padding(top = 10.dp))
+                // Recommendations line: % badge, then ↑ n / ↓ n (rate_listing). A tap opens the existing comment sheet with that vote picked.
+                RecommendLine(l.trustUp, l.trustDown, myDirect?.vote, Modifier.padding(top = 10.dp), onVote = if (p.mine) null else ({ v -> rateVote = v }))
                 // The catalogue count is the type's: products for a shop, services, programs or events for the others.
                 val catalogueStat: Triple<Int, String, (() -> Unit)?>? = catalogueCount(p, cat).takeIf { it > 0 }?.let { n -> Triple(n, cat.label, { tab = "catalogue" }) }
                 val openReviews: () -> Unit = { tab = "reviews" }
                 StatsRow(listOfNotNull(Triple(p.syncs, stringResource(R.string.g3_lp_stat_synced), null), catalogueStat, Triple(l.trustUp, stringResource(R.string.g3_lp_tab_reviews), openReviews), (Triple(p.members, stringResource(R.string.g3_lp_stat_team), null)).takeIf { p.members > 1 }), Modifier.padding(top = 10.dp))
                 val docCount by rememberShowcaseCount(id)
                 docCount?.takeIf { it > 0 }?.let { n -> Box(Modifier.padding(top = 8.dp)) { Chip(pluralStringResource(R.plurals.g3_lp_documents, n, n), icon = Icons.Rounded.Description) { tab = "about" } } }
-                if (!p.mine) Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    RateButton(true, myDirect?.vote == 1, Modifier.weight(1f)) { rateVote = 1 }
-                    RateButton(false, myDirect?.vote == -1, Modifier.weight(1f)) { rateVote = -1 }
-                }
                 if (!p.mine && l.kind == "BUSINESS") Muted(if (synced) stringResource(R.string.g3_lp_synced_note, l.title) else stringResource(R.string.g3_lp_sync_note, l.title), Modifier.padding(top = 6.dp))
                 if (p.mine) Notice(stringResource(R.string.g3_lp_mine_note), Modifier.padding(top = 12.dp))
                 else {
@@ -242,7 +239,7 @@ private fun friendly(e: Throwable) = Regex("\"message\"\\s*:\\s*\"([^\"]+)\"").f
 
 /** Recommend / not recommend button; filled when it is my current vote. */
 @Composable
-private fun RateButton(up: Boolean, mine: Boolean, modifier: Modifier, onClick: () -> Unit) = RecommendPill(up, mine, modifier, onClick = onClick)
+private fun RateButton(up: Boolean, mine: Boolean, modifier: Modifier, onClick: () -> Unit) = VoteMini(up, mine, null, modifier, onClick = onClick)
 
 /** Comment box that opens on a recommend / not recommend tap; the vote and comment land in the Reviews tab. Works for shops, pros, assets and drivers. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -351,6 +348,7 @@ private fun itemMessage(t: PageType, title: String, noun: String, name: String):
 @Composable
 private fun ServicesTab(vm: BucksViewModel, p: ListingProfile, type: PageType?, onOpenChat: (String) -> Unit) {
     val d = vm.discover; val l = p.listing; val services = p.services; val first = l.title.substringBefore(' ')
+    val votes = rememberItemVotes(vm, l.id); val canVote = !p.mine && l.status == "LIVE" && vm.social.me != null
     val min = services.filter { it.price > 0 }.minOfOrNull { it.price }
     val action = when (type?.cta) { null -> stringResource(R.string.g3_lp_act_request); "BOOK" -> stringResource(R.string.g3_lp_act_book); "QUOTE" -> stringResource(R.string.g3_lp_act_quote); "HIRE" -> stringResource(R.string.g3_lp_act_hire); else -> stringResource(R.string.g3_lp_act_enquire) }
     Column(Modifier.padding(Gutter)) {
@@ -372,7 +370,8 @@ private fun ServicesTab(vm: BucksViewModel, p: ListingProfile, type: PageType?, 
                     if (i > 0) Divider()
                     Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f).padding(end = 12.dp)) { Text(s.name, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis); Muted(servicePrice(s), maxLines = 1)
-                            if (s.description.isNotBlank()) Muted(s.description, maxLines = 2) }
+                            if (s.description.isNotBlank()) Muted(s.description, maxLines = 2)
+                            ItemVoteRow(votes, itemKey(s), s.name, canVote, Modifier.padding(top = 6.dp)) }
                         if (!p.mine) SmallButton(action, tonal = true, enabled = !d.chatStarting) {
                             d.startListingChat(l.id, onOpenChat, if (type != null) itemMessage(type, l.title, Str.get(R.string.g3_lp_noun_service), s.name)
                                 else Str.get(R.string.g3_lp_msg_request, s.name, Money.format(s.price) + if (s.unit.isNotBlank()) " " + s.unit else "")) }
@@ -393,6 +392,7 @@ private fun ProgramsTab(vm: BucksViewModel, p: ListingProfile, type: PageType?, 
     val d = vm.discover; val l = p.listing
     val events = kind == "EVENT"
     val rows = if (events) p.events else p.programs
+    val votes = rememberItemVotes(vm, l.id); val canVote = !p.mine && l.status == "LIVE" && vm.social.me != null
     val noun = if (events) stringResource(R.string.g3_lp_noun_event) else stringResource(R.string.g3_lp_noun_program)
     val action = if (events) stringResource(R.string.g3_lp_act_join) else stringResource(R.string.g3_lp_act_enquire)
     val icon = if (events) Icons.Rounded.CalendarMonth else Icons.Rounded.Handshake
@@ -409,6 +409,7 @@ private fun ProgramsTab(vm: BucksViewModel, p: ListingProfile, type: PageType?, 
                         Text(s.name, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Muted(programPrice(s), maxLines = 1)
                         if (s.description.isNotBlank()) Muted(s.description, Modifier.padding(top = 2.dp), maxLines = 3)
+                        ItemVoteRow(votes, itemKey(s), s.name, canVote, Modifier.padding(top = 6.dp))
                     }
                     if (!p.mine) SmallButton(action, tonal = true) {
                         d.startListingChat(l.id, onOpenChat, if (type != null) itemMessage(type, l.title, noun, s.name) else Str.get(R.string.g3_lp_msg_know_more, l.title, s.name)) }
@@ -567,10 +568,8 @@ private fun AboutRow(icon: ImageVector, label: String, value: String) = Row(Modi
 @Composable
 private fun ReviewsTab(vm: BucksViewModel, p: ListingProfile, mine: ReviewRow?, onWrite: (Int) -> Unit) = Column(Modifier.padding(Gutter)) {
     val st = MaterialTheme.status; val l = p.listing
-    RecommendSummary(l.trustUp, l.trustDown)
+    RecommendLine(l.trustUp, l.trustDown, mine?.vote, onVote = if (p.mine) null else onWrite)
     if (p.mine) Muted(stringResource(R.string.g3_lp_reviews_mine), Modifier.padding(top = 8.dp))
-    else Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        RecommendPill(true, mine?.vote == 1, Modifier.weight(1f)) { onWrite(1) }; RecommendPill(false, mine?.vote == -1, Modifier.weight(1f)) { onWrite(-1) } }
     if (p.reviews.isEmpty()) Muted(if (p.mine) stringResource(R.string.g3_lp_no_votes) else stringResource(R.string.g3_lp_reviews_empty, l.title), Modifier.padding(vertical = 16.dp))
     p.reviews.forEach { r ->
         val up = r.vote > 0
@@ -584,7 +583,7 @@ private fun ReviewsTab(vm: BucksViewModel, p: ListingProfile, mine: ReviewRow?, 
                 if (r.verified) Text(if (r.orderId != null) stringResource(R.string.g3_lp_verified_customer) else stringResource(R.string.g3_lp_verified_rider), style = MaterialTheme.typography.labelSmall, color = st.good, modifier = Modifier.padding(top = 4.dp))
             }
             Column(horizontalAlignment = Alignment.End) {
-                Icon(if (up) Icons.Rounded.ThumbUp else Icons.Rounded.ThumbDown, if (up) stringResource(R.string.g3_cd_recommends) else stringResource(R.string.g3_cd_not_recommends), Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurface)
+                Icon(if (up) Icons.Rounded.ArrowUpward else Icons.Rounded.ArrowDownward, if (up) stringResource(R.string.g3_cd_recommends) else stringResource(R.string.g3_cd_not_recommends), Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurface)
                 if (r.authorId != vm.social.me?.id && r.comment.isNotBlank()) com.bucks.app.ui.social.LocalReporter.current?.let { rep ->
                     IconButton({ rep(com.bucks.app.ui.social.ReportTarget("REVIEW", r.id, r.authorId, vm.social.nameOf(r.authorId))) }, Modifier.size(40.dp)) {
                         Icon(Icons.Rounded.OutlinedFlag, stringResource(R.string.g3_cd_report_rec), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) } }

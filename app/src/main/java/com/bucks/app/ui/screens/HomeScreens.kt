@@ -22,6 +22,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -96,15 +97,41 @@ private fun SearchResults(vm: BucksViewModel, q: String, onPlacePicked: () -> Un
         people = runCatching { com.bucks.app.data.BackendSafety.searchPeople(t) }.getOrDefault(emptyList())
         runCatching { social.namesFor(people.map { it.id }) }
     }
+    // Pages, products and spaces from search_listings (pages within 50 km or that ship; matched_item / matched_price for products).
+    var hits by remember { mutableStateOf<List<SearchHit>>(emptyList()) }
+    LaunchedEffect(q) {
+        hits = emptyList(); val t = q.trim(); if (t.length < 2 || !social.enabled) return@LaunchedEffect
+        kotlinx.coroutines.delay(350)
+        hits = runCatching { Backend.search(t, near, radiusM = 50_000) }.getOrDefault(emptyList()).filter { it.kind != "DRIVER" }
+    }
+    // Groups are ordered by their best match (owner decision 2026-12-01). search_listings returns no text score, so the score is
+    // worked out here from the words: exact name 4, name starts with it 3, a word starts with it 2, contains it 1.
+    val needle = q.trim().lowercase()
+    fun score(text: String?): Int { val a = text?.trim()?.lowercase().orEmpty(); if (a.isEmpty() || needle.isEmpty()) return 0
+        return when { a == needle -> 4; a.startsWith(needle) -> 3; a.split(' ', ',', '-', '/').any { it.startsWith(needle) } -> 2; a.contains(needle) -> 1; else -> 0 } }
+    val products = hits.filter { it.matchedItem != null }
+    val businesses = hits.filter { it.kind == "BUSINESS" }; val skills = hits.filter { it.kind == "SKILL" }; val spaces = hits.filter { it.kind == "ASSET" }
+    val shownPlaces = if (q.trim().length >= 3) places else emptyList()
+    val groups = listOf("products" to products.maxOfOrNull { score(it.matchedItem) }, "businesses" to businesses.maxOfOrNull { score(it.title) }, "skills" to skills.maxOfOrNull { score(it.title) },
+        "spaces" to spaces.maxOfOrNull { score(it.title) }, "people" to people.maxOfOrNull { score(it.name) }, "places" to shownPlaces.maxOfOrNull { score(it.name) })
+        .mapNotNull { (k, sc) -> sc?.let { k to it } }.sortedByDescending { it.second }.map { it.first }
+    fun openHit(h: SearchHit) = vm.open(com.bucks.app.ui.nav.Routes.listing(h.id))
+    @Composable fun cardRow(list: List<SearchHit>, product: Boolean) = Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Gutter), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        list.take(10).forEach { h -> SearchHitCard(h, product) { openHit(h) } } }
     fun syncState(h: com.bucks.app.data.PersonHit) = when { h.synced || social.synced.any { it.id == h.id } -> "SYNCED"; social.incoming.any { it.id == h.id } -> "INCOMING"; sent[h.id] == true -> "SENT"; else -> "NONE" }
     @Composable fun head(text: String) { if (headed) Text(text.uppercase(), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = Gutter, end = Gutter, top = 18.dp, bottom = 4.dp).semantics { heading() }) }
     val placeIcon: @Composable () -> Unit = { Box(Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) { Icon(Icons.Outlined.Place, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurface) } }
     Column {
-        if (q.trim().length >= 3 && places.isNotEmpty()) {
+      groups.forEach { g -> when (g) {
+        "products" -> { head(stringResource(R.string.gl_search_products)); cardRow(products, product = true) }
+        "businesses" -> { head(stringResource(R.string.gl_search_businesses)); cardRow(businesses, product = false) }
+        "skills" -> { head(stringResource(R.string.gl_search_skills)); cardRow(skills, product = false) }
+        "spaces" -> { head(stringResource(R.string.gl_svc_spaces)); cardRow(spaces, product = false) }
+        "places" -> {
             head(stringResource(R.string.gl_search_places))
-            places.forEach { h -> ListRow(h.name, h.detail, leading = placeIcon, trailing = { Muted(stringResource(R.string.g3_home_directions)) }, onClick = { com.bucks.app.ui.screens.MapsPick.place = h; onPlacePicked() }) }
+            shownPlaces.forEach { h -> ListRow(h.name, h.detail, leading = placeIcon, trailing = { Muted(stringResource(R.string.g3_home_directions)) }, onClick = { com.bucks.app.ui.screens.MapsPick.place = h; onPlacePicked() }) }
         }
-        if (people.isNotEmpty()) {
+        else -> if (people.isNotEmpty()) {
             head(stringResource(R.string.r1_people))
             Column(Modifier.padding(horizontal = if (headed) Gutter else 0.dp)) {
                 (if (allPeople) people else people.take(3)).forEachIndexed { i, h ->
@@ -115,10 +142,36 @@ private fun SearchResults(vm: BucksViewModel, q: String, onPlacePicked: () -> Un
                 if (!allPeople && people.size > 3) TextButton({ allPeople = true }) { Text(pluralStringResource(R.plurals.r1_more_people, people.size - 3, people.size - 3)) }
             }
         }
+      } }
         if (q.trim().length >= 3) {
             head(stringResource(R.string.gl_search_on_bucks))
             ListRow(stringResource(R.string.g3_home_search_all, q.trim()), null, leading = { Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Search, null, Modifier.size(18.dp)) } }, onClick = { onSearchAll(q.trim()) })
         }
+    }
+}
+
+/**
+ * One search result card (Search board). A product card shows the matched item, its page and its price; the item's own ↑ % would
+ * need one product_ratings_summary call per page, so it is not shown here. A page card shows its "↑ N% · votes" from trust_up/down.
+ */
+@Composable
+private fun SearchHitCard(h: SearchHit, product: Boolean, onOpen: () -> Unit) {
+    val shape = RoundedCornerShape(20.dp); val ink = MaterialTheme.colorScheme.onSurface
+    val where = listOfNotNull(if (product) h.title else h.category.ifBlank { null }, h.distanceM.takeIf { it > 0 }?.let { com.bucks.app.ui.formatDistance(it) }).joinToString(" · ")
+    val total = h.trustUp + h.trustDown
+    Column(Modifier.width(if (product) 160.dp else 220.dp).clip(shape).background(MaterialTheme.colorScheme.surface).border(1.dp, MaterialTheme.colorScheme.outline, shape)
+        .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onOpen).padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        if (!product) Row(verticalAlignment = Alignment.CenterVertically) {
+            Avatar(initials(h.title.ifBlank { "?" }), size = 40, photoUrl = Backend.listingPhoto(h.photoUrl))
+            Column(Modifier.padding(start = 10.dp)) {
+                Text(h.title, style = MaterialTheme.typography.titleSmall.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold), maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                if (where.isNotBlank()) Text(where, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1) }
+        } else {
+            Text(h.matchedItem.orEmpty(), style = MaterialTheme.typography.titleSmall.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold), maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            Text(where, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
+            h.matchedPrice?.takeIf { it > 0 }?.let { Text(Money.format(it), style = MaterialTheme.typography.titleSmall.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold)) }
+        }
+        if (!product && total > 0) Text("↑ " + stringResource(R.string.gl_rec_pct_votes, h.trustUp * 100 / total, total), style = MaterialTheme.typography.labelMedium.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold), color = ink, modifier = Modifier.padding(top = 4.dp))
     }
 }
 

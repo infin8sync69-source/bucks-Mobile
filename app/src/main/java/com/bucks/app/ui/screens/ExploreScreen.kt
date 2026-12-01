@@ -86,6 +86,8 @@ private fun FeedRow.mediaItems(): List<PostMediaItem> = media.mapNotNull { e ->
 }
 /** A piece of content in the viewer's order: the post it belongs to, which of the post's media it is, and the media. */
 private class Flat(val post: FeedRow, val index: Int, val item: PostMediaItem)
+/** For the Feed's filter chips: does this post carry a video ("VIDEO"), a photo ("IMAGE") or a document ("FILE")? */
+internal fun FeedRow.hasMediaKind(kind: String) = matches(kind)
 private fun FeedRow.matches(kind: String) = when (kind) { "VIDEO" -> mediaItems().any { it.isVideo }; "IMAGE" -> mediaItems().any { it.isImage }; "FILE" -> mediaItems().any { it.isFile }; else -> true }
 private fun FeedRow.headline(fallback: String) = body.lineSequence().firstOrNull { it.isNotBlank() }?.trim()?.take(120) ?: fallback
 
@@ -114,7 +116,11 @@ fun ExploreScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Unit
         shift(prev, next)
         scope.launch { runCatching { Backend.vote(p.id, me, next) }.onFailure { shift(next, prev); vm.toast(Str.get(R.string.g5_something_wrong)) } } }
 
-    val list = rows.orEmpty()
+    // Default sort: most recommended (owner decision 2026-12-01): by how many of my synced people recommended it, then ↑ − ↓, then newest.
+    // explore() already returns that order; sorting here keeps it when the call falls back to the feed, and lets Newest re-sort the page.
+    var newest by rememberSaveable { mutableStateOf(false) }
+    val list = rows.orEmpty().let { l -> if (newest) l.sortedByDescending { it.createdAt }
+        else l.sortedWith(compareByDescending<FeedRow> { it.recommenders }.thenByDescending { it.up - it.down }.thenByDescending { it.createdAt }) }
     // Everything the viewer can step through on this page: the page's kind of media, in the order the page shows it.
     val flat = list.flatMap { p -> p.mediaItems().mapIndexed { i, m -> Flat(p, i, m) } }.filter { when (kind) { "VIDEO" -> it.item.isVideo; "IMAGE" -> it.item.isImage; else -> it.item.isVideo || it.item.isImage } }
     fun openMedia(p: FeedRow, index: Int) { flat.indexOfFirst { it.post.id == p.id && it.index == index }.takeIf { it >= 0 }?.let { viewing = it } }
@@ -124,8 +130,21 @@ fun ExploreScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Unit
     ContentColumn(Modifier.fillMaxHeight()) {
         // Explore board: large title, a soft search pill, then the kind pills (exclusive, filled ink when on).
         GlassLargeTitle(stringResource(R.string.g3_foryou_title)) {
+            Box {
+                var sortMenu by remember { mutableStateOf(false) }
+                val sortLabel = stringResource(if (newest) R.string.gl_feed_newest else R.string.gl_most_recommended)
+                Row(Modifier.heightIn(min = 40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh).clickable(onClickLabel = stringResource(R.string.gl_cd_sort, sortLabel)) { sortMenu = true }
+                    .padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(sortLabel, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), maxLines = 1)
+                    Icon(Icons.Rounded.KeyboardArrowDown, null, Modifier.size(18.dp)) }
+                DropdownMenu(sortMenu, { sortMenu = false }) {
+                    DropdownMenuItem({ Text(stringResource(R.string.gl_most_recommended)) }, { newest = false; sortMenu = false }, trailingIcon = { if (!newest) Icon(Icons.Rounded.Check, null) })
+                    DropdownMenuItem({ Text(stringResource(R.string.gl_feed_newest)) }, { newest = true; sortMenu = false }, trailingIcon = { if (newest) Icon(Icons.Rounded.Check, null) })
+                }
+            }
             IconButton(onClick = onMessages) { BadgedIcon(androidx.compose.material.icons.Icons.Outlined.Inbox, stringResource(R.string.g4_cd_messages), social.unread, size = 24) }
         }
+        Muted(stringResource(R.string.gl_explore_sub), Modifier.padding(horizontal = Gutter).padding(bottom = 8.dp))
         val hint = stringResource(R.string.r1_explore_search_hint)
         Row(Modifier.padding(horizontal = Gutter).padding(bottom = 10.dp).fillMaxWidth().heightIn(min = 46.dp).clip(CircleShape).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)).padding(start = 16.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically) {

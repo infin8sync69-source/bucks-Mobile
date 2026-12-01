@@ -14,11 +14,9 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.filled.ThumbUp as ThumbUpFilled
-import androidx.compose.material.icons.filled.ThumbDown as ThumbDownFilled
-import androidx.compose.material.icons.outlined.ThumbUp as ThumbUpOutline
-import androidx.compose.material.icons.outlined.ThumbDown as ThumbDownOutline
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.DropdownMenu
@@ -288,34 +286,40 @@ fun UnderlineTabs(labels: List<String>, selected: Int, onSelect: (Int) -> Unit, 
 }
 
 /**
- * Page-level Recommend / Not recommend (rate_listing). Outlined pill; my current vote is filled ink with a filled thumb and is announced
- * as selected, so the choice never rests on colour alone. Recommend / not recommend is the only rating model: no stars, hearts or likes.
+ * One ↑ or ↓ vote with its count (owner decision 2026-12-01: arrows only, no big Recommend buttons, no stars, hearts or likes).
+ * Used for a page (rate_listing), a product or service (rate_product) and a post. My vote is filled ink and announced as selected,
+ * so it never rests on colour alone. [count] null shows the arrow only. [name] makes the spoken label "Recommend Veg thali".
  */
 @Composable
-fun RecommendPill(up: Boolean, on: Boolean, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
+fun VoteMini(up: Boolean, on: Boolean, count: Int?, modifier: Modifier = Modifier, name: String? = null, enabled: Boolean = true, onClick: () -> Unit) {
     val ink = MaterialTheme.colorScheme.onSurface; val bg = MaterialTheme.colorScheme.surface
-    val label = stringResource(if (up) R.string.gl_recommend else R.string.gl_not_recommend)
-    val icon = when { up && on -> Icons.Filled.ThumbUpFilled; up -> Icons.Outlined.ThumbUpOutline; on -> Icons.Filled.ThumbDownFilled; else -> Icons.Outlined.ThumbDownOutline }
-    Row(modifier.heightIn(min = 48.dp).clip(CircleShape).background(if (on) ink else bg).border(1.dp, if (on) ink else MaterialTheme.colorScheme.outline, CircleShape)
-        .toggleable(on, enabled = enabled, role = Role.Button) { onClick() }.padding(horizontal = 14.dp, vertical = 10.dp),
+    val label = if (name != null) stringResource(if (up) R.string.gl_cd_rec_item else R.string.gl_cd_notrec_item, name) else stringResource(if (up) R.string.gl_recommend else R.string.gl_not_recommend)
+    val spoken = if (count != null) "$label, $count" else label
+    Row(modifier.heightIn(min = GlassSpace.tap).widthIn(min = GlassSpace.tap).clip(CircleShape).background(if (on) ink else MaterialTheme.colorScheme.surfaceContainerHigh)
+        .toggleable(on, enabled = enabled, role = Role.Button) { onClick() }.semantics { contentDescription = spoken }.padding(horizontal = 10.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, null, Modifier.size(18.dp), tint = if (on) bg else ink)
-        Text(label, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.ExtraBold), color = if (on) bg else ink, maxLines = 2,
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(start = 8.dp))
+        Icon(if (up) Icons.Rounded.ArrowUpward else Icons.Rounded.ArrowDownward, null, Modifier.size(16.dp), tint = if (on) bg else ink)
+        if (count != null) Text("%,d".format(count), style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), color = if (on) bg else ink, maxLines = 1, modifier = Modifier.padding(start = 4.dp))
     }
 }
 
-/** "96% recommend" plus "148 recommend · 9 don't". Neutral ink, because green is reserved for verified and protected; below 60% / 40% it warns. */
+/**
+ * A page's recommendations line: the "N% recommend" badge, then the compact ↑ n / ↓ n pair (board "Business page with recommend").
+ * Neutral ink, because green is reserved for verified and protected; below 60% / 40% the badge warns. [mine] is my vote (1, -1 or null);
+ * [onVote] null shows the counts without letting me vote (my own page, signed out).
+ */
 @Composable
-fun RecommendSummary(up: Int, down: Int, modifier: Modifier = Modifier) {
+fun RecommendLine(up: Int, down: Int, mine: Int?, modifier: Modifier = Modifier, onVote: ((Int) -> Unit)? = null) {
     val total = up + down; val pct = if (total == 0) null else up * 100 / total; val st = MaterialTheme.status
     val (fg, bg) = when { pct == null || pct >= 60 -> MaterialTheme.colorScheme.onSurface to MaterialTheme.colorScheme.surfaceContainerHigh; pct >= 40 -> st.warn to st.warnTint; else -> st.bad to st.badTint }
-    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.heightIn(min = 32.dp).clip(CircleShape).background(bg).padding(horizontal = 12.dp, vertical = 6.dp), contentAlignment = Alignment.Center) {
             Text(if (pct == null) stringResource(R.string.gl_rec_new) else stringResource(R.string.gl_rec_pct, pct), style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold), color = fg, maxLines = 1)
         }
-        if (total > 0) Text(stringResource(R.string.gl_rec_counts, up, down), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(start = 10.dp))
+        Spacer(Modifier.weight(1f))
+        VoteMini(true, mine == 1, up, enabled = onVote != null) { onVote?.invoke(1) }
+        Spacer(Modifier.width(6.dp))
+        VoteMini(false, mine == -1, down, enabled = onVote != null) { onVote?.invoke(-1) }
     }
 }
 
