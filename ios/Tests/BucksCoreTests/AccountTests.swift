@@ -22,6 +22,19 @@ extension DispatchTests {
         #expect(Prefs.TextSize.small.scale == 0.9); #expect(Prefs.TextSize.large.scale == 1.15)
     }
 
+    /// Glass redesign: a new install starts on Graphite ("Glass"); someone who already chose a theme keeps it.
+    @Test func accentDefaultsToGlassAndKeepsASavedChoice() {
+        let suite = "bucks.prefs.accent.\(UUID().uuidString)"
+        let d = UserDefaults(suiteName: suite)!
+        defer { d.removePersistentDomain(forName: suite) }
+        #expect(Prefs(defaults: d).accent == .graphite)
+        #expect(Prefs.Accent.graphite.label == "Glass")
+        d.set("PURPLE", forKey: "accent")
+        #expect(Prefs(defaults: d).accent == .purple)
+        d.set("garbage", forKey: "accent")
+        #expect(Prefs(defaults: d).accent == .graphite)
+    }
+
     @Test func bucksIdCardIsValidForAYear() throws {
         var cal = Calendar(identifier: .gregorian); cal.timeZone = TimeZone(identifier: "UTC")!
         func day(_ y: Int, _ m: Int, _ d: Int) -> Date { cal.date(from: DateComponents(year: y, month: m, day: d, hour: 12))! }

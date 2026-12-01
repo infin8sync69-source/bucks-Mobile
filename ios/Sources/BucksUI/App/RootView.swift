@@ -53,7 +53,7 @@ public struct RootView: View {
 }
 
 struct LaunchingView: View {
-    var body: some View { ZStack { BucksColor.purple.ignoresSafeArea(); BucksWordmark(color: .white, height: 48) } }
+    var body: some View { ZStack { BucksColor.ink.ignoresSafeArea(); BucksWordmark(color: .white, height: 48) } }
 }
 
 /// Signed out: splash → phone number → code.
@@ -299,13 +299,13 @@ struct MainStack: View {
 /// Whether the wordmark intro still has to play this launch.
 enum IntroState { nonisolated(unsafe) static var pending = true }
 
-/// The wordmark intro for a signed-in cold start (BrandIntro): purple, the wordmark settles in, then it fades into Home.
+/// The wordmark intro for a signed-in cold start (BrandIntro): ink (no brand colour), the wordmark settles in, then it fades into Home.
 struct BrandIntro: View {
     var onDone: () -> Void
     @State private var shown = false
     var body: some View {
         ZStack {
-            BucksColor.purple.ignoresSafeArea()
+            BucksColor.ink.ignoresSafeArea()
             BucksWordmark(color: .white, height: 56).scaleEffect(shown ? 1 : 0.9).opacity(shown ? 1 : 0)
         }
         .task {

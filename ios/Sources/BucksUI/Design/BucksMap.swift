@@ -209,7 +209,8 @@ public struct MapAttribution: View {
     }
     private func renderer(for overlay: MKOverlay) -> MKOverlayRenderer {
         if let t = overlay as? MKTileOverlay { return MKTileOverlayRenderer(tileOverlay: t) }
-        let brand = PlatformColor(BucksColor.purple)
+        // Routes and radius rings are ink: the theme colour is kept for my own pin.
+        let brand = PlatformColor(BucksColor.secondary)
         if let l = overlay as? MKPolyline {
             let r = MKPolylineRenderer(polyline: l); r.strokeColor = brand; r.lineWidth = 5; r.lineCap = .round; r.lineJoin = .round; return r
         }

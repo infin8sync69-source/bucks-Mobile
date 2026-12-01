@@ -134,7 +134,8 @@ func driverFullNumber(_ p: String) -> String {
 @MainActor func driverSMS(_ phone: String) { driverOpenURL("sms:\(driverFullNumber(phone))") }
 
 /// The blue "you" dot of the maps (MeColor on Android).
-let driverMeColor = Color(hex: 0x1D4ED8)
+/// My own pin on the map: the theme colour (one of its three places).
+let driverMeColor = BucksColor.accent
 
 /// The road between the driver and where they are heading: keeps the last route while a new one loads, nil offline.
 @MainActor @Observable

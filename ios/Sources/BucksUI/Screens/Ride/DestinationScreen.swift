@@ -143,7 +143,7 @@ struct DestinationScreen: View {
 
     private var mapPicker: some View {
         ZStack {
-            BucksMap(pins: [MapPin(id: "me", at: me, title: "You", tint: BucksColor.purple, isMe: true)], zoomMeters: 3000, onCenterChange: { center = $0 })
+            BucksMap(pins: [MapPin(id: "me", at: me, title: "You", tint: BucksColor.accent, isMe: true)], zoomMeters: 3000, onCenterChange: { center = $0 })
                 .ignoresSafeArea(edges: .bottom)
             Image(systemName: "mappin").font(.system(size: 44)).foregroundStyle(BucksColor.primary)
                 .padding(.bottom, 36).allowsHitTesting(false).accessibilityLabel("Destination")

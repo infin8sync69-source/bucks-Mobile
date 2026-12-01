@@ -28,7 +28,7 @@ struct ConfirmPickupScreen: View {
 
     var body: some View {
         ZStack {
-            BucksMap(pins: [MapPin(id: "me", at: session.mePos, title: "You", tint: BucksColor.purple, isMe: true)], zoomMeters: 700,
+            BucksMap(pins: [MapPin(id: "me", at: session.mePos, title: "You", tint: BucksColor.accent, isMe: true)], zoomMeters: 700,
                      onCenterChange: { center = $0 }, commands: cmds)
                 .ignoresSafeArea()
             // The pin stays in the middle; the map moves under it.

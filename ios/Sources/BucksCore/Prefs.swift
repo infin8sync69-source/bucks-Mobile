@@ -15,10 +15,11 @@ public final class Prefs {
         case system = "SYSTEM", light = "LIGHT", dark = "DARK"
         public var label: String { switch self { case .system: "Match phone"; case .light: "Light"; case .dark: "Dark" } }
     }
-    /// The colour theme (Android's `Accent`). Purple is the brand and the default. The order is the order of the colour tables in BucksColor.
+    /// The colour theme (Android's `Accent`). Graphite, shown as "Glass", is the default for new installs: Bucks has no brand colour
+    /// (glass redesign). People who already chose a theme keep it. The order is the order of the colour tables in BucksColor.
     public enum Accent: String, CaseIterable, Sendable {
         case purple = "PURPLE", sapphire = "SAPPHIRE", emerald = "EMERALD", ruby = "RUBY", graphite = "GRAPHITE"
-        public var label: String { switch self { case .purple: "Purple"; case .sapphire: "Sapphire"; case .emerald: "Emerald"; case .ruby: "Ruby"; case .graphite: "Graphite" } }
+        public var label: String { switch self { case .purple: "Purple"; case .sapphire: "Sapphire"; case .emerald: "Emerald"; case .ruby: "Ruby"; case .graphite: "Glass" } }
         var index: Int { Accent.allCases.firstIndex(of: self) ?? 0 }
     }
     public enum TextSize: String, CaseIterable, Sendable {
@@ -50,7 +51,7 @@ public final class Prefs {
     public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         theme = Theme(rawValue: defaults.string(forKey: "theme") ?? "") ?? .system
-        let chosen = Accent(rawValue: defaults.string(forKey: "accent") ?? "") ?? .purple
+        let chosen = Accent(rawValue: defaults.string(forKey: "accent") ?? "") ?? .graphite
         accent = chosen
         AccentState.index = chosen.index
         textSize = TextSize(rawValue: defaults.string(forKey: "text") ?? "") ?? .normal

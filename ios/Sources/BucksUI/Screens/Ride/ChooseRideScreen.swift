@@ -21,7 +21,7 @@ struct ChooseRideScreen: View {
     private func content(_ dest: Place) -> some View {
         let me = session.pickupAt
         let road = loader.route
-        var pins = [MapPin(id: "me", at: me, title: "You", tint: BucksColor.purple, isMe: true),
+        var pins = [MapPin(id: "me", at: me, title: "You", tint: BucksColor.accent, isMe: true),
                     MapPin(id: "dest", at: dest.at, title: dest.name, tint: BucksColor.primary)]
         pins += session.dispatch.drivers.filter(\.online).compactMap { d in d.at.map { MapPin(id: "d-\(d.id)", at: $0, tint: BucksColor.good) } }
         let problem = session.bookingProblem(dest)
