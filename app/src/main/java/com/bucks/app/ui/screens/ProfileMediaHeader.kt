@@ -58,6 +58,8 @@ fun ProfileMediaHeader(
     topStart: @Composable () -> Unit = {}, topEnd: @Composable () -> Unit = {},
     /** Beside the profile picture, under the cover (the You tab puts Edit profile and Share here). */
     bottomEnd: @Composable () -> Unit = {},
+    /** Round for people and skills; a business passes a rounded square (universal profile). */
+    avatarShape: androidx.compose.ui.graphics.Shape = CircleShape,
 ) {
     val ctx = LocalContext.current; val scope = rememberCoroutineScope()
     var viewing by remember { mutableStateOf<ProfileMedia.Slot?>(null) }
@@ -90,7 +92,7 @@ fun ProfileMediaHeader(
         Row(Modifier.fillMaxWidth().statusBarsPadding().padding(4.dp)) { topStart(); Spacer(Modifier.weight(1f)); topEnd() }
         // Profile picture
         Box(Modifier.padding(start = Gutter).align(Alignment.BottomStart)) {
-            Box(Modifier.size(avatarSize).clip(CircleShape).background(MaterialTheme.colorScheme.background).padding(4.dp).clip(CircleShape)
+            Box(Modifier.size(avatarSize).clip(avatarShape).background(MaterialTheme.colorScheme.background).padding(4.dp).clip(avatarShape)
                 .background(MaterialTheme.colorScheme.onSurface)
                 .clickable(enabled = photoUrl != null || editable, role = Role.Image, onClickLabel = if (photoUrl != null) stringResource(R.string.g6_media_view_photo) else stringResource(R.string.g6_media_add_photo)) { tap(ProfileMedia.Slot.PHOTO) },
                 contentAlignment = Alignment.Center) {

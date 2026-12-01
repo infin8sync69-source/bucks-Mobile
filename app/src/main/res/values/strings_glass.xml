@@ -89,4 +89,24 @@
     <string name="gl_popular_near">Popular near you</string>
     <string name="gl_popular_near_note">Pages near you that people recommend most. Not from people you sync with.</string>
     <string name="gl_public_posts">Public posts</string>
+    <!-- Universal profile -->
+    <string name="gl_tab_feed">Feed</string>
+    <string name="gl_tab_about">About</string>
+    <string name="gl_tab_media">Media</string>
+    <string name="gl_tab_products">Products</string>
+    <string name="gl_tab_services">Services</string>
+    <string name="gl_tab_jobs">Jobs</string>
+    <string name="gl_tab_recs">Recommendations</string>
+    <string name="gl_about_empty">Nothing added yet.</string>
+    <string name="gl_stat_synced">synced</string>
+    <string name="gl_stat_posts">posts</string>
+    <string name="gl_stat_contacts">contacts</string>
+    <string name="gl_media_files">Files</string>
+    <string name="gl_message">Message</string>
+    <string name="gl_share">Share</string>
+    <string name="gl_edit_profile">Edit profile</string>
+    <string name="gl_enquire">Enquire</string>
+    <string name="gl_media_posts_empty">No photos, videos or files yet.</string>
+    <string name="gl_recs_person_note">Pages and people they recommended, with their comments.</string>
+    <string name="gl_pro_profile">Pro profile</string>
 </resources>

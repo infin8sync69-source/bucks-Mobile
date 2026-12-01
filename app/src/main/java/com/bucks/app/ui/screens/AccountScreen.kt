@@ -38,6 +38,7 @@ import com.bucks.app.ui.components.*
 import com.bucks.app.ui.nav.Routes
 import com.bucks.app.ui.shareText
 import com.bucks.app.ui.theme.status
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -77,24 +78,25 @@ fun AccountScreen(vm: BucksViewModel, initialTab: String, onMenu: () -> Unit, on
 }
 
 /**
- * The You tab (board "You tab = public social profile"): my public profile as others see it, in glass. Cover with Settings and the
- * Bucks Pro menu on glass buttons; picture with Edit profile and Share beside it; name, area and Bucks ID, bio; my people; "My pages"
- * (my business and skill pages, plus New); Create a post; tabs Feed · Media · Files · Recommended. Posts carry the same ±1 votes as the Feed.
- * No trust line for the person: profile_votes totals are not read by the app today, so it is left out rather than invented.
+ * The You tab = my public profile on the universal profile (UniversalProfile.kt; boards "You tab = public social profile" and
+ * "Universal profile system"). Cover with Settings and the Bucks Pro menu; Edit profile and Share beside the photo; name and one line;
+ * stats synced · posts · contacts; My pages; Create a post; tabs Feed · About · Media (photos, videos and files) · Recommendations
+ * (what I recommended). No person "% recommend": person trust is never computed (spec v1.1, ticket B5).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun CloudPersonalProfile(vm: BucksViewModel, onEditProfile: () -> Unit, onOpen: (String) -> Unit, onMenu: () -> Unit, onProCreate: () -> Unit) {
-    val social = vm.social; val s by vm.state.collectAsState(); val u = s.user ?: return; val ctx = LocalContext.current
+    val social = vm.social; val s by vm.state.collectAsState(); val u = s.user ?: return; val ctx = LocalContext.current; val scope = rememberCoroutineScope()
     val me = social.me
     var compose by remember { mutableStateOf(false) }; var comments by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(me?.id) { if (me != null) { social.refreshFeed(); social.refreshSyncs(); if (vm.myListings.listings.isEmpty()) vm.myListings.refresh() } }
+    // My posts from posts_by (all of them, not only those in the Feed), voted locally like any profile.
+    val posts = remember(me?.id) { me?.id?.let { com.bucks.app.ui.social.PostsOf(vm, it) } }
+    LaunchedEffect(me?.id, compose) { if (me != null) { if (!compose) posts?.load(); social.refreshSyncs(); if (vm.myListings.listings.isEmpty()) vm.myListings.refresh() } }
     val name = me?.name?.ifBlank { null } ?: u.name; val area = me?.area?.ifBlank { null } ?: u.area; val bio = me?.bio?.ifBlank { null } ?: u.bio
-    val mine = social.feed.filter { it.authorId == me?.id }
-    val pages = vm.myListings.listings.filter { it.kind == "BUSINESS" || it.kind == "SKILL" }
     val shareProfile = (me?.let { stringResource(R.string.g5_share_profile_id, name, it.shortCode) } ?: stringResource(R.string.g5_share_profile, name)) + (if (area.isNotBlank()) " · $area" else "")
     val sharePostFmt = stringResource(R.string.g5_share_post)
     val ink = MaterialTheme.colorScheme.onSurface; val card = MaterialTheme.colorScheme.surface; val line = MaterialTheme.colorScheme.outline
+    var tab by rememberSaveable { mutableStateOf(ProfileTab.FEED) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         ProfileMediaHeader(vm, name, me?.photoUrl, me?.coverUrl, editable = me != null, busy = social.mediaBusy,
             onPick = { slot, picked -> social.setMyPicture(slot, picked) }, onRemove = { social.clearMyPicture(it) }, avatarSize = 88.dp,
@@ -106,50 +108,33 @@ private fun CloudPersonalProfile(vm: BucksViewModel, onEditProfile: () -> Unit, 
                     Text(stringResource(R.string.g5_edit_profile), style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold), color = ink) }
                 Box(Modifier.size(44.dp).clip(CircleShape).background(card).border(1.dp, line, CircleShape).clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = stringResource(R.string.g5_share)) { shareText(ctx, shareProfile) }, contentAlignment = Alignment.Center) {
                     Icon(Icons.Rounded.IosShare, stringResource(R.string.g5_share), Modifier.size(18.dp), tint = ink) } } })
-        Column(Modifier.padding(horizontal = Gutter).padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Column {
-                Text(name, style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold))
-                Muted(listOfNotNull(area.ifBlank { null }, me?.let { stringResource(R.string.g5_bucks_id_code, it.shortCode) } ?: handleOf(name)).joinToString(" · "))
-                if (bio.isNotBlank()) Text(bio, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
-            }
-            // My people: synced count and contacts. Only numbers the app already has; nothing estimated.
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(card).padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f).heightIn(min = 52.dp).clickable { onOpen(Routes.SYNC) }.padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                    Text("${social.synced.size}", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold)); Text(stringResource(R.string.g5_synced_label), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                Box(Modifier.width(1.dp).height(32.dp).background(line))
-                Column(Modifier.weight(1f).heightIn(min = 52.dp).clickable { onOpen(Routes.CONTACTS) }.padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                    Icon(Icons.Outlined.Group, null, Modifier.size(20.dp), tint = ink); Text(stringResource(R.string.g5_contacts), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            }
-            // My pages: the business and skill pages I own or help run; New starts the existing Pro create flow.
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(stringResource(R.string.gl_my_pages).uppercase(), style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    pages.forEach { l ->
-                        Row(Modifier.heightIn(min = 44.dp).clip(CircleShape).background(card).border(1.dp, line, CircleShape).clickable(role = androidx.compose.ui.semantics.Role.Button) { onOpen(Routes.listing(l.id)) }.padding(start = 6.dp, end = 14.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Avatar(initials(l.title.ifBlank { "?" }), size = 28, photoUrl = Backend.listingPhoto(l.photoUrl))
-                            Text(l.title, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = ink, maxLines = 1, modifier = Modifier.padding(start = 8.dp)) }
-                    }
-                    Row(Modifier.heightIn(min = 44.dp).clip(CircleShape).background(card).border(1.dp, line, CircleShape).clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = stringResource(R.string.gl_cd_new_page), onClick = onProCreate).padding(horizontal = 14.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.Add, null, Modifier.size(16.dp), tint = ink); Text(stringResource(R.string.gl_new_page), style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = ink, modifier = Modifier.padding(start = 6.dp)) }
+        UniversalProfileHeader(name, listOfNotNull(area.ifBlank { null }, me?.let { stringResource(R.string.g5_bucks_id_code, it.shortCode) } ?: handleOf(name)).joinToString(" · "), bio,
+            stats = listOfNotNull(ProfileStat("${social.synced.size}", stringResource(R.string.gl_stat_synced)) { onOpen(Routes.SYNC) },
+                posts?.rows?.let { ProfileStat("${it.size}", stringResource(R.string.gl_stat_posts)) { tab = ProfileTab.FEED } },
+                ProfileStat("", stringResource(R.string.gl_stat_contacts), icon = Icons.Outlined.Group) { onOpen(Routes.CONTACTS) }),
+            extra = {
+                MyPagesRow(vm, onOpen, onProCreate)
+                // Create a post.
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Avatar(initials(name), size = 40, photoUrl = me?.photoUrl)
+                    Box(Modifier.weight(1f).padding(start = 10.dp).heightIn(min = 44.dp).clip(CircleShape).background(card).border(1.dp, line, CircleShape).clickable { compose = true }.padding(horizontal = 14.dp, vertical = 10.dp), contentAlignment = Alignment.CenterStart) { Muted(stringResource(R.string.g5_share_nearby_hint)) }
+                    IconButton(onClick = { compose = true }, modifier = Modifier.size(48.dp)) { Icon(Icons.Rounded.Add, stringResource(R.string.g5_cd_create_post), tint = ink) }
+                }
+            })
+        ProfileTabRow(universalTabs(ProfileKind.PERSON), tab, { tab = it }, Modifier.padding(top = 14.dp))
+        when (tab) {
+            ProfileTab.FEED -> {
+                val pp = posts; val rows = pp?.rows
+                when {
+                    pp == null || rows == null -> com.bucks.app.ui.screens.manage.CenteredLoading()
+                    rows.isEmpty() -> Muted(stringResource(R.string.g5_posts_empty), Modifier.padding(Gutter))
+                    else -> rows.forEach { p -> CloudPostCard(vm, p, onVote = { v -> scope.launch { pp.vote(p, v) } }, onComments = { comments = p.id }, onShare = { shareText(ctx, sharePostFmt.format(p.authorName, p.body)) },
+                        onDelete = { social.deletePost(p.id); pp.rows = rows.filterNot { it.id == p.id } }) }
                 }
             }
-            // Create a post.
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Avatar(initials(name), size = 40, photoUrl = me?.photoUrl)
-                Box(Modifier.weight(1f).padding(start = 10.dp).heightIn(min = 44.dp).clip(CircleShape).background(card).border(1.dp, line, CircleShape).clickable { compose = true }.padding(horizontal = 14.dp, vertical = 10.dp), contentAlignment = Alignment.CenterStart) { Muted(stringResource(R.string.g5_share_nearby_hint)) }
-                IconButton(onClick = { compose = true }, modifier = Modifier.size(48.dp)) { Icon(Icons.Rounded.Add, stringResource(R.string.g5_cd_create_post), tint = ink) }
-            }
-        }
-        var ptab by rememberSaveable { mutableIntStateOf(0) }
-        UnderlineTabs(listOf(stringResource(R.string.g5_ptab_feed), stringResource(R.string.g5_ptab_media), stringResource(R.string.g5_ptab_files), stringResource(R.string.g5_ptab_recommended)), ptab, { ptab = it },
-            Modifier.padding(horizontal = Gutter).padding(top = 14.dp))
-        when (ptab) {
-            0 -> {
-                if (me != null && mine.isEmpty()) Muted(stringResource(R.string.g5_posts_empty), Modifier.padding(Gutter))
-                mine.forEach { p -> CloudPostCard(vm, p, onVote = { social.vote(p.id, it) }, onComments = { comments = p.id }, onShare = { shareText(ctx, sharePostFmt.format(p.authorName, p.body)) }, onDelete = { social.deletePost(p.id) }) }
-            }
-            1 -> MyMediaTab(vm)
-            2 -> MyFilesTab(vm)
+            ProfileTab.ABOUT -> PersonAbout(area, me?.shortCode, bio)
+            // Media holds photos and videos, then files (Files moved into Media).
+            ProfileTab.MEDIA -> { MyMediaTab(vm); SectionTitle(stringResource(R.string.gl_media_files), Modifier.padding(start = Gutter, end = Gutter, top = 16.dp)); MyFilesTab(vm) }
             else -> MyRecommendationsTab(vm, onOpen)
         }
         Spacer(Modifier.height(24.dp))

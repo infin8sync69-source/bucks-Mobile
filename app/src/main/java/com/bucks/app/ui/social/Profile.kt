@@ -36,13 +36,21 @@ import com.bucks.app.ui.components.*
 import com.bucks.app.ui.screens.MyFilesTab
 import com.bucks.app.ui.screens.MyMediaTab
 import com.bucks.app.ui.screens.ProfileMediaHeader
+import com.bucks.app.ui.screens.ProfileKind
+import com.bucks.app.ui.screens.ProfileStat
+import com.bucks.app.ui.screens.ProfileTab
+import com.bucks.app.ui.screens.ProfileTabRow
+import com.bucks.app.ui.screens.PersonAbout
+import com.bucks.app.ui.screens.SyncTile
+import com.bucks.app.ui.screens.UniversalProfileHeader
+import com.bucks.app.ui.screens.universalTabs
 import com.bucks.app.ui.shareText
 import com.bucks.app.ui.theme.Purple
 import com.bucks.app.ui.theme.PurpleDeep
 import kotlinx.coroutines.launch
 
 /** A person's posts with local voting (the feed's vote only knows posts that are in the feed). */
-private class PostsOf(private val vm: BucksViewModel, private val author: String) {
+internal class PostsOf(private val vm: BucksViewModel, private val author: String) {
     var rows by mutableStateOf<List<FeedRow>?>(null)
     suspend fun load() { rows = runCatching { BackendSafety.postsBy(author) }.getOrDefault(emptyList()) }
     suspend fun vote(p: FeedRow, v: Int) {
@@ -114,12 +122,15 @@ fun PersonScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onOpenChat:
     LaunchedEffect(id) { person = runCatching { Backend.profiles(listOf(id)).firstOrNull() }.getOrNull(); missing = person == null; posts.load(); social.refreshSyncs()
         hasPro = runCatching { com.bucks.app.data.ProBackend.visible(id) }.getOrDefault(false) }
     val synced = social.synced.any { it.id == id }; val incoming = social.incoming.any { it.id == id }; val close = id in social.closeFriends
-    val p = person
+    val p = person; val ctx = LocalContext.current
+    // Universal profile (UniversalProfile.kt): header, Sync · Message · Share, tabs Feed · About · Media · Recommendations.
+    var tab by rememberSaveable(id) { mutableStateOf(ProfileTab.FEED) }
+    val syncState = when { synced -> "SYNCED"; incoming -> "INCOMING"; requested -> "SENT"; else -> "NONE" }
+    val shareMsg = p?.let { stringResource(R.string.g5_share_profile_id, it.name, it.shortCode) } ?: ""
     Box(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
             item {
-                ProfileHeader(vm, name = p?.name ?: "", code = p?.shortCode, area = p?.area.orEmpty(), bio = p?.bio.orEmpty(), synced = null, postCount = posts.rows?.size, onSynced = {},
-                    photoUrl = p?.photoUrl, coverUrl = p?.coverUrl,
+                ProfileMediaHeader(vm, p?.name.orEmpty(), p?.photoUrl, p?.coverUrl, avatarSize = 88.dp,
                     topStart = { Box(Modifier.padding(8.dp)) { GlassBackButton(onBack) } },
                     topEnd = {
                         Box {
@@ -133,23 +144,30 @@ fun PersonScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onOpenChat:
                         }
                     })
                 if (missing) Muted(stringResource(R.string.g4_profile_unavailable), Modifier.padding(Gutter))
-                else Row(Modifier.padding(horizontal = Gutter, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    when {
-                        synced -> FilledTonalButton({}, Modifier.weight(1f), shape = MaterialTheme.shapes.large) { Icon(Icons.Rounded.Check, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.g4_profile_synced)) }
-                        incoming -> Button({ social.acceptSync(id) }, Modifier.weight(1f), shape = MaterialTheme.shapes.large) { Text(stringResource(R.string.g4_profile_accept_sync)) }
-                        requested -> OutlinedButton({}, Modifier.weight(1f), enabled = false, shape = MaterialTheme.shapes.large) { Text(stringResource(R.string.g4_profile_requested)) }
-                        else -> Button({ requested = true; social.syncWith(id, p?.name.orEmpty()) }, Modifier.weight(1f), shape = MaterialTheme.shapes.large, enabled = p != null) { Icon(Icons.Rounded.PersonAddAlt, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.g4_profile_sync)) }
-                    }
-                    OutlinedButton({ social.openDirect(id, onOpenChat) }, Modifier.weight(1f), shape = MaterialTheme.shapes.large, enabled = p != null) { Icon(Icons.Rounded.ChatBubbleOutline, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.g4_profile_message)) }
-                }
-                if (hasPro) TextButton({ onOpenPro(id) }, Modifier.padding(horizontal = Gutter - 12.dp)) { Icon(Icons.Rounded.Work, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(p?.name?.substringBefore(' ')?.let { stringResource(R.string.g4_profile_see_pro_named, it) } ?: stringResource(R.string.g4_profile_see_pro)) }
-                if (!synced && !missing) Muted(p?.name?.substringBefore(' ')?.let { stringResource(R.string.g4_profile_sync_hint_named, it) } ?: stringResource(R.string.g4_profile_sync_hint), Modifier.padding(horizontal = Gutter))
-                Text(stringResource(R.string.g4_profile_tab_posts), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = Gutter, top = 20.dp, bottom = 4.dp).semantics { heading() })
+                else UniversalProfileHeader(p?.name.orEmpty(), listOfNotNull(p?.area?.ifBlank { null }, p?.shortCode?.let { stringResource(R.string.g4_profile_bucks_id, it) }).joinToString(" · "), p?.bio,
+                    stats = listOfNotNull(posts.rows?.let { ProfileStat("${it.size}", stringResource(R.string.gl_stat_posts)) { tab = ProfileTab.FEED } }),
+                    actions = {
+                        SyncTile(syncState, Modifier.weight(1f)) { if (incoming) social.acceptSync(id) else if (!synced) { requested = true; social.syncWith(id, p?.name.orEmpty()) } }
+                        ActionTile(Icons.Rounded.ChatBubbleOutline, stringResource(R.string.gl_message), Modifier.weight(1f), enabled = p != null) { social.openDirect(id, onOpenChat) }
+                        ActionTile(Icons.Rounded.IosShare, stringResource(R.string.gl_share), Modifier.weight(1f), enabled = p != null) { shareText(ctx, shareMsg) }
+                        // The one type action for a person: their Pro profile, when they have one.
+                        if (hasPro) ActionTile(Icons.Rounded.Work, stringResource(R.string.gl_pro_profile), Modifier.weight(1f)) { onOpenPro(id) }
+                    },
+                    extra = { if (!synced && !missing) Muted(p?.name?.substringBefore(' ')?.let { stringResource(R.string.g4_profile_sync_hint_named, it) } ?: stringResource(R.string.g4_profile_sync_hint)) })
+                ProfileTabRow(universalTabs(ProfileKind.PERSON), tab, { tab = it }, Modifier.padding(top = 14.dp))
             }
             val rows = posts.rows
-            if (rows == null) item { Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() } }
-            else if (rows.isEmpty()) item { Muted(stringResource(R.string.g4_profile_nothing), Modifier.padding(Gutter)) }
-            else items(rows, key = { it.id }) { r -> SocialPostCard(vm, r, onVote = { v -> scope.launch { posts.vote(r, v) } }, onComments = { comments = r.id }, onDelete = {}) }
+            when (tab) {
+                ProfileTab.ABOUT -> item { PersonAbout(p?.area.orEmpty(), p?.shortCode, p?.bio.orEmpty()) }
+                ProfileTab.RECS -> item { Muted(stringResource(R.string.gl_recs_person_note), Modifier.padding(horizontal = Gutter).padding(top = 12.dp)); com.bucks.app.ui.screens.MyRecommendationsTab(vm, { vm.open(it) }, personId = id) }
+                else -> {
+                    // Media = their posts that carry photos, videos or files.
+                    val shown = if (tab == ProfileTab.MEDIA) rows?.filter { it.media.isNotEmpty() } else rows
+                    if (shown == null) item { Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() } }
+                    else if (shown.isEmpty()) item { Muted(stringResource(if (tab == ProfileTab.MEDIA) R.string.gl_media_posts_empty else R.string.g4_profile_nothing), Modifier.padding(Gutter)) }
+                    else items(shown, key = { it.id }) { r -> SocialPostCard(vm, r, onVote = { v -> scope.launch { posts.vote(r, v) } }, onComments = { comments = r.id }, onDelete = {}) }
+                }
+            }
         }
     }
     comments?.let { c -> CommentsSheet(vm, c) { comments = null } }
