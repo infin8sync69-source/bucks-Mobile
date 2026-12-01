@@ -109,4 +109,15 @@
     <string name="gl_media_posts_empty">No photos, videos or files yet.</string>
     <string name="gl_recs_person_note">Pages and people they recommended, with their comments.</string>
     <string name="gl_pro_profile">Pro profile</string>
+    <!-- Spaces -->
+    <string name="gl_spaces_list">List</string>
+    <string name="gl_spaces_hint">City, area or address, anywhere</string>
+    <string name="gl_spaces_near">Near %1$s</string>
+    <string name="gl_spaces_rent">Rent</string>
+    <string name="gl_spaces_lease">Lease</string>
+    <string name="gl_spaces_buy">Buy</string>
+    <string name="gl_spaces_type">Type</string>
+    <string name="gl_spaces_any">Any type</string>
+    <string name="gl_spaces_failed">Couldn\'t load spaces. Check your connection and try again.</string>
+    <string name="gl_spaces_empty">No spaces listed here yet for this deal.</string>
 </resources>

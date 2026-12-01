@@ -545,7 +545,7 @@ fun ServicesScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Uni
                     "skills" -> { Text(stringResource(R.string.gl_svc_skills), style = MaterialTheme.typography.headlineSmall); Muted(stringResource(R.string.gl_svc_skills_body), Modifier.padding(top = 4.dp, bottom = 12.dp)); tiles(listOf("GIGS", "LOCAL_SERVICES", "BIZ_PRO")) }
                     "jobs" -> { Text(stringResource(R.string.gl_svc_jobs), style = MaterialTheme.typography.headlineSmall); Muted(stringResource(R.string.gl_svc_jobs_body), Modifier.padding(top = 4.dp, bottom = 12.dp)); PrimaryButton(stringResource(R.string.gl_svc_jobs_cta)) { open("JOBS") } }
                     else -> { Text(stringResource(R.string.gl_svc_spaces), style = MaterialTheme.typography.headlineSmall); Muted(stringResource(R.string.gl_svc_spaces_body), Modifier.padding(top = 4.dp, bottom = 12.dp))
-                        PrimaryButton(stringResource(R.string.gl_svc_spaces_cta)) { open("PROPERTIES") }
+                        PrimaryButton(stringResource(R.string.gl_svc_spaces_cta)) { vm.open(com.bucks.app.ui.nav.Routes.SPACES) }
                         SecondaryButton(stringResource(R.string.gl_svc_spaces_list), Modifier.padding(top = 8.dp)) { onListService("PROPERTIES") } }
                 }
             }
