@@ -171,7 +171,7 @@ extension NotificationsList {
                     HStack(spacing: 12) {
                     Avatar(initials: initials(p.name), size: 40)
                     VStack(alignment: .leading, spacing: 0) {
-                        Text(p.name).bucks(.titleSmall).foregroundStyle(BucksColor.onSurface).lineLimit(1)
+                        Text(p.name).bucks(.titleSmall).foregroundStyle(BucksColor.onSurface).lineLimit(2)
                         Muted(["Wants to sync with you", p.area.isEmpty ? nil : p.area].compactMap { $0 }.joined(separator: " · "), maxLines: 1)
                     }.frame(maxWidth: .infinity, alignment: .leading)
                     }.opensProfile(p.id, name: p.name)

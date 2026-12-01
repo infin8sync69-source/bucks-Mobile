@@ -1,5 +1,8 @@
 import SwiftUI
 import BucksCore
+#if canImport(UIKit)
+import UIKit
+#endif
 
 /// Deal types and property types of Spaces, mapped onto what ASSET listings already store (studio.sql): `details.mode`
 /// is SELL, RENT, LEASE or PG, and the listing's category is one of the Studio property types.
@@ -55,7 +58,8 @@ struct SpacesScreen: View {
                 } else if failed {
                     LoadError("Check your connection and try again.", title: "Couldn't load spaces") { Task { await load() } }
                 } else if !session.locationGranted && session.location.denied {
-                    Notice("Turn on location to see spaces near you.")
+                    StateView(icon: "location.slash", title: "Bucks can't see where you are", message: "Turn on location to see spaces near you.",
+                              primary: (title: "Turn on location", action: { openAppSettings() }))
                 }
                 if !loading || !hits.isEmpty {
                     if shown.isEmpty && !failed { empty }
@@ -102,15 +106,16 @@ struct SpacesScreen: View {
         .padding(.top, BucksSpace.xs)
     }
 
+    private var emptyAction: (title: String, action: () -> Void) {
+        if picked.isEmpty { return (title: "List a space", action: { router.push(.listingEdit(id: nil, kind: "ASSET", service: "PROPERTIES")) }) }
+        return (title: "Clear filters", action: { picked = [] })
+    }
+
     private var empty: some View {
-        VStack(spacing: BucksSpace.s) {
-            Image(systemName: "building.2").font(.system(size: 34, weight: .light)).foregroundStyle(BucksColor.onSurfaceVariant).accessibilityHidden(true)
-            Text("No spaces here yet").bucks(.titleMedium).foregroundStyle(BucksColor.onSurface)
-            Muted(picked.isEmpty ? "Nothing listed to \(SpaceDeal.all.first { $0.key == deal }?.label.lowercased() ?? "rent") within 25 km. Own or manage one? List it."
-                  : "Try another type, or clear the filters.", align: .center)
-            SmallButton("List a space", tonal: true) { router.push(.listingEdit(id: nil, kind: "ASSET", service: "PROPERTIES")) }.fixedSize().padding(.top, 6)
-        }
-        .frame(maxWidth: .infinity).padding(.vertical, BucksSpace.xxl)
+        StateView(icon: "building.2", title: "No spaces here yet",
+                  message: picked.isEmpty ? "Nothing listed to \(SpaceDeal.all.first { $0.key == deal }?.label.lowercased() ?? "rent") within 25 km. Own or manage one? List it."
+                                          : "Try another type, or clear the filters.",
+                  primary: emptyAction)
     }
 
     private func load() async {
@@ -152,4 +157,11 @@ private struct SpaceCard: View {
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
     }
+}
+
+/// The phone's Settings page for Bucks (location permission lives there).
+@MainActor func openAppSettings() {
+    #if canImport(UIKit)
+    if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) }
+    #endif
 }

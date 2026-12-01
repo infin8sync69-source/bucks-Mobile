@@ -53,7 +53,7 @@ struct DestinationScreen: View {
             HStack(spacing: 12) {
                 Circle().fill(BucksColor.good).frame(width: 8, height: 8)
                 Text(noFix ? "Waiting for your location" : session.hereLabel.map { "Current location · \($0)" } ?? "Current location")
-                    .bucks(.bodyMedium).foregroundStyle(BucksColor.onSurface).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                    .bucks(.bodyMedium).foregroundStyle(BucksColor.onSurface).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: "location.fill").font(.system(size: 14)).foregroundStyle(BucksColor.onSurface)
                     .accessibilityLabel(noFix ? "Location not found yet" : "Using current location")
             }.padding(.vertical, 8)
@@ -202,7 +202,7 @@ struct HitRow: View {
                 HStack(spacing: 10) {
                     Image(systemName: "mappin").font(.system(size: 18)).foregroundStyle(BucksColor.primary).frame(width: 20)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(hit.name).bucks(.bodyMedium).foregroundStyle(BucksColor.onSurface).lineLimit(1)
+                        Text(hit.name).bucks(.bodyMedium).foregroundStyle(BucksColor.onSurface).lineLimit(2)
                         Muted([hit.detail, kmAway(km)].filter { !$0.isEmpty }.joined(separator: " · "), maxLines: 1)
                     }.frame(maxWidth: .infinity, alignment: .leading)
                 }

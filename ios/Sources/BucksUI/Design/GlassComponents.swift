@@ -311,3 +311,33 @@ public struct VerifiedBadge: View {
         }
     }
 }
+
+// MARK: - Screen states
+
+/// The four states every data screen has (design board "States"): location off, nothing found and no connection use this;
+/// loading uses skeletons shaped like the real layout. An icon tile, a title, a line of help, then one ink button and an
+/// optional secondary.
+public struct StateView: View {
+    let icon: String; let title: String; let message: String
+    var primary: (title: String, action: () -> Void)?
+    var secondary: (title: String, action: () -> Void)?
+    public init(icon: String, title: String, message: String, primary: (title: String, action: () -> Void)? = nil, secondary: (title: String, action: () -> Void)? = nil) {
+        self.icon = icon; self.title = title; self.message = message; self.primary = primary; self.secondary = secondary
+    }
+    public var body: some View {
+        VStack(alignment: .leading, spacing: BucksSpace.l) {
+            Image(systemName: icon).font(.system(size: 26, weight: .regular)).foregroundStyle(BucksColor.onSurface)
+                .frame(width: 64, height: 64).background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(BucksColor.surfaceVariant))
+                .accessibilityHidden(true)
+            Text(title).font(.bucks(.headlineSmall)).foregroundStyle(BucksColor.onSurface).fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+            Text(message).font(.bucks(.bodyMedium)).foregroundStyle(BucksColor.onSurfaceVariant).fixedSize(horizontal: false, vertical: true)
+            if let primary { DarkButton(primary.title, action: primary.action).padding(.top, BucksSpace.s) }
+            if let secondary { TintButton(secondary.title, action: secondary.action) }
+        }
+        .padding(22)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: BucksRadius.sheet, style: .continuous).fill(BucksColor.surface))
+        .overlay(RoundedRectangle(cornerRadius: BucksRadius.sheet, style: .continuous).strokeBorder(BucksColor.outlineVariant, lineWidth: 1))
+    }
+}

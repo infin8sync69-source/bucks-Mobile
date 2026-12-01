@@ -312,12 +312,9 @@ public struct Notice: View {
 public struct LoadError: View {
     let message: String; var title: String; let retry: () -> Void
     public init(_ message: String, title: String = "Couldn't load this", retry: @escaping () -> Void) { self.message = message; self.title = title; self.retry = retry }
+    /// The "no connection" state of the States board.
     public var body: some View {
-        BucksCard {
-            Text(title).bucks(.titleMedium).foregroundStyle(BucksColor.onSurface)
-            Muted(message).padding(.top, 4)
-            SmallButton("Try again", tonal: true, action: retry).padding(.top, 12)
-        }
+        StateView(icon: "wifi.slash", title: title, message: message, primary: (title: "Try again", action: retry))
     }
 }
 
@@ -714,7 +711,7 @@ public struct RoutePoints<Trailing: View>: View {
     private func row(_ t: String, _ c: Color, showTrailing: Bool) -> some View {
         HStack(spacing: 10) {
             Circle().fill(c).frame(width: 8, height: 8)
-            Text(t).bucks(.bodySmall).foregroundStyle(BucksColor.onSurface).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+            Text(t).bucks(.bodySmall).foregroundStyle(BucksColor.onSurface).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
             if showTrailing { trailing }
         }.padding(.vertical, 5)
     }

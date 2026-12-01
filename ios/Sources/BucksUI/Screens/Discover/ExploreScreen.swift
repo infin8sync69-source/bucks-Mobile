@@ -296,7 +296,7 @@ private struct PlaceCard: View {
             VStack(alignment: .leading, spacing: 0) {
                 PlacePicture(item: item).frame(height: 118).frame(maxWidth: .infinity).clipped()
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(item.title).bucks(.titleSmall).foregroundStyle(BucksColor.onSurface).lineLimit(1)
+                    Text(item.title).bucks(.titleSmall).foregroundStyle(BucksColor.onSurface).lineLimit(2)
                     Muted(item.subtitle.isEmpty ? " " : item.subtitle, maxLines: 1)
                     RecommendedBy(name: item.recommenderName, count: item.recommenders).padding(.top, 6)
                 }.padding(12)
@@ -314,7 +314,7 @@ private struct PlaceRow: View {
             HStack(spacing: 14) {
                 PlacePicture(item: item).frame(width: 64, height: 64).clipShape(RoundedRectangle(cornerRadius: BucksRadius.medium, style: .continuous))
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(item.title).bucks(.titleSmall).foregroundStyle(BucksColor.onSurface).lineLimit(1)
+                    Text(item.title).bucks(.titleSmall).foregroundStyle(BucksColor.onSurface).lineLimit(2)
                     if !item.subtitle.isEmpty { Muted(item.subtitle, maxLines: 1) }
                     RecommendedBy(name: item.recommenderName, count: item.recommenders).padding(.top, 4)
                 }.frame(maxWidth: .infinity, alignment: .leading)

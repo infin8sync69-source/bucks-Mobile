@@ -77,7 +77,7 @@ struct OnlineSheet: View {
         return HStack(spacing: 12) {
             Avatar(systemImage: k.systemImage, size: 44)
             VStack(alignment: .leading, spacing: 0) {
-                Text("\(v.model.isEmpty ? k.label : v.model) · \(v.plate)").bucks(.titleSmall).foregroundStyle(BucksColor.onSurface).lineLimit(1)
+                Text("\(v.model.isEmpty ? k.label : v.model) · \(v.plate)").bucks(.titleSmall).foregroundStyle(BucksColor.onSurface).lineLimit(2)
                 Muted(detail)
             }.frame(maxWidth: .infinity, alignment: .leading)
             ListingSwitch(Binding(get: { d.online }, set: { on in

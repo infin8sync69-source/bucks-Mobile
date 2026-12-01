@@ -179,17 +179,15 @@ private struct EmptyResults: View {
     @Environment(AppSession.self) private var session
     var body: some View {
         let d: DiscoverStore = session.discover; let wider = d.widerRadius, q = d.query.trimmingCharacters(in: .whitespacesAndNewlines)
-        VStack(spacing: 0) {
-            Image(systemName: "magnifyingglass").font(.system(size: 36, weight: .light)).foregroundStyle(BucksColor.onSurfaceVariant).accessibilityHidden(true)
-            Text(q.isEmpty ? "Nothing listed within \(d.radiusKm) km yet" : "No results for “\(q)” within \(d.radiusKm) km").bucks(.titleMedium).foregroundStyle(BucksColor.onSurface)
-                .multilineTextAlignment(.center).padding(.top, 12)
-            Muted(wider != nil ? "Widen the search to see more."
-                  : q.isEmpty ? "Be the first: list your shop, skill or vehicle from Menu > Bucks Pro."
-                  : "Try another word, like the item you need (sugar, tap repair), or a category (grocery, electrician).", align: .center).padding(.top, 6)
-            if let wider { SmallButton("Search within \(wider) km") { d.setRadius(wider) }.fixedSize().padding(.top, 14) }
-            if d.kind != .all {
-                Button { d.selectKind(.all) } label: { Text("Show shops, pros and drivers").bucks(.labelLarge).foregroundStyle(BucksColor.primary).padding(12) }.buttonStyle(.plain)
-            }
-        }.frame(maxWidth: .infinity).padding(.horizontal, Gutter).padding(.vertical, 32)
+        let widen: (title: String, action: () -> Void)? = wider.map { w in (title: "Search within \(w) km", action: { d.setRadius(w) }) }
+        let allKinds: (title: String, action: () -> Void)? = d.kind != .all ? (title: "Show shops, pros and drivers", action: { d.selectKind(.all) }) : nil
+        // "Nothing found" of the States board: why, and the next step (widen the radius, drop the kind filter, or list yourself).
+        StateView(icon: "magnifyingglass",
+                  title: q.isEmpty ? "Nothing listed within \(d.radiusKm) km yet" : "No results for “\(q)” within \(d.radiusKm) km",
+                  message: wider != nil ? "Widen the search to see more."
+                      : q.isEmpty ? "Be the first: list your shop, skill or vehicle from You."
+                      : "Try another word, like the item you need, or a category.",
+                  primary: widen, secondary: allKinds)
+        .padding(.horizontal, Gutter).padding(.vertical, 16)
     }
 }

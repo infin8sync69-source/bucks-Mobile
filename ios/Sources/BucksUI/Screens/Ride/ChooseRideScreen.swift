@@ -106,7 +106,7 @@ struct ChooseRideScreen: View {
     private func routeLine(_ mark: some View, _ text: String) -> some View {
         HStack(spacing: 10) {
             mark.frame(width: 10, height: 10)
-            Text(text).bucks(.titleSmall).fontWeight(.bold).foregroundStyle(BucksColor.onSurface).lineLimit(1)
+            Text(text).bucks(.titleSmall).fontWeight(.bold).foregroundStyle(BucksColor.onSurface).lineLimit(2)
         }.frame(minHeight: 40)
     }
 }
