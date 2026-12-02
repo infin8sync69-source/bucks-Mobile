@@ -64,3 +64,33 @@ not by a screenshot.
 | Settings › Theme | Preview, radio rows with Glass first and notes, System / Light / Dark segmented. | Text size, motion, data and language stay on the same screen below. |
 | States (skeleton, location off, empty, offline) | Search empty hint added; existing states unchanged. | No new location-off / offline designs applied. |
 | Accessibility | New components: min heights, two-line labels, selection by shape + weight, labels on icon buttons. Service tiles no longer fixed height. | Not checked at the largest font scale on a device. |
+
+
+## Backend Phase 1b, Phase 2 and global screens (slices 15–17)
+
+Backend: branch `claude/backend-phases-81f119` (`docs/backend/PHASE_1b.md`, `PHASE_2.md`, `GLOBAL.md`), **not on the live database**.
+Every group of new calls sits behind its own `settings` switch, off when the row is missing (value ≥ 1 = on), independent of
+`glass_ui_android`; read after sign-in (`Features`, `data/BackendPhases.kt`). Where a switched-on call fails (function missing, server
+refuses), the screen falls back to today's call. Slices 15–17 pass android-ci at 7a8bbed (run 46912060552). **Nothing here has been run
+against those functions**: compile is checked by Android CI only; behaviour needs the migrations applied to a test project and a phone.
+
+| Switch | Screens | Fallback when off or failing |
+|---|---|---|
+| `app_feed_v2` | Feed chips Newest / Most recommended / Videos / Images / Files on `feed_v2`, paging by `before` / offset | Today's Feed (`feed_synced`), no chips |
+| `app_explore_v2` | Explore on `explore_v2`; Nearby tab (not from syncs); "Popular near you" = POPULAR posts + `popular_pages_near` | `explore()` and `suggest_listings` |
+| `app_search_v2` | Home search on `search_v2`: "Ships to you" group after all local groups; "Open now" chip | `search_listings`, no split |
+| `app_social_prefs` | Settings › Privacy: accept syncs automatically, personalised order; both locked with "Off for people under 18" when `can_change` is false | Rows hidden |
+| `app_page_sync` | Page Sync answers Requested (PENDING) and a second tap withdraws; owner's "Sync requests" screen (Everyone / I approve, Accept / Decline); route `page_sync/<id>` | Today's direct `listing_syncs` insert |
+| `app_person_trust` | "N% recommend · votes" on You and person profiles only when `person_trust.shown`; shops rate customers on delivered orders (`rate_buyer`, ↓ needs a reason) | No person %, no buyer vote |
+| `app_bookings` | Book with offers (people, goods, rent, equipment), offers (Best / Cheapest / Recommended / Nearest), choose, waiting, call, cancel, rate; My bookings; entries in Services › Ride and Send | Entries hidden |
+| `app_fleet` | Bookings for my vehicles (accept with a driver, decline, start, complete with waiting and tolls), a vehicle's uses / seats / capacity / areas / rate card, fleet dashboard, the 15 vehicle kinds in the editor | Entries hidden, three kinds |
+| `app_countries` | `countries_list` cached; listing currency (owner picks before first order; customers see "Prices in X") | Hidden |
+
+Not built or partial, and why:
+- **Address forms from `address_format`**: only India is on, so the address form is unchanged; a per-country form is left until a second country is switched on.
+- **Sign-up country picker**: the bundled list is India only (`Countries.SIGN_UP`), because the server can't be asked before sign-in; `sign_in_check` is wrapped but not called (it needs a session).
+- **Item prices in a non-INR page**: catalogue prices still format in the viewer's currency (items are integers in the page's currency; the backend leaves cents for later). Bookings, offers, rates and fleet amounts use `Money.formatIn(currency)`.
+- **Booking photos** (`booking-photos` bucket), **scheduled bookings** (`scheduled_at`) and **cross-border areas** are not in the forms; areas are CITY or INTERCITY around where the owner is.
+- **Offer "Fastest"** (board) is "Nearest" (distance to the area centre); there is no pickup ETA in `booking_offers`.
+- **Push for the new notice kinds**: the backend writes them to the bell only; the routes `page_sync/<id>` and `booking/<id>` exist in the app.
+- The Offers board's "Payment is held by Bucks" line is not used (no escrow, spec v1.2).
