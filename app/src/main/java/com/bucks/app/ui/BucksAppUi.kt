@@ -180,6 +180,8 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, onStartRouteHandl
         LaunchedEffect(vm.social.me?.id) { if (vm.social.me != null) safety.refresh() }
         // The glass UI switch (settings.glass_ui_android); what it says now applies at the next start.
         LaunchedEffect(vm.social.me?.id) { GlassUi.refresh(vm.social.me?.id) }
+        // Switches for the backend Phase 1b / Phase 2 / global calls (all off until those functions are live), and the countries list.
+        LaunchedEffect(vm.social.me?.id) { if (vm.social.me != null) { com.bucks.app.data.Features.refresh(); if (com.bucks.app.data.Features.has(com.bucks.app.data.Features.COUNTRIES)) com.bucks.app.data.Global.refresh() } else { com.bucks.app.data.Features.signedOut(); com.bucks.app.data.Global.signedOut() } }
         // Analytics only for adults who haven't opted out; screen names are route patterns (no ids).
         LaunchedEffect(Prefs.shareUsage, safety.band) { safety.applyAnalytics() }
         LaunchedEffect(current) { com.bucks.app.data.Analytics.screen(current.substringBefore('/').substringBefore('?')) }
