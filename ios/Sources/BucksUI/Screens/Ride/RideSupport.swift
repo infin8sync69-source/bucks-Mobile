@@ -88,8 +88,8 @@ struct LocationNotice: View {
     }
 
     private var text: String {
-        if !perm { return "Bucks can't see where you are: location permission is off. Your rider needs your exact pick-up point." }
-        if !switchedOn { return "Location is switched off on this phone. Turn it on so your rider can find you." }
+        if !perm { return "Bucks can't see where you are: location permission is off. Your driver needs your exact pick-up point." }
+        if !switchedOn { return "Location is switched off on this phone. Turn it on so your driver can find you." }
         return "Bucks hasn't found your position yet. Step outside or check your GPS signal, then try again."
     }
 

@@ -48,7 +48,7 @@ struct DeliveryTrackScreen: View {
         .task(id: routeKey) { await loader.load(from: ends.first, to: ends.count > 1 ? ends[1] : nil) }
     }
 
-    private func noPhone() { session.toast("The rider's number will show once they've picked up the job.") }
+    private func noPhone() { session.toast("The driver's number will show once they've picked up the job.") }
 
     private func refresh() async {
         let t: TaskGeoRow
@@ -108,20 +108,20 @@ private struct DeliveryBody: View {
     private var pins: [MapPin] {
         var p = [MapPin(id: "door", at: door, title: "You", tint: BucksColor.primary, isMe: true),
                  MapPin(id: "shop", at: shop, title: t.pickupLabel.isEmpty ? "Shop" : t.pickupLabel, tint: BucksColor.bad)]
-        if moving, let at { p.append(MapPin(id: "rider", at: at, title: rider?.name.components(separatedBy: " ").first.flatMap { $0.isEmpty ? nil : $0 } ?? "Rider", tint: BucksColor.good)) }
+        if moving, let at { p.append(MapPin(id: "driver", at: at, title: rider?.name.components(separatedBy: " ").first.flatMap { $0.isEmpty ? nil : $0 } ?? "Driver", tint: BucksColor.good)) }
         return p
     }
 
     private var texts: (String, String) {
         switch t.status {
         case "SEARCHING":
-            return stale ? ("No rider yet", "Nobody nearby took it in time. Message the shop: they can send their own rider or refund you.")
-                         : ("Finding a rider", "Bikes near \(shopName) are being rung. The first to accept collects your order.")
-        case "MATCHED": return ("Rider on the way to the shop", at.map { String(format: "%.1f km from %@", Geo.distanceKm($0, shop), shopName) } ?? "Heading to \(shopName)")
-        case "ARRIVED": return ("Rider is at the shop", "They'll call you for the pickup PIN below, then bring your order.")
+            return stale ? ("No driver yet", "Nobody nearby took it in time. Message the shop: it can send its own driver if it has one, or refund you.")
+                         : ("Finding a driver", "Bikes near \(shopName) are being rung. The first to accept collects your order.")
+        case "MATCHED": return ("Driver on the way to the shop", at.map { String(format: "%.1f km from %@", Geo.distanceKm($0, shop), shopName) } ?? "Heading to \(shopName)")
+        case "ARRIVED": return ("Driver is at the shop", "They'll call you for the pickup PIN below, then bring your order.")
         case "IN_PROGRESS": return ("On the way to you", at.map { String(format: "%.1f km away", Geo.distanceKm($0, door)) } ?? "Your order has left the shop")
         case "COMPLETED", "PAID": return ("Delivered", "Your order was handed over. Enjoy.")
-        case "NO_DRIVER": return ("No rider was free", "Nobody nearby could take it. The shop can send its own rider or you can reorder.")
+        case "NO_DRIVER": return ("No driver was free", "Nobody nearby could take it. The shop can send its own driver if it has one, or you can reorder.")
         case "CANCELLED": return ("Delivery cancelled", "This delivery was cancelled.")
         default: return (t.status, "")
         }
@@ -161,15 +161,15 @@ private struct DeliveryBody: View {
             HStack(spacing: 12) {
                 Avatar(initials: initials(rider.name.isEmpty ? "R" : rider.name), size: 44)
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(rider.name.isEmpty ? "Your rider" : rider.name).bucks(.titleSmall).foregroundStyle(BucksColor.onSurface)
+                    Text(rider.name.isEmpty ? "Your driver" : rider.name).bucks(.titleSmall).foregroundStyle(BucksColor.onSurface)
                     let bike = [rider.model, rider.plate].filter { !$0.isEmpty }.joined(separator: " · ")
                     Muted(bike.isEmpty ? "Bike" : bike)
                 }.frame(maxWidth: .infinity, alignment: .leading)
                 TrustBadge(up: rider.up, down: rider.down, compact: true)
             }
-            if moving { MessageBar(hint: "Message your rider", onCall: onCall, onMessage: onMessage).padding(.top, 12) }
+            if moving { MessageBar(hint: "Message your driver", onCall: onCall, onMessage: onMessage).padding(.top, 12) }
         } else if t.status == "SEARCHING" && !stale {
-            Muted("Your rider's name and bike will show here once someone accepts.")
+            Muted("Your driver's name and bike will show here once someone accepts.")
         }
         if ["SEARCHING", "MATCHED", "ARRIVED"].contains(t.status) && !stale { pinCard }
         RoutePoints(pickup: t.pickupLabel.isEmpty ? "Shop" : t.pickupLabel, drop: t.dropLabel.isEmpty ? "Your location" : t.dropLabel).padding(.top, 14)
@@ -177,10 +177,14 @@ private struct DeliveryBody: View {
             Muted("\(t.km) km"); Muted("Delivery fee ₹\(t.fare)")
             if let n = t.orderItems { Muted("\(n) item\(n == 1 ? "" : "s")") }
         }.padding(.top, 10)
+        // Nobody took it: the customer can bring in an agent they know (someone with a bike) so the next order finds one.
+        if t.status == "NO_DRIVER" || stale {
+            ShareSmallButton(title: "Invite a delivery agent", text: Invite.shareText(Invite.deliveryAgent(near: shopName)), tonal: true).fixedSize().padding(.top, 16)
+        }
         if ["COMPLETED", "PAID", "CANCELLED", "NO_DRIVER"].contains(t.status) || stale {
             PrimaryButton("Back to order", action: onDone).padding(.top, 16)
         } else {
-            Muted("Keep this screen open or come back any time; it follows the rider live.", align: .center).frame(maxWidth: .infinity).padding(.top, 12)
+            Muted("Keep this screen open or come back any time; it follows the driver live.", align: .center).frame(maxWidth: .infinity).padding(.top, 12)
         }
     }
 
@@ -194,7 +198,7 @@ private struct DeliveryBody: View {
                         .background(RoundedRectangle(cornerRadius: BucksRadius.small, style: .continuous).fill(BucksColor.primary))
                 }
             }.padding(.top, 6)
-            Text("Your rider will call you for this PIN when collecting your order at the shop. Only share it with them.").bucks(.bodySmall)
+            Text("Your driver will call you for this PIN when collecting your order at the shop. Only share it with them.").bucks(.bodySmall)
                 .foregroundStyle(BucksColor.onPrimaryContainer).padding(.top, 8)
         }.padding(.top, 14)
     }

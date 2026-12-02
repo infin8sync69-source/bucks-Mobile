@@ -59,7 +59,8 @@ func noteSymbol(_ kind: String) -> String {
     case "LISTING_LIVE": "checkmark.seal"
     case "LISTING_PAUSED": "nosign"
     case "DOCUMENT_VERIFIED", "DOCUMENT_REJECTED": "doc.text"
-    case "REVIEW": "star"
+    case "REVIEW": "hand.thumbsup"
+    case "JOB_APPLICATION", "JOB_UPDATE": "briefcase"
     default: "bell"
     }
 }

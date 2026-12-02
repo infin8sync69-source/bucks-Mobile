@@ -23,7 +23,7 @@ struct NewJobScreen: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
                         if let listingTitle { Muted("For \(listingTitle). People nearby see it under Jobs and apply with their skill profile.").padding(.bottom, 14) }
-                        BucksField($title, label: "Job title", placeholder: "Delivery rider, Billing staff, Tailor")
+                        BucksField($title, label: "Job title", placeholder: "Delivery driver, Billing staff, Tailor")
                         BucksField($description, label: "What the work is", placeholder: "Timings, area, what they need to bring (own bike, licence), who to ask for", singleLine: false, minLines: 4)
                         BucksField($pay, label: "Pay", placeholder: "Rs 15,000/month, Rs 500/day")
                         FlowChips(payExamples) { pay = $0 }

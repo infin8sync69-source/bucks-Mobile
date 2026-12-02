@@ -66,11 +66,31 @@ struct CatalogProduct: Identifiable {
     func matches(_ q: String) -> Bool { q.lowercased().split(separator: " ").allSatisfy { text.contains($0) } }
 }
 
+/// The key `rate_product` and `product_ratings_summary` use for an item (the server's item_product_key): details.product_id, else the
+/// item's id. Options of one product share it; a service is its own product.
+func itemProductKey(_ i: ItemRow) -> String { i.details.str("product_id") ?? i.id ?? i.name }
+
+/// One tap on ↑ or ↓ for an item: tapping my own arrow again takes the vote back, the other arrow switches it. A one-tap vote sends no
+/// comment (the product sheet is where a comment is written), so switching a vote replaces an earlier comment with none, as the server's
+/// upsert does. Returns the updated summary, or nil when the server refused (the error is shown as a toast).
+@MainActor func voteOnItem(_ session: AppSession, listingId: String, key: String, current: RatingSummary?, vote: Int) async -> RatingSummary? {
+    var r = current ?? RatingSummary(productKey: key)
+    let prev = r.mine ?? 0, next = prev == vote ? 0 : vote
+    do {
+        if next == 0 { try await Backend.shared.clearProductRating(listingId: listingId, key: key) }
+        else { try await Backend.shared.rateProduct(listingId: listingId, key: key, vote: next, comment: "") }
+    } catch { session.toast(friendlyError(error)); return nil }
+    r.up += (next == 1 ? 1 : 0) - (prev == 1 ? 1 : 0)
+    r.down += (next == -1 ? 1 : 0) - (prev == -1 ? 1 : 0)
+    r.mine = next == 0 ? nil : next
+    return r
+}
+
 /// Items grouped into products by details.product_id (else the item itself), in first-appearance order.
 private func productsOf(_ items: [ItemRow]) -> [CatalogProduct] {
     var order: [String] = [], groups: [String: [ItemRow]] = [:]
     for i in items {
-        let k = i.details.str("product_id") ?? i.id ?? i.name
+        let k = itemProductKey(i)
         if groups[k] == nil { order.append(k) }
         groups[k, default: []].append(i)
     }
@@ -165,9 +185,9 @@ struct StoreProducts: View {
                         let page = Array(result.prefix(shown))
                         ForEach(Array(stride(from: 0, to: page.count, by: 2)), id: \.self) { i in
                             HStack(alignment: .top, spacing: 8) {
-                                ProductCard(product: page[i], listing: listing, rating: ratings[page[i].key], canAdd: canAdd) { open = page[i] }
+                                ProductCard(product: page[i], listing: listing, rating: ratings[page[i].key], canAdd: canAdd, canVote: canVote(p), onVote: { v in vote(listing.id, page[i].key, v) }) { open = page[i] }
                                 if i + 1 < page.count {
-                                    ProductCard(product: page[i + 1], listing: listing, rating: ratings[page[i + 1].key], canAdd: canAdd) { open = page[i + 1] }
+                                    ProductCard(product: page[i + 1], listing: listing, rating: ratings[page[i + 1].key], canAdd: canAdd, canVote: canVote(p), onVote: { v in vote(listing.id, page[i + 1].key, v) }) { open = page[i + 1] }
                                 } else { Color.clear.frame(maxWidth: .infinity) }
                             }.padding(.bottom, 8)
                         }
@@ -203,6 +223,13 @@ struct StoreProducts: View {
         case .high: return l.sorted { $0.from > $1.from }
         case .name: return l.sorted { $0.title.lowercased() < $1.title.lowercased() }
         }
+    }
+
+    /// ↑ / ↓ on a card is for customers of a live page; the owner sees the counts only.
+    private func canVote(_ p: ListingProfile) -> Bool { !p.mine && p.listing.status == "LIVE" && session.me != nil }
+
+    private func vote(_ listingId: String, _ key: String, _ v: Int) {
+        Task { if let r = await voteOnItem(session, listingId: listingId, key: key, current: ratings[key], vote: v) { ratings[key] = r } }
     }
 
     /// Recommend / not-recommend counts for every product in one call; the cards show the share that recommend.
@@ -283,7 +310,10 @@ private struct CategoryTab: View {
 
 /// A product card: photo, name, price (with the marked-down price struck through), then Add / a stepper / Choose / Sold out.
 private struct ProductCard: View {
-    let product: CatalogProduct; let listing: ListingRow; let rating: RatingSummary?; let canAdd: Bool; let onOpen: () -> Void
+    let product: CatalogProduct; let listing: ListingRow; let rating: RatingSummary?; let canAdd: Bool
+    /// ↑ / ↓ on the card (owner decision: every product row has them; rate_product).
+    let canVote: Bool; let onVote: (Int) -> Void
+    let onOpen: () -> Void
     @Environment(AppSession.self) private var session
 
     var body: some View {
@@ -319,17 +349,15 @@ private struct ProductCard: View {
                             if !pr.multi, let mrp = one.mrp, mrp > one.price { Text(rs(mrp)).bucks(.labelSmall).strikethrough().foregroundStyle(BucksColor.onSurfaceVariant) }
                         }.padding(.top, 4)
                         if let r = rating, let pct = r.percent {
-                            let tone = pct >= 50 ? BucksColor.good : BucksColor.bad
-                            HStack(spacing: 2) {
-                                Image(systemName: pct >= 50 ? "arrow.up" : "arrow.down").font(.system(size: 11, weight: .bold)).foregroundStyle(tone)
-                                Text("\(pct)%").bucks(.labelMedium).foregroundStyle(tone)
-                                Text(" (\(r.votes))").bucks(.bodySmall).foregroundStyle(BucksColor.onSurfaceVariant).lineLimit(1)
-                            }.padding(.top, 2)
+                            Text("\(pct)% recommend").bucks(.labelMedium).foregroundStyle(BucksColor.onSurfaceVariant).lineLimit(1).padding(.top, 2)
                         }
                         if pr.multi { Muted("\(pr.options.count) options", maxLines: 1).padding(.top, 2) }
                     }.padding(.horizontal, 8).padding(.top, 8)
                 }.contentShape(Rectangle())
             }.buttonStyle(.plain)
+            .accessibilityElement(children: .combine).accessibilityLabel(say)
+            ArrowVotes(up: rating?.up ?? 0, down: rating?.down ?? 0, mine: rating?.mine, enabled: canVote, subject: pr.title, onVote: onVote)
+                .padding(.horizontal, 8).padding(.top, 2)
             Group {
                 if !pr.anyInStock { PillGrey("Sold out") }
                 else if !canAdd { EmptyView() }
@@ -345,7 +373,6 @@ private struct ProductCard: View {
         .frame(maxWidth: .infinity)
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(BucksColor.outline, lineWidth: 1))
-        .accessibilityElement(children: .combine).accessibilityLabel(say)
     }
 }
 

@@ -142,9 +142,9 @@ struct WideSmallButton: View {
     var action: () -> Void
     var body: some View {
         Button(action: action) {
-            Text(title).font(.bucks(.labelMedium)).lineLimit(1).padding(.horizontal, 14).frame(minHeight: 38).frame(maxWidth: .infinity)
-                .foregroundStyle(tonal ? BucksColor.onSecondaryContainer : BucksColor.onPrimary)
-                .background(RoundedRectangle(cornerRadius: BucksRadius.small, style: .continuous).fill(tonal ? BucksColor.secondaryContainer : BucksColor.primary))
+            Text(title).font(.bucks(.labelMedium)).fontWeight(.bold).lineLimit(2).multilineTextAlignment(.center).padding(.horizontal, 14).padding(.vertical, 6).frame(minHeight: 38).frame(maxWidth: .infinity)
+                .foregroundStyle(tonal ? BucksColor.onSecondaryContainer : BucksColor.onSecondary)
+                .background(Capsule(style: .continuous).fill(tonal ? BucksColor.secondaryContainer : BucksColor.secondary))
                 .padding(.vertical, 3).contentShape(Rectangle())
         }.buttonStyle(.plain)
     }
