@@ -85,6 +85,7 @@ files=(
   migrations/demand_loop.sql
   migrations/social_phase1b.sql
   migrations/discovery_phase1b.sql
+  migrations/fleet_phase2.sql
 )
 
 case "${1:-}" in
