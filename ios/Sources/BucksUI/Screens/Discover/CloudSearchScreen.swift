@@ -46,6 +46,8 @@ struct CloudSearchScreen: View {
         }
         .bucksBackground()
         .bucksHideNavigationBar()
+        // Search events wait in a batch; send them when the screen closes (DiscoveryLog).
+        .onDisappear { DiscoveryLog.shared.flush() }
         // A query typed on Home or Services arrives through the store; take it once, then it's ours.
         .task(id: d.query) {
             if !started {
@@ -200,9 +202,10 @@ struct CloudSearchScreen: View {
             .padding(.horizontal, Gutter)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(alignment: .top, spacing: 10) {
+                    // Opening a result counts for the search (DiscoveryLog: which one, at its position in the results).
                     ForEach(list) { h in
-                        if g == .products { ProductHitCard(hit: h) { router.push(.listing(h.id)) } }
-                        else { PageHitCard(hit: h) { router.push(.listing(h.id)) } }
+                        if g == .products { ProductHitCard(hit: h) { d.opened(h.id); router.push(.listing(h.id)) } }
+                        else { PageHitCard(hit: h) { d.opened(h.id); router.push(.listing(h.id)) } }
                     }
                 }
                 .padding(.horizontal, Gutter)
@@ -218,7 +221,7 @@ struct CloudSearchScreen: View {
                     GlassSectionLabel("On Bucks nearby")
                     if !d.results.isEmpty { Text("\(d.results.count) within \(d.radiusKm) km").bucks(.bodySmall).foregroundStyle(BucksColor.onSurfaceVariant).fixedSize() }
                 }.padding(.horizontal, Gutter).padding(.bottom, 4)
-                ForEach(d.results) { h in DiscoverListingCard(hit: h).padding(.horizontal, Gutter).padding(.bottom, 12) }
+                ForEach(d.results) { h in DiscoverListingCard(hit: h) { d.opened(h.id); router.push(.listing(h.id)) }.padding(.horizontal, Gutter).padding(.bottom, 12) }
                 if d.searched && !d.searching && d.results.isEmpty { EmptyResults() }
                 savedPlaces
     }

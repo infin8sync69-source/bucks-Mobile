@@ -13,7 +13,8 @@ struct ProfileStat {
     var go: (() -> Void)? = nil
 }
 
-/// One action tile. `share` makes it a share sheet instead of a button.
+/// One action tile. `share` makes it a share sheet instead of a button; `action` then runs alongside the sheet, never instead of it
+/// (a listing counts the share for the search it came from).
 struct ProfileAction {
     var systemImage: String
     var label: String
@@ -150,6 +151,7 @@ struct UniversalProfile<Extra: View, Content: View>: View {
                     ForEach(Array(actions.enumerated()), id: \.offset) { _, a in
                         if let text = a.share {
                             ShareLink(item: text) { ProfileActionFace(systemImage: a.systemImage, label: a.label) }.buttonStyle(.plain)
+                                .simultaneousGesture(TapGesture().onEnded { _ in a.action() })
                         } else {
                             Button(action: a.action) { ProfileActionFace(systemImage: a.systemImage, label: a.label, on: a.on, busy: a.busy) }
                                 .buttonStyle(.plain).disabled(a.busy)
