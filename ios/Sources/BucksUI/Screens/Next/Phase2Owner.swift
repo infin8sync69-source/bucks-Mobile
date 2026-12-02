@@ -159,7 +159,14 @@ private struct RateEditor: View {
     let existing: VehicleRate?
     var onDone: () -> Void
     @Environment(AppSession.self) private var session
-    @State private var base = "", perKm = "", perHour = "", perDay = "", minFare = "", waitPerMin = "", nightPct = "", emptyReturnPct = ""
+    @State private var base = ""
+    @State private var perKm = ""
+    @State private var perHour = ""
+    @State private var perDay = ""
+    @State private var minFare = ""
+    @State private var waitPerMin = ""
+    @State private var nightPct = ""
+    @State private var emptyReturnPct = ""
     @State private var tolls = false
 
     private var timed: Bool { use == "RENT" || use == "EQUIPMENT" }
