@@ -359,9 +359,12 @@ end $$;
 create or replace function public.booking_offers(p_booking uuid, lim int default 30)
 returns table (vehicle_id uuid, kind text, model text, seats int, capacity_kg int, owner_id uuid, owner_name text, owner_trust_up int, owner_trust_down int,
                area_label text, scope text, currency text, price numeric, parts jsonb, distance_m double precision, best boolean, rate_id uuid)
-language sql security definer set search_path = public, extensions as $$
-  with x as (select public.expire_bookings()),
-  b as (select * from bookings where id = p_booking and customer_id = me() and status = 'OPEN' and (select 1 from x) is not null),
+language plpgsql security definer set search_path = public, extensions as $$
+#variable_conflict use_column
+begin
+  perform expire_bookings();   -- its own statement, so the query below sees what it changed
+  return query
+  with b as (select * from bookings where id = p_booking and customer_id = me() and status = 'OPEN'),
   fit as (
     select distinct on (v.id) v.id vid, v.kind, v.model, v.seats, v.capacity_kg, v.owner_id, a.label, a.scope, a.tz, a.id aid,
            st_distance(a.center, b.pickup) dist
@@ -387,8 +390,8 @@ language sql security definer set search_path = public, extensions as $$
          p.rid
   from priced p join profiles o on o.id = p.owner_id cross join b
   order by (p.cur = b.currency) desc, p.price, search_trust(o.trust_up, o.trust_down) desc, p.dist, p.vid
-  limit greatest(1, least(coalesce(lim, 30), 100))
-$$;
+  limit greatest(1, least(coalesce(lim, 30), 100));
+end $$;
 
 -- The customer picks a vehicle's offer, or the best match (p_vehicle null). The price is fixed now; the owner has
 -- booking_respond_minutes to accept.
@@ -491,23 +494,29 @@ end $$;
 
 -- My bookings as a customer, newest first.
 create or replace function public.my_bookings(lim int default 30) returns setof public.bookings
-language sql security definer set search_path = public, extensions as $$
-  select * from bookings where customer_id = me() and (select public.expire_bookings()) is not null order by created_at desc limit greatest(1, least(coalesce(lim, 30), 100))
-$$;
+language plpgsql security definer set search_path = public, extensions as $$
+begin
+  perform expire_bookings();
+  return query select * from bookings where customer_id = me() order by created_at desc limit greatest(1, least(coalesce(lim, 30), 100));
+end $$;
 
 -- Bookings for my vehicles (as owner, admin or driver): waiting for an answer first, then the rest, newest first.
 create or replace function public.vehicle_bookings(lim int default 50)
 returns table (id uuid, vehicle_id uuid, plate text, status text, use text, customer_name text, pickup_label text, drop_label text, km numeric, hours numeric,
                scheduled_at timestamptz, passengers int, goods jsonb, photos text[], loading_help boolean, helpers int, notes text, currency text,
                price numeric, final_price numeric, respond_by timestamptz, driver_id uuid, created_at timestamptz)
-language sql security definer set search_path = public, extensions as $$
+language plpgsql security definer set search_path = public, extensions as $$
+#variable_conflict use_column
+begin
+  perform expire_bookings();
+  return query
   select b.id, b.vehicle_id, v.plate, b.status, b.use, coalesce(nullif(c.name, ''), 'Customer'), b.pickup_label, b.drop_label, b.km, b.hours, b.scheduled_at,
          b.passengers, b.goods, b.photos, b.loading_help, b.helpers, b.notes, b.currency, b.price, b.final_price, b.respond_by, b.driver_id, b.created_at
   from bookings b join vehicles v on v.id = b.vehicle_id join profiles c on c.id = b.customer_id
-  where (vehicle_role(b.vehicle_id) is not null or b.driver_id = me()) and (select public.expire_bookings()) is not null
+  where (vehicle_role(b.vehicle_id) is not null or b.driver_id = me())
   order by (b.status = 'OFFERED') desc, b.created_at desc
-  limit greatest(1, least(coalesce(lim, 50), 200))
-$$;
+  limit greatest(1, least(coalesce(lim, 50), 200));
+end $$;
 
 -- The other side's phone while a booking is BOOKED or IN_PROGRESS (customer ↔ driver and owner).
 create or replace function public.contact_for_booking(p_booking uuid) returns text
