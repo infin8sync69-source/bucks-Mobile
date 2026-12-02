@@ -60,7 +60,7 @@ select 'a new page in USD while the US is off -> ' || pg_temp.expect_fail('inser
 
 \echo '== 6. bookings and vehicle areas'
 select 'a booking from Lisbon -> ' || pg_temp.expect_fail('select create_booking(''{"use": "RENT", "hours": 2, "pickup": {"lat": 38.72, "lng": -9.14, "country": "PT"}}'')', 'not available');
-select 'a booking from India to Portugal -> ' || pg_temp.expect_fail('select create_booking(''{"use": "GOODS", "pickup": {"lat": 12.97, "lng": 77.59, "country": "IN"}, "drop": {"lat": 38.72, "lng": -9.14, "country": "PT"}}'')', 'not available');
+select 'a booking from India to Portugal -> ' || pg_temp.expect_fail('select create_booking(''{"use": "GOODS", "pickup": {"lat": 12.97, "lng": 77.59, "country": "IN"}, "drop": {"lat": 13.03, "lng": 77.59, "country": "PT"}}'')', 'not available');
 select pg_temp.check('a booking in India is in INR whatever the app sent', (select currency = 'INR' from create_booking('{"use": "RENT", "hours": 2, "currency": "EUR", "pickup": {"lat": 12.97, "lng": 77.59}}')));
 insert into vehicles (owner_id, kind, plate) values (me(), 'TRUCK', 'KA05GL0001');
 select 'an area that reaches Portugal -> ' || pg_temp.expect_fail(format('select set_vehicle_area(%L, 12.97, 77.59, 50000, ''CROSS_BORDER'', ''x'', array[''IN'', ''PT''])', (select id from vehicles where owner_id = me())), 'not available');
