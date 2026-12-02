@@ -115,7 +115,10 @@ select pg_temp.check('POPULAR: nothing until a post has an up vote', not exists 
 select pg_temp.as_user('pa2'); insert into post_votes (post_id, profile_id, vote) values (pg_temp.post('Sam public near'), me(), 1);
 select pg_temp.as_user('pt1'); insert into post_votes (post_id, profile_id, vote) values (pg_temp.post('Sam public near'), me(), 1);
 select pg_temp.as_user('pa1');
-select pg_temp.check('POPULAR: the voted post, labelled POPULAR', exists (select 1 from explore_v2('POPULAR', 'ALL', null, 12.14, 75.94) where body = 'Sam public near' and reason = 'POPULAR'));
+select pg_temp.check('POPULAR: a post a sync voted up is there, labelled as from my sync', exists (select 1 from explore_v2('POPULAR', 'ALL', null, 12.14, 75.94) where body = 'Sam public near' and reason = 'SYNCED_RECOMMENDED'));
+select pg_temp.as_user('po1'); insert into post_votes (post_id, profile_id, vote) values (pg_temp.post('Sam quiet near'), me(), 1);
+select pg_temp.as_user('pa1');
+select pg_temp.check('POPULAR: a post only strangers voted up is labelled POPULAR', exists (select 1 from explore_v2('POPULAR', 'ALL', null, 12.14, 75.94) where body = 'Sam quiet near' and reason = 'POPULAR' and recommenders = 0));
 select pg_temp.check('RECOMMENDED: synced recommendation, counted once (the teen''s vote does not count)',
        (select recommenders = 1 and recommender_name = 'Bala Auto' and reason = 'SYNCED_RECOMMENDED' from explore_v2() where body = 'Sam public near'));
 select pg_temp.check('the old explore() says the same', (select recommenders = 1 from explore() where body = 'Sam public near'));
