@@ -6,6 +6,7 @@ import FirebaseMessaging
 import UserNotifications
 import BucksCore
 import BucksUI
+import BucksUILegacy
 
 @main
 struct BucksApp: App {
@@ -28,10 +29,22 @@ struct BucksApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView(session: session)
+            AppRoot(session: session)
                 // The reCAPTCHA fallback of phone sign-in comes back to the app through its URL scheme (REVERSED_CLIENT_ID).
                 .onOpenURL { url in if FirebaseApp.app() != nil { _ = Auth.auth().canHandle(url) } }
         }
+    }
+}
+
+/// The glass redesign sits behind a remote switch (GlassSwitch, off by default); the old UI is the fallback for one release.
+/// The answer is fixed for this launch; the check after sign-in only takes effect the next time the app starts.
+private struct AppRoot: View {
+    let session: AppSession
+    var body: some View {
+        Group {
+            if GlassSwitch.isOn { BucksUI.RootView(session: session) } else { BucksUILegacy.RootView(session: session) }
+        }
+        .task(id: session.me?.id) { if let id = session.me?.id { await GlassSwitch.refresh(userId: id) } }
     }
 }
 

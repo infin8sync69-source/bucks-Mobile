@@ -30,6 +30,8 @@ targets:
         product: BucksCore
       - package: Bucks
         product: BucksUI
+      - package: Bucks
+        product: BucksUILegacy
       - package: Firebase
         product: FirebaseAuth
       - package: Firebase

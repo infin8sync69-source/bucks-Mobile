@@ -48,10 +48,11 @@ public final class Prefs {
 
     @ObservationIgnored private let defaults: UserDefaults
 
-    public init(defaults: UserDefaults = .standard) {
+    /// `glass`: the glass UI is on this launch (GlassSwitch). A new install then starts on Graphite ("Glass"); the old UI keeps Purple.
+    public init(defaults: UserDefaults = .standard, glass: Bool = GlassSwitch.isOn) {
         self.defaults = defaults
         theme = Theme(rawValue: defaults.string(forKey: "theme") ?? "") ?? .system
-        let chosen = Accent(rawValue: defaults.string(forKey: "accent") ?? "") ?? .graphite
+        let chosen = Accent(rawValue: defaults.string(forKey: "accent") ?? "") ?? (glass ? .graphite : .purple)
         accent = chosen
         AccentState.index = chosen.index
         textSize = TextSize(rawValue: defaults.string(forKey: "text") ?? "") ?? .normal
