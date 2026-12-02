@@ -64,7 +64,7 @@ struct OnlineSheet: View {
             }
             .padding(.horizontal, 20).padding(.top, 24).padding(.bottom, 28)
         }
-        .presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
+        .bucksSheet(.medium)
         .task { await refreshAlert(); if !d.paymentLinkLoaded { d.refreshPaymentLink() } }
         .onChange(of: scenePhase) { _, p in if p == .active { Task { await refreshAlert() } } }
     }
@@ -77,7 +77,7 @@ struct OnlineSheet: View {
         return HStack(spacing: 12) {
             Avatar(systemImage: k.systemImage, size: 44)
             VStack(alignment: .leading, spacing: 0) {
-                Text("\(v.model.isEmpty ? k.label : v.model) · \(v.plate)").bucks(.titleSmall).foregroundStyle(BucksColor.onSurface).lineLimit(1)
+                Text("\(v.model.isEmpty ? k.label : v.model) · \(v.plate)").bucks(.titleSmall).foregroundStyle(BucksColor.onSurface).lineLimit(2)
                 Muted(detail)
             }.frame(maxWidth: .infinity, alignment: .leading)
             ListingSwitch(Binding(get: { d.online }, set: { on in
@@ -88,7 +88,7 @@ struct OnlineSheet: View {
         }
     }
 
-    /// Drivers are paid through the UPI QR they upload; the rider's app opens it with the fare filled in.
+    /// Drivers are paid through the UPI QR they upload; the customer's app opens it with the fare filled in.
     private var paymentQrRow: some View {
         let link = d.paymentLink
         let text = link == nil && !d.paymentLinkLoaded ? "Checking…"
@@ -96,7 +96,7 @@ struct OnlineSheet: View {
             : (link.flatMap { upiPayee($0) }.map { "Customers pay \($0.name) by UPI" } ?? "UPI set up")
         return Button { dismiss(); router.push(.paymentQr) } label: {
             HStack(spacing: 12) {
-                Image(systemName: "qrcode").font(.system(size: 22)).foregroundStyle(BucksColor.primary)
+                Image(systemName: "qrcode").font(.system(size: 22)).foregroundStyle(BucksColor.onSurface)
                 VStack(alignment: .leading, spacing: 0) {
                     Text("Payment QR").bucks(.titleSmall).foregroundStyle(BucksColor.onSurface)
                     Muted(text)

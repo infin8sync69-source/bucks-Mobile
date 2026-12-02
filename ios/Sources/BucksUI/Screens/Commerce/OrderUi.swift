@@ -16,7 +16,7 @@ func rupees(_ n: Int) -> String {
 func shortOrderId(_ id: String) -> String { String(id.replacingOccurrences(of: "-", with: "").suffix(6)).uppercased() }
 
 func deliveryModeLabel(_ mode: String) -> String {
-    switch mode { case "STORE_RIDER": "Store's own rider"; case "PICKUP": "Pick up from the shop"; case "SHIP": "Shipped to an address"; default: "Delivery by a Bucks rider" }
+    switch mode { case "STORE_RIDER": "Store's own driver"; case "PICKUP": "Pick up from the shop"; case "SHIP": "Shipped to an address"; default: "Delivery by a Bucks driver" }
 }
 func paymentLabel(_ payment: String) -> String { payment == "COD" ? "Cash on delivery" : "UPI" }
 
@@ -78,7 +78,7 @@ struct OrderTotals: View {
                 HStack { Muted("Shipping").frame(maxWidth: .infinity, alignment: .leading); Muted(o.deliveryFee == 0 ? "Free" : rupees(o.deliveryFee)) }.padding(.top, 4)
             } else if o.deliveryMode != "PICKUP" {
                 HStack {
-                    Muted(o.feeAtDoor > 0 ? "Delivery fee · to the rider" : "Delivery fee").frame(maxWidth: .infinity, alignment: .leading)
+                    Muted(o.feeAtDoor > 0 ? "Delivery fee · to the driver" : "Delivery fee").frame(maxWidth: .infinity, alignment: .leading)
                     Muted(o.feePaidBy == "VENDOR" ? "\(rupees(o.deliveryFee)) · \(forShop ? "paid by you" : "paid by the shop")" : rupees(o.deliveryFee))
                 }.padding(.top, 4)
             }
@@ -88,9 +88,9 @@ struct OrderTotals: View {
                 Text(rupees(o.toShop)).bucks(.titleLarge).foregroundStyle(BucksColor.onSurface)
             }.padding(.top, 8)
             if o.feeAtDoor > 0 {
-                Muted(forShop ? "The customer pays the rider's \(rupees(o.feeAtDoor)) fee to the rider at the door." : "+ \(rupees(o.feeAtDoor)) to the rider at the door (UPI or cash).").padding(.top, 4)
+                Muted(forShop ? "The customer pays the driver's \(rupees(o.feeAtDoor)) fee to the driver at the door." : "+ \(rupees(o.feeAtDoor)) to the driver at the door (UPI or cash).").padding(.top, 4)
             } else if forShop && o.feePaidBy == "VENDOR" && o.deliveryMode == "MARKETPLACE" {
-                Muted("Free delivery: hand the rider \(rupees(o.deliveryFee)) when they collect it.").padding(.top, 4)
+                Muted("Free delivery: hand the driver \(rupees(o.deliveryFee)) when they collect it.").padding(.top, 4)
             }
         }
     }
@@ -195,7 +195,7 @@ struct OrderTimeline: View {
             ? [("PLACED", "Order placed"), ("ACCEPTED", "Shop accepted"), ("SHIPPED", "Shipped"), ("DELIVERED", "Delivered")]
             : pickup
             ? [("PLACED", "Order placed"), ("ACCEPTED", "Shop accepted"), ("READY", "Ready to collect"), ("DELIVERED", "Collected")]
-            : [("PLACED", "Order placed"), ("ACCEPTED", "Shop accepted"), ("PICKED_UP", "Rider picked it up"), ("DELIVERED", "Delivered")]
+            : [("PLACED", "Order placed"), ("ACCEPTED", "Shop accepted"), ("PICKED_UP", "Driver picked it up"), ("DELIVERED", "Delivered")]
         let order = ["PLACED", "ACCEPTED", "READY", "PICKED_UP", "SHIPPED", "DELIVERED"]
         let at = max(order.firstIndex(of: status) ?? 0, 0)
         let cur = (!pickup && status == "READY") ? "ACCEPTED" : status
@@ -217,21 +217,21 @@ struct OrderTimeline: View {
         case "ACCEPTED":
             if ship { return forShop ? "Pack it and tap Mark shipped with the carrier and tracking number." : "They're packing it. You'll get the tracking number when it ships." }
             if pickup { return forShop ? "Get it ready, then mark it ready to collect." : "They're getting it ready." }
-            if forShop { return status == "READY" ? "Packed. Hand it to the rider; they enter the customer's PIN when collecting." : "A rider is being rung. Mark it packed when it's ready to hand over." }
+            if forShop { return status == "READY" ? "Packed. Hand it to the driver; they enter the customer's PIN when collecting." : "A driver is being rung. Mark it packed when it's ready to hand over." }
             // A request still SEARCHING past the ring window has run out, even before the server's expiry has marked it (same rule as the delivery tracker).
             let stale = task?.status == "SEARCHING" && (secondsSince(task.map { $0.statusAt.isEmpty ? $0.createdAt : $0.statusAt } ?? "") ?? 0) >= ringWindowS
             let rider: String
             switch stale ? "NO_DRIVER" : task?.status {
-            case nil: rider = "Finding a rider near the shop."
-            case "SEARCHING": rider = "Ringing riders near the shop."
-            case "NO_DRIVER": rider = "No rider free right now. Call the shop: it can send its own rider if it has one, or cancel the order."
+            case nil: rider = "Finding a driver near the shop."
+            case "SEARCHING": rider = "Ringing drivers near the shop."
+            case "NO_DRIVER": rider = "No driver free right now. Call the shop: it can send its own driver if it has one, or cancel the order."
             case "CANCELLED": rider = "The delivery was cancelled. Call the shop to sort it out."
-            case "ARRIVED": rider = "The rider is at the shop."
-            default: rider = "A rider is on the way to the shop."
+            case "ARRIVED": rider = "The driver is at the shop."
+            default: rider = "A driver is on the way to the shop."
             }
             // The rider asks for the PIN at the shop (ARRIVED -> IN_PROGRESS), so it is shown until then and not after.
             let pin = task.flatMap { ["SEARCHING", "MATCHED", "ARRIVED"].contains($0.status) && !$0.pin.isEmpty ? $0.pin : nil }
-            return (status == "READY" ? "Packed. " : "") + rider + (pin.map { " The rider will call you for PIN \($0) at the shop." } ?? "")
+            return (status == "READY" ? "Packed. " : "") + rider + (pin.map { " The driver will call you for PIN \($0) at the shop." } ?? "")
         case "READY": return forShop ? "Waiting for the customer. Tap Collected when they pick it up." : "Go to the shop and collect it."
         case "PICKED_UP": return forShop ? "On the way to the customer." : "On the way to you."
         default: return forShop ? "Done." : "Tell others how it went with a review on the shop's page."
@@ -241,5 +241,5 @@ struct OrderTimeline: View {
 
 /// What a store rider still has to do before a shop's order can ring them (the listing form, the dashboard, Team).
 func storeRiderNeeds(_ radius: String) -> String {
-    "To be rung for deliveries, a store rider accepts the invite, adds a bike under My listings > Vehicles and waits for Bucks to check it, then goes online within \(radius) of the shop."
+    "To be rung for deliveries, a store driver accepts the invite, adds a bike under My listings > Vehicles and waits for Bucks to check it, then goes online within \(radius) of the shop."
 }

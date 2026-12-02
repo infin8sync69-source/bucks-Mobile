@@ -22,6 +22,35 @@ extension DispatchTests {
         #expect(Prefs.TextSize.small.scale == 0.9); #expect(Prefs.TextSize.large.scale == 1.15)
     }
 
+    /// Glass redesign: a new install starts on Graphite ("Glass"); someone who already chose a theme keeps it.
+    @Test func accentDefaultsToGlassAndKeepsASavedChoice() {
+        let suite = "bucks.prefs.accent.\(UUID().uuidString)"
+        let d = UserDefaults(suiteName: suite)!
+        defer { d.removePersistentDomain(forName: suite) }
+        #expect(Prefs(defaults: d, glass: true).accent == .graphite)
+        // With the glass switch off, the old UI's default stays.
+        #expect(Prefs(defaults: d, glass: false).accent == .purple)
+        #expect(Prefs.Accent.graphite.label == "Glass")
+        d.set("PURPLE", forKey: "accent")
+        #expect(Prefs(defaults: d, glass: true).accent == .purple)
+        d.set("garbage", forKey: "accent")
+        #expect(Prefs(defaults: d, glass: true).accent == .graphite)
+    }
+
+    /// The glass switch: a stable 0–99 bucket per account, and a rollout percentage from settings.glass_ui_ios.
+    @Test func glassSwitchRollsOutByStableBucket() {
+        let id = "8f2c1a9e-0000-4000-8000-000000000001"
+        #expect(GlassSwitch.bucket(id) == GlassSwitch.bucket(id.uppercased()))
+        #expect((0..<100).contains(GlassSwitch.bucket(id)))
+        #expect(!GlassSwitch.included(id, percent: 0))
+        #expect(GlassSwitch.included(id, percent: 100))
+        let ids = (0..<1000).map { "user-\($0)" }
+        let ten = ids.filter { GlassSwitch.included($0, percent: 10) }.count
+        #expect(ten > 50 && ten < 150)
+        // Raising the percentage never drops anyone already in.
+        #expect(ids.filter { GlassSwitch.included($0, percent: 10) }.allSatisfy { GlassSwitch.included($0, percent: 50) })
+    }
+
     @Test func bucksIdCardIsValidForAYear() throws {
         var cal = Calendar(identifier: .gregorian); cal.timeZone = TimeZone(identifier: "UTC")!
         func day(_ y: Int, _ m: Int, _ d: Int) -> Date { cal.date(from: DateComponents(year: y, month: m, day: d, hour: 12))! }
