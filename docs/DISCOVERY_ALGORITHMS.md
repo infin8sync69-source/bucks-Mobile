@@ -4,8 +4,9 @@ Everything that decides **what a person sees and in what order**: search results
 "more like this", cart add-ons, people you may know, jobs, the feed and the driver ring. The trust score that says how good a
 page is stays in [RECOMMENDATION_ALGORITHM.md](RECOMMENDATION_ALGORITHM.md); this plan uses it as one input and does not repeat it.
 
-Status: plan, 2026-11-18. Every weight below is a starting value to check against the golden query set (§9) and to tune on real
-data later, not a settled number.
+Status: plan, 2026-11-18. Phase 0 is built on branch `feat/discovery-phase0` (2026-11-19) and not yet applied to the live project:
+`search_quality2.sql`, `discovery_log.sql`, the golden set and the logging suite (§10). Every weight below is a starting value to check
+against the golden query set (§9) and to tune on real data later, not a settled number. How the system keeps learning after that is §13.
 
 ## Summary
 
@@ -21,6 +22,9 @@ data later, not a settled number.
 - **Order of work**: Phase 0 (1–2 weeks) stops the junk, fixes the misses through the synonym table, and starts measuring.
   Phase 1 (3–5 weeks) builds the search core and suggestions. Phase 2 (4–6 weeks) adds the trust score and the recommendations.
   Phases 3 and 4 wait for enough data, not for a date.
+- **A learning loop that never stops** (§13): every night the server rolls up searches and mines candidate words from what people
+  rephrased or never found; every week a person accepts or rejects them, each with a golden-set case; every month and quarter the numbers
+  decide what to test and whether the next phase may start. What learns is always reviewed, versioned and reversible.
 - **Seven decisions for you** are in §11.
 
 ---
@@ -159,15 +163,16 @@ flowchart LR
 
 | Piece | What it is | Status |
 |---|---|---|
-| `concepts`, `concept_terms` | The taxonomy (concept → categories, service, related concepts) and a lexicon of terms in every language and script. It grows out of `search_synonyms` | new; migrates the 72 synonyms |
+| `concepts`, `concept_terms` | The taxonomy (concept → categories, service, related concepts) and a lexicon of terms in every language and script. It grows out of `search_lexicon` | Phase 1 |
+| `search_lexicon`, `search_parse()` | Phase 0's lexicon: SAME words (spellings, plurals, translations), CONCEPT words (a need a category answers), GENERIC, FILLER and MODIFIER words, about 950 rows under 13 language tags, one reviewable line per language; it took over the 72 words of `search_synonyms`. `search_parse()` is the query reader that `understand_query()` grows out of | built (`search_quality2.sql`) |
 | `search_vocab` | Words in use (categories, product names, titles, lexicon) with counts, for spelling correction and suggestions | new, rebuilt nightly |
 | `understand_query()` | Text in, structure out (§4.1) | new |
 | `search_docs` | One indexed row per page and per product group, with precomputed price, stock, hours and quality | new; trigger plus nightly rebuild |
 | `subject_scores` | The trust score per page, product, post and person | specified in RECOMMENDATION_ALGORITHM Phase 1; built in Phase 2 here |
 | `ranking_config` | Weights per surface, versioned, editable without an app release (like `service_rules`) | new |
 | `search_v2`, `search_suggest`, `similar_listings`, `for_you_v2`, `explore_v2`, `suggest_people_v2`, `jobs_for_me` | The read functions; every row carries `why` codes | new. The old functions keep answering app builds already in people's hands, as `feed`/`feed_synced` do today |
-| `discovery_queries`, `discovery_events`, `query_stats_daily`, `wanted` | Logging and demand capture (§8) | new |
-| `supabase/tests/search_golden.sql` | The golden query set and its scorecard, run by Database CI | new |
+| `discovery_queries`, `discovery_events`, `query_stats_daily`, `lexicon_candidates`, `wanted` | Logging (§8), the learning loop (§13) and demand capture | built in Phase 0 (`discovery_log.sql`), except `wanted` (Phase 1) |
+| `supabase/tests/search_golden_scenarios.sql` | The golden query set and its scorecard, run by Database CI | built (about 215 cases) |
 
 ---
 
@@ -292,6 +297,13 @@ The ladder, in order:
    Later, providers may see "23 people near Ponnampet searched for a tailor this month", but only when at least 5 different
    people did (decision D6).
 
+Built (2026-11-19, `demand_loop.sql`, brought forward from Phase 1): items 5 and 6 for staff. A request keeps the words searched
+and the ~2 km cell, never the person's position. Every 30 minutes `wanted_match` runs each open request through `search_listings`
+from the cell's centre and within the radius searched, and tells the person once (a `WANTED_FOUND` notice that opens the page). A
+shop that ships India-wide from far away doesn't count, nor the person's own page, nor a blocked owner. Requests wait 90 days and
+can be removed in Settings › Notifications. `demand_report(30)` gives staff what people wait for, what keeps finding nothing and
+what was found, by area. The notice lands in the bell; a phone push needs the `notify` Edge Function to send it.
+
 ---
 
 ## 5. Suggestions
@@ -397,6 +409,8 @@ seen    = 0.3 after being shown 3 times without an open or a vote
 - **Order again:** items from my past orders at this shop that are in stock. It is my own record, so it shows to everyone.
 - **After delivery and after a trip:** the arrow prompt, which already exists. Every transaction should end in a vote, because
   that is what feeds the trust score.
+- **After a call, a message, a booking or directions:** "Did they help?" on Home, from 12 hours later (built, Android, §13.8). Most
+  work with plumbers, tutors and shops happens after a call, off the app, so this is where most honest votes can come from.
 - **Product sort "Recommended":** moves from percentage, which puts 1 of 1 above 40 of 45, to the product's trust score.
 
 ### 6.5 Jobs: `jobs_for_me(lat, lng)` and applicants
@@ -459,17 +473,19 @@ wanted             profile_id, concept_key, cell, at, notified_at
 ```
 
 - **Who is logged:** adults with analytics on, under the same switch and rule as `Analytics.kt` (Settings › Appearance and data).
-  Under-18s and anyone who opted out are counted without text and without identity (zero-result concept and cell only), or not
-  at all (decision D2).
+  Built (Phase 0) on the stricter side of D2: under-18s, people whose age is not known and anyone who opted out are not logged at all,
+  not even counted; the server drops their events whatever the app sends. Switching analytics off also deletes the person's rows
+  (`discovery_forget_me`). Phone numbers and email addresses in a query are replaced by # before it is stored (`discovery_mask`).
 - **Where:** an area cell on a 0.02° grid, about 2 km, as `suggest_people` already uses. Never coordinates.
 - **People search:** counts only. The typed name is never stored.
 - **Retention:** raw rows for 90 days (a pg_cron purge) and daily aggregates for 13 months. Rows are removed with the account
   (`delete_my_account`), and legal holds are respected (`legal_hold.sql`).
 - **Access:** the apps can't read these tables. Staff see aggregates, and owners see only the 5-person aggregates about their own
   concept and area.
-- **Writes:** `search_v2` logs its own query (it becomes a volatile plpgsql function, as `online_drivers_near` did for
-  `rate_hit`). The apps batch impressions and actions every 30 s, or when the screen closes, through `log_discovery(events jsonb)`:
-  rate-limited, at most 200 events a call.
+- **Writes:** in Phase 0 the apps send the query itself too, with an id they make, so the events that follow point at it without a
+  round trip. They batch it with impressions and actions every 30 s, or when the screen closes, through `log_discovery(events jsonb)`:
+  rate-limited (240 calls an hour), at most 200 events a call, anything malformed skipped. From Phase 1 `search_v2` logs its own query
+  (a volatile plpgsql function, as `online_drivers_near` did for `rate_hit`).
 - **Left out:** owners' and team members' events on their own pages, and demo rows.
 - **Before shipping:** the privacy policy ([docs/legal/privacy.md](legal/privacy.md)), the Play Data safety form and the iOS
   privacy manifest must declare in-app search history used to improve results.
@@ -480,8 +496,9 @@ wanted             profile_id, concept_key, cell, at, notified_at
 
 ### 9.1 The golden query set (needs no users)
 
-`supabase/tests/search_golden.sql` runs on a fixed catalogue in Database CI (`database-ci.yml` already runs `run_all.sh` against a
-Postgres service). It holds about 300 queries:
+`supabase/tests/search_golden_scenarios.sql` runs on a fixed catalogue in Database CI (`database-ci.yml` already runs `run_all.sh`
+against a Postgres service). The catalogue mirrors the live demo world at Gonikoppal and Whitefield, plus a shop 740 km away that ships
+India-wide and holds the junk traps. Phase 0 starts with about 215 cases and grows towards 300:
 
 - exact categories
 - products
@@ -492,8 +509,8 @@ Postgres service). It holds about 300 queries:
 - ride, job, person and place intents
 - junk traps (taxi vs Cable, milk vs Milky, medicine vs Medium, ac repair vs carpenter)
 
-Each query lists what must be found and what must not be. The scorecard prints these numbers, compares them with the committed
-baseline and fails CI on a drop:
+Each query lists what must be found and what must not be. Every case that passes must keep passing (a known miss is marked `gap` and
+prints without failing). The scorecard prints these numbers, compares them with the committed baseline and fails CI on a drop:
 
 - **success@3:** something that must be found is in the top 3
 - **junk@10:** anything forbidden is in the top 10
@@ -528,13 +545,14 @@ opens, position bias is corrected by swapping neighbouring results for a small s
 
 ### Phase 0: measure and stop the junk (1–2 weeks)
 
-| # | Work | Where |
-|---|---|---|
-| 0.1 | Golden set with about 150 queries to start, plus the baseline scorecard in Database CI | `supabase/tests/search_golden.sql` |
-| 0.2 | Patch `search_listings`, same signature, so every app build already out improves at once: whole-word matching (with plural endings), fuzzy matching only for words of 5+ letters, filler and modifier words removed, OR over the words with coverage ordered first, shops that ship India-wide after every local page | `supabase/migrations/search_quality2.sql` |
-| 0.3 | About 250 new lexicon rows through `search_synonyms`, which `search_variants` already reads: Indian spellings and everyday words (tution, saloon, xerox, medical shop, fancy store, PG, kaapi, website, mobile, laptop, doctor…) and native-script words for the top 60 concepts in 6 languages, reviewed | same migration |
-| 0.4 | `discovery_queries` and `discovery_events`, `log_discovery`, the 90-day purge, and the privacy text | same migration, plus [docs/legal/privacy.md](legal/privacy.md) |
-| 0.5 | Apps: impressions of the first 10 results, opens and actions from search, with the query id (Android and iOS) | `ui/Discover.kt`, `CloudSearchScreen.kt`; iOS `DiscoverStore` |
+| # | Work | Where | Status (2026-11-19) |
+|---|---|---|---|
+| 0.1 | Golden set: about 215 cases under 13 language tags; every passing case must keep passing; scorecard against a baseline | `supabase/tests/search_golden_scenarios.sql` | Written; runs in Database CI on the pull request |
+| 0.2 | `search_listings` patched with the same signature: whole words with plural keys; typos only for words of 5+ letters, against words at most one letter shorter, on pages in range; filler and modifiers removed; any word may match, and pages matching every meaningful word come first (and alone, when there are some); generic words never enough on their own; shops that ship India-wide after local pages; trust as a Wilson lower bound | `supabase/migrations/search_quality2.sql` | Written. Checked on the live catalogue with temporary objects only: all 15 rows of §1.3 now put the right page first, or return nothing where nothing fits; "cake" still lists the far shop's display stand after the bakery |
+| 0.3 | Lexicon: about 950 rows (SAME, CONCEPT, GENERIC, FILLER, MODIFIER) in English, Hinglish, Kannada, Tamil, Telugu, Malayalam and Marathi in Latin letters, and the top concepts in Kannada, Devanagari (Hindi, Marathi), Tamil, Telugu and Malayalam script | same migration (`search_lexicon`), plus `search_lexicon_learned.sql` for what the loop learns | Written. The native-script rows are live but marked unreviewed until a native speaker checks them (D5) |
+| 0.4 | Logging, forgetting, the nightly roll-up, mining and purge, the staff report and review functions, and the privacy text | `supabase/migrations/discovery_log.sql`, `supabase/tests/discovery_log_scenarios.sql`, [docs/legal/privacy.md](legal/privacy.md) | Written |
+| 0.5 | Apps: the search, the first 10 results shown, opens, and what is done on the page within 30 minutes, with the query id | Android: `data/DiscoveryLog.kt`, `ui/Discover.kt`, `CloudSearchScreen.kt`, `ListingProfileScreen.kt`, `ui/Commerce.kt` | Android written (compiles in CI only). iOS next: it needs a usage-statistics switch first, and the App Store privacy answers must declare search history ([PARITY.md](PARITY.md)) |
+| 0.6 | The demand loop, brought forward from Phase 1 (§4.6 items 5 and 6): "Tell me when one joins" and "Know one? Invite them" when a search finds nothing, "Searches you're waiting for", the 30-minute matching job, and `demand_report` for staff | `supabase/migrations/demand_loop.sql`, `supabase/tests/demand_loop_scenarios.sql`; Android `CloudSearchScreen.kt`, `SettingsScreens.kt` | Written. The notice lands in the bell; a phone push needs the `notify` Edge Function, kept apart from the uncommitted trip-safety change to that file. iOS next |
 
 **Exit:** the golden set is in CI with its baseline; junk@10 = 0 on the known traps; the 12 answerable misses in §1.3 are found;
 query rows are arriving.
@@ -546,7 +564,8 @@ query rows are arriving.
    slot, the owner cap and sections.
 3. `ranking_config` and an updated "How is this ranked?" on both apps.
 4. `search_suggest`, the empty-box state, and results sections by intent.
-5. The zero-result ladder, including "Tell me when one joins" (`wanted`, with a notification when a page of that concept goes live).
+5. The rest of the zero-result ladder (§4.6 items 1 to 4). "Tell me when one joins" and demand by area are built (Phase 0.6); a phone
+   push for them needs the `notify` Edge Function.
 6. `q_latin` and `profiles.language` sent from both apps.
 7. A load test in Database CI: 10,000 synthetic pages and 300,000 products.
 
@@ -636,3 +655,112 @@ passes about 20,000 products.
 | Speed regressions | The load test in CI |
 | Query text holds personal data | 90-day retention, filters, no text for people search |
 | Claims run ahead of the data | Until the gates in §10 are met, report golden-set numbers, never invented rates |
+
+---
+
+## 13. The learning loop: how search keeps getting better
+
+The aim is that search gets measurably better every week, from what people actually do, without guessing and without hidden ranking.
+It is one loop on a fixed rhythm: machines do the counting every night, a person makes every decision, and each turn leaves a record
+in git.
+
+```mermaid
+flowchart LR
+  A["1 Capture: searches and what followed (adults with analytics on)"] --> B["2 Roll up nightly (query_stats_daily)"]
+  B --> C["3 Mine nightly (lexicon_candidates)"]
+  C --> D["4 Review weekly: accept or reject"]
+  D --> E["5 Test: a golden case per word, Database CI"]
+  E --> F["6 Ship: live at once, mirrored into git"]
+  F --> G["7 Measure: the weekly report against §9.2"]
+  G --> A
+```
+
+### 13.1 What runs by itself (built in Phase 0)
+
+| When | What | Where |
+|---|---|---|
+| Every search | The app sends the query, the first 10 results shown, opens and actions, batched every 30 s | `log_discovery` |
+| Nightly, 02:35 IST | Roll up yesterday per query, area cell and surface: searches, people, zero results, opens, actions. Steps of typing ("plum", "plumb" before "plumber") are not counted | `discovery_rollup` → `query_stats_daily` |
+| Nightly | Mine candidates: a search with nothing opened, then another within a minute that was opened (a rephrasing, by at least 2 people); a query that keeps finding nothing (at least 2 people); "Not what I wanted" feedback (1 person is enough). Never a word the lexicon knows, a candidate decided before, a name, a phone number or an email | `discovery_mine` → `lexicon_candidates` |
+| Nightly | Purge raw rows after 90 days and aggregates after 13 months | `discovery_purge` |
+| Every database change | The golden set (every passing case must keep passing) and the logging suite | Database CI |
+
+### 13.2 What people do, and how often
+
+| Rhythm | Who | What | Leaves behind |
+|---|---|---|---|
+| Weekly, 30 minutes | one staff member | Read `select discovery_report(7)` and `select demand_report(30)`. For each candidate: `lexicon_accept(term, means, kind, lang)` or `lexicon_reject(term)`. For each query that keeps finding nothing and has no candidate: add a word, or note "no supply here" for recruiting | Words live at once. A PR that pastes `lexicon_export()` into `supabase/migrations/search_lexicon_learned.sql`, with a golden case for each word |
+| Monthly, 1 hour | product owner | The numbers against the §9.2 targets and their 8-week trend; the areas where people search and find nothing, and what they wait for (`demand_report`: where to recruit); one ranking question to test next | A dated line in [RANKING_CHANGELOG.md](RANKING_CHANGELOG.md) |
+| Quarterly | product owner and a developer | The gates of §10; the principles of §2 (new-page exposure, owner concentration, nothing logged for minors); raise the golden baseline to what CI now scores | The next phase starts, or doesn't |
+| On every lexicon change | whoever changes it | A golden case that needs the word, and one that the word must not break | CI stays green |
+| Once per language | a native speaker (D5) | Check the rows of their language; the report counts what still waits (`awaiting_native_review`) | `reviewed_by` set |
+
+### 13.3 The learning ladder: what may learn, and when
+
+| Level | What learns | Gate | Guard |
+|---|---|---|---|
+| 0. Words (now) | The lexicon, by people, from mined candidates | none | Golden set, review |
+| 1. Counted signals (Phase 3) | How often a result is opened for a query and a category, as a small capped boost; popular searches per area for suggestions | 1,000 searches a week from 100 adults, 4 weeks in a row | At least 5 different people; never more than 0.10 of the score |
+| 2. Fitted weights (Phase 3) | The weights of §4.4, by pairwise logistic regression on opens and actions, corrected for position | The same, plus 300 opens a week | Wins an interleaving test (§9.3); the golden set doesn't drop; a new `ranking_config` version, the old one kept |
+| 3. Meaning (Phase 4) | Embeddings, and a non-linear ranker only if it clearly wins | The Phase 4 gate | Adds candidates and one input; still names its reasons |
+
+Raw clicks never move a ranking directly. Every learned change is a reviewed, versioned data change that can be undone.
+
+### 13.4 Guardrails
+
+- **Children:** under-18s and unknown ages are never logged, so nothing about them can ever be learned.
+- **Poisoning:** one person cannot plant a word. A mined word needs 2 different people (`lexicon_min_searchers`), and feedback still needs
+  a person to accept it.
+- **Privacy:** names, phone numbers and emails never reach the queue (`discovery_mask`, `discovery_safe_text`). The report shows counts
+  and normalised words, never who searched.
+- **Memory:** a rejected word stays rejected, so the loop never proposes it again.
+- **No slipping back:** every golden case that passes must keep passing; the baseline only rises.
+- **Undo:** a word is switched off with `update search_lexicon set status = 'rejected' where term = '…'`. From Phase 1, a ranker
+  version is switched back in `ranking_config`.
+- **One record:** what production learned is in git within a week (`lexicon_export`), so CI tests what people get.
+- **Unreviewed scripts:** the native-script seed rows are live but marked unreviewed. To hold them back until reviewers are named:
+  `update search_lexicon set status = 'proposed' where lang in ('kn', 'hi', 'ta', 'te', 'ml', 'mr') and reviewed_at is null;`
+
+### 13.5 The ranking changelog
+
+Every change to how a list is ordered gets a dated entry in [RANKING_CHANGELOG.md](RANKING_CHANGELOG.md):
+
+- what changed and why (the query or the number that prompted it)
+- the golden scorecard before and after
+- the field numbers before and after, once there are any
+
+Its first entry is `search_quality2` (ranker v1).
+
+### 13.6 Optional: an assistant prepares the weekly review
+
+A scheduled agent could read `discovery_report(7)` (read-only), draft the accept and reject list with a golden case for each word as a
+pull request, and wait for a person to merge it. This is not set up: it needs a schedule and read access that you approve.
+
+### 13.7 The supply side of the loop
+
+Most searches by real people find nothing today, because the pages are elsewhere. Better ranking can't fix that; more pages can. So
+an empty result is where the loop continues on the supply side:
+
+1. **Ask.** "Tell me when one joins" keeps the request; "Know one? Invite them" shares a ready message with the app link.
+2. **See.** Each week `demand_report(30)` shows, by area, what people wait for and what keeps finding nothing.
+3. **Recruit.** Staff invite the missing providers there first. Once D6 allows, providers themselves see the demand, under the
+   5-person rule.
+4. **Close.** When a matching page goes live in range, the people who asked are told once, and the report's `found` list shows how
+   long they waited.
+
+### 13.8 Outcomes: "Did they help?"
+
+Opens and calls say what people tried, not whether it worked. The loop needs outcomes, and the trust score needs honest votes (today
+every vote is ↑ and most pages have none). So after contact the app asks.
+
+- **When:** a person calls, messages, books or gets directions to a page. From 12 hours later and for 7 days, Home shows "Did <page>
+  help?" with ↑ "Yes, recommend", ↓ "Not really" and "Not now". One page at a time, at most one ask a day.
+- **Never asked:** about your own page, a page you already rated, or the same page twice.
+- **The answer:** opens the page's usual recommend sheet with the vote ready, so a ↓ still needs a reason and the vote is the normal
+  public one.
+- **Privacy:** what was contacted stays on the phone (`data/HelpAsk.kt`) until the person answers, and is cleared at sign-out.
+- **The learning loop:** for adults with usage statistics on, the answer is also sent as a `VOTE` event with `UP` or `DOWN`, tied to
+  the search the page came from when there was one. `discovery_report` counts these under `outcomes`. Once there is enough of them,
+  this is the label that fitted weights (§13.3, level 2) learn from: did the search lead to someone who helped.
+- **Status:** built for Android. iOS is next ([PARITY.md](PARITY.md)).
+

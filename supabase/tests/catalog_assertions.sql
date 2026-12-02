@@ -85,6 +85,8 @@ where proname in ('synced', 'settings_of', 'expire_orders', 'expire_moments', 'l
                   'guard_profile_insert', 'guard_insert_stamps', 'guard_profile_private', 'snap_location', 'guard_listing_reverify', 'prune_recommendations',
                   'vehicle_normalise', 'device_token_cap',
                   'presence_clamp', 'vehicle_offline', 'tasks_hygiene', 'orders_hygiene', 'dispatch_cfg', 'new_pin', 'driver_near_check', 'expire_tasks',
+                  'discovery_forget', 'discovery_settled', 'discovery_rollup', 'discovery_mine', 'discovery_purge', 'discovery_daily', 'discovery_safe_text',
+                  'wanted_match', 'wanted_forget', 'demand_area', 'search_screened',
                   'screen_norm', 'screen_hit', 'screen_json', 'screen_listing_text', 'screen_item_text', 'rescreen_one', 'rescreen_all', 'screen_row',
                   'screen_terms_changed', 'is_screened', 'screen_order')
   and has_function_privilege('authenticated', oid, 'execute');
