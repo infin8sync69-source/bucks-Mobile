@@ -1,18 +1,10 @@
 import SwiftUI
 import BucksCore
 
-/// Cold start (handoff §6b, board "Feed empty and sync suggestions"): with few syncs the Feed is empty, so it explains how it fills up and
-/// offers people (`suggest_people`) and pages near me (`suggest_listings`) to sync with, then a way to Explore's popular posts.
-/// Both calls already exist on the server; nothing is shown as recommended by a sync unless the server says so.
+/// Cold start (handoff §6b, board "Feed empty and sync suggestions"): with few syncs the Feed is empty, so it explains how it fills up,
+/// offers people and pages to sync with (SyncSuggestionLists), then a way to Explore's popular posts.
 struct FeedColdStart: View {
-    @Environment(AppSession.self) private var session
     @Environment(Router.self) private var router
-    @State private var pages: [ListingSuggestion] = []
-    @State private var requested: Set<String> = []
-
-    private var social: SocialStore { session.social }
-    private var d: DiscoverStore { session.discover }
-
     var body: some View {
         VStack(alignment: .leading, spacing: BucksSpace.m) {
             VStack(spacing: 8) {
@@ -26,7 +18,63 @@ struct FeedColdStart: View {
             }
             .frame(maxWidth: .infinity).padding(20)
             .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(BucksColor.surface))
+            SyncSuggestionLists()
+            Button { router.select(.recommended) } label: {
+                HStack(spacing: 8) {
+                    Text("See what's popular near you").font(.bucks(.labelLarge)).fontWeight(.heavy)
+                    Image(systemName: "chevron.right").font(.system(size: 13, weight: .bold)).accessibilityHidden(true)
+                }
+                .foregroundStyle(BucksColor.onSurface).frame(maxWidth: .infinity, minHeight: 52)
+                .background(Capsule().fill(BucksColor.surface)).overlay(Capsule().strokeBorder(BucksColor.outlineVariant, lineWidth: 1))
+                .contentShape(Capsule())
+            }
+            .buttonStyle(.plain).padding(.top, BucksSpace.s)
+        }
+        .padding(.horizontal, Gutter).padding(.vertical, BucksSpace.m)
+    }
+}
 
+/// After sign-up (handoff §6b): one screen of sync suggestions, skippable, shown once. Nothing is synced unless tapped.
+struct SyncSuggestionsScreen: View {
+    static let pendingKey = "bucks.syncSuggestionsPending"
+    var onDone: () -> Void
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Spacer()
+                Button("Skip", action: onDone).buttonStyle(.plain).font(.bucks(.labelLarge)).fontWeight(.bold).foregroundStyle(BucksColor.onSurface)
+                    .padding(.horizontal, Gutter).frame(minHeight: 44)
+            }
+            ScrollView {
+                VStack(alignment: .leading, spacing: BucksSpace.m) {
+                    Text("Sync with people and pages").glass(.title).foregroundStyle(BucksColor.onSurface).accessibilityAddTraits(.isHeader)
+                    Text("Their posts and moments show in your Feed. Requests to people wait for them to accept; pages sync at once. You can do this later from Feed or You.")
+                        .glass(.body).foregroundStyle(BucksColor.onSurfaceVariant).fixedSize(horizontal: false, vertical: true)
+                    SyncSuggestionLists(canOpen: false)
+                }
+                .padding(.horizontal, Gutter).padding(.bottom, 120)
+            }
+        }
+        .pinnedActionBar { PrimaryButton("Done", action: onDone) }
+        .bucksBackground()
+    }
+}
+
+/// People (`suggest_people`) and pages near me (`suggest_listings`) to sync with, each with Sync and its state. Both calls exist on
+/// the server; nothing is described as recommended by a sync unless the server counted it.
+struct SyncSuggestionLists: View {
+    @Environment(AppSession.self) private var session
+    @Environment(Router.self) private var router
+    /// False on the sign-up screen, where there is no navigation yet: rows then only sync.
+    var canOpen = true
+    @State private var pages: [ListingSuggestion] = []
+    @State private var requested: Set<String> = []
+
+    private var social: SocialStore { session.social }
+    private var d: DiscoverStore { session.discover }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: BucksSpace.m) {
             if !social.suggestions.isEmpty {
                 GlassSectionLabel("People you may know")
                 ForEach(social.suggestions.prefix(6)) { s in
@@ -51,18 +99,7 @@ struct FeedColdStart: View {
                         action: { d.syncListing(p.id, on: !synced) })
                 }
             }
-            Button { router.select(.recommended) } label: {
-                HStack(spacing: 8) {
-                    Text("See what's popular near you").font(.bucks(.labelLarge)).fontWeight(.heavy)
-                    Image(systemName: "chevron.right").font(.system(size: 13, weight: .bold)).accessibilityHidden(true)
-                }
-                .foregroundStyle(BucksColor.onSurface).frame(maxWidth: .infinity, minHeight: 52)
-                .background(Capsule().fill(BucksColor.surface)).overlay(Capsule().strokeBorder(BucksColor.outlineVariant, lineWidth: 1))
-                .contentShape(Capsule())
-            }
-            .buttonStyle(.plain).padding(.top, BucksSpace.s)
         }
-        .padding(.horizontal, Gutter).padding(.vertical, BucksSpace.m)
         .task(id: session.me?.id) {
             guard session.me != nil else { return }
             social.refreshSuggestions()
@@ -89,7 +126,7 @@ struct FeedColdStart: View {
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.plain).disabled(!canOpen)
             Button(action: action) {
                 Group {
                     if busy { ProgressView().controlSize(.small) }

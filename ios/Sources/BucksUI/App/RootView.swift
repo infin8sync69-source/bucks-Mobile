@@ -18,6 +18,8 @@ public struct RootView: View {
     nonisolated(unsafe) public static var previewAuthStep = 0
     /// Preview harness only: skip the location and notification prompts (they are system alerts that would cover the screenshots).
     nonisolated(unsafe) public static var previewSkipPrompts = false
+    /// Set when a profile is created; the sync suggestions show once, then it is cleared (Skip or Done).
+    @AppStorage(SyncSuggestionsScreen.pendingKey) private var suggestSyncs = false
 
     public var body: some View {
         Group {
@@ -26,7 +28,9 @@ public struct RootView: View {
                 case .launching: LaunchingView()
                 case .signedOut: AuthFlow()
                 case .needsProfile: CreateProfileScreen()
-                case .ready: if session.termsNeeded != nil { TermsScreen() } else if session.needsBirthDate { BirthDateScreen() } else if session.needsGuardian { GuardianScreen() } else { MainStack() }
+                case .ready:
+                    if session.termsNeeded != nil { TermsScreen() } else if session.needsBirthDate { BirthDateScreen() } else if session.needsGuardian { GuardianScreen() }
+                    else if suggestSyncs { SyncSuggestionsScreen { suggestSyncs = false } } else { MainStack() }
                 }
             }
         }
