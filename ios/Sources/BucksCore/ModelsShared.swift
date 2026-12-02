@@ -42,14 +42,17 @@ public struct ListingRow: Codable, Hashable, Sendable, Identifiable {
     public var complianceHold: Bool
     /// Up to 20 photos: the shop, a worker's portfolio, the rooms of a flat. The cover stays in `photoUrl`.
     public var gallery: [MediaPhoto]
+    /// Global (not live yet): the page's currency; every page today is INR, and a row without the column decodes as INR.
+    public var currency: String = "INR"
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: K.self)
         id = try c.decode(String.self, forKey: .id); kind = try c.decode(String.self, forKey: .kind); ownerId = try c.decode(String.self, forKey: .ownerId); title = try c.decode(String.self, forKey: .title)
         category = c.str(.category); description = c.str(.description); photoUrl = c.opt(.photoUrl); area = c.str(.area); details = c.json(.details)
         status = c.str(.status, "PENDING"); online = c.bool(.online); trustUp = c.int(.trustUp); trustDown = c.int(.trustDown); service = c.opt(.service)
         complianceHold = c.bool(.complianceHold); gallery = (try? c.decodeIfPresent([MediaPhoto].self, forKey: .gallery)) ?? []
+        currency = c.str(.currency, "INR")
     }
-    private enum K: String, CodingKey { case id, kind, ownerId, title, category, description, photoUrl, area, details, status, online, trustUp, trustDown, service, complianceHold, gallery }
+    private enum K: String, CodingKey { case id, kind, ownerId, title, category, description, photoUrl, area, details, status, online, trustUp, trustDown, service, complianceHold, gallery, currency }
     public var trust: Trust { Trust(up: trustUp, down: trustDown) }
 }
 

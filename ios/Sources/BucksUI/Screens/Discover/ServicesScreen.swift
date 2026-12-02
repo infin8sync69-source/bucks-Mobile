@@ -137,6 +137,17 @@ struct ServicesScreen: View {
             }
         }.padding(.horizontal, -Gutter)
         DarkButton("Choose a ride") { session.startRide(); router.push(.destination) }
+        if Features.shared.isOn(.bookings) { bookingLinks([("Book a vehicle by offer", "PEOPLE"), ("Rent a vehicle", "RENT"), ("Hire equipment", "EQUIPMENT")]) }
+    }
+
+    /// Phase 2 (bookings switch): jobs priced by owners' own rate cards, with offers to compare.
+    @ViewBuilder private func bookingLinks(_ items: [(String, String)]) -> some View {
+        VStack(spacing: 0) {
+            ForEach(items, id: \.1) { title, use in
+                ListRow(title, subtitle: "Owners' own prices, compare offers", onTap: { router.push(.send(use)) }, leading: { RowIcon(use == "EQUIPMENT" ? "wrench.and.screwdriver" : use == "GOODS" ? "truck.box" : "car") })
+            }
+            ListRow("My bookings", onTap: { router.push(.myBookings) }, leading: { RowIcon("list.bullet.rectangle") })
+        }.padding(.horizontal, -Gutter)
     }
     private func rideSubtitle(_ k: VehicleKind) -> String {
         let n = session.onlineCount(k)
@@ -149,6 +160,7 @@ struct ServicesScreen: View {
         Muted("A driver on a bike picks it up and drops it nearby. Pay after the trip, cash or UPI.")
         VStack(spacing: 0) { serviceRow("PARCEL", title: "Small parcel", subtitle: "By bike, nearby", icon: "shippingbox") }.padding(.horizontal, -Gutter)
         DarkButton("Send a parcel") { open("PARCEL") }
+        if Features.shared.isOn(.bookings) { bookingLinks([("Send any size", "GOODS")]) }
     }
 
     /// Nearby shops deliver in minutes; some shops also ship to an address (chosen at checkout where a shop offers it).

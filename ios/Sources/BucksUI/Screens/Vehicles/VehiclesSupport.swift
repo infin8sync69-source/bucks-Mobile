@@ -82,7 +82,7 @@ struct SignedImage: View {
 }
 
 func vehicleKindLabel(_ kind: String) -> String {
-    switch kind { case "AUTO": "Auto"; case "CAB": "Cab"; case "BIKE": "Bike"; default: kind }
+    switch kind { case "AUTO": "Auto"; case "CAB": "Cab"; case "BIKE": "Bike"; default: FleetKind.label(kind) }
 }
 func vehicleSymbol(_ kind: String) -> String { VehicleKind(serverValue: kind).systemImage }
 

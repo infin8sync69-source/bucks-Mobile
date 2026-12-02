@@ -165,6 +165,9 @@ private struct ListingForm: View {
                                        onPick: { picking = true }, onClear: { photo = nil })
                             FieldLabel("Location")
                             locationNote
+                            if let existing, kind != "DRIVER", Features.shared.isOn(.global), m.canManage(existing.id) {
+                                ListingCurrencyRow(listingId: existing.id, current: existing.currency)
+                            }
                         }.padding(.horizontal, Gutter).padding(.top, 8).padding(.bottom, 16)
                     }
                 }

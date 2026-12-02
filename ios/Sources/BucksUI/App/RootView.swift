@@ -272,6 +272,13 @@ struct MainStack: View {
         case .help: HelpScreen()
         case .feedback: FeedbackBoardScreen()
         case .maps: MapsScreen()
+        case .send(let use): BookingFormScreen(use: use)
+        case .bookingOffers(let id): BookingOffersScreen(id: id)
+        case .booking(let id): BookingScreen(id: id)
+        case .myBookings: MyBookingsScreen()
+        case .vehicleJobs: VehicleJobsScreen()
+        case .vehicleRates(let id): VehicleRatesScreen(vehicleId: id)
+        case .fleet: FleetScreen()
         case .editProfile: CreateProfileScreen(editing: true)
         case .account: AccountScreen().tabBarSpace(true)
         }

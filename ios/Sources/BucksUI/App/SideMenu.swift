@@ -82,6 +82,11 @@ struct SideMenu: View {
         VStack(spacing: 1) {
             item("indianrupeesign.circle", "Payment QR", selected: router.path.last == .paymentQr) { go(.paymentQr) }
             item("envelope", m.pendingCount > 0 ? "Invites (\(m.pendingCount))" : "Invites", selected: router.path.last == .invites) { go(.invites) }
+            // Phase 2 (fleet switch): the owner's dashboard and the jobs for their vehicles.
+            if Features.shared.isOn(.fleet) {
+                item("truck.box", "Fleet", selected: router.path.last == .fleet) { go(.fleet) }
+                item("tray", "Vehicle jobs", selected: router.path.last == .vehicleJobs) { go(.vehicleJobs) }
+            }
             item("bag", "My orders", selected: router.path.last == .myOrders) { go(.myOrders) }
             item("briefcase", "Jobs and applications", selected: router.path.last == .myApplications) { go(.myApplications) }
             item("qrcode.viewfinder", "Recommend a local", selected: router.path.last == .recommendScan) { go(.recommendScan) }
