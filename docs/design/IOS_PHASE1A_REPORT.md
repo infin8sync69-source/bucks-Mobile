@@ -6,8 +6,8 @@ Branch `claude/ios-glass-phase1-a6726c`. It is built on `feat/play-social-v1` an
 
 | Check | Status |
 |---|---|
-| Compiles (ios-ci, package + app jobs) | **Passed at fc66900 (slice 8). Not run on slices 9–14**: they are committed but not pushed (see the end of this file). |
-| Unit tests | Added for the glass switch rollout, the profile tab rule (`ProfileTabs`), search group order (`SearchMatch`) and the accent default. Run only by CI; not run on slices 9–14 yet. |
+| Compiles (ios-ci, package + app jobs) | **Passed at 3d7e067 (slice 10, run 46682345686). Not run on slices 11–14** (the merge of spec v1.2, the switch, sign-up suggestions, spec v1.2 items, the dark-mode fix): they are committed but not pushed. |
+| Unit tests | Added for the glass switch rollout, the profile tab rule (`ProfileTabs`), search group order (`SearchMatch`) and the accent default. Run only by CI; the glass switch and accent tests (slice 11) have not run yet. |
 | Board comparison | Done by reading each board's HTML and the Swift code. Nothing was rendered or screenshotted. |
 | Dark mode | **Code review only.** It found and fixed one real bug: fixed ink fills were invisible on the dark surface (slice 14). No dark screenshots exist yet; `screenshots.yml` should produce them. |
 | Largest text size | **Code review only.** There is no simulator on this machine (Linux, no Xcode). Text rows have no fixed heights, labels wrap to two lines, tab strips and chip rows scroll sideways. Needs a run at AX5 on a simulator. |
@@ -63,6 +63,6 @@ Branch `claude/ios-glass-phase1-a6726c`. It is built on `feat/play-social-v1` an
 
 ## Follow-ups
 
-- Run ios-ci on slices 9–14, then `screenshots.yml` for light/dark screenshots and a simulator pass at the largest text size.
+- Run ios-ci on slices 11–14, then `screenshots.yml` for light/dark screenshots and a simulator pass at the largest text size.
 - Copy still describes the old go-live gate ("goes live once 7 people nearby recommend it" in the listing placeholder, and the Studio notes about documents). Go-live has been open since 2026-12-01.
 - Translations of the changed strings (§6c) are not done.
