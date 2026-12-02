@@ -178,6 +178,8 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, onStartRouteHandl
         LaunchedEffect(s.hereLabel, s.user?.area) { val u = s.user ?: return@LaunchedEffect; val a = com.bucks.app.ui.screens.areaOf(s.hereLabel)
             val at = s.me; if (u.area.isBlank() && a != null && at != null) vm.setHomeArea(a, at) }
         LaunchedEffect(vm.social.me?.id) { if (vm.social.me != null) safety.refresh() }
+        // The glass UI switch (settings.glass_ui_android); what it says now applies at the next start.
+        LaunchedEffect(vm.social.me?.id) { GlassUi.refresh(vm.social.me?.id) }
         // Analytics only for adults who haven't opted out; screen names are route patterns (no ids).
         LaunchedEffect(Prefs.shareUsage, safety.band) { safety.applyAnalytics() }
         LaunchedEffect(current) { com.bucks.app.data.Analytics.screen(current.substringBefore('/').substringBefore('?')) }
@@ -196,7 +198,7 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, onStartRouteHandl
         val showBottomBar = !onTrip && width == Width.COMPACT && (current in listOf(Routes.HOME, Routes.FEED, Routes.SERVICES, Routes.RECOMMENDED, Routes.SEARCH) || current.startsWith("provider/") || current.startsWith("account"))
         val showRail = width != Width.COMPACT && loggedIn
         // The tab bar floats over Home's map; a full-screen layer there (Search) can hide it.
-        val floatBar = current == Routes.HOME
+        val floatBar = GlassUi.on && current == Routes.HOME
         val tabBarState = remember { TabBarState() }
         fun tab(t: BottomTab) { nav.navigate(TAB_ROUTES[t]!!) { popUpTo(Routes.HOME) { inclusive = t == BottomTab.HOME }; launchSingleTop = true } }
         // A request ringing for me (I'm online as a driver): play the driver tune and bring Home, where the accept card is, to the front.

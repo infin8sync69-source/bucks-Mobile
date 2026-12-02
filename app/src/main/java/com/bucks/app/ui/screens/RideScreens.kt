@@ -77,6 +77,7 @@ fun etaText(min: Int): String? = when { min < 0 -> null; min == 0 -> Str.get(R.s
 
 @Composable
 fun DestinationScreen(vm: BucksViewModel, onBack: () -> Unit, onChosen: () -> Unit, onEnableLocation: () -> Unit = {}) {
+    if (!GlassUi.on) { DestinationScreenLegacy(vm = vm, onBack = onBack, onChosen = onChosen, onEnableLocation = onEnableLocation); return }
     val s by vm.state.collectAsState(); var f by remember { mutableStateOf("") }; var picked by remember { mutableStateOf<String?>(null) }
     var savedOpen by remember { mutableStateOf(false) }; var onMap by remember { mutableStateOf(false) }; var center by remember { mutableStateOf<LatLng?>(null) }
     val me = vm.mePos
@@ -152,6 +153,7 @@ private val HHMM = java.text.SimpleDateFormat("h:mma", java.util.Locale.ENGLISH)
 
 @Composable
 fun ChooseRideScreen(vm: BucksViewModel, onBack: () -> Unit, onConfirm: () -> Unit = {}) {
+    if (!GlassUi.on) { ChooseRideScreenLegacy(vm = vm, onBack = onBack, onConfirm = onConfirm); return }
     val s by vm.state.collectAsState(); val drivers by vm.repo.drivers.collectAsState()
     val dest = s.rideDest ?: return; val me = vm.pickupAt
     // The road route: its line on the map, and its distance for the fare (straight line until it arrives or when offline).
@@ -187,6 +189,7 @@ fun ChooseRideScreen(vm: BucksViewModel, onBack: () -> Unit, onConfirm: () -> Un
  */
 @Composable
 fun ConfirmPickupScreen(vm: BucksViewModel, onBack: () -> Unit, onEnableLocation: () -> Unit = {}) {
+    if (!GlassUi.on) { ConfirmPickupScreenLegacy(vm = vm, onBack = onBack, onEnableLocation = onEnableLocation); return }
     val s by vm.state.collectAsState(); val cmds = remember { MapCommands() }; val scope = rememberCoroutineScope(); val ctx = LocalContext.current
     val cloud = vm.dispatch.enabled
     val start = vm.pickupAt; val dest = s.rideDest
@@ -263,6 +266,7 @@ fun ConfirmPickupScreen(vm: BucksViewModel, onBack: () -> Unit, onEnableLocation
 
 @Composable
 fun SearchingScreen(vm: BucksViewModel, onChangeType: () -> Unit, onBack: () -> Unit = {}) {
+    if (!GlassUi.on) { SearchingScreenLegacy(vm = vm, onChangeType = onChangeType, onBack = onBack); return }
     val s by vm.state.collectAsState(); val drivers by vm.repo.drivers.collectAsState(); val r = s.ride ?: return
     val n = vm.onlineCount(r.kind); val cancelling = vm.dispatch.cancelling
     var cancel by remember { mutableStateOf(false) }
@@ -291,6 +295,7 @@ fun SearchingScreen(vm: BucksViewModel, onChangeType: () -> Unit, onBack: () -> 
 
 @Composable
 fun DriverFoundScreen(vm: BucksViewModel, onChatWith: (String, String) -> Unit, onCall: (String, String) -> Unit, showToast: (String) -> Unit) {
+    if (!GlassUi.on) { DriverFoundScreenLegacy(vm = vm, onChatWith = onChatWith, onCall = onCall, showToast = showToast); return }
     val s by vm.state.collectAsState(); val r = s.ride ?: return; val d = r.driver ?: return
     val arrived = r.status == RideStatus.ARRIVED; var cancel by remember { mutableStateOf(false) }; val ctx = LocalContext.current; val cancelling = vm.dispatch.cancelling; val scope = rememberCoroutineScope()
     val me = vm.mePos; val car = r.driverAt ?: Geo.fromPercent(r.driverX, r.driverY); val road = rememberRoadRoute(car, me)
@@ -344,6 +349,7 @@ private fun RideCancelSheet(vm: BucksViewModel, driverName: String?, arrived: Bo
 
 @Composable
 fun InRideScreen(vm: BucksViewModel, showToast: (String) -> Unit) {
+    if (!GlassUi.on) { InRideScreenLegacy(vm = vm, showToast = showToast); return }
     val s by vm.state.collectAsState(); val r = s.ride ?: return; val d = r.driver ?: return; val ctx = LocalContext.current; val scope = rememberCoroutineScope()
     val tripMsg = stringResource(R.string.g4_ride_share_msg, r.dest.name, d.name, d.model, d.plate); val linkCopied = stringResource(R.string.g4_ride_link_copied)
     val car = r.driverAt ?: Geo.fromPercent(r.driverX, r.driverY)
@@ -368,6 +374,7 @@ fun InRideScreen(vm: BucksViewModel, showToast: (String) -> Unit) {
 
 @Composable
 fun PayScreen(vm: BucksViewModel) {
+    if (!GlassUi.on) { PayScreenLegacy(vm = vm); return }
     val s by vm.state.collectAsState(); val r = s.ride ?: return; val d = r.driver ?: return
     ContentColumn { BucksTopBar()
         Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp).padding(top = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -423,6 +430,7 @@ private fun CloudPayPanel(vm: BucksViewModel, r: Ride, d: Driver) {
 
 @Composable
 fun RateRideScreen(vm: BucksViewModel) {
+    if (!GlassUi.on) { RateRideScreenLegacy(vm = vm); return }
     val s by vm.state.collectAsState(); val r = s.ride ?: return; val d = r.driver ?: return
     var vote by remember { mutableStateOf<Int?>(null) }; var comment by remember { mutableStateOf("") }; var reason by remember { mutableStateOf<String?>(null) }
     ContentColumn { BucksTopBar()

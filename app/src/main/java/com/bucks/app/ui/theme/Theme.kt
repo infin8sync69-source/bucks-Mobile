@@ -127,7 +127,7 @@ enum class Accent(private val light: androidx.compose.material3.ColorScheme, pri
     EMERALD(EmeraldLight, EmeraldDark),
     RUBY(RubyLight, RubyDark);
     /** This theme's own full scheme: only the picker's swatches use it. */
-    fun scheme(isDark: Boolean) = if (isDark) dark else light
+    fun scheme(isDark: Boolean) = if (this == GRAPHITE && !com.bucks.app.ui.components.GlassUi.on) (if (isDark) GraphiteLegacyDark else GraphiteLegacyLight) else if (isDark) dark else light
     /** The theme colour and the text that sits on it. */
     fun colour(isDark: Boolean) = AccentColors(scheme(isDark).primary, scheme(isDark).onPrimary)
     companion object { val DEFAULT = GRAPHITE }
@@ -169,5 +169,35 @@ object GlassRadius { val small = 12.dp; val card = 20.dp; val sheet = 28.dp }
 fun BucksTheme(dark: Boolean = isSystemInDarkTheme(), textScale: Float = 1f, accent: Accent = Accent.DEFAULT, content: @Composable () -> Unit) {
     val d = LocalDensity.current
     CompositionLocalProvider(LocalStatus provides if (dark) DarkStatus else LightStatus, LocalAccent provides accent.colour(dark), LocalDensity provides Density(d.density, d.fontScale * textScale)) {
-        MaterialTheme(colorScheme = Accent.GRAPHITE.scheme(dark), typography = BucksType, shapes = BucksShapes, content = content) }
+        if (com.bucks.app.ui.components.GlassUi.on) MaterialTheme(colorScheme = Accent.GRAPHITE.scheme(dark), typography = BucksType, shapes = BucksShapes, content = content)
+        // Glass switch off: the pre-redesign theme (the chosen theme's full scheme, the old type scale and corners).
+        else MaterialTheme(colorScheme = accent.scheme(dark), typography = LegacyType, shapes = LegacyShapes, content = content) }
 }
+
+
+// ---------- Pre-redesign theme, used while the glass UI switch is off (GlassUi). Delete with the old UI. ----------
+private val GraphiteLegacyLight = Light.copy(
+    primary = Color(0xFF26262C), primaryContainer = Color(0xFFE9E9EC), onPrimaryContainer = Color(0xFF17171B),
+    secondary = Color(0xFF151518), secondaryContainer = Color(0xFFEDEDF0), onSecondaryContainer = Color(0xFF151518), background = Color(0xFFFAFAFB), onBackground = Color(0xFF151518), onSurface = Color(0xFF151518),
+    surfaceVariant = Color(0xFFF3F3F5), onSurfaceVariant = Color(0xFF606064), outline = Color(0xFFE4E4E7), outlineVariant = Color(0xFFEDEDEE), surfaceContainer = Color(0xFFF6F6F7), surfaceContainerHigh = Color(0xFFF0F0F1), surfaceContainerLow = Color(0xFFFBFBFC),
+)
+private val GraphiteLegacyDark = Dark.copy(
+    primary = Color(0xFFD6D6DE), onPrimary = Color(0xFF1A1A1F), primaryContainer = Color(0xFF2B2B32), onPrimaryContainer = Color(0xFFE6E6EC),
+    secondary = Color(0xFFEFEFF2), onSecondary = Color(0xFF151518), secondaryContainer = Color(0xFF2A2A2E), onSecondaryContainer = Color(0xFFEFEFF2), background = Color(0xFF0F0F11), onBackground = Color(0xFFEFEFF2), surface = Color(0xFF151518), onSurface = Color(0xFFEFEFF2),
+    surfaceVariant = Color(0xFF1E1E21), onSurfaceVariant = Color(0xFFB2B2B7), outline = Color(0xFF2E2E32), outlineVariant = Color(0xFF242428), surfaceContainer = Color(0xFF1C1C1E), surfaceContainerHigh = Color(0xFF232326), surfaceContainerLow = Color(0xFF17171A), onError = Color(0xFF151518),
+)
+private val LegacyType = Typography(
+    displaySmall = TextStyle(fontFamily = Manrope, fontWeight = FontWeight.ExtraBold, fontSize = 34.sp, lineHeight = 38.sp, letterSpacing = (-1).sp),
+    headlineMedium = TextStyle(fontFamily = Manrope, fontWeight = FontWeight.Bold, fontSize = 26.sp, lineHeight = 31.sp, letterSpacing = (-0.6).sp),
+    headlineSmall = TextStyle(fontFamily = Manrope, fontWeight = FontWeight.Bold, fontSize = 22.sp, lineHeight = 27.sp, letterSpacing = (-0.4).sp),
+    titleLarge = TextStyle(fontFamily = Manrope, fontWeight = FontWeight.Bold, fontSize = 18.sp, lineHeight = 23.sp, letterSpacing = (-0.2).sp),
+    titleMedium = TextStyle(fontFamily = Manrope, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, lineHeight = 20.sp),
+    titleSmall = TextStyle(fontFamily = Manrope, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, lineHeight = 18.sp),
+    bodyLarge = TextStyle(fontFamily = Manrope, fontWeight = FontWeight.Medium, fontSize = 15.sp, lineHeight = 22.sp),
+    bodyMedium = TextStyle(fontFamily = Manrope, fontWeight = FontWeight.Medium, fontSize = 14.sp, lineHeight = 20.sp),
+    bodySmall = TextStyle(fontFamily = Manrope, fontWeight = FontWeight.Medium, fontSize = 12.sp, lineHeight = 16.sp),
+    labelLarge = TextStyle(fontFamily = Manrope, fontWeight = FontWeight.Bold, fontSize = 15.sp),
+    labelMedium = TextStyle(fontFamily = Manrope, fontWeight = FontWeight.SemiBold, fontSize = 12.sp),
+    labelSmall = TextStyle(fontFamily = Manrope, fontWeight = FontWeight.SemiBold, fontSize = 11.sp),
+)
+private val LegacyShapes = Shapes(extraSmall = RoundedCornerShape(10.dp), small = RoundedCornerShape(10.dp), medium = RoundedCornerShape(14.dp), large = RoundedCornerShape(20.dp), extraLarge = RoundedCornerShape(28.dp))

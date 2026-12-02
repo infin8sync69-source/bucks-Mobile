@@ -299,6 +299,7 @@ private fun ActiveRideCard(r: Ride, onReturn: () -> Unit) {
 
 @Composable
 fun HomeScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Unit, onSearch: () -> Unit, onRide: () -> Unit, onQuery: (String) -> Unit, onServices: () -> Unit, onProCreate: () -> Unit, onEarnings: () -> Unit, onListings: () -> Unit, onChatWith: (String, String) -> Unit, onCall: (String, String) -> Unit = { _, _ -> }, onPlace: () -> Unit = {}, onReturnToRide: () -> Unit = {}, onListing: (String) -> Unit = {}, onPost: () -> Unit = {}) {
+    if (!GlassUi.on) { HomeScreenLegacy(vm = vm, onMenu = onMenu, onMessages = onMessages, onSearch = onSearch, onRide = onRide, onQuery = onQuery, onServices = onServices, onProCreate = onProCreate, onEarnings = onEarnings, onListings = onListings, onChatWith = onChatWith, onCall = onCall, onPlace = onPlace, onReturnToRide = onReturnToRide, onListing = onListing, onPost = onPost); return }
     val s by vm.state.collectAsState(); val drivers by vm.repo.drivers.collectAsState(); val providers by vm.repo.providers.collectAsState(); val chats by vm.repo.chats.collectAsState()
     // Back on Home while on duty or with a trip open puts Bucks in the background instead of closing it (closing would take the driver off the map).
     val hostActivity = LocalContext.current.findActivity()
@@ -483,6 +484,7 @@ private fun ServiceLockSheet(vm: BucksViewModel, def: ServiceDef, st: ServiceSta
 @Composable
 fun ServicesScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Unit, onSearch: () -> Unit, onRide: () -> Unit, onQuery: (String) -> Unit,
                    onOpenService: (String) -> Unit = {}, onListService: (String) -> Unit = {}, onRecommend: () -> Unit = {}) {
+    if (!GlassUi.on) { ServicesScreenLegacy(vm = vm, onMenu = onMenu, onMessages = onMessages, onSearch = onSearch, onRide = onRide, onQuery = onQuery, onOpenService = onOpenService, onListService = onListService, onRecommend = onRecommend); return }
     val s by vm.state.collectAsState(); val chats by vm.repo.chats.collectAsState()
     // Which services are open here: read when the screen opens and whenever I move a real distance (the counts are per place).
     LaunchedEffect(s.me?.let { (it.lat * 200).toInt() to (it.lng * 200).toInt() }) { if (s.me != null) vm.services.refresh() }

@@ -43,6 +43,7 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AccountScreen(vm: BucksViewModel, initialTab: String, onMenu: () -> Unit, onMessages: () -> Unit, onProCreate: () -> Unit, onOrder: (String) -> Unit, onRequest: (String) -> Unit, onEditProfile: () -> Unit, onToggleTheme: () -> Unit, onLogout: () -> Unit, onDeleted: () -> Unit, onCreatePost: () -> Unit = {}, onOpen: (String) -> Unit = {}, showToast: (String) -> Unit) {
+    if (!GlassUi.on) { AccountScreenLegacy(vm = vm, initialTab = initialTab, onMenu = onMenu, onMessages = onMessages, onProCreate = onProCreate, onOrder = onOrder, onRequest = onRequest, onEditProfile = onEditProfile, onToggleTheme = onToggleTheme, onLogout = onLogout, onDeleted = onDeleted, onCreatePost = onCreatePost, onOpen = onOpen, showToast = showToast); return }
     val s by vm.state.collectAsState(); val chats by vm.repo.chats.collectAsState(); val people by vm.repo.people.collectAsState(); val communities by vm.repo.communities.collectAsState(); val u = s.user ?: return
     val tabs = listOf("activity" to stringResource(R.string.g5_acct_tab_activity), "settings" to stringResource(R.string.g5_acct_tab_settings))
     var tab by remember(initialTab) { mutableStateOf(initialTab) }

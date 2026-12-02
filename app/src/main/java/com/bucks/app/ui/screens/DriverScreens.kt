@@ -84,6 +84,7 @@ private fun metres(km: Double) = if (km < 1) Str.get(R.string.g7_dist_m, (km * 1
  */
 @Composable
 fun RideRequestCard(dr: DriverRide, onAccept: () -> Unit, onDecline: () -> Unit, modifier: Modifier = Modifier, busy: Boolean = false) {
+    if (!GlassUi.on) { RideRequestCardLegacy(dr = dr, onAccept = onAccept, onDecline = onDecline, modifier = modifier, busy = busy); return }
     // Slides up with a small overshoot; the countdown bar drains smoothly instead of in 1-second steps.
     val left by animateFloatAsState(dr.secondsLeft / 15f, tween(1000, easing = LinearEasing), label = "countdown")
     val urgent = dr.secondsLeft <= 5
@@ -126,6 +127,7 @@ private fun OnlineFabCore(onClick: () -> Unit) = Box(Modifier.size(72.dp).shadow
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun OnlineSheet(vm: BucksViewModel, onDismiss: () -> Unit, onListings: () -> Unit, onEarnings: () -> Unit) {
+    if (!GlassUi.on) { OnlineSheetLegacy(vm = vm, onDismiss = onDismiss, onListings = onListings, onEarnings = onEarnings); return }
     // Cloud builds: the vehicle comes from My vehicles on the server (checked ones only); demo builds use the local one.
     val s by vm.state.collectAsState(); val cloud = vm.dispatch.enabled; val v = if (cloud) null else s.pro?.vehicle; val cv = vm.cloudVehicle
     ModalBottomSheet(onDismissRequest = onDismiss, dragHandle = { SheetCloseHandle(onDismiss) }) { Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 28.dp)) {
@@ -173,6 +175,7 @@ private fun qr(text: String, size: Int = 512): Bitmap { val m = QRCodeWriter().e
 /** Driver's active trip: to pick-up → PIN → drop → payment → rate customer. */
 @Composable
 fun DriverTripScreen(vm: BucksViewModel, onChatWith: (String, String) -> Unit, onCall: (String, String) -> Unit) {
+    if (!GlassUi.on) { DriverTripScreenLegacy(vm = vm, onChatWith = onChatWith, onCall = onCall); return }
     val s by vm.state.collectAsState(); val dr = s.driverRide ?: return
     val ctx = LocalContext.current; val cloud = vm.dispatch.enabled
     var pin by remember(dr.id) { mutableStateOf("") }; var cash by remember(dr.id) { mutableStateOf(false) }; var stars by remember(dr.id) { mutableIntStateOf(0) }; var rateNote by remember(dr.id) { mutableStateOf("") }; var rateReason by remember(dr.id) { mutableStateOf<String?>(null) }

@@ -81,6 +81,7 @@ private fun kindRows(p: ListingProfile, k: String): List<ItemRow> = when (k) { "
  */
 @Composable
 fun ListingProfileScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onOpenChat: (String) -> Unit, onCart: () -> Unit, onJobs: (String) -> Unit, onBook: (VehicleKind) -> Unit, onOpenListing: (String) -> Unit, onMap: () -> Unit = {}, onShowcaseDocs: (String) -> Unit = {}) {
+    if (!GlassUi.on) { ListingProfileScreenLegacy(vm = vm, id = id, onBack = onBack, onOpenChat = onOpenChat, onCart = onCart, onJobs = onJobs, onBook = onBook, onOpenListing = onOpenListing, onMap = onMap, onShowcaseDocs = onShowcaseDocs); return }
     val d = vm.discover; val social = vm.social; val ctx = LocalContext.current
     LaunchedEffect(id) { d.open(id) }
     val p = d.profiles[id]

@@ -113,6 +113,7 @@ fun MeScreen(vm: BucksViewModel, onEditProfile: () -> Unit, onSettings: () -> Un
  */
 @Composable
 fun PersonScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onOpenChat: (String) -> Unit, onOpenPro: (String) -> Unit = {}) {
+    if (!GlassUi.on) { PersonScreenLegacy(vm = vm, id = id, onBack = onBack, onOpenChat = onOpenChat, onOpenPro = onOpenPro); return }
     val social = vm.social; val scope = rememberCoroutineScope(); val report = LocalReporter.current
     var person by remember { mutableStateOf<ProfileRow?>(null) }; var missing by remember { mutableStateOf(false) }
     val posts = remember(id) { PostsOf(vm, id) }

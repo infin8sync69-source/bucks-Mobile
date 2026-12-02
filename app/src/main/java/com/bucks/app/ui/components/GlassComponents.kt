@@ -62,6 +62,8 @@ import com.bucks.app.ui.theme.status
 @Composable
 fun GlassBackButton(onBack: () -> Unit, source: GlassSource? = null) {
     val label = stringResource(R.string.g4_cd_back)
+    // Glass switch off: the pre-redesign plain back arrow.
+    if (!GlassUi.on) { androidx.compose.material3.IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, label) }; return }
     GlassSurface(Modifier.size(GlassSpace.tap).clip(CircleShape).clickable(role = Role.Button, onClickLabel = label, onClick = onBack).semantics { contentDescription = label },
         tier = GlassTier.REGULAR, shape = CircleShape, source = source) {
         Icon(Icons.AutoMirrored.Rounded.ArrowBack, null, Modifier.align(Alignment.Center).size(20.dp), tint = MaterialTheme.colorScheme.onSurface)

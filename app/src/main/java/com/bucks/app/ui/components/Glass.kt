@@ -103,6 +103,8 @@ private fun isDarkScheme(): Boolean = MaterialTheme.colorScheme.background.let {
  */
 @Composable
 fun Modifier.glass(tier: GlassTier, shape: Shape, source: GlassSource? = null, elevated: Boolean = true): Modifier {
+    // Glass switch off: a plain surface, as before the redesign.
+    if (!GlassUi.on) return (if (elevated) this.shadow(4.dp, shape, clip = false) else this).clip(shape).background(MaterialTheme.colorScheme.surface)
     val dark = isDarkScheme()
     val base = glassBase()
     val highlight = if (dark) Color.White.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.90f)
@@ -127,6 +129,35 @@ fun Modifier.glass(tier: GlassTier, shape: Shape, source: GlassSource? = null, e
 @Composable
 fun GlassSurface(modifier: Modifier = Modifier, tier: GlassTier, shape: Shape, source: GlassSource? = null, elevated: Boolean = true, content: @Composable BoxScope.() -> Unit) =
     Box(modifier.glass(tier, shape, source, elevated), content = content)
+
+/**
+ * The remote switch for the whole glass UI (spec v1.1 §6c): off by default, the pre-redesign UI is the fallback.
+ * Server: `settings` row `glass_ui_android` = rollout percent 0..100 (no row = 0 = off). A signed-in person is in the rollout when
+ * a stable bucket of their profile id (0..99) is below the percent, so 10 → 10% of people, 100 → everyone, and raising it only adds people.
+ * The value read from the server is cached and applied at the next app start, so a screen never changes style while it is open.
+ * Test builds (sideloaded, AppUpdate.enabled) can force it on for one phone from Settings > App versions; Play builds only follow the server.
+ */
+object GlassUi {
+    /** Fixed for this process: what the last start found (false on a fresh install). */
+    val on: Boolean = com.bucks.app.data.Prefs.glassUi || forceOn
+    /** Local override on a test build (never on a Play build). */
+    private val forceOn: Boolean get() = com.bucks.app.data.AppUpdate.enabled && com.bucks.app.data.Prefs.glassUiForced
+
+    /** Reads the switch for [profileId] and caches it for the next start. Failures keep the cached value. */
+    suspend fun refresh(profileId: String?) {
+        val pct = runCatching { com.bucks.app.data.Backend.settingValue("glass_ui_android") }.getOrNull() ?: return
+        com.bucks.app.data.Prefs.glassUi = inRollout(pct, profileId)
+    }
+
+    fun inRollout(percent: Double, profileId: String?): Boolean {
+        val p = percent.coerceIn(0.0, 100.0)
+        if (p >= 100.0) return true
+        if (p <= 0.0 || profileId == null) return false
+        // Stable per person: the same id always lands in the same bucket.
+        val bucket = (profileId.hashCode().toLong() and 0x7fffffffL) % 100
+        return bucket < p
+    }
+}
 
 /** How much of the bottom the floating tab bar covers on screens it floats over (Home), so a sheet can leave room; 0 elsewhere. */
 val LocalTabBarInset = staticCompositionLocalOf { 0.dp }

@@ -81,11 +81,11 @@ fun ProfileMediaHeader(
 
     Box(Modifier.fillMaxWidth().height(coverHeight + avatarSize / 2)) {
         // Cover
-        Box(Modifier.fillMaxWidth().height(coverHeight).background(Brush.linearGradient(listOf(MaterialTheme.colorScheme.surfaceContainerHigh, MaterialTheme.colorScheme.secondaryContainer)))
+        Box(Modifier.fillMaxWidth().height(coverHeight).background(Brush.linearGradient(if (GlassUi.on) listOf(MaterialTheme.colorScheme.surfaceContainerHigh, MaterialTheme.colorScheme.secondaryContainer) else listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.onPrimaryContainer)))
             .clickable(enabled = coverUrl != null || editable, role = Role.Image, onClickLabel = if (coverUrl != null) stringResource(R.string.g6_media_view_cover) else stringResource(R.string.g6_media_add_cover)) { tap(ProfileMedia.Slot.COVER) }) {
             coverUrl?.let { AsyncImage(it, stringResource(R.string.g6_media_cover), Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
             // Keeps the back and menu buttons readable over a bright photo.
-            if (coverUrl != null) Box(Modifier.fillMaxWidth().height(72.dp).background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.45f), Color.Transparent))))
+            if (coverUrl != null || !GlassUi.on) Box(Modifier.fillMaxWidth().height(72.dp).background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.45f), Color.Transparent))))
             if (busy == ProfileMedia.Slot.COVER) CircularProgressIndicator(Modifier.align(Alignment.Center).size(32.dp), color = Color.White, strokeWidth = 3.dp)
             if (editable) EditBadge(stringResource(R.string.g6_media_change_cover), Modifier.align(Alignment.BottomEnd).padding(10.dp)) { menu = ProfileMedia.Slot.COVER }
         }
@@ -93,11 +93,11 @@ fun ProfileMediaHeader(
         // Profile picture
         Box(Modifier.padding(start = Gutter).align(Alignment.BottomStart)) {
             Box(Modifier.size(avatarSize).clip(avatarShape).background(MaterialTheme.colorScheme.background).padding(4.dp).clip(avatarShape)
-                .background(MaterialTheme.colorScheme.onSurface)
+                .background(if (GlassUi.on) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primaryContainer)
                 .clickable(enabled = photoUrl != null || editable, role = Role.Image, onClickLabel = if (photoUrl != null) stringResource(R.string.g6_media_view_photo) else stringResource(R.string.g6_media_add_photo)) { tap(ProfileMedia.Slot.PHOTO) },
                 contentAlignment = Alignment.Center) {
-                if (fallbackIcon != null) Icon(fallbackIcon, null, Modifier.size(avatarSize * 0.45f), tint = MaterialTheme.colorScheme.surface)
-                else Text(initials(name.ifBlank { "?" }), style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.surface)
+                if (fallbackIcon != null) Icon(fallbackIcon, null, Modifier.size(avatarSize * 0.45f), tint = if (GlassUi.on) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.onPrimaryContainer)
+                else Text(initials(name.ifBlank { "?" }), style = MaterialTheme.typography.headlineMedium, color = if (GlassUi.on) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.onPrimaryContainer)
                 photoUrl?.let { AsyncImage(it, stringResource(R.string.g6_media_photo), Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
                 if (busy == ProfileMedia.Slot.PHOTO) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f)), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(Modifier.size(28.dp), color = Color.White, strokeWidth = 3.dp) }

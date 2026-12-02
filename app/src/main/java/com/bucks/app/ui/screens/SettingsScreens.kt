@@ -176,6 +176,7 @@ private fun AccentPicker() {
 
 @Composable
 fun AppearanceScreen(onBack: () -> Unit) {
+    if (!GlassUi.on) { AppearanceScreenLegacy(onBack = onBack); return }
     ContentColumn(Modifier.fillMaxHeight()) { BucksTopBar(stringResource(R.string.gl_theme_title), onBack = onBack)
         Column(Modifier.verticalScroll(rememberScrollState()).padding(Gutter)) {
             AccentPicker()

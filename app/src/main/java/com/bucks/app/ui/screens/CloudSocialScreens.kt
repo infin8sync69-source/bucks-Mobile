@@ -137,6 +137,7 @@ fun MomentVideo(url: String, paused: Boolean, modifier: Modifier = Modifier, loo
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CloudFeedScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Unit, onOpenMoments: (String) -> Unit, onNewMoment: () -> Unit, onFindPeople: () -> Unit = {}, onExplore: () -> Unit = {}) {
+    if (!GlassUi.on) { CloudFeedScreenLegacy(vm = vm, onMenu = onMenu, onMessages = onMessages, onOpenMoments = onOpenMoments, onNewMoment = onNewMoment, onFindPeople = onFindPeople); return }
     val social = vm.social; val ctx = LocalContext.current
     var compose by remember { mutableStateOf(false) }; var comments by remember { mutableStateOf<String?>(null) }
     var muteFor by remember { mutableStateOf<TrayRow?>(null) }; var showMuted by remember { mutableStateOf(false) }
@@ -422,6 +423,7 @@ private fun MediaChoice(icon: androidx.compose.ui.graphics.vector.ImageVector, t
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CloudMessagesScreen(vm: BucksViewModel, onBack: (() -> Unit)?, onOpen: (String) -> Unit, onSync: () -> Unit, onNewGroup: () -> Unit, onRoute: (String) -> Unit = {}, initialTab: Int = 0) {
+    if (!GlassUi.on) { CloudMessagesScreenLegacy(vm = vm, onBack = onBack, onOpen = onOpen, onSync = onSync, onNewGroup = onNewGroup, onRoute = onRoute, initialTab = initialTab); return }
     val social = vm.social; var menuFor by remember { mutableStateOf<InboxRow?>(null) }; var leaveFor by remember { mutableStateOf<InboxRow?>(null) }
     var tab by rememberSaveable { mutableIntStateOf(initialTab) }
     val report = com.bucks.app.ui.social.LocalReporter.current
