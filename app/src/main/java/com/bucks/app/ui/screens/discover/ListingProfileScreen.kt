@@ -181,6 +181,8 @@ fun ListingProfileScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onO
                     docCount?.takeIf { it > 0 }?.let { n -> Chip(pluralStringResource(R.plurals.g3_lp_documents, n, n), icon = Icons.Rounded.Description) { tab = ProfileTab.MEDIA } }
                     if (!p.mine && l.kind == "BUSINESS") Muted(if (synced) stringResource(R.string.g3_lp_synced_note, l.title) else stringResource(R.string.g3_lp_sync_note, l.title))
                     if (p.mine) Notice(stringResource(R.string.g3_lp_mine_note))
+                    // Global (switch app_countries): prices are in the page's currency; the owner sets it before the first order.
+                    if (com.bucks.app.data.Features.has(com.bucks.app.data.Features.COUNTRIES)) ListingCurrency(vm, l, p.mine)
                     // Phase 1b B4: the page's sync requests and approval mode (owners and admins).
                     if (p.mine && com.bucks.app.data.Features.has(com.bucks.app.data.Features.PAGE_SYNC)) SecondaryButton(stringResource(R.string.gl_page_sync_title)) { vm.open(com.bucks.app.ui.nav.Routes.pageSync(id)) }
                     if (l.kind == "DRIVER" && !p.mine) {
@@ -635,4 +637,18 @@ private fun GalleryTab(vm: BucksViewModel, l: ListingRow, mine: Boolean = false)
         }
     }
     open?.let { i -> com.bucks.app.ui.MediaViewer(vm, g.map { com.bucks.app.ui.ViewerMedia.Url(it.url, caption = it.caption) }, start = i, title = l.title) { open = null } }
+}
+
+
+/** The page's currency: a note for customers when it isn't theirs; for the owner, a picker of the currencies of countries that are on. */
+@Composable
+private fun ListingCurrency(vm: BucksViewModel, l: ListingRow, mine: Boolean) {
+    val scope = rememberCoroutineScope()
+    var cur by remember(l.id) { mutableStateOf(l.currency) }
+    val mineCurrency = com.bucks.app.data.Money.country.currency?.currencyCode ?: "INR"
+    val options = com.bucks.app.data.Global.countries.orEmpty().map { it.currency }.distinct()
+    if (!mine) { if (cur != mineCurrency) Muted(stringResource(R.string.gl_prices_in, cur)); return }
+    if (options.size <= 1) return
+    DropdownField(stringResource(R.string.gl_currency), cur, options, { it }, { pick -> scope.launch {
+        runCatching { com.bucks.app.data.Global.setListingCurrency(l.id, pick) }.onSuccess { cur = it.ifBlank { pick } }.onFailure { e -> vm.toast(friendly(e)) } } })
 }

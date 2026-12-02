@@ -551,10 +551,14 @@ fun ServicesScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Uni
                         }
                         Spacer(Modifier.height(12.dp)); tiles(listOf("TAXI", "AUTO")); Spacer(Modifier.height(14.dp))
                         PrimaryButton(stringResource(R.string.gl_where_to), onClick = onRide)
+                        if (com.bucks.app.data.Features.has(com.bucks.app.data.Features.BOOKINGS)) SecondaryButton(stringResource(R.string.gl_bk_entry_people), Modifier.padding(top = 8.dp)) { vm.open(com.bucks.app.ui.nav.Routes.book("PEOPLE")) }
                     }
                     "send" -> {
                         Text(stringResource(R.string.gl_svc_send), style = MaterialTheme.typography.headlineSmall); Muted(stringResource(R.string.gl_svc_send_body), Modifier.padding(top = 4.dp, bottom = 12.dp))
                         tiles(listOf("PARCEL")); Spacer(Modifier.height(14.dp)); PrimaryButton(stringResource(R.string.gl_svc_send_cta)) { open("PARCEL") }
+                        // Phase 2 (switch app_bookings): any size, priced by owners.
+                        if (com.bucks.app.data.Features.has(com.bucks.app.data.Features.BOOKINGS)) { SecondaryButton(stringResource(R.string.gl_bk_entry_goods), Modifier.padding(top = 8.dp)) { vm.open(com.bucks.app.ui.nav.Routes.book("GOODS")) }
+                            SecondaryButton(stringResource(R.string.gl_bk_mine), Modifier.padding(top = 8.dp)) { vm.open(com.bucks.app.ui.nav.Routes.MY_BOOKINGS) } }
                     }
                     "shop" -> {
                         Text(stringResource(R.string.gl_svc_shop), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(bottom = 12.dp))
