@@ -71,11 +71,12 @@ select pg_temp.check('decline Sam', respond_page_sync(pg_temp.page(), pg_temp.pi
 select pg_temp.check('Asha is in listing_syncs, Sam is not', exists (select 1 from listing_syncs where profile_id = pg_temp.pid('pa1') and listing_id = pg_temp.page())
                                                           and not exists (select 1 from listing_syncs where profile_id = pg_temp.pid('ps1') and listing_id = pg_temp.page()));
 select 'answering twice -> ' || pg_temp.expect_fail(format('select respond_page_sync(%L, %L, true)', pg_temp.page(), pg_temp.pid('ps1')), 'no such request');
-select pg_temp.as_user('pu5'); select sync_page(pg_temp.page());
+select pg_temp.as_user('pu5');
+select pg_temp.check('a third person waits', sync_page(pg_temp.page()) = 'PENDING');
 select pg_temp.as_user('po1');
-select pg_temp.check('switching back to AUTO accepts everyone waiting', set_page_sync_approval(pg_temp.page(), 'AUTO') = 'AUTO'
-       and exists (select 1 from listing_syncs where profile_id = pg_temp.pid('pu5') and listing_id = pg_temp.page())
-       and not exists (select 1 from listing_sync_requests where listing_id = pg_temp.page()));
+select pg_temp.check('switching back to AUTO', set_page_sync_approval(pg_temp.page(), 'AUTO') = 'AUTO');
+select pg_temp.check('... accepts everyone waiting', exists (select 1 from listing_syncs where profile_id = pg_temp.pid('pu5') and listing_id = pg_temp.page()));
+select pg_temp.check('... and leaves no request', not exists (select 1 from listing_sync_requests where listing_id = pg_temp.page()));
 
 \echo '== B1, B2 Feed'
 select pg_temp.as_user('pa2');
@@ -95,9 +96,7 @@ select pg_temp.check('a stranger''s public post is not', not exists (select 1 fr
 select pg_temp.check('VIDEO keeps only the video', (select array_agg(body) = array['Bala video'] from feed_v2('NEWEST', 'VIDEO') where body like 'Bala %'));
 select pg_temp.check('IMAGE finds none of these', not exists (select 1 from feed_v2('NEWEST', 'IMAGE') where body like 'Bala %'));
 select pg_temp.check('NEWEST is newest first', (select array_agg(body order by n) from (select body, row_number() over () n from feed_v2() where body like 'Bala %') x) = array['Bala text', 'Bala video']);
-select pg_temp.as_user('po1'); insert into post_votes (post_id, profile_id, vote) values (pg_temp.post('Bala video'), me(), 1);
-select pg_temp.as_user('ps1'); insert into post_votes (post_id, profile_id, vote) values (pg_temp.post('Bala video'), me(), 1);
-select pg_temp.as_user('pa1');
+select pg_temp.as_user('pa1'); insert into post_votes (post_id, profile_id, vote) values (pg_temp.post('Bala video'), me(), 1);
 select pg_temp.check('RECOMMENDED puts the voted post first', (select body from feed_v2('RECOMMENDED') where body like 'Bala %' limit 1) = 'Bala video');
 select pg_temp.check('the old feed still shows strangers'' public posts', exists (select 1 from feed(12.14, 75.94) where body = 'Sam public near'));
 reset role; update settings set value = 0 where key = 'feed_legacy_public'; set role authenticated;
