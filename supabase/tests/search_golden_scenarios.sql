@@ -14,6 +14,9 @@
 create or replace function pg_temp.as_phone(u text, ph text) returns void language sql as $$ select set_config('request.jwt.claims', json_build_object('sub', u, 'phone_number', ph)::text, false) $$;
 create or replace function pg_temp.check(label text, cond boolean) returns text language sql as $$ select case when coalesce(cond, false) then 'ok ' || label else 'FAIL ' || label end $$;
 
+-- discovery_phase1b.sql holds the unreviewed languages back (decision D5). This suite measures the whole lexicon, so it releases them here,
+-- in its own copy of the database only.
+update public.search_lexicon set status = 'live' where status = 'proposed' and coalesce(note, '') like '%[held: D5]%';
 set role authenticated;
 select pg_temp.as_phone('gold_g', '9000000611'); select (public.ensure_profile('Gouri Nanjappa', '9000000611')).id is not null;
 select pg_temp.as_phone('gold_w', '9000000612'); select (public.ensure_profile('Wasim Khan', '9000000612')).id is not null;

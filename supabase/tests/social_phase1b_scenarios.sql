@@ -9,6 +9,7 @@ begin execute sql; return 'FAIL (no error): ' || want; exception when others the
 create or replace function pg_temp.as_user(u text) returns void language sql as $$ select set_config('request.jwt.claims', json_build_object('sub', u)::text, false) $$;
 create or replace function pg_temp.check(label text, cond boolean) returns text language sql as $$ select case when coalesce(cond, false) then 'ok ' || label else 'FAIL ' || label end $$;
 create or replace function pg_temp.pid(u text) returns uuid language sql as $$ select id from public.profiles where auth_uid = u $$;
+create or replace function pg_temp.synced(a uuid, b uuid) returns boolean language sql security definer as $$ select public.synced(a, b) $$;
 create or replace function pg_temp.post(b text) returns uuid language sql security definer as $$ select id from public.posts where body = b $$;
 create or replace function pg_temp.page() returns uuid language sql security definer as $$ select id from public.listings where title = 'Ola Bakery' $$;
 
@@ -30,7 +31,7 @@ select pg_temp.as_user('pa2');
 select pg_temp.check('an adult can switch auto-accept on', (select sync_auto_accept from set_social_prefs(true, null)));
 select pg_temp.as_user('pa1');
 select pg_temp.check('a request to someone who auto-accepts is accepted at once', request_sync(pg_temp.pid('pa2')) = 'ACCEPTED');
-select pg_temp.check('the two are synced', synced(pg_temp.pid('pa1'), pg_temp.pid('pa2')));
+select pg_temp.check('the two are synced', pg_temp.synced(pg_temp.pid('pa1'), pg_temp.pid('pa2')));
 select pg_temp.check('asking again says ACCEPTED, no second row', request_sync(pg_temp.pid('pa2')) = 'ACCEPTED');
 select pg_temp.as_user('pt1');
 select 'teen switching auto-accept on -> ' || pg_temp.expect_fail('select * from set_social_prefs(true, null)', 'under 18');
