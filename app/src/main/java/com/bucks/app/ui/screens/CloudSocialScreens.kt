@@ -751,7 +751,7 @@ private fun NotificationsList(vm: BucksViewModel, onRoute: (String) -> Unit) {
  * way to Explore. Nothing here claims a sync recommended something unless suggest_listings counted one.
  */
 @Composable
-private fun FeedColdStart(vm: BucksViewModel, onFindPeople: () -> Unit, onExplore: () -> Unit) {
+internal fun FeedColdStart(vm: BucksViewModel, onFindPeople: () -> Unit, onExplore: (() -> Unit)?, intro: Boolean = true) {
     val social = vm.social; val d = vm.discover
     var pages by remember { mutableStateOf<List<ListingSuggestion>?>(null) }
     val sent = remember { androidx.compose.runtime.mutableStateMapOf<String, Boolean>() }
@@ -770,13 +770,14 @@ private fun FeedColdStart(vm: BucksViewModel, onFindPeople: () -> Unit, onExplor
         }
     }
     Column(Modifier.padding(horizontal = Gutter, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(MaterialTheme.colorScheme.surface).border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(24.dp)).padding(20.dp),
+        if (intro) Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(MaterialTheme.colorScheme.surface).border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(24.dp)).padding(20.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(Modifier.size(64.dp).clip(RoundedCornerShape(22.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Group, null, Modifier.size(30.dp), tint = ink) }
             Text(stringResource(R.string.gl_feed_empty_title), style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold), textAlign = TextAlign.Center)
             Text(stringResource(R.string.gl_feed_empty_body), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
         }
-        val people = social.suggestions.take(6)
+        // Under-18s are not shown people to sync with here (spec v1.2 strict rules); pages only.
+        val people = if (vm.safety.isMinor) emptyList() else social.suggestions.take(6)
         if (people.isNotEmpty()) Column {
             Text(stringResource(R.string.gl_people_may_know).uppercase(), style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold), color = MaterialTheme.colorScheme.onSurfaceVariant)
             people.forEach { p ->
@@ -808,7 +809,7 @@ private fun FeedColdStart(vm: BucksViewModel, onFindPeople: () -> Unit, onExplor
             }
         }
         if (people.isEmpty() && pg.isEmpty() && pages != null) SmallButton(stringResource(R.string.g2_feed_find_people), tonal = true, onClick = onFindPeople)
-        Box(Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surface).border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
+        if (onExplore != null) Box(Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surface).border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
             .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onExplore).padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
             Text(stringResource(R.string.gl_feed_see_popular), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold), color = ink)
         }

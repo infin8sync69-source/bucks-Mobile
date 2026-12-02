@@ -49,7 +49,7 @@ import kotlinx.coroutines.delay
  * Spaces (board "Spaces"; spec v1.1 §6a): homes, shops, offices and land on ASSET listings, worldwide. Existing calls only:
  * search_listings (kinds = ASSET, 50 km around a point) and the place search (MapServices) to move that point to a typed city or area.
  * Rent / Lease / Buy split the results by details.mode (RENT and PG / LEASE / SELL). Type filters by category. A card opens the listing.
- * Not built: Budget and Size filters, map view and the "By owner / By agent" badge (no field for it on a listing yet).
+ * "By owner" / "By agent" comes from details.listed_by (spec v1.2), set in the listing editor. Not built: Budget and Size filters, map view.
  */
 @Composable
 fun SpacesScreen(vm: BucksViewModel, onBack: () -> Unit, onListing: (String) -> Unit, onList: () -> Unit) {
@@ -123,6 +123,8 @@ private fun SpaceCard(h: SearchHit, onOpen: () -> Unit) {
             val photo = Backend.listingPhoto(h.photoUrl)
             if (photo != null) AsyncImage(photo, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             else Icon(Icons.Rounded.Apartment, null, Modifier.size(36.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            listedByLabel(h.details.str("listed_by"))?.let { by -> GlassSurface(Modifier.align(Alignment.TopStart).padding(10.dp), tier = GlassTier.REGULAR, shape = CircleShape) {
+                Text(by, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)) } }
         }
         Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(com.bucks.app.ui.screens.manage.assetPriceLine(h.details), style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold), maxLines = 2)
@@ -131,3 +133,8 @@ private fun SpaceCard(h: SearchHit, onOpen: () -> Unit) {
         }
     }
 }
+
+/** "Listed by owner" / "Listed by agent" from ASSET details.listed_by; null when the lister didn't say. */
+@Composable
+internal fun listedByLabel(v: String?): String? = when (v?.uppercase()) {
+    "OWNER" -> stringResource(R.string.gl_listed_owner_line); "AGENT" -> stringResource(R.string.gl_listed_agent_line); else -> null }

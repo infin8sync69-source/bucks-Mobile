@@ -60,7 +60,7 @@ import kotlinx.serialization.json.JsonPrimitive
 /** Details keys the About tab renders with a proper label; everything else gets a generic row. */
 private val KNOWN_DETAILS = setOf("hours", "free_delivery", "delivery_radius_km", "delivery_radius_m", "rate", "level", "languages", "vehicle_kind", "vehicle", "kind", "model", "bio",
     "cod", "ships_india", "ship_fee", "free_ship_above", "dispatch_days", "delivery_time", "delivery_slot", "source", "mode", "price", "price_unit", "deposit", "area_sqft", "bedrooms", "furnishing", "available_from", "year", "km_driven", "negotiable",
-    "registration", "affiliation", "org_type", "catalogue_label")
+    "registration", "affiliation", "org_type", "catalogue_label", "listed_by")
 /** Team tab order: the owner first, then admins. Store riders are not shown on the public page. */
 private val TEAM_ORDER = mapOf("OWNER" to 0, "ADMIN" to 1)
 

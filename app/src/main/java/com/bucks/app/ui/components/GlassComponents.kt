@@ -52,7 +52,7 @@ import com.bucks.app.ui.theme.status
  * The ten Glass components (handoff section 2, "Components" board). Every Phase 1 screen builds from these plus Glass.kt:
  *  1 header (GlassLargeTitle, GlassBackHeader, GlassProgressHeader)   2 SegmentedControl   3 FilterChips   4 DropdownField (anchored menu)
  *  5 MoneyInput   6 ListRow (Components.kt, min 56)   7 buttons (PrimaryButton = theme colour, SecondaryButton, BadButton in Components.kt)
- *  8 PinnedActionBar   9 GlassSheet   10 VerifiedBadge (green only for verified / protected)
+ *  8 PinnedActionBar   9 GlassSheet   10 VerifiedBadge (green only for verified)
  * Text rows have minimum heights, never fixed ones, so font scale can grow them; labels wrap to two lines.
  */
 
@@ -235,15 +235,14 @@ fun GlassSheet(modifier: Modifier = Modifier, size: SheetSize? = null, source: G
 
 /* ---------- 10 · trust badge ---------- */
 
-/** Verified or protected only: the one place green appears as decoration-free meaning. [protected] = the filled Bucks Protect style. */
+/** Verified only: the one place green appears. (No Bucks Protect / held-payment style this release, spec v1.2.) Not used by a screen yet. */
 @Composable
-fun VerifiedBadge(text: String, protected: Boolean = false) {
+fun VerifiedBadge(text: String) {
     val st = MaterialTheme.status
-    Row(Modifier.heightIn(min = 30.dp).clip(CircleShape)
-        .then(if (protected) Modifier.background(st.goodTint) else Modifier.background(MaterialTheme.colorScheme.surface).border(1.dp, MaterialTheme.colorScheme.outline, CircleShape))
+    Row(Modifier.heightIn(min = 30.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surface).border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
         .padding(horizontal = 10.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (!protected) { Icon(Icons.Rounded.Verified, null, Modifier.size(14.dp), tint = st.good); Spacer(Modifier.width(6.dp)) }
-        Text(text, style = MaterialTheme.typography.labelMedium, color = if (protected) st.good else MaterialTheme.colorScheme.onSurface, maxLines = 2)
+        Icon(Icons.Rounded.Verified, null, Modifier.size(14.dp), tint = st.good); Spacer(Modifier.width(6.dp))
+        Text(text, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 2)
     }
 }
 

@@ -53,6 +53,10 @@ object Prefs {
     /** The store rider a shop last sent, preselected the next time it chooses one (per listing, on this phone). */
     fun lastRider(listingId: String): String? = if (::sp.isInitialized) sp.getString("rider_$listingId", null) else null
     /** The one-time "counts show after you vote" hint was seen (dismissed, or the person voted). */
+    /** The after-sign-up sync suggestions were shown (they show at most once). */
+    var syncSuggestSeen: Boolean
+        get() = if (::sp.isInitialized) sp.getBoolean("sync_suggest_seen", false) else true
+        set(v) { if (::sp.isInitialized) sp.edit().putBoolean("sync_suggest_seen", v).apply() }
     /** The glass UI switch as last read from the server (GlassUi); applied at the next start. Off on a fresh install. */
     var glassUi: Boolean
         get() = if (::sp.isInitialized) sp.getBoolean("glass_ui", false) else false

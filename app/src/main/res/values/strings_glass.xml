@@ -120,4 +120,18 @@
     <string name="gl_spaces_any">Any type</string>
     <string name="gl_spaces_failed">Couldn\'t load spaces. Check your connection and try again.</string>
     <string name="gl_spaces_empty">No spaces listed here yet for this deal.</string>
+    <!-- After sign-up -->
+    <string name="gl_skip">Skip</string>
+    <string name="gl_done">Done</string>
+    <string name="gl_sync_suggest_title">Sync with people and pages</string>
+    <string name="gl_sync_suggest_body">Their posts and moments fill your Feed. You can do this later from Feed or Search.</string>
+    <!-- Spaces: who lists it -->
+    <string name="gl_listed_by">Listed by</string>
+    <string name="gl_listed_owner">Owner</string>
+    <string name="gl_listed_agent">Agent</string>
+    <string name="gl_listed_owner_line">By owner</string>
+    <string name="gl_listed_agent_line">By agent</string>
+    <!-- Ride -->
+    <string name="gl_ride_book">Book %1$s</string>
+    <string name="gl_ride_fare_note">Fares are set by Bucks from the trip distance. Pay the driver directly.</string>
 </resources>
