@@ -9,6 +9,7 @@ begin execute sql; return 'FAIL (no error): ' || want; exception when others the
 create or replace function pg_temp.as_phone(u text, ph text) returns void language sql as $$ select set_config('request.jwt.claims', json_build_object('sub', u, 'phone_number', ph)::text, false) $$;
 create or replace function pg_temp.check(label text, cond boolean) returns text language sql as $$ select case when coalesce(cond, false) then 'ok ' || label else 'FAIL ' || label end $$;
 create or replace function pg_temp.pid(u text) returns uuid language sql as $$ select id from public.profiles where auth_uid = u $$;
+create or replace function pg_temp.country(p uuid) returns text language sql security definer as $$ select country from public.profiles where id = p $$;
 create or replace function pg_temp.lid(t text) returns uuid language sql security definer as $$ select id from public.listings where title = t $$;
 
 \echo '== 1. the switch: only India is on'
@@ -18,7 +19,7 @@ select pg_temp.check('every country has a known currency', not exists (select 1 
 select pg_temp.check('existing prices stay in rupees', not exists (select 1 from listings where currency <> 'INR') and not exists (select 1 from orders where currency <> 'INR'));
 set role authenticated;
 select pg_temp.as_phone('gl_in', '+919000001401'); select (ensure_profile('Isha India', '')).id is not null;
-select pg_temp.check('a new Indian number signs up and takes country IN', (select country = 'IN' from profiles where id = me()));
+select pg_temp.check('a new Indian number signs up and takes country IN', pg_temp.country(me()) = 'IN');
 select pg_temp.check('the picker lists India only', (select array_agg(code) = array['IN'] from countries_list()));
 select pg_temp.check('staff screens can list every country', (select count(*) > 10 from countries_list(true)));
 
@@ -40,7 +41,7 @@ select 'a new Portuguese number -> ' || pg_temp.expect_fail('select ensure_profi
 \echo '== 3. locale'
 select pg_temp.as_phone('gl_in', '+919000001401');
 select set_my_locale('PT', 'pt-PT');
-select pg_temp.check('a country that is off is not stored; the language is', (select country = 'IN' from profiles where id = me()));
+select pg_temp.check('a country that is off is not stored; the language is', pg_temp.country(me()) = 'IN');
 select 'not a country code -> ' || pg_temp.expect_fail('select set_my_locale(''Portugal'', ''pt'')', 'check');
 
 \echo '== 4. addresses'
