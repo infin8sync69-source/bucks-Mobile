@@ -83,6 +83,7 @@ files=(
   migrations/search_lexicon_learned.sql
   migrations/discovery_log.sql
   migrations/demand_loop.sql
+  migrations/social_phase1b.sql
 )
 
 case "${1:-}" in
