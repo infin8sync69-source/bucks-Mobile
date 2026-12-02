@@ -145,7 +145,7 @@ private struct SpaceCard: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(assetPriceLine(hit.details)).bucks(.titleLarge).foregroundStyle(BucksColor.onSurface)
                     Text(hit.title).bucks(.titleMedium).foregroundStyle(BucksColor.onSurface).lineLimit(2)
-                    Muted([hit.area.isEmpty ? nil : hit.area, formatDistance(hit.distanceM)].compactMap { $0 }.joined(separator: " · "), maxLines: 2)
+                    Muted([spaceListedBy(hit.details), hit.area.isEmpty ? nil : hit.area, formatDistance(hit.distanceM)].compactMap { $0 }.joined(separator: " · "), maxLines: 2)
                 }
                 .padding(14)
             }
@@ -157,6 +157,11 @@ private struct SpaceCard: View {
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
     }
+}
+
+/// "Listed by owner" / "Listed by agent" from ASSET details.listed_by; nil for listings saved before the field existed.
+func spaceListedBy(_ details: JSONValue) -> String? {
+    switch details["listed_by"]?.string { case "OWNER": "Listed by owner"; case "AGENT": "Listed by agent"; default: nil }
 }
 
 /// The phone's Settings page for Bucks (location permission lives there).

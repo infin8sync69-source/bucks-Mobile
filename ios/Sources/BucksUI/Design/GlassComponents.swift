@@ -289,26 +289,19 @@ public extension View {
 
 // MARK: - 10 · Verified badge
 
-/// Trust marks. Green is reserved for verified and protected, never decoration, so only these two use it.
-/// Phase 1 shows `.checked` only where the server already records a check; Bucks Protect has no backend yet (Phase 2).
+/// Trust mark for a check the server records. Green is reserved for verified, never decoration. Spec v1.2: there is no Bucks Protect
+/// (no held payments) in this release, so the protection variant is gone and no screen promises payment protection.
 public struct VerifiedBadge: View {
-    public enum Kind: Sendable { case checked(String), protected }
-    let kind: Kind
-    public init(_ kind: Kind) { self.kind = kind }
+    let text: String
+    public init(checked text: String) { self.text = text }
     public var body: some View {
-        switch kind {
-        case .checked(let text):
-            HStack(spacing: 6) {
-                Image(systemName: "checkmark").font(.system(size: 11, weight: .heavy)).foregroundStyle(BucksColor.good)
-                Text(text).font(.bucks(.labelMedium)).foregroundStyle(BucksColor.onSurface)
-            }
-            .padding(.horizontal, 10).frame(minHeight: 30)
-            .background(Capsule().fill(BucksColor.surface)).overlay(Capsule().strokeBorder(BucksColor.outline, lineWidth: 1))
-            .accessibilityElement(children: .combine)
-        case .protected:
-            Text("Bucks Protect").font(.bucks(.labelMedium)).foregroundStyle(BucksColor.good)
-                .padding(.horizontal, 10).frame(minHeight: 30).background(Capsule().fill(BucksColor.goodTint))
+        HStack(spacing: 6) {
+            Image(systemName: "checkmark").font(.system(size: 11, weight: .heavy)).foregroundStyle(BucksColor.good)
+            Text(text).font(.bucks(.labelMedium)).foregroundStyle(BucksColor.onSurface)
         }
+        .padding(.horizontal, 10).frame(minHeight: 30)
+        .background(Capsule().fill(BucksColor.surface)).overlay(Capsule().strokeBorder(BucksColor.outline, lineWidth: 1))
+        .accessibilityElement(children: .combine)
     }
 }
 

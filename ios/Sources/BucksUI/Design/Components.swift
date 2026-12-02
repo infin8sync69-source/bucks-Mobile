@@ -342,7 +342,7 @@ public struct TrustBadge: View {
     public init(up: Int, down: Int, compact: Bool = false, onTap: (() -> Void)? = nil) { self.up = up; self.down = down; self.compact = compact; self.onTap = onTap }
     public var body: some View {
         let total = up + down; let pct: Int? = total == 0 ? nil : up * 100 / total
-        // Neutral: green is reserved for verified and protected (VerifiedBadge); a low rate is still flagged in red.
+        // Neutral: green is reserved for verified (VerifiedBadge); a low rate is still flagged in red.
         let (fg, bg): (Color, Color) = {
             guard let pct else { return (BucksColor.onSurfaceVariant, BucksColor.surfaceVariant) }
             return pct >= 60 ? (BucksColor.onSurface, BucksColor.surfaceVariant) : (BucksColor.bad, BucksColor.badTint)

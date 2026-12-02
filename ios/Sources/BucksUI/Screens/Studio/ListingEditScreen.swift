@@ -84,6 +84,8 @@ private struct ListingForm: View {
     @State private var year: String
     @State private var kmDriven: String
     @State private var negotiable: Bool
+    /// Spaces: who lists it, OWNER or AGENT (spec v1.2; ASSET details.listed_by, no migration).
+    @State private var listedBy: String
     @State private var photo: Picked?
     @State private var picking = false
     @State private var moveHere: Bool
@@ -125,6 +127,7 @@ private struct ListingForm: View {
         _year = State(initialValue: d.sInt("year").map(String.init) ?? "")
         _kmDriven = State(initialValue: d.sInt("km_driven").map(String.init) ?? "")
         _negotiable = State(initialValue: d.sBool("negotiable"))
+        _listedBy = State(initialValue: d.sStr("listed_by") == "AGENT" ? "AGENT" : "OWNER")
         _moveHere = State(initialValue: existing == nil)
     }
 
@@ -281,6 +284,10 @@ private struct ListingForm: View {
             }
         }
         Spacer().frame(height: 14)
+        if Studio.propertyTypes.contains(category) {
+            FieldLabel("Listed by")
+            SegmentedControl([(value: "OWNER", label: "Owner"), (value: "AGENT", label: "Agent")], selection: $listedBy).padding(.bottom, 14)
+        }
         BucksField(limited($title, 80), label: "Title", placeholder: assetTitleHint)
         HStack(alignment: .top, spacing: 10) {
             BucksField(digits($price, 10), label: mode == "SELL" ? "Price (₹)" : "Rent (₹)", placeholder: mode == "SELL" ? "4500000" : "28000", keyboard: .number)
@@ -370,6 +377,7 @@ private struct ListingForm: View {
             d["level"] = .string(level); d["rate"] = .string(rate.trimmingCharacters(in: .whitespaces)); d["languages"] = langs
         case "ASSET":
             d["mode"] = .string(mode); d["price"] = .number(Double(Int(price) ?? 0)); d["price_unit"] = .string(priceUnit); d["negotiable"] = .bool(negotiable)
+            if Studio.propertyTypes.contains(category) { d["listed_by"] = .string(listedBy) } else { d.removeValue(forKey: "listed_by") }
             // Blank facts are removed, not saved as empty: the profile only shows what the owner filled in.
             for (k, v) in [("deposit", deposit), ("area_sqft", areaSqft), ("bedrooms", bedrooms), ("year", year), ("km_driven", kmDriven)] {
                 if let n = Int(v), n > 0 { d[k] = .number(Double(n)) } else { d.removeValue(forKey: k) }

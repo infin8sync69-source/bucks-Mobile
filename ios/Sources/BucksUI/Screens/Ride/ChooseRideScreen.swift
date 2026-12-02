@@ -5,7 +5,7 @@ private let etaFormatter: DateFormatter = {
     let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "h:mma"; return f
 }()
 
-/// Pick the vehicle type: fare range, the nearest driver's distance and ETA, and why a trip can't be booked.
+/// Pick the vehicle type: the platform fare, the nearest driver's distance and ETA, and why a trip can't be booked.
 struct ChooseRideScreen: View {
     @Environment(AppSession.self) private var session
     @Environment(Router.self) private var router
@@ -59,8 +59,8 @@ struct ChooseRideScreen: View {
                     VStack(spacing: 6) { ForEach(VehicleKind.passenger, id: \.self) { row($0, dest: dest, me: me) } }.padding(.top, 12)
                     // Fares are estimates until the server prices the trip; a trip the server would refuse is stopped here with the reason.
                     if let problem { Notice(problem).padding(.top, 12) }
-                    else { Muted("Fares are estimates. Bucks sets the final fare from the distance when you book.").padding(.top, 10) }
-                    DarkButton("Choose \(session.rideKind.label.lowercased())", enabled: problem == nil && session.onlineCount(session.rideKind) > 0) { router.push(.confirmPickup) }.padding(.top, 14)
+                    else { Muted("Bucks sets the fare from the distance; there's no bidding. Pay the driver after the trip.").padding(.top, 10) }
+                    DarkButton("Book \(session.rideKind.label.lowercased())", enabled: problem == nil && session.onlineCount(session.rideKind) > 0) { router.push(.confirmPickup) }.padding(.top, 14)
                 }
             }
         }
@@ -89,7 +89,8 @@ struct ChooseRideScreen: View {
                     Muted(away.map { "\($0) \($0 == 1 ? "min" : "mins") away · Drop \(eta ?? "")" } ?? "No drivers online nearby", maxLines: 2)
                     Muted("Up to \(k.maxPassengers) people", maxLines: 1)
                 }.frame(maxWidth: .infinity, alignment: .leading)
-                Text("₹\(f)–\(Int(Double(f) * 1.15))").bucks(.titleLarge).foregroundStyle(BucksColor.onSurface)
+                // Spec v1.2 (H5): Phase 1 fares are platform-set, so one exact fare, never "from" or a range.
+                Text("₹\(f)").bucks(.titleLarge).foregroundStyle(BucksColor.onSurface)
                 ZStack {
                     Circle().strokeBorder(BucksColor.onSurface.opacity(on ? 0 : 0.25), lineWidth: 2)
                     if on { Circle().fill(BucksColor.onSurface); Image(systemName: "checkmark").font(.system(size: 11, weight: .heavy)).foregroundStyle(BucksColor.surface) }

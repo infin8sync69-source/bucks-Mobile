@@ -183,6 +183,7 @@ private struct PageExtra: View {
             }
             if l.kind == "ASSET" {
                 Text(assetPriceLine(l.details)).glass(.section).foregroundStyle(BucksColor.onSurface)
+                if let by = spaceListedBy(l.details) { Text(by).glass(.caption).foregroundStyle(BucksColor.onSurfaceVariant) }
             }
             if !p.mine && l.kind == "BUSINESS" {
                 Muted(synced ? "You're synced: \(l.title)'s posts show in your Feed and you'll get a notification when they post." : "Sync to see \(l.title)'s posts in your Feed and get notified.")
