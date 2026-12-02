@@ -66,3 +66,43 @@ Branch `claude/ios-glass-phase1-a6726c`. It is built on `feat/play-social-v1` an
 - Run ios-ci on slices 11–14, then `screenshots.yml` for light/dark screenshots and a simulator pass at the largest text size.
 - Copy still describes the old go-live gate ("goes live once 7 people nearby recommend it" in the listing placeholder, and the Studio notes about documents). Go-live has been open since 2026-12-01.
 - Translations of the changed strings (§6c) are not done.
+
+# Phase 1b, Phase 2 and global (iOS), behind switches
+
+The backend for these is on `claude/backend-phases-81f119` and is **not live**. Every new call sits behind its own server switch in `Features` (BucksCore). The switches are separate from the glass switch and **off by default**. A `settings` row `ios_<name>` with value 1 turns one on. When a switch is off, or the new call fails, today's call answers (`Features.fallback`). A "function not found" answer also turns the switch off for the session.
+
+| Switch (`settings` key) | Screens | Fallback when off or failing |
+|---|---|---|
+| `ios_feed_v2` | Feed: synced only (B1); chips Newest / Most recommended and Videos / Images / Files, sorted and filtered by the server (B2); empty state for a filter. | Today's `feed()`, no chips. |
+| `ios_explore_v2` | Explore: Nearby tab (B3, posts near you not from your syncs). Cold start adds POPULAR posts and "Popular near you · not from your syncs" pages (`popular_pages_near`). | Today's `explore()`; no Nearby tab. |
+| `ios_search_v2` | Search: "Open now" chip (D4); "Ships to you" group always after local results (D3); card reasons such as "2 people you sync with recommend" or "Open now" (D1). | `search_listings`. |
+| `ios_sync_v2` | Privacy: "Accept sync requests automatically" and "Personalised order", both locked off when `can_change` is false (under-18). Pages that approve by hand show "Requested" (tap to withdraw). Owners get a Sync requests card (Automatic / By hand, Accept / Decline). | Today's direct `listing_syncs` insert; no settings. |
+| `ios_person_trust` | "N% recommend" on a person's profile and on You, **only when `shown`** is true. | Nothing shown. |
+| `ios_bookings` | Send any size, Book a vehicle by offer, Rent a vehicle, Hire equipment (form) → Offers (Best / Cheapest / Recommended, price parts, best-match badge) → booking (status, owner's number once booked, cancel, ↑/↓ when done) → My bookings. Entry points in the Services Ride and Send panels. | Entry points hidden; today's rides and parcels unchanged. |
+| `ios_fleet` | Every vehicle kind in Add a vehicle; Prices and areas per vehicle (uses, areas around my location, a rate card per use with a worked example); Vehicle jobs (accept and drive, decline, start, complete with waiting and tolls); Fleet dashboard (vehicles, drivers, month statement per currency); menu entries. | Today's three kinds; entries hidden. |
+| `ios_global` | A page's currency, from the countries that are on (only INR today). | Nothing shown. |
+
+**Verified:**
+- CI on each pushed slice. The final run is recorded in the hand-over note.
+- Unit tests for every new row decoder, money per currency, switches off by default, and the fallback, including the missing-function case.
+
+**Not verified:**
+- Any call against a real database. The functions aren't live.
+- Rendering, screenshots and dark mode of the new screens.
+- Booking photos (not built). Push for the new notice kinds (none on the server).
+
+**Deliberate differences and gaps:**
+- **Offers board:** its line "Payment is held by Bucks until delivery is confirmed" contradicts spec v1.2 (no escrow). The app says the customer pays the owner directly.
+- **No "Fastest" sort:** offers carry no pick-up time.
+- **Booking form:**
+  - Countries are always IN. Global is off, and only India is on.
+  - Road km is estimated as 1.3× the straight line; the server accepts 1× to 4×.
+  - No photo upload yet (`booking-photos`).
+- **A one-tap ↓ on a booking** sends the reason OTHER; the server requires a reason for ↓.
+- **Rate cards:**
+  - Only one default rate per use is edited. Per-area rates, and areas other than "around my location" (a map pick, cross-border country lists), are not built.
+  - Amounts assume INR.
+- **Global:**
+  - Prices across the app still format as ₹ through the old helpers. Before another country is switched on, the catalogue, cart and order screens must move to `Money`.
+  - International address forms (`address_format`) and the multi-country sign-in picker are not built. Only India exists, as GLOBAL.md says.
+- **Under-18:** the server enforces the rules (votes not counted, no auto-accept, no personalisation, hidden from strangers). The app only reflects `can_change` and `shown`.
