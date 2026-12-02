@@ -56,7 +56,7 @@ private struct CloudPayPanel: View {
         let upi = contact?.upiUri.flatMap { $0.lowercased().hasPrefix("upi://pay") ? $0 : nil }
         VStack(spacing: 10) {
             if !loaded {
-                HStack(spacing: 8) { ProgressView(); Muted("Checking how \(first) takes payments") }.frame(maxWidth: .infinity).frame(height: 52)
+                HStack(spacing: 8) { ProgressView(); Muted("Checking how \(first) takes payments") }.frame(maxWidth: .infinity).frame(minHeight: 52)
             } else if let upi {
                 if let payee = upiPayee(upi) { Muted("UPI goes to \(payee.name) (\(payee.address))", align: .center) }
                 DarkButton(upiOpened ? "Open UPI app again" : "Pay ₹\(ride.fare) by UPI", enabled: !paying) { openUPI(upi) }
@@ -66,7 +66,7 @@ private struct CloudPayPanel: View {
                 Notice("\(first) hasn't added a UPI QR yet. Pay ₹\(ride.fare) in cash.")
             }
             if loaded { GhostButton(paying ? "Saving…" : "Paid in cash", enabled: !paying) { confirmCash = true } }
-            Muted("Only tap after you've paid. Your rider sees what you chose; Bucks can't check it.", align: .center)
+            Muted("Only tap after you've paid. Your driver sees what you chose; Bucks can't check it.", align: .center)
         }
         .task(id: ride.id) {
             contact = (try? await session.dispatch.contact(taskId: ride.id)) ?? nil

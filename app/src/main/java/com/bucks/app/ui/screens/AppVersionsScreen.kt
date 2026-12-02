@@ -39,6 +39,15 @@ fun AppVersionsScreen(vm: BucksViewModel, onBack: () -> Unit) {
                 Text(stringResource(R.string.g1_versions_current, current.toString()), style = MaterialTheme.typography.titleMedium)
                 Muted(if (branch != null) stringResource(R.string.g1_versions_name_branch, BuildConfig.VERSION_NAME, branch) else "Bucks ${BuildConfig.VERSION_NAME}")
             }
+            // Test builds: preview the glass UI on this phone only, whatever the server switch says (GlassUi). Applies after a restart.
+            if (AppUpdate.enabled) {
+                var forced by remember { mutableStateOf(com.bucks.app.data.Prefs.glassUiForced) }
+                Row(Modifier.fillMaxWidth().padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) { Text("New design on this phone", style = MaterialTheme.typography.titleMedium)
+                        Muted("Shows the glass redesign after you close and reopen Bucks. Only this test phone; Play builds follow the server switch.") }
+                    Switch(forced, { forced = it; com.bucks.app.data.Prefs.glassUiForced = it })
+                }
+            }
             if (!AppUpdate.enabled) {
                 Muted(stringResource(R.string.g1_versions_play), Modifier.padding(top = 16.dp)); return@Column
             }

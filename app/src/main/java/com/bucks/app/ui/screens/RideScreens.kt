@@ -12,10 +12,10 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.filled.Star
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.window.Dialog
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -40,6 +40,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.bucks.app.R
 import androidx.compose.foundation.shape.RoundedCornerShape
 import kotlinx.coroutines.delay
@@ -54,6 +55,7 @@ import com.bucks.app.ui.upiPayLink
 import com.bucks.app.ui.upiPayee
 import androidx.compose.ui.platform.LocalContext
 import com.bucks.app.ui.components.*
+import com.bucks.app.ui.safety.*
 import com.bucks.app.ui.theme.status
 
 /**
@@ -77,6 +79,7 @@ fun etaText(min: Int): String? = when { min < 0 -> null; min == 0 -> Str.get(R.s
 
 @Composable
 fun DestinationScreen(vm: BucksViewModel, onBack: () -> Unit, onChosen: () -> Unit, onEnableLocation: () -> Unit = {}) {
+    if (!GlassUi.on) { DestinationScreenLegacy(vm = vm, onBack = onBack, onChosen = onChosen, onEnableLocation = onEnableLocation); return }
     val s by vm.state.collectAsState(); var f by remember { mutableStateOf("") }; var picked by remember { mutableStateOf<String?>(null) }
     var savedOpen by remember { mutableStateOf(false) }; var onMap by remember { mutableStateOf(false) }; var center by remember { mutableStateOf<LatLng?>(null) }
     val me = vm.mePos
@@ -99,7 +102,7 @@ fun DestinationScreen(vm: BucksViewModel, onBack: () -> Unit, onChosen: () -> Un
     var pickedHit by remember { mutableStateOf<MapServices.PlaceHit?>(null) }
     LaunchedEffect(f) { if (f.trim().length < 3 || f == picked) { hits = emptyList(); return@LaunchedEffect }; kotlinx.coroutines.delay(350); searching = true; hits = MapServices.search(f, me); searching = false }
     Column(Modifier.fillMaxSize().imePadding()) {
-        IconButton(onBack, Modifier.padding(8.dp)) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.g4_cd_back)) }
+        Box(Modifier.padding(start = 16.dp, top = 8.dp)) { GlassBackButton(onBack) }
         Column(Modifier.padding(horizontal = 20.dp).fillMaxWidth().clip(MaterialTheme.shapes.small).background(MaterialTheme.colorScheme.surfaceContainer).padding(horizontal = 14.dp, vertical = 6.dp)) {
             // The pick-up is where the phone is now, named from the map when it can be, never the area in the profile.
             Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) { Box(Modifier.size(8.dp).clip(CircleShape).background(MaterialTheme.status.good)); Text(if (noFix) stringResource(R.string.g4_ride_waiting_location) else s.hereLabel?.let { stringResource(R.string.g4_ride_current_location_named, it) } ?: stringResource(R.string.g4_loc_current), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f).padding(start = 12.dp), maxLines = 1, overflow = TextOverflow.Ellipsis); Icon(Icons.Rounded.MyLocation, if (noFix) stringResource(R.string.g4_ride_location_not_found) else stringResource(R.string.g4_ride_using_current), Modifier.size(18.dp)) }
@@ -118,7 +121,7 @@ fun DestinationScreen(vm: BucksViewModel, onBack: () -> Unit, onChosen: () -> Un
             if (places.isNotEmpty()) Text(if (f.isBlank()) stringResource(R.string.g4_ride_frequent) else stringResource(R.string.g4_ride_matches), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 20.dp, bottom = 6.dp))
             places.forEach { name -> PlaceRow(name, Geo.distanceKm(me, Geo.PLACES.getValue(name)), saved = name in s.savedPlaces, selected = picked == name, onStar = { vm.toggleSavedPlace(name) }) { picked = name; pickedHit = null; f = name } }
             if (places.isEmpty() && hits.isEmpty() && !searching && f.trim().length >= 3) Muted(stringResource(R.string.g4_ride_no_place), Modifier.padding(vertical = 12.dp))
-            Row(Modifier.fillMaxWidth().clickable { savedOpen = !savedOpen }.padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Filled.Star, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary); Text(stringResource(R.string.g4_ride_saved_places), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f).padding(start = 10.dp)); Icon(if (savedOpen) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown, null) }
+            Row(Modifier.fillMaxWidth().clickable { savedOpen = !savedOpen }.padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Rounded.Bookmark, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary); Text(stringResource(R.string.g4_ride_saved_places), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f).padding(start = 10.dp)); Icon(if (savedOpen) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown, null) }
             if (savedOpen) { if (s.savedPlaces.isEmpty()) Muted(stringResource(R.string.g4_ride_star_to_save), Modifier.padding(bottom = 8.dp)); s.savedPlaces.forEach { name -> Geo.PLACES[name]?.let { ll -> PlaceRow(name, Geo.distanceKm(me, ll), saved = true, selected = picked == name, onStar = { vm.toggleSavedPlace(name) }) { picked = name; f = name } } } }
         }
         Row(Modifier.align(Alignment.CenterHorizontally).padding(vertical = 10.dp).clip(CircleShape).border(1.dp, MaterialTheme.colorScheme.outline, CircleShape).clickable { onMap = true }.padding(horizontal = 18.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Rounded.LocationOn, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant); Muted(" " + stringResource(R.string.g4_ride_select_on_map)) }
@@ -132,7 +135,7 @@ private fun PlaceRow(name: String, km: Double, saved: Boolean, selected: Boolean
     Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).background(if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent).clickable(onClick = onClick).padding(vertical = 10.dp, horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(Icons.Rounded.LocationOn, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
         Column(Modifier.weight(1f).padding(horizontal = 10.dp)) { Text(name.substringBefore(","), style = MaterialTheme.typography.bodyMedium); Muted(stringResource(R.string.g4_ride_place_km_away, name, "%.1f".format(km)), maxLines = 1) }
-        IconButton(onStar, Modifier.size(32.dp)) { Icon(if (saved) Icons.Filled.Star else Icons.Rounded.StarOutline, if (saved) stringResource(R.string.g4_ride_unsave) else stringResource(R.string.g4_ride_save_place), tint = if (saved) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant) }
+        IconButton(onStar, Modifier.size(32.dp)) { Icon(if (saved) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder, if (saved) stringResource(R.string.g4_ride_unsave) else stringResource(R.string.g4_ride_save_place), tint = if (saved) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant) }
     }
     HorizontalDivider(color = MaterialTheme.colorScheme.outline)
 }
@@ -152,31 +155,38 @@ private val HHMM = java.text.SimpleDateFormat("h:mma", java.util.Locale.ENGLISH)
 
 @Composable
 fun ChooseRideScreen(vm: BucksViewModel, onBack: () -> Unit, onConfirm: () -> Unit = {}) {
+    if (!GlassUi.on) { ChooseRideScreenLegacy(vm = vm, onBack = onBack, onConfirm = onConfirm); return }
     val s by vm.state.collectAsState(); val drivers by vm.repo.drivers.collectAsState()
     val dest = s.rideDest ?: return; val me = vm.pickupAt
     // The road route: its line on the map, and its distance for the fare (straight line until it arrives or when offline).
     val road = rememberRoadRoute(me, dest.latLng())
     LaunchedEffect(road) { road?.let { vm.setDestKm(it.km) } }
+    // The exact platform fare, as request_ride prices it: settings fare_base + fare_<kind>_per_km × km (km to 0.1), rounded.
+    // Until the settings arrive (or offline) the app's own copy of the same numbers is used.
+    val fareCfg by produceState<Map<String, Double>>(emptyMap()) {
+        value = runCatching { buildMap { listOf("fare_base", "fare_bike_per_km", "fare_auto_per_km", "fare_cab_per_km").forEach { k -> com.bucks.app.data.Backend.settingValue(k)?.let { put(k, it) } } } }.getOrDefault(emptyMap()) }
+    fun exactFare(k: VehicleKind, km: Double): Int = Math.round((fareCfg["fare_base"] ?: 20.0) + (fareCfg["fare_${k.name.lowercase()}_per_km"] ?: k.farePerKm.toDouble()) * (Math.round(km * 10) / 10.0)).toInt()
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             BucksMap(Modifier.fillMaxSize(), listOf(pinAt(me, if (s.ridePickup != null) stringResource(R.string.g4_ride_pickup) else stringResource(R.string.g4_ride_pin_you), MeColor, true), pinAt(dest.latLng(), dest.name, MaterialTheme.colorScheme.primary)) + drivers.filter { it.online }.map { pinAt(it.pos, "", MaterialTheme.status.good) }, route = road?.points ?: listOf(me, dest.latLng()))
             MapAttribution(Modifier.align(Alignment.BottomEnd).padding(8.dp)) }
         Sheet {
-            Box(Modifier.fillMaxWidth()) { IconButton(onBack, Modifier.align(Alignment.CenterStart).size(32.dp)) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.g4_cd_back)) }; Text(stringResource(R.string.g4_ride_choose_vehicle), style = MaterialTheme.typography.titleMedium, modifier = Modifier.align(Alignment.Center)) }
+            Box(Modifier.fillMaxWidth()) { Box(Modifier.align(Alignment.CenterStart)) { GlassBackButton(onBack) }; Text(stringResource(R.string.g4_ride_choose_vehicle), style = MaterialTheme.typography.titleMedium, modifier = Modifier.align(Alignment.Center)) }
             Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                VehicleKind.PASSENGER.forEach { k -> val nearest = Geo.ring(me, drivers, k).firstOrNull(); val on = s.rideKind == k; val f = vm.fare(k, dest.km)
+                VehicleKind.PASSENGER.forEach { k -> val nearest = Geo.ring(me, drivers, k).firstOrNull(); val on = s.rideKind == k; val f = exactFare(k, dest.km)
                     val away = nearest?.let { maxOf(1, (it.distanceKm * 2.5).toInt()) }; val eta = away?.let { HHMM.format(java.util.Date(System.currentTimeMillis() + (it + dest.km * 3).toLong() * 60_000)).lowercase() }
                     Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).background(if (on) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer).border(if (on) 2.dp else 0.dp, if (on) MaterialTheme.colorScheme.primary else Color.Transparent, MaterialTheme.shapes.small).clickable(enabled = nearest != null) { vm.setRideKind(k) }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(k.icon, null, Modifier.size(40.dp), tint = if (nearest != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline)
                         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) { Text(k.label, style = MaterialTheme.typography.titleSmall)
                             Muted(if (away != null) pluralStringResource(R.plurals.g4_ride_mins_away_eta, away, away, eta.orEmpty()) else stringResource(R.string.g4_ride_no_riders)); Muted(stringResource(R.string.g4_ride_max_seats_fare, when (k) { VehicleKind.BIKE -> 1; VehicleKind.AUTO -> 3; VehicleKind.CAB -> 4 }, Money.format(k.farePerKm))) }
-                        Text(stringResource(R.string.g4_ride_fare_range, Money.format(f), Money.format((f * 1.15).toInt())), style = MaterialTheme.typography.titleSmall)
+                        // One exact fare (spec v1.2): no range, no "from", no "best offer".
+                        Text(Money.format(f), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold))
                     } }
             }
-            // Fares are estimates until the server prices the trip; a trip the server would refuse is stopped here with the reason.
+            // A trip the server would refuse is stopped here with the reason.
             val problem = vm.bookingProblem(dest)
-            if (problem != null) Notice(problem, Modifier.padding(top = 12.dp)) else Muted(stringResource(R.string.g4_ride_fare_estimate), Modifier.padding(top = 10.dp))
-            DarkButton(stringResource(R.string.g4_confirm), Modifier.padding(top = 14.dp), enabled = problem == null && vm.onlineCount(s.rideKind) > 0, onClick = onConfirm)
+            if (problem != null) Notice(problem, Modifier.padding(top = 12.dp)) else Muted(stringResource(R.string.gl_ride_fare_note), Modifier.padding(top = 10.dp))
+            PrimaryButton(stringResource(R.string.gl_ride_book, s.rideKind.label.lowercase()), Modifier.padding(top = 14.dp), enabled = problem == null && vm.onlineCount(s.rideKind) > 0, onClick = onConfirm)
         }
     }
 }
@@ -187,6 +197,7 @@ fun ChooseRideScreen(vm: BucksViewModel, onBack: () -> Unit, onConfirm: () -> Un
  */
 @Composable
 fun ConfirmPickupScreen(vm: BucksViewModel, onBack: () -> Unit, onEnableLocation: () -> Unit = {}) {
+    if (!GlassUi.on) { ConfirmPickupScreenLegacy(vm = vm, onBack = onBack, onEnableLocation = onEnableLocation); return }
     val s by vm.state.collectAsState(); val cmds = remember { MapCommands() }; val scope = rememberCoroutineScope(); val ctx = LocalContext.current
     val cloud = vm.dispatch.enabled
     val start = vm.pickupAt; val dest = s.rideDest
@@ -211,15 +222,15 @@ fun ConfirmPickupScreen(vm: BucksViewModel, onBack: () -> Unit, onEnableLocation
         // The pin stays in the middle; the map moves under it.
         Icon(Icons.Rounded.LocationOn, stringResource(R.string.g4_ride_pickup), Modifier.align(Alignment.Center).offset(y = (-20).dp).size(44.dp), tint = MaterialTheme.colorScheme.primary)
         Column(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp)) {
-            Surface(shape = RoundedCornerShape(28.dp), shadowElevation = 6.dp, color = MaterialTheme.colorScheme.surface) {
+            GlassSurface(tier = GlassTier.REGULAR, shape = RoundedCornerShape(28.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.g4_cd_back)) }
+                    GlassBackButton(onBack)
                     OutlinedTextField(q, { q = it }, placeholder = { Text(stringResource(R.string.g4_ride_search_pickup)) }, singleLine = true, modifier = Modifier.weight(1f),
                         colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = Color.Transparent, focusedBorderColor = Color.Transparent))
                     if (q.isNotEmpty()) IconButton({ q = ""; hits = emptyList() }) { Icon(Icons.Rounded.Close, stringResource(R.string.g4_cd_clear)) }
                 }
             }
-            if (hits.isNotEmpty()) Surface(Modifier.padding(top = 6.dp), shape = RoundedCornerShape(20.dp), shadowElevation = 6.dp, color = MaterialTheme.colorScheme.surface) {
+            if (hits.isNotEmpty()) GlassSurface(Modifier.padding(top = 6.dp), tier = GlassTier.THICK, shape = RoundedCornerShape(20.dp)) {
                 Column { hits.forEach { h -> HitRow(h, Geo.distanceKm(vm.mePos, h.at), false) { q = ""; hits = emptyList(); label = h.name; center = h.at; chosen = true; cmds.moveTo(h.at, 16.0) } } }
             }
         }
@@ -239,7 +250,7 @@ fun ConfirmPickupScreen(vm: BucksViewModel, onBack: () -> Unit, onEnableLocation
                         Text(stringResource(R.string.g4_ride_book_failed, err), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onErrorContainer, modifier = Modifier.padding(12.dp))
                     }
                 }
-                DarkButton(if (busy) stringResource(R.string.g4_ride_checking_route) else if (vm.dispatch.bookError != null) stringResource(R.string.g4_try_again) else stringResource(R.string.g4_ride_confirm_pickup), enabled = !busy && !vm.dispatch.busy) {
+                PrimaryButton(if (busy) stringResource(R.string.g4_ride_checking_route) else if (vm.dispatch.bookError != null) stringResource(R.string.g4_try_again) else stringResource(R.string.g4_ride_confirm_pickup), enabled = !busy && !vm.dispatch.busy) {
                     // ensureActive: leaving the screen during a lookup must not pop the booking sheet up over wherever the rider went.
                     scope.launch { busy = true
                         try {
@@ -263,6 +274,7 @@ fun ConfirmPickupScreen(vm: BucksViewModel, onBack: () -> Unit, onEnableLocation
 
 @Composable
 fun SearchingScreen(vm: BucksViewModel, onChangeType: () -> Unit, onBack: () -> Unit = {}) {
+    if (!GlassUi.on) { SearchingScreenLegacy(vm = vm, onChangeType = onChangeType, onBack = onBack); return }
     val s by vm.state.collectAsState(); val drivers by vm.repo.drivers.collectAsState(); val r = s.ride ?: return
     val n = vm.onlineCount(r.kind); val cancelling = vm.dispatch.cancelling
     var cancel by remember { mutableStateOf(false) }
@@ -291,36 +303,56 @@ fun SearchingScreen(vm: BucksViewModel, onChangeType: () -> Unit, onBack: () -> 
 
 @Composable
 fun DriverFoundScreen(vm: BucksViewModel, onChatWith: (String, String) -> Unit, onCall: (String, String) -> Unit, showToast: (String) -> Unit) {
+    if (!GlassUi.on) { DriverFoundScreenLegacy(vm = vm, onChatWith = onChatWith, onCall = onCall, showToast = showToast); return }
     val s by vm.state.collectAsState(); val r = s.ride ?: return; val d = r.driver ?: return
-    val arrived = r.status == RideStatus.ARRIVED; var cancel by remember { mutableStateOf(false) }; val ctx = LocalContext.current; val cancelling = vm.dispatch.cancelling
+    val arrived = r.status == RideStatus.ARRIVED; var cancel by remember { mutableStateOf(false) }; val ctx = LocalContext.current; val cancelling = vm.dispatch.cancelling; val scope = rememberCoroutineScope()
     val me = vm.mePos; val car = r.driverAt ?: Geo.fromPercent(r.driverX, r.driverY); val road = rememberRoadRoute(car, me)
     val noNumber = stringResource(R.string.g4_ride_no_number, d.name.substringBefore(' ')); val riderWord = stringResource(R.string.g4_ride_rider)
     val tripMsg = stringResource(R.string.g4_ride_share_msg, r.dest.name, d.name, d.model, d.plate); val linkCopied = stringResource(R.string.g4_ride_link_copied)
     Column(Modifier.fillMaxSize()) {
-        Box(Modifier.weight(1f).fillMaxWidth()) { BucksMap(Modifier.fillMaxSize(), listOf(pinAt(me, stringResource(R.string.g4_ride_pin_you), MaterialTheme.colorScheme.primary, true), pinAt(car, d.name.substringBefore(' '), MaterialTheme.status.good)), zoom = 15.0, route = road?.points ?: listOf(car, me)); MapAttribution(Modifier.align(Alignment.BottomEnd).padding(8.dp)) }
-        Sheet { Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState())) {
-            // The headline slides to the new status so "your rider is here" can't be missed.
-            AnimatedContent(if (arrived) stringResource(R.string.g4_ride_rider_here) else etaText(r.etaMin)?.let { stringResource(R.string.g4_ride_pickup_in, it) } ?: stringResource(R.string.g4_ride_rider_on_way), Modifier.align(Alignment.CenterHorizontally), transitionSpec = {
-                (slideInVertically(tween(Motion.MEDIUM, easing = Motion.Emphasized)) { it / 2 } + fadeIn(tween(Motion.MEDIUM))) togetherWith (slideOutVertically(tween(Motion.SHORT)) { -it / 2 } + fadeOut(tween(Motion.SHORT))) }, label = "rideHeadline") { t ->
-                Text(t, style = MaterialTheme.typography.titleMedium, color = if (arrived) MaterialTheme.status.good else MaterialTheme.colorScheme.onSurface) }
-            HorizontalDivider(Modifier.padding(vertical = 12.dp), color = MaterialTheme.colorScheme.outline)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) { Avatar(initials(d.name), size = 44); Spacer(Modifier.height(4.dp)); TrustBadge(d.trust, compact = true) }
-                Icon(d.vehicle.icon, null, Modifier.padding(start = 12.dp).size(44.dp))
-                Spacer(Modifier.weight(1f))
-                Column(horizontalAlignment = Alignment.End) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { r.pin.forEachIndexed { i, c -> Box(Modifier.defaultMinSize(26.dp, 26.dp).popIn(i).clip(MaterialTheme.shapes.small).background(MaterialTheme.colorScheme.primary).padding(horizontal = 3.dp), contentAlignment = Alignment.Center) { Text("$c", color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.titleSmall) } } }
-                    Text(d.plate, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 6.dp)); Muted(d.model); Muted(d.name)
+        Box(Modifier.weight(1f).fillMaxWidth()) { BucksMap(Modifier.fillMaxSize(), listOf(pinAt(me, stringResource(R.string.g4_ride_pin_you), MaterialTheme.colorScheme.primary, true), pinAt(car, d.name.substringBefore(' '), MaterialTheme.status.good)), zoom = 15.0, route = road?.points ?: listOf(car, me)); MapAttribution(Modifier.align(Alignment.BottomEnd).padding(8.dp))
+            Box(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(16.dp)) { SosAction(r.id, vm.cloud) { vm.mePos } } }
+        // Trip board: an ink ETA band, then the sheet: plate card with the PIN, the driver with call and message, the route, the fare,
+        // Share trip and Cancel. The driver's trust is ↑/↓ (TrustBadge), never stars. No vehicle photo: none is stored for a vehicle.
+        val call: () -> Unit = { if (vm.cloud) { if (d.phone.isBlank()) showToast(noNumber) else dial(ctx, d.phone) } else onCall(d.name, "+91 98450 12345") }
+        val message: () -> Unit = { if (vm.cloud) { if (d.phone.isBlank()) showToast(noNumber) else sms(ctx, d.phone) } else onChatWith(d.name, riderWord) }
+        val share: () -> Unit = { if (vm.cloud) scope.launch { TripSafety.shareTrip(ctx, r.id, true, tripMsg) { url -> Str.get(R.string.sf_share_msg, d.name, d.model, d.plate, url) } } else showToast(linkCopied) }
+        val ink = MaterialTheme.colorScheme.onSurface; val paper = MaterialTheme.colorScheme.surface
+        Box(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)).background(ink).padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 30.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.Schedule, null, Modifier.size(20.dp), tint = paper)
+            AnimatedContent(if (arrived) stringResource(R.string.g4_ride_rider_here) else stringResource(R.string.g4_ride_rider_on_way), Modifier.weight(1f).padding(horizontal = 10.dp), label = "rideHeadline") { t ->
+                Text(t, style = MaterialTheme.typography.titleMedium, color = paper) }
+            if (!arrived) etaText(r.etaMin)?.let { eta -> Box(Modifier.clip(CircleShape).background(paper.copy(alpha = 0.14f)).padding(horizontal = 12.dp, vertical = 4.dp)) { Text(eta, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold), color = paper) } }
+        }
+        Column(Modifier.fillMaxWidth().padding(top = 50.dp).clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)).background(paper).heightIn(max = 540.dp).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(22.dp)).padding(start = 18.dp, end = 12.dp, top = 14.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(d.plate, style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold, letterSpacing = 0.5.sp))
+                    Muted(listOfNotNull(d.model.ifBlank { null }, d.vehicle.label).joinToString(" · "))
+                    Box(Modifier.padding(top = 4.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(horizontal = 10.dp, vertical = 4.dp)) {
+                        Text(stringResource(R.string.gl_share_pin, r.pin), style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold)) }
                 }
+                Icon(d.vehicle.icon, null, Modifier.size(56.dp), tint = ink)
             }
-            Muted(stringResource(R.string.g4_ride_share_pin), Modifier.padding(top = 6.dp))
-            Box(Modifier.padding(vertical = 14.dp)) { MessageBar(stringResource(R.string.g4_ride_message_driver), onCall = { if (vm.cloud) { if (d.phone.isBlank()) showToast(noNumber) else dial(ctx, d.phone) } else onCall(d.name, "+91 98450 12345") }) { if (vm.cloud) { if (d.phone.isBlank()) showToast(noNumber) else sms(ctx, d.phone) } else onChatWith(d.name, riderWord) } }
-            RoutePoints(r.pickupLabel.ifBlank { stringResource(R.string.g4_ride_pickup_point) }, r.dest.name) { IconButton({ if (vm.cloud) shareText(ctx, tripMsg) else showToast(linkCopied) }) { Icon(Icons.Rounded.Share, stringResource(R.string.g4_ride_share_trip), Modifier.size(20.dp)) } }
-            Row(Modifier.padding(vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) { Text(stringResource(R.string.g4_ride_total_fare), style = MaterialTheme.typography.titleMedium); Text("  " + Money.format(r.fare), style = MaterialTheme.typography.titleLarge) }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Avatar(initials(d.name), size = 48)
+                Column(Modifier.weight(1f).padding(horizontal = 12.dp)) { Text(d.name, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold)); Box(Modifier.padding(top = 2.dp)) { TrustBadge(d.trust, compact = true) } }
+                listOf(Triple(Icons.Rounded.Call, stringResource(R.string.gl_cd_call_driver, d.name.substringBefore(' ')), call), Triple(Icons.Rounded.ChatBubbleOutline, stringResource(R.string.gl_cd_message_driver, d.name.substringBefore(' ')), message)).forEach { (icon, label, go) ->
+                    Box(Modifier.padding(start = 8.dp).size(48.dp).clip(CircleShape).background(ink).clickable(onClickLabel = label, role = androidx.compose.ui.semantics.Role.Button, onClick = go), contentAlignment = Alignment.Center) { Icon(icon, label, Modifier.size(20.dp), tint = paper) } }
+            }
+            RoutePoints(r.pickupLabel.ifBlank { stringResource(R.string.g4_ride_pickup_point) }, r.dest.name)
+            Row(verticalAlignment = Alignment.CenterVertically) { Text(stringResource(R.string.g4_ride_total_fare), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f)); Text(Money.format(r.fare), style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold)) }
             // With Firebase the driver starts the trip once they've entered your PIN.
-            if (arrived && !vm.cloud) DarkButton(stringResource(R.string.g4_ride_start_trip), Modifier.padding(bottom = 10.dp)) { vm.startTrip() }
-            GhostButton(if (cancelling) stringResource(R.string.g4_ride_cancelling) else stringResource(R.string.g4_ride_cancel_ride), enabled = !cancelling) { cancel = true }
-        } }
+            if (arrived && !vm.cloud) DarkButton(stringResource(R.string.g4_ride_start_trip)) { vm.startTrip() }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                SecondaryButton(stringResource(R.string.g4_ride_share_trip), Modifier.weight(1f), onClick = share)
+                Box(Modifier.weight(1f)) { BadButton(if (cancelling) stringResource(R.string.g4_ride_cancelling) else stringResource(R.string.g4_ride_cancel_ride), enabled = !cancelling) { cancel = true } }
+            }
+        }
+        }
     }
     if (cancel) RideCancelSheet(vm, d.name.substringBefore(' '), arrived) { cancel = false }
 }
@@ -343,11 +375,13 @@ private fun RideCancelSheet(vm: BucksViewModel, driverName: String?, arrived: Bo
 
 @Composable
 fun InRideScreen(vm: BucksViewModel, showToast: (String) -> Unit) {
-    val s by vm.state.collectAsState(); val r = s.ride ?: return; val d = r.driver ?: return; val ctx = LocalContext.current
-    val tripMsg = stringResource(R.string.g4_ride_share_msg, r.dest.name, d.name, d.model, d.plate); val linkCopied = stringResource(R.string.g4_ride_link_copied); val sosMsg = stringResource(R.string.g4_ride_sos_notified)
+    if (!GlassUi.on) { InRideScreenLegacy(vm = vm, showToast = showToast); return }
+    val s by vm.state.collectAsState(); val r = s.ride ?: return; val d = r.driver ?: return; val ctx = LocalContext.current; val scope = rememberCoroutineScope()
+    val tripMsg = stringResource(R.string.g4_ride_share_msg, r.dest.name, d.name, d.model, d.plate); val linkCopied = stringResource(R.string.g4_ride_link_copied)
+    val car = r.driverAt ?: Geo.fromPercent(r.driverX, r.driverY)
     Column(Modifier.fillMaxSize()) {
         BucksTopBar()
-        val car = r.driverAt ?: Geo.fromPercent(r.driverX, r.driverY); val road = rememberRoadRoute(car, r.dest.latLng())
+        val road = rememberRoadRoute(car, r.dest.latLng())
         Box(Modifier.weight(1f).fillMaxWidth()) {
             BucksMap(Modifier.fillMaxSize(), listOf(pinAt(r.dest.latLng(), r.dest.name, MaterialTheme.status.bad), pinAt(car, stringResource(R.string.g4_ride_pin_you), MaterialTheme.status.good, true)), zoom = 15.0, route = road?.points ?: listOf(car, r.dest.latLng()))
             MapAttribution(Modifier.align(Alignment.BottomEnd).padding(8.dp)) }
@@ -355,13 +389,18 @@ fun InRideScreen(vm: BucksViewModel, showToast: (String) -> Unit) {
             Text(stringResource(R.string.g4_ride_on_way_to, r.dest.name), style = MaterialTheme.typography.titleLarge)
             Muted(stringResource(R.string.g4_ride_km_left, "%.1f".format((1 - r.progress) * r.dest.km), d.name, d.plate))
             LinearProgressIndicator(progress = { r.progress }, modifier = Modifier.fillMaxWidth().padding(vertical = 14.dp).height(6.dp).clip(CircleShape), trackColor = MaterialTheme.colorScheme.surfaceContainerHigh)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) { IconAction(Icons.Rounded.Sos, stringResource(R.string.g4_ride_sos)) { if (vm.cloud) dial(ctx, "112") else showToast(sosMsg) }; IconAction(Icons.Rounded.Share, stringResource(R.string.g4_ride_share_trip)) { if (vm.cloud) shareText(ctx, tripMsg) else showToast(linkCopied) } }
+            RideCheckCard(r.id, vm.cloud) { car }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                SosAction(r.id, vm.cloud) { car }
+                IconAction(Icons.Rounded.Share, stringResource(R.string.g4_ride_share_trip)) { if (vm.cloud) scope.launch { TripSafety.shareTrip(ctx, r.id, true, tripMsg) { url -> Str.get(R.string.sf_share_msg, d.name, d.model, d.plate, url) } } else showToast(linkCopied) }
+            }
         }
     }
 }
 
 @Composable
 fun PayScreen(vm: BucksViewModel) {
+    if (!GlassUi.on) { PayScreenLegacy(vm = vm); return }
     val s by vm.state.collectAsState(); val r = s.ride ?: return; val d = r.driver ?: return
     ContentColumn { BucksTopBar()
         Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp).padding(top = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -369,7 +408,7 @@ fun PayScreen(vm: BucksViewModel) {
             Headline(stringResource(R.string.g4_ride_arrived_at, r.dest.name), Modifier.padding(top = 16.dp)); Muted(stringResource(R.string.g4_ride_km_with, r.dest.km.toString(), d.name), align = TextAlign.Center)
             BucksCard(Modifier.padding(vertical = 22.dp), tint = true) { Muted(stringResource(R.string.g4_ride_total_payable), Modifier.align(Alignment.CenterHorizontally)); Text(Money.format(animatedInt(r.fare)), style = MaterialTheme.typography.displaySmall, modifier = Modifier.align(Alignment.CenterHorizontally)) }
             if (vm.dispatch.enabled) CloudPayPanel(vm, r, d)
-            else Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { DarkButton(stringResource(R.string.g4_ride_pay_cash)) { vm.payRide("Cash") }; GhostButton("Google Pay") { vm.payRide("Google Pay") }; GhostButton("Amazon Pay") { vm.payRide("Amazon Pay") }; GhostButton(stringResource(R.string.g4_ride_scan_qr)) { vm.payRide("Rider QR") } }
+            else Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { PrimaryButton(stringResource(R.string.g4_ride_pay_cash)) { vm.payRide("Cash") }; GhostButton("Google Pay") { vm.payRide("Google Pay") }; GhostButton("Amazon Pay") { vm.payRide("Amazon Pay") }; GhostButton(stringResource(R.string.g4_ride_scan_qr)) { vm.payRide("Rider QR") } }
         }
     }
 }
@@ -417,6 +456,7 @@ private fun CloudPayPanel(vm: BucksViewModel, r: Ride, d: Driver) {
 
 @Composable
 fun RateRideScreen(vm: BucksViewModel) {
+    if (!GlassUi.on) { RateRideScreenLegacy(vm = vm); return }
     val s by vm.state.collectAsState(); val r = s.ride ?: return; val d = r.driver ?: return
     var vote by remember { mutableStateOf<Int?>(null) }; var comment by remember { mutableStateOf("") }; var reason by remember { mutableStateOf<String?>(null) }
     ContentColumn { BucksTopBar()

@@ -93,7 +93,7 @@ struct MapsScreen: View {
         return []
     }
     private var pins: [MapPin] {
-        var out = [MapPin(id: "me", at: start, title: "You", tint: BucksColor.purple, isMe: true)]
+        var out = [MapPin(id: "me", at: start, title: "You", tint: BucksColor.accent, isMe: true)]
         if let d = dest { out.append(MapPin(id: "dest", at: d.at, title: d.name, tint: BucksColor.primary)) }
         return out
     }

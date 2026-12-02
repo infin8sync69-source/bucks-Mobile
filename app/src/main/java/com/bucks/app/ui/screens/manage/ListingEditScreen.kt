@@ -129,6 +129,8 @@ private fun ListingForm(vm: BucksViewModel, kind: String, existing: ListingRow?,
     var year by remember { mutableStateOf(d.int("year")?.toString() ?: "") }
     var kmDriven by remember { mutableStateOf(d.int("km_driven")?.toString() ?: "") }
     var negotiable by remember { mutableStateOf(d.bool("negotiable")) }
+    // Spec v1.2: who lists the space, OWNER or AGENT, in details.listed_by (no migration).
+    var listedBy by remember { mutableStateOf(d.str("listed_by")) }
     var photo by remember { mutableStateOf<Picked?>(null) }; var preview by remember { mutableStateOf<Uri?>(null) }
     var moveHere by remember { mutableStateOf(existing == null) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -178,7 +180,7 @@ private fun ListingForm(vm: BucksViewModel, kind: String, existing: ListingRow?,
                         val n = v.toLongOrNull()
                         if (n != null && n > 0) put(k, n) else put(k, JsonNull)
                     }
-                    for ((k, v) in listOf("furnishing" to furnishing, "available_from" to availableFrom)) { if (v.isNotBlank()) put(k, v.trim()) else put(k, JsonNull) }
+                    for ((k, v) in listOf("furnishing" to furnishing, "available_from" to availableFrom, "listed_by" to listedBy)) { if (v.isNotBlank()) put(k, v.trim()) else put(k, JsonNull) }
                 }
                 else -> { put("vehicle_kind", vehicleKind); put("model", model.trim()); put("languages", buildJsonArray { languages.forEach { add(JsonPrimitive(it)) } }) }
             }
@@ -281,6 +283,9 @@ private fun ListingForm(vm: BucksViewModel, kind: String, existing: ListingRow?,
                             ?: Muted(stringResource(R.string.g4_le_price_empty), Modifier.padding(bottom = 6.dp))
                         ChipRow(PRICE_UNITS.map { it.second }, PRICE_UNITS.firstOrNull { it.first == priceUnit }?.second, Modifier.padding(bottom = 6.dp)) { picked -> priceUnit = PRICE_UNITS.first { it.second == picked }.first }
                         SwitchRow(stringResource(R.string.g4_le_negotiable), null, negotiable) { negotiable = it }
+                        val byOwner = stringResource(R.string.gl_listed_owner); val byAgent = stringResource(R.string.gl_listed_agent)
+                        Label(stringResource(R.string.gl_listed_by))
+                        ChipRow(listOf(byOwner, byAgent), when (listedBy) { "OWNER" -> byOwner; "AGENT" -> byAgent; else -> null }, Modifier.padding(bottom = 14.dp)) { picked -> listedBy = if (picked == byOwner) "OWNER" else "AGENT" }
                         SectionTitle(stringResource(R.string.g4_prov_details), Modifier.padding(top = 8.dp, bottom = 4.dp))
                         if (category == "Vehicle") Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             BucksField(year, { year = it.filter { c -> c.isDigit() }.take(4) }, stringResource(R.string.g4_le_year), "2019", Modifier.weight(1f), keyboard = KeyboardOptions(keyboardType = KeyboardType.Number))

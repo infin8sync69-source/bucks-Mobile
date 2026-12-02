@@ -72,7 +72,7 @@ struct PaymentQrScreen: View {
                         Muted("Customers can't pay you by UPI until you add one.")
                     }
                 }
-                Muted("Add the QR from your UPI app and customers can pay you by UPI: riders straight after a trip or delivery, shoppers for their orders from your shop. Bucks keeps only the payment link, not the picture.").padding(.top, 12)
+                Muted("Add the QR from your UPI app and customers can pay you by UPI straight after a trip or delivery, and shoppers for their orders from your shop. Bucks keeps only the payment link, not the picture.").padding(.top, 12)
             }
         }
     }

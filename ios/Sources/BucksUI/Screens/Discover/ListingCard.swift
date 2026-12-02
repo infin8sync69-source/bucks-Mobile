@@ -35,7 +35,7 @@ struct DiscoverListingCard: View {
                 ListingPhoto(url: Backend.shared.listingPhoto(card.photoUrl), title: card.title, size: 56)
                 VStack(alignment: .leading, spacing: 0) {
                     HStack(spacing: 8) {
-                        Text(card.title).bucks(.titleMedium).foregroundStyle(BucksColor.onSurface).lineLimit(1)
+                        Text(card.title).bucks(.titleMedium).foregroundStyle(BucksColor.onSurface).lineLimit(2)
                         KindBadge(kind: card.kind).fixedSize()
                         Spacer(minLength: 0)
                     }

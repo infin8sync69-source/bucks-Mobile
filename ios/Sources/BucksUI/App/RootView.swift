@@ -18,6 +18,8 @@ public struct RootView: View {
     nonisolated(unsafe) public static var previewAuthStep = 0
     /// Preview harness only: skip the location and notification prompts (they are system alerts that would cover the screenshots).
     nonisolated(unsafe) public static var previewSkipPrompts = false
+    /// Set when a profile is created; the sync suggestions show once, then it is cleared (Skip or Done).
+    @AppStorage(SyncSuggestionsScreen.pendingKey) private var suggestSyncs = false
 
     public var body: some View {
         Group {
@@ -26,7 +28,9 @@ public struct RootView: View {
                 case .launching: LaunchingView()
                 case .signedOut: AuthFlow()
                 case .needsProfile: CreateProfileScreen()
-                case .ready: if session.termsNeeded != nil { TermsScreen() } else if session.needsBirthDate { BirthDateScreen() } else if session.needsGuardian { GuardianScreen() } else { MainStack() }
+                case .ready:
+                    if session.termsNeeded != nil { TermsScreen() } else if session.needsBirthDate { BirthDateScreen() } else if session.needsGuardian { GuardianScreen() }
+                    else if suggestSyncs { SyncSuggestionsScreen { suggestSyncs = false } } else { MainStack() }
                 }
             }
         }
@@ -53,7 +57,7 @@ public struct RootView: View {
 }
 
 struct LaunchingView: View {
-    var body: some View { ZStack { BucksColor.purple.ignoresSafeArea(); BucksWordmark(color: .white, height: 48) } }
+    var body: some View { ZStack { BucksColor.ink.ignoresSafeArea(); BucksWordmark(color: .white, height: 48) } }
 }
 
 /// Signed out: splash → phone number → code.
@@ -109,13 +113,19 @@ struct MainStack: View {
     var body: some View {
         @Bindable var router = router
         ZStack {
-            // The bar is laid out explicitly under the stack (a safeAreaInset on a NavigationStack does not reach the screens inside it on every iOS version).
+            // The glass bar floats over the stack. A safeAreaInset on a NavigationStack does not reach the screens inside it on every
+            // iOS version, so each screen that shows the bar reserves the space itself (`tabBarSpace`), and maps run on under the bar.
             VStack(spacing: 0) {
                 if tripElsewhere { tripBar }
                 NavigationStack(path: $router.path) {
-                    tabRoot.navigationDestination(for: Route.self) { destination($0) }
+                    tabRoot.tabBarSpace(!onTrip).navigationDestination(for: Route.self) { destination($0) }
                 }
-                if showBottomBar { BucksBottomBar(current: router.tab) { router.select($0) } }
+            }
+            if showBottomBar {
+                BucksBottomBar(current: router.tab) { router.select($0) }
+                    .frame(maxHeight: .infinity, alignment: .bottom)
+                    .ignoresSafeArea(.keyboard, edges: .bottom)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             // A ringing request is a card over whatever screen is showing; it never moves anyone away from a ride in progress.
             if let dr = session.dispatch.driverRide, dr.status == .ringing {
@@ -162,7 +172,7 @@ struct MainStack: View {
             Button("Continue") { session.location.requestPermission() }
             Button("Not now", role: .cancel) {}
         } message: {
-            Text("Bucks uses your location to find riders, shops and services near you and to set your pick-up point. If you go online as a driver, Bucks keeps sharing your location while you're online, even when the app is closed, so nearby customers can ring you. It stops when you go offline.")
+            Text("Bucks uses your location to find drivers, shops and services near you and to set your pick-up point. If you go online as a driver, Bucks keeps sharing your location while you're online, even when the app is closed, so nearby customers can ring you. It stops when you go offline.")
         }
         .alert("Turn on notifications", isPresented: Binding(get: { notifHelp != nil }, set: { if !$0 { notifHelp = nil } })) {
             Button("Open settings") { notifHelp = nil; openSettings() }
@@ -178,7 +188,7 @@ struct MainStack: View {
         case .feed: FeedScreen()
         case .services: ServicesScreen()
         case .recommended: ExploreScreen()
-        case .account: AccountScreen()
+        case .account: AccountScreen().tabBarSpace(true)
         }
     }
 
@@ -186,11 +196,12 @@ struct MainStack: View {
     private var tripBar: some View {
         Button { router.select(.home) } label: {
             HStack {
-                Text("Trip in progress").font(.bucks(.titleSmall)).foregroundStyle(BucksColor.onPrimary).frame(maxWidth: .infinity, alignment: .leading)
-                Text("Return").font(.bucks(.labelLarge)).foregroundStyle(BucksColor.onPrimary)
+                Circle().fill(BucksColor.good).frame(width: 8, height: 8)
+                Text("Trip in progress").font(.bucks(.titleSmall)).foregroundStyle(BucksColor.onSurface).frame(maxWidth: .infinity, alignment: .leading)
+                Text("Return").font(.bucks(.labelLarge)).foregroundStyle(BucksColor.onSurface)
             }
-            .padding(.horizontal, 16).padding(.vertical, 12)
-            .background(BucksColor.primary, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .padding(.horizontal, 16).padding(.vertical, 12).frame(minHeight: 48)
+            .bucksGlass(.regular, in: Capsule(style: .continuous))
             .padding(.horizontal, 12).padding(.vertical, 6)
         }
         .buttonStyle(.plain).accessibilityLabel("Trip in progress. Return to the trip")
@@ -217,8 +228,9 @@ struct MainStack: View {
         case .vehicleStats: VehicleStatsScreen()
         case .paymentQr: PaymentQrScreen()
         case .invites: InvitesScreen()
-        case .search: CloudSearchScreen()
+        case .search: CloudSearchScreen().tabBarSpace(true)
         case .listing(let id): ListingProfileScreen(id: id)
+        case .spaces(let deal, let type): SpacesScreen(deal: deal, type: type)
         case .cart: CloudCartScreen()
         case .order(let id): CloudOrderScreen(id: id)
         case .myOrders: MyOrdersScreen()
@@ -251,6 +263,8 @@ struct MainStack: View {
         case .contacts: ContactsScreen()
         case .bucksId: BucksIdScreen()
         case .settingsPrivacy: PrivacyScreen()
+        case .settingsSafety: SafetyScreen()
+        case .staffSos: StaffSosScreen()
         case .settingsNotifications: NotificationSettingsScreen()
         case .settingsAppearance: AppearanceScreen()
         case .settingsBlocked: BlockedScreen()
@@ -258,8 +272,15 @@ struct MainStack: View {
         case .help: HelpScreen()
         case .feedback: FeedbackBoardScreen()
         case .maps: MapsScreen()
+        case .send(let use): BookingFormScreen(use: use)
+        case .bookingOffers(let id): BookingOffersScreen(id: id)
+        case .booking(let id): BookingScreen(id: id)
+        case .myBookings: MyBookingsScreen()
+        case .vehicleJobs: VehicleJobsScreen()
+        case .vehicleRates(let id): VehicleRatesScreen(vehicleId: id)
+        case .fleet: FleetScreen()
         case .editProfile: CreateProfileScreen(editing: true)
-        case .account: AccountScreen()
+        case .account: AccountScreen().tabBarSpace(true)
         }
     }
 
@@ -278,8 +299,8 @@ struct MainStack: View {
         guard old.status != status else { return }
         switch status {
         case .matched: router.showRide(.driverFound)
-        case .searching: session.toast("Your rider cancelled. Ringing others nearby."); router.showRide(.searching)
-        case .arrived: session.toast("Your rider is here. Share PIN \(ride.pin) to start.")
+        case .searching: session.toast("Your driver cancelled. Ringing others nearby."); router.showRide(.searching)
+        case .arrived: session.toast("Your driver is here. Share PIN \(ride.pin) to start.")
         case .inRide: router.showRide(.inRide)
         case .completed: router.showRide(.pay)
         case .paid: router.showRide(.rateRide)
@@ -297,13 +318,13 @@ struct MainStack: View {
 /// Whether the wordmark intro still has to play this launch.
 enum IntroState { nonisolated(unsafe) static var pending = true }
 
-/// The wordmark intro for a signed-in cold start (BrandIntro): purple, the wordmark settles in, then it fades into Home.
+/// The wordmark intro for a signed-in cold start (BrandIntro): ink (no brand colour), the wordmark settles in, then it fades into Home.
 struct BrandIntro: View {
     var onDone: () -> Void
     @State private var shown = false
     var body: some View {
         ZStack {
-            BucksColor.purple.ignoresSafeArea()
+            BucksColor.ink.ignoresSafeArea()
             BucksWordmark(color: .white, height: 56).scaleEffect(shown ? 1 : 0.9).opacity(shown ? 1 : 0)
         }
         .task {

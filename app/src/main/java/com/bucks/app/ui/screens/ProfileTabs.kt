@@ -99,18 +99,20 @@ fun MyFilesTab(vm: BucksViewModel) {
 
 /** Recommendations: locals I recommended, reviews I gave, and how many people recommended my own listings. */
 @Composable
-fun MyRecommendationsTab(vm: BucksViewModel, onOpen: (String) -> Unit) {
+fun MyRecommendationsTab(vm: BucksViewModel, onOpen: (String) -> Unit, personId: String? = null) {
+    // [personId] someone else: only the reviews they wrote (readable by anyone); in-person recommendations are readable only by their author.
     val me = vm.social.me ?: return
+    val whoId = personId ?: me.id; val own = personId == null || personId == me.id
     var given by remember { mutableStateOf<List<Pair<RecGiven, ListingRow?>>?>(null) }; var reviews by remember { mutableStateOf<List<Pair<ReviewRow, ListingRow?>>?>(null) }; var failed by remember { mutableStateOf(false) }
-    LaunchedEffect(me.id) {
-        given = runCatching { Backend.recommendationsIGave(me.id) }.onFailure { failed = true }.getOrNull()
-        reviews = runCatching { Backend.reviewsIWrote(me.id) }.getOrNull()
+    LaunchedEffect(whoId) {
+        given = if (own) runCatching { Backend.recommendationsIGave(whoId) }.onFailure { failed = true }.getOrNull() else emptyList()
+        reviews = runCatching { Backend.reviewsIWrote(whoId) }.getOrNull()
     }
     val st = MaterialTheme.status
     Column(Modifier.padding(bottom = 12.dp)) {
         // Personal only: who recommends my pages is shown on each page's Pro dashboard, not here.
-        SectionTitle(stringResource(R.string.g5_recs_given), Modifier.padding(start = Gutter, end = Gutter, top = 14.dp, bottom = 4.dp))
-        when {
+        if (own) SectionTitle(stringResource(R.string.g5_recs_given), Modifier.padding(start = Gutter, end = Gutter, top = 14.dp, bottom = 4.dp))
+        if (own) when {
             given == null && !failed -> CenteredLoading()
             failed -> Muted(stringResource(R.string.g5_recs_load_failed), Modifier.padding(horizontal = Gutter))
             given.orEmpty().isEmpty() -> Muted(stringResource(R.string.g5_recs_empty), Modifier.padding(horizontal = Gutter))

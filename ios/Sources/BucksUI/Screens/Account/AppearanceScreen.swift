@@ -23,8 +23,14 @@ struct AppearanceScreen: View {
                 BucksTopBar(title: "Appearance and data", onBack: { router.pop() })
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
-                        AccountChoiceGroup(title: "Theme", options: Prefs.Theme.allCases.map { ($0, $0.label) }, selected: prefs.theme) { prefs.chooseTheme($0) }
+                        // Theme (board "Theme"): a live preview, the colour list with Glass first, then System / Light / Dark.
+                        themePreview
+                        GlassSectionLabel("Colour")
                         accentPicker
+                        GlassSectionLabel("Appearance")
+                        SegmentedControl([(value: Prefs.Theme.system, label: "System"), (value: Prefs.Theme.light, label: "Light"), (value: Prefs.Theme.dark, label: "Dark")],
+                                         selection: Binding(get: { prefs.theme }, set: { prefs.chooseTheme($0) }))
+                            .padding(.bottom, 22)
                         AccountChoiceGroup(title: "Text size", options: Prefs.TextSize.allCases.map { ($0, $0.label) }, selected: prefs.textSize) { prefs.chooseTextSize($0) }
                         AccountToggleRow(label: "Reduce motion", detail: "Turns off pulses and other looping animations.",
                                          isOn: Binding(get: { prefs.reduceMotion }, set: { prefs.enableReduceMotion($0) }))
@@ -47,26 +53,63 @@ struct AppearanceScreen: View {
         .bucksBackground().bucksHideNavigationBar()
     }
 
-    /// The colour theme: one swatch each, the chosen one ringed and ticked. The app recolours as soon as one is tapped.
+    /// Glass first (the default), then the four colours. Each says where the colour shows; the chosen row is ticked, not only tinted.
+    private static let order: [Prefs.Accent] = [.graphite, .purple, .sapphire, .emerald, .ruby]
+
     private var accentPicker: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text("Colour").bucks(.titleMedium).foregroundStyle(BucksColor.onSurface)
-            HStack(spacing: 6) {
-                ForEach(Prefs.Accent.allCases, id: \.self) { a in
-                    let on = a == prefs.accent
-                    Button { prefs.chooseAccent(a) } label: {
-                        VStack(spacing: 6) {
-                            ZStack {
-                                Circle().strokeBorder(on ? BucksColor.onSurface : Color.clear, lineWidth: 2)
-                                Circle().fill(BucksColor.swatch(a)).padding(5)
-                                if on { Image(systemName: "checkmark").font(.system(size: 15, weight: .bold)).foregroundStyle(BucksColor.onSwatch(a)) }
-                            }.frame(width: 48, height: 48)
-                            Text(a.label).bucks(.labelSmall).foregroundStyle(on ? BucksColor.onSurface : BucksColor.onSurfaceVariant).lineLimit(1)
-                        }.frame(maxWidth: .infinity).padding(.vertical, 8).contentShape(Rectangle())
+        VStack(spacing: 0) {
+            ForEach(Self.order, id: \.self) { a in
+                let on = a == prefs.accent
+                Button { prefs.chooseAccent(a) } label: {
+                    HStack(spacing: 14) {
+                        Circle().fill(a == .graphite ? AnyShapeStyle(LinearGradient(colors: [.white, Color(hex: 0xD9D6DE)], startPoint: .topLeading, endPoint: .bottomTrailing)) : AnyShapeStyle(BucksColor.swatch(a)))
+                            .overlay(Circle().strokeBorder(BucksColor.onSurface.opacity(0.12), lineWidth: 1))
+                            .frame(width: 32, height: 32).accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text(a.label).bucks(.titleMedium).fontWeight(.bold).foregroundStyle(BucksColor.onSurface)
+                            Text(a == .graphite ? "Default · ink on clear glass" : "Selected tab, Book button, your pin").bucks(.bodySmall).foregroundStyle(BucksColor.onSurfaceVariant)
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                        ZStack {
+                            Circle().strokeBorder(BucksColor.onSurface.opacity(on ? 0 : 0.25), lineWidth: 2)
+                            if on {
+                                Circle().fill(BucksColor.swatch(a))
+                                Image(systemName: "checkmark").font(.system(size: 11, weight: .heavy)).foregroundStyle(BucksColor.onSwatch(a))
+                            }
+                        }.frame(width: 24, height: 24).accessibilityHidden(true)
                     }
-                    .buttonStyle(.plain).accessibilityLabel(a.label).accessibilityAddTraits(on ? [.isSelected] : [])
+                    .padding(.horizontal, 16).padding(.vertical, 8).frame(minHeight: 56).contentShape(Rectangle())
                 }
-            }.padding(.top, 6)
-        }.padding(.bottom, 14)
+                .buttonStyle(.plain)
+                .accessibilityLabel(a.label).accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
+                if a != Self.order.last { BucksDivider().padding(.leading, 16) }
+            }
+        }
+        .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(BucksColor.surface))
+        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .padding(.bottom, 4)
+    }
+
+    /// What the theme changes, live: my pin, the selected tab and the commit button. Nothing else recolours.
+    private var themePreview: some View {
+        ZStack {
+            Color(light: 0xE6EAE3, dark: 0x1F2420)
+            Rectangle().fill(Color.white.opacity(0.8)).frame(height: 10).offset(y: -38)
+            Circle().fill(BucksColor.accent.opacity(0.16)).frame(width: 44, height: 44).offset(x: -60, y: -38)
+            Circle().fill(BucksColor.accent).frame(width: 16, height: 16).overlay(Circle().stroke(.white, lineWidth: 3)).offset(x: -60, y: -38)
+            Text("Book").font(.bucks(.labelMedium)).fontWeight(.heavy).foregroundStyle(BucksColor.onAccent)
+                .padding(.horizontal, 16).frame(minHeight: 36).background(Capsule().fill(BucksColor.accent))
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing).padding(12)
+            HStack(spacing: 0) {
+                Text("Home").fontWeight(.heavy).foregroundStyle(BucksColor.accent).frame(maxWidth: .infinity, minHeight: 42).background(Capsule().fill(BucksColor.surface.opacity(0.92)))
+                Text("Services").foregroundStyle(BucksColor.glassMuted).frame(maxWidth: .infinity)
+                Text("You").foregroundStyle(BucksColor.glassMuted).frame(maxWidth: .infinity)
+            }
+            .font(.bucks(.labelSmall)).padding(5).bucksGlass(.regular, in: Capsule())
+            .frame(maxHeight: .infinity, alignment: .bottom).padding(12)
+        }
+        .frame(height: 196)
+        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .accessibilityElement(children: .ignore).accessibilityLabel("Preview of the \(prefs.accent.label) theme")
+        .padding(.bottom, 4)
     }
 }

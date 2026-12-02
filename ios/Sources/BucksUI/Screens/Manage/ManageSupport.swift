@@ -22,7 +22,7 @@ struct RecommendRules: View {
             ManageInfoRow(systemImage: "house.fill", title: "Lives within 3 km", detail: "Their home on Bucks must be near where the listing is.")
             ManageInfoRow(systemImage: "calendar", title: "Account older than 14 days", detail: "New accounts can't recommend yet.")
             ManageInfoRow(systemImage: "qrcode.viewfinder", title: "Scanned in person", detail: "They must be standing near the shop or worker while scanning. Photos of the code don't work.")
-            ManageInfoRow(systemImage: "person.3.fill", title: "Not part of the team", detail: "Owners, admins and store riders can't recommend their own listing.")
+            ManageInfoRow(systemImage: "person.3.fill", title: "Not part of the team", detail: "Owners, admins and store drivers can't recommend their own listing.")
         }
     }
 }

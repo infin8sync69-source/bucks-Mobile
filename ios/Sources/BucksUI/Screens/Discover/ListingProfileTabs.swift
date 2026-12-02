@@ -32,6 +32,8 @@ struct ServicesTab: View {
     let profile: ListingProfile
     var onRequest: (String) -> Void
     @Environment(AppSession.self) private var session
+    /// ↑ / ↓ per service (owner decision: every service row has them). Services are items, so they use rate_product like products.
+    @State private var ratings: [String: RatingSummary] = [:]
 
     var body: some View {
         let p = profile, l = p.listing, services = p.services, first = l.title.split(separator: " ").first.map(String.init) ?? l.title
@@ -43,7 +45,7 @@ struct ServicesTab: View {
             }
             if services.isEmpty {
                 Muted(p.mine ? "No services listed yet. Add them from Menu > Bucks Pro." : "No services listed yet. Describe what you need; \(first) confirms the price before starting.").padding(.top, 8)
-                if !p.mine { PrimaryButton("Request a visit", enabled: !busy) { onRequest("Hi, I need help with \(l.category.trimmingCharacters(in: .whitespaces).isEmpty ? "a job" : l.category.lowercased()). Are you available?") }.padding(.top, 14) }
+                if !p.mine { SmallButton("Request a visit", tonal: true, enabled: !busy) { onRequest("Hi, I need help with \(l.category.trimmingCharacters(in: .whitespaces).isEmpty ? "a job" : l.category.lowercased()). Are you available?") }.padding(.top, 14) }
             } else {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(services.enumerated()), id: \.offset) { i, s in
@@ -54,6 +56,10 @@ struct ServicesTab: View {
                                 Muted(servicePrice(s), maxLines: 1)
                                 if !s.description.isEmpty { Muted(s.description, maxLines: 2) }
                             }.frame(maxWidth: .infinity, alignment: .leading)
+                            let key = itemProductKey(s), r = ratings[key]
+                            ArrowVotes(up: r?.up ?? 0, down: r?.down ?? 0, mine: r?.mine, enabled: !p.mine && l.status == "LIVE" && session.me != nil, subject: s.name) { v in
+                                Task { if let n = await voteOnItem(session, listingId: l.id, key: key, current: r, vote: v) { ratings[key] = n } }
+                            }
                             if !p.mine {
                                 SmallButton("Request", tonal: true, enabled: !busy) { onRequest("Hi, I'd like to request: \(s.name) (₹\(s.price)\(s.unit.isEmpty ? "" : " " + s.unit)). When are you free?") }.fixedSize()
                             }
@@ -63,6 +69,10 @@ struct ServicesTab: View {
                 if !p.mine { Notice("Request opens a chat with \(first), who confirms the price before starting.").padding(.top, 14) }
             }
         }.padding(Gutter).frame(maxWidth: .infinity, alignment: .leading)
+        .task(id: l.id) {
+            let rows = (try? await Backend.shared.productRatings(l.id)) ?? []
+            ratings = Dictionary(rows.map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
+        }
     }
 
     /// "Starting from ₹500 · per visit · about 1 hour", or "Price on quote".
@@ -252,15 +262,15 @@ struct ReviewsTab: View {
     @Environment(AppSession.self) private var session
     var body: some View {
         let p = profile, l = p.listing
-        let total = l.trustUp + l.trustDown
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 0) {
+            HStack(spacing: 10) {
                 TrustBadge(up: l.trustUp, down: l.trustDown)
-                if total > 0 { Muted("  \(l.trustUp * 100 / total)% recommend · \(total) \(total == 1 ? "vote" : "votes")") }
                 Spacer(minLength: 0)
+                // The page's own ↑ / ↓, as in the header: an arrow opens the comment sheet with that vote.
+                ArrowVotes(up: l.trustUp, down: l.trustDown, mine: mine?.vote, enabled: !p.mine, subject: l.title) { onWrite($0) }
             }
             if p.mine { Muted("Reviews come from customers. You can't rate or remove them.").padding(.top, 8) }
-            else { PrimaryButton(mine != nil ? "Edit my review" : "Write a review") { onWrite(mine?.vote ?? 1) }.padding(.top, 12) }
+            else { PrimaryButton(mine != nil ? "Change my recommendation" : "Recommend or not, with a comment") { onWrite(mine?.vote ?? 1) }.padding(.top, 12) }
             if p.reviews.isEmpty {
                 Muted(p.mine ? "No reviews yet." : "No reviews yet. Be the first to recommend \(l.title).").padding(.vertical, 16)
             }
@@ -280,9 +290,12 @@ struct ReviewsTab: View {
                         if r.verified { Text("Verified \(r.orderId != nil ? "order" : "trip")").bucks(.labelSmall).foregroundStyle(BucksColor.good).padding(.top, 4) }
                     }.frame(maxWidth: .infinity, alignment: .leading)
                     VStack(alignment: .trailing, spacing: 4) {
-                        Image(systemName: up ? "arrow.up" : "arrow.down").font(.system(size: 17, weight: .semibold)).foregroundStyle(up ? BucksColor.good : BucksColor.bad)
-                            .accessibilityLabel(up ? "Recommends" : "Doesn't recommend")
-                        if up { PillGood("Recommends") } else { PillBad("Doesn't recommend") }
+                        // Arrow shape plus words, in ink: green stays for verified, red for SOS.
+                        HStack(spacing: 4) {
+                            Image(systemName: up ? "arrowshape.up.fill" : "arrowshape.down.fill").font(.system(size: 12, weight: .semibold)).accessibilityHidden(true)
+                            Text(up ? "Recommends" : "Doesn't recommend").font(.bucks(.labelSmall)).fontWeight(.bold)
+                        }
+                        .foregroundStyle(BucksColor.onSurface).padding(.horizontal, 9).padding(.vertical, 4).background(Capsule().fill(BucksColor.surfaceVariant))
                         if let report {
                             Button { session.reportTarget = report } label: {
                                 Image(systemName: "flag").font(.system(size: 15)).foregroundStyle(BucksColor.onSurfaceVariant)

@@ -70,6 +70,10 @@ public final class DiscoverStore {
     public private(set) var mySyncs: Set<String> = []
     /// Ids whose sync toggle is in flight.
     public private(set) var syncing: Set<String> = []
+    /// Pages that approve syncs by hand and haven't answered my request yet (Phase 1b, B4; only with the sync_v2 switch).
+    public private(set) var pendingSyncs: Set<String> = []
+    /// Phase 1b (D4, search_v2 switch): only pages whose owner has them open now.
+    public var openNow = false
     /// True while a listing chat is being opened: the Message and request buttons are off, so a double tap can't send the first line twice or open two chats.
     public private(set) var chatStarting = false
     /// A query typed on Home or Services; the search screen takes it once when it opens.
@@ -98,12 +102,18 @@ public final class DiscoverStore {
         searchTask?.cancel()
         searchSeq += 1
         let n = searchSeq
-        let q = query.trimmingCharacters(in: .whitespacesAndNewlines), at = session.here, radius = radiusKm * 1000, chip = kind, svc = service
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines), at = session.here, radius = radiusKm * 1000, kinds = kind.kinds, services = service.map { [$0] }
+        let chip = kind, svc = service
         searchTask = Task { @MainActor in
             searching = true
             let started = Date()
             do {
-                let hits = try await Backend.shared.search(q, at: at, radiusM: radius, kinds: chip.kinds, services: svc.map { [$0] }); guard n == searchSeq else { return }; results = hits; searched = true
+                let open = openNow
+                // Phase 1b: search_v2 (local before shipped, open now, why) behind its switch; today's search_listings otherwise.
+                let hits = try await Features.shared.fallback(.searchV2,
+                    next: { try await Backend.shared.searchV2(q, at: at, radiusM: radius, kinds: kinds, services: services, openNow: open) },
+                    today: { try await Backend.shared.search(q, at: at, radiusM: radius, kinds: kinds, services: services) })
+                guard n == searchSeq else { return }; results = hits; searched = true
                 logSearch(q: q, at: at, radiusM: radius, chip: chip, service: svc, hits: hits, ms: Int(Date().timeIntervalSince(started) * 1000))
             }
             catch is CancellationError {}
@@ -211,11 +221,33 @@ public final class DiscoverStore {
             guard let me = session.me?.id, !syncing.contains(id), on != mySyncs.contains(id) else { return }
             syncing.insert(id)
             defer { syncing.remove(id) }
-            if on { try await Backend.shared.syncListing(me: me, listingId: id) } else { try await Backend.shared.unsyncListing(me: me, listingId: id) }
+            // Phase 1b (B4): a page may approve syncs by hand, so sync_page answers ACCEPTED or PENDING. Today's insert otherwise.
+            let state: String = try await Features.shared.fallback(.syncV2, next: {
+                if on { return try await Backend.shared.syncPage(id) }
+                try await Backend.shared.unsyncPage(id); return "NONE"
+            }, today: {
+                if on { try await Backend.shared.syncListing(me: me, listingId: id) } else { try await Backend.shared.unsyncListing(me: me, listingId: id) }
+                return on ? "ACCEPTED" : "NONE"
+            })
+            if state == "PENDING" {
+                pendingSyncs.insert(id)
+                session.toast("Request sent. This page approves syncs by hand.")
+                return
+            }
+            pendingSyncs.remove(id)
             if on { mySyncs.insert(id) } else { mySyncs.remove(id) }
             if var p = profiles[id] { p.synced = on; p.syncs = max(0, p.syncs + (on ? 1 : -1)); profiles[id] = p }
             let title = profiles[id]?.listing.title ?? results.first { $0.id == id }?.title ?? "them"
             session.toast(on ? "Synced with \(title). Their posts now show in your feed." : "Unsynced from \(title).")
+        }
+    }
+
+    /// Withdraws my waiting request to a page that approves syncs by hand (Phase 1b, unsync_page).
+    public func withdrawSyncRequest(_ id: String) {
+        go { [self] in
+            try await Backend.shared.unsyncPage(id)
+            pendingSyncs.remove(id)
+            session.toast("Request withdrawn.")
         }
     }
 

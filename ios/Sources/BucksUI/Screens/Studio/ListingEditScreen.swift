@@ -84,6 +84,8 @@ private struct ListingForm: View {
     @State private var year: String
     @State private var kmDriven: String
     @State private var negotiable: Bool
+    /// Spaces: who lists it, OWNER or AGENT (spec v1.2; ASSET details.listed_by, no migration).
+    @State private var listedBy: String
     @State private var photo: Picked?
     @State private var picking = false
     @State private var moveHere: Bool
@@ -125,6 +127,7 @@ private struct ListingForm: View {
         _year = State(initialValue: d.sInt("year").map(String.init) ?? "")
         _kmDriven = State(initialValue: d.sInt("km_driven").map(String.init) ?? "")
         _negotiable = State(initialValue: d.sBool("negotiable"))
+        _listedBy = State(initialValue: d.sStr("listed_by") == "AGENT" ? "AGENT" : "OWNER")
         _moveHere = State(initialValue: existing == nil)
     }
 
@@ -138,7 +141,7 @@ private struct ListingForm: View {
     }
     private var screenTitle: String {
         if existing == nil {
-            switch kind { case "BUSINESS": return "Add a business"; case "SKILL": return "Add a skill"; case "ASSET": return "List an asset"; default: return "Your driver profile" }
+            switch kind { case "BUSINESS": return "Add a business"; case "SKILL": return "Add a skill"; case "ASSET": return service == "PROPERTIES" ? "List a space" : "List an asset"; default: return "Your driver profile" }
         }
         return "Edit \(Studio.kindLabel(kind).lowercased())"
     }
@@ -162,6 +165,9 @@ private struct ListingForm: View {
                                        onPick: { picking = true }, onClear: { photo = nil })
                             FieldLabel("Location")
                             locationNote
+                            if let existing, kind != "DRIVER", Features.shared.isOn(.global), m.canManage(existing.id) {
+                                ListingCurrencyRow(listingId: existing.id, current: existing.currency)
+                            }
                         }.padding(.horizontal, Gutter).padding(.top, 8).padding(.bottom, 16)
                     }
                 }
@@ -172,7 +178,11 @@ private struct ListingForm: View {
                     SmallButton("Documents for Bucks to check", tonal: true) { router.push(.listingDocs(existing.id)) }.padding(.bottom, 6)
                 }
                 if existing != nil && owner { BadButton("Delete this \(Studio.kindLabel(kind).lowercased())") { confirmDelete = true }.padding(.top, 4) }
-            }.padding(.horizontal, Gutter).padding(.vertical, 12)
+            }
+            // Pinned action bar (component 8): the form scrolls under the Save button on Regular glass.
+            .padding(10)
+            .bucksGlass(.regular, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .padding(.horizontal, Gutter).padding(.bottom, 8).padding(.top, 4)
         }
         .onAppear { if !areaSeeded { areaSeeded = true; if area.isEmpty { area = initialArea } } }
         .bucksPhotoPicker(isPresented: $picking, maxCount: 1) { files in
@@ -209,7 +219,7 @@ private struct ListingForm: View {
         BucksField(limited($hours, 80), label: "Opening hours", placeholder: "9 am - 9 pm, closed Sundays")
         BucksField(limited($area, 60), label: "Area", placeholder: "Jayanagar")
         SectionTitle("Delivery and payment").padding(.top, 6).padding(.bottom, 4)
-        SwitchRow(title: "Free delivery", detail: "You pay the rider's fee instead of the customer.", isOn: $freeDelivery)
+        SwitchRow(title: "Free delivery", detail: "You pay the driver's fee instead of the customer.", isOn: $freeDelivery)
         BucksField(digits($radius, 2), label: "Delivery radius (km)", placeholder: "3", keyboard: .number)
         FieldLabel("Delivery time")
         FlowLayout(spacing: 8) {
@@ -219,14 +229,14 @@ private struct ListingForm: View {
         }
         Muted("How soon you usually deliver after you accept an order. Customers see it on your page and in the cart. Pick one you can keep: with a Bucks delivery agent it also depends on one being free near you. Tap it again to clear it. You can change it any time.").padding(.top, 6).padding(.bottom, 10)
         BucksField(limited($deliverySlot, DeliveryTime.slotMax), label: "Preferred delivery time (optional)", placeholder: "6 pm to 9 pm, or mornings only")
-        SwitchRow(title: "Cash on delivery", detail: "With your own store riders, or with the courier on shipped orders. You collect the cash.", isOn: $cod)
+        SwitchRow(title: "Cash on delivery", detail: "With your own store drivers, or with the courier on shipped orders. You collect the cash.", isOn: $cod)
             .task(id: existing?.id) {
                 await session.commerce.loadDeliveryRadius()
                 if let id = existing?.id { riderCount = (try? await Backend.shared.storeRiders(id))?.count } else { riderCount = 0 }
             }
         // A new shop has no riders of its own, and Bucks delivery agents may not be near it yet: say so while it is being set up.
         if riderCount == 0 {
-            Notice("Add your own delivery riders. A delivery goes to your own store rider, or to a Bucks delivery agent (someone on a bike for pick-up and drop) who is online near your shop, and there may be none near you yet. After you save, open Team and invite each rider by their Bucks ID as Store rider.").padding(.top, 4)
+            Notice("Add your own delivery drivers. A delivery goes to your own store driver, or to a Bucks delivery agent (someone on a bike for pick-up and drop) who is online near your shop, and there may be none near you yet. After you save, open Team and invite each driver by their Bucks ID as Store driver.").padding(.top, 4)
             Muted(storeRiderNeeds(session.commerce.deliveryRadiusLabel)).padding(.top, 6).padding(.bottom, 8)
         }
         SectionTitle("Ship across India").padding(.top, 14).padding(.bottom, 4)
@@ -277,6 +287,10 @@ private struct ListingForm: View {
             }
         }
         Spacer().frame(height: 14)
+        if Studio.propertyTypes.contains(category) {
+            FieldLabel("Listed by")
+            SegmentedControl([(value: "OWNER", label: "Owner"), (value: "AGENT", label: "Agent")], selection: $listedBy).padding(.bottom, 14)
+        }
         BucksField(limited($title, 80), label: "Title", placeholder: assetTitleHint)
         HStack(alignment: .top, spacing: 10) {
             BucksField(digits($price, 10), label: mode == "SELL" ? "Price (₹)" : "Rent (₹)", placeholder: mode == "SELL" ? "4500000" : "28000", keyboard: .number)
@@ -316,7 +330,7 @@ private struct ListingForm: View {
 
     @ViewBuilder private var driver: some View {
         BucksCard(padding: 12) {
-            Muted("Shown to riders as")
+            Muted("Shown to customers as")
             Text(driverTitle).bucks(.titleMedium).foregroundStyle(BucksColor.onSurface)
         }.padding(.bottom, 14)
         FieldLabel("What you drive")
@@ -366,6 +380,7 @@ private struct ListingForm: View {
             d["level"] = .string(level); d["rate"] = .string(rate.trimmingCharacters(in: .whitespaces)); d["languages"] = langs
         case "ASSET":
             d["mode"] = .string(mode); d["price"] = .number(Double(Int(price) ?? 0)); d["price_unit"] = .string(priceUnit); d["negotiable"] = .bool(negotiable)
+            if Studio.propertyTypes.contains(category) { d["listed_by"] = .string(listedBy) } else { d.removeValue(forKey: "listed_by") }
             // Blank facts are removed, not saved as empty: the profile only shows what the owner filled in.
             for (k, v) in [("deposit", deposit), ("area_sqft", areaSqft), ("bedrooms", bedrooms), ("year", year), ("km_driven", kmDriven)] {
                 if let n = Int(v), n > 0 { d[k] = .number(Double(n)) } else { d.removeValue(forKey: k) }
