@@ -90,7 +90,8 @@ where proname in ('synced', 'settings_of', 'expire_orders', 'expire_moments', 'l
                   'screen_norm', 'screen_hit', 'screen_json', 'screen_listing_text', 'screen_item_text', 'rescreen_one', 'rescreen_all', 'screen_row',
                   'screen_terms_changed', 'is_screened', 'screen_order',
                   'personalised_for', 'listing_sync_gate', 'recount_votes_of', 'recount_on_band', 'recount_listing_trust', 'recount_profile_trust', 'guard_minor_settings',
-                  'vehicle_fill_uses', 'expire_bookings', 'fleet_jobs_all', 'rate_price')
+                  'vehicle_fill_uses', 'expire_bookings', 'fleet_jobs_all', 'rate_price',
+                  'country_enabled', 'order_currency', 'task_currency', 'guard_listing_currency', 'booking_country_gate', 'vehicle_area_country_gate', 'address_format_check')
   and has_function_privilege('authenticated', oid, 'execute');
 
 -- ---------- what the hardening migration guarantees ----------
