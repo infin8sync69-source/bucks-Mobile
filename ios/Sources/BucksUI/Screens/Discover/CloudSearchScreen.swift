@@ -109,6 +109,10 @@ struct CloudSearchScreen: View {
             Text("Within").bucks(.bodySmall).foregroundStyle(BucksColor.onSurfaceVariant).fixedSize()
             FlowLayout(spacing: 8) {
                 ForEach(radiusChoices, id: \.self) { km in BucksChip("\(km) km", selected: d.radiusKm == km) { d.setRadius(km) } }
+                // Phase 1b (D4, search_v2 switch): pages whose owner has them open right now.
+                if Features.shared.isOn(.searchV2) {
+                    BucksChip("Open now", selected: d.openNow, systemImage: "clock") { d.openNow.toggle(); d.search() }
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, Gutter)
@@ -130,15 +134,19 @@ struct CloudSearchScreen: View {
 
     // MARK: typed: result cards grouped, groups ordered by best match (Search board; audit §6.5)
 
-    private enum ResultGroup: String, CaseIterable { case products, businesses, pros, drivers, spaces, people, places }
+    private enum ResultGroup: String, CaseIterable { case products, businesses, pros, drivers, spaces, people, places, ships }
+
+    /// Nearby results; with search_v2 (D3) shipped-only results leave the groups and come last as "Ships to you".
+    private var local: [SearchHit] { d.results.filter { $0.section != "SHIPS" } }
 
     private func hits(_ g: ResultGroup) -> [SearchHit] {
         switch g {
-        case .products: d.results.filter { $0.matchedItem != nil }
-        case .businesses: d.results.filter { $0.kind == "BUSINESS" }
-        case .pros: d.results.filter { $0.kind == "SKILL" }
-        case .drivers: d.results.filter { $0.kind == "DRIVER" }
-        case .spaces: d.results.filter { $0.kind == "ASSET" }
+        case .products: local.filter { $0.matchedItem != nil }
+        case .businesses: local.filter { $0.kind == "BUSINESS" }
+        case .pros: local.filter { $0.kind == "SKILL" }
+        case .drivers: local.filter { $0.kind == "DRIVER" }
+        case .spaces: local.filter { $0.kind == "ASSET" }
+        case .ships: d.results.filter { $0.section == "SHIPS" }
         case .people, .places: []
         }
     }
@@ -153,7 +161,8 @@ struct CloudSearchScreen: View {
         }
     }
 
-    private var groupOrder: [ResultGroup] { SearchMatch.order(ResultGroup.allCases.map { (key: $0, best: best($0)) }) }
+    /// Best match first (audit §6.5); "Ships to you" is always after everything local (D3).
+    private var groupOrder: [ResultGroup] { SearchMatch.order(ResultGroup.allCases.filter { $0 != .ships }.map { (key: $0, best: best($0)) }) + [.ships] }
 
     @ViewBuilder private var grouped: some View {
         ForEach(groupOrder, id: \.self) { g in
@@ -172,7 +181,7 @@ struct CloudSearchScreen: View {
     private func title(_ g: ResultGroup) -> String {
         switch g {
         case .products: "Products and services"; case .businesses: "Businesses"; case .pros: "Professionals"
-        case .drivers: "Drivers"; case .spaces: "Spaces"; case .people: "People"; case .places: "Places"
+        case .drivers: "Drivers"; case .spaces: "Spaces"; case .people: "People"; case .places: "Places"; case .ships: "Ships to you"
         }
     }
 
@@ -291,6 +300,7 @@ private struct PageHitCard: View {
                     Text(hit.title).font(.bucks(.labelLarge)).fontWeight(.heavy).foregroundStyle(BucksColor.onSurface).lineLimit(2)
                     Text([hit.category, formatDistance(hit.distanceM)].filter { !$0.isEmpty }.joined(separator: " · ")).font(.bucks(.labelMedium))
                         .foregroundStyle(BucksColor.onSurfaceVariant).lineLimit(2)
+                    if let why = whyLine(hit.why) { Text(why).font(.bucks(.labelMedium)).foregroundStyle(BucksColor.onSurfaceVariant).lineLimit(2) }
                     if votes > 0 {
                         HStack(spacing: 3) {
                             Image(systemName: "arrow.up").font(.system(size: 10, weight: .bold)).accessibilityHidden(true)
@@ -309,6 +319,17 @@ private struct PageHitCard: View {
         }
         .buttonStyle(.plain).accessibilityElement(children: .combine)
     }
+}
+
+/// search_v2's reasons in words (D1, D4): people I sync with who recommend it, open now. Distance and the matched item already show.
+/// Recommendations from under-18s are never counted or named by the server.
+func whyLine(_ why: [String]) -> String? {
+    let parts: [String] = why.compactMap { w in
+        if w == "OPEN_NOW" { return "Open now" }
+        if w.hasPrefix("SYNCED:"), let n = Int(w.dropFirst(7)), n > 0 { return n == 1 ? "1 person you sync with recommends" : "\(n) people you sync with recommend" }
+        return nil
+    }
+    return parts.isEmpty ? nil : parts.joined(separator: " · ")
 }
 
 private struct RideBanner: View {

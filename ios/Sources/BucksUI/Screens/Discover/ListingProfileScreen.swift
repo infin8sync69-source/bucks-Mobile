@@ -105,10 +105,14 @@ struct ListingProfileScreen: View {
         let l = p.listing
         let share = ProfileAction(systemImage: "square.and.arrow.up", label: "Share", share: shareText(l))
         if p.mine { return [share, ProfileAction(systemImage: "square.and.pencil", label: "Edit") { router.push(.studio(l.id)) }] }
+        let pending = d.pendingSyncs.contains(l.id)
         var out = [
-            ProfileAction(systemImage: synced ? "checkmark" : "arrow.triangle.2.circlepath", label: synced ? "Synced" : "Sync", on: synced, busy: d.syncing.contains(l.id)) {
-                d.syncListing(l.id, on: !synced)
-            },
+            pending
+                // Phase 1b (B4): this page approves syncs by hand and hasn't answered yet; tapping withdraws the request.
+                ? ProfileAction(systemImage: "clock", label: "Requested", on: true, busy: d.syncing.contains(l.id)) { d.withdrawSyncRequest(l.id) }
+                : ProfileAction(systemImage: synced ? "checkmark" : "arrow.triangle.2.circlepath", label: synced ? "Synced" : "Sync", on: synced, busy: d.syncing.contains(l.id)) {
+                    d.syncListing(l.id, on: !synced)
+                },
             ProfileAction(systemImage: "message", label: "Message", busy: d.chatStarting, action: message),
             share,
         ]

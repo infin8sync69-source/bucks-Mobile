@@ -19,6 +19,24 @@ private extension KeyedDecodingContainer {
     }
 }
 
+/// Any key, for the two "…_30d" columns: Foundation's snake-case conversion spells them in a way that's easy to get wrong
+/// ("jobs_30d"), so they are found by comparing lowercased names.
+private struct AnyKey: CodingKey {
+    var stringValue: String; var intValue: Int? { nil }
+    init?(stringValue: String) { self.stringValue = stringValue }
+    init?(intValue: Int) { nil }
+}
+private func last30(_ d: Decoder) -> (jobs: Int, earned: JSONValue) {
+    guard let c = try? d.container(keyedBy: AnyKey.self) else { return (0, .emptyObject) }
+    var jobs = 0, earned = JSONValue.emptyObject
+    for k in c.allKeys {
+        let low = k.stringValue.lowercased().replacingOccurrences(of: "_", with: "")
+        if low == "jobs30d" { jobs = (try? c.decode(Int.self, forKey: k)) ?? 0 }
+        if low == "earned30d" { earned = (try? c.decode(JSONValue.self, forKey: k)) ?? .emptyObject }
+    }
+    return (jobs, earned)
+}
+
 // MARK: - Phase 1b
 
 /// "Popular near you" pages (popular_pages_near): never mine, never ones I sync with.
@@ -224,10 +242,10 @@ public struct FleetVehicle: Decodable, Hashable, Sendable, Identifiable {
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: K.self)
         id = try c.decode(String.self, forKey: .id); kind = c.s(.kind); model = c.s(.model); plate = c.s(.plate); status = c.s(.status); uses = c.list(.uses)
-        areas = c.i(.areas); rates = c.i(.rates); online = c.b(.online); drivers = c.i(.drivers); jobs30d = c.i(.jobs30d); earned30d = c.j(.earned30d)
+        areas = c.i(.areas); rates = c.i(.rates); online = c.b(.online); drivers = c.i(.drivers)
+        (jobs30d, earned30d) = last30(d)
     }
-    private enum K: String, CodingKey { case id, kind, model, plate, status, uses, areas, rates, online, drivers
-        case jobs30d = "jobs30d", earned30d = "earned30d" }
+    private enum K: String, CodingKey { case id, kind, model, plate, status, uses, areas, rates, online, drivers }
 }
 
 public struct FleetDriver: Decodable, Hashable, Sendable, Identifiable {
@@ -236,10 +254,9 @@ public struct FleetDriver: Decodable, Hashable, Sendable, Identifiable {
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: K.self)
         profileId = c.s(.profileId); name = c.s(.name); vehicleId = c.s(.vehicleId); plate = c.s(.plate); role = c.s(.role); online = c.b(.online)
-        jobs30d = c.i(.jobs30d); earned30d = c.j(.earned30d)
+        (jobs30d, earned30d) = last30(d)
     }
-    private enum K: String, CodingKey { case profileId, name, vehicleId, plate, role, online
-        case jobs30d = "jobs30d", earned30d = "earned30d" }
+    private enum K: String, CodingKey { case profileId, name, vehicleId, plate, role, online }
 }
 
 public struct FleetPayout: Decodable, Hashable, Sendable, Identifiable {

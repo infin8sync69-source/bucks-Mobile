@@ -11,11 +11,13 @@ import BucksCore
  */
 
 private enum ExploreKind: String, CaseIterable {
-    case all = "ALL", video = "VIDEO", image = "IMAGE", file = "FILE", places = "PLACES", products = "PRODUCTS"
-    var label: String { switch self { case .all: "All"; case .video: "Videos"; case .image: "Images"; case .file: "Files"; case .places: "Places"; case .products: "Products" } }
-    var icon: String { switch self { case .all: "sparkles"; case .video: "play.circle"; case .image: "photo"; case .file: "doc.text"; case .places: "storefront"; case .products: "bag" } }
+    case all = "ALL", nearby = "NEARBY", video = "VIDEO", image = "IMAGE", file = "FILE", places = "PLACES", products = "PRODUCTS"
+    var label: String { switch self { case .all: "All"; case .nearby: "Nearby"; case .video: "Videos"; case .image: "Images"; case .file: "Files"; case .places: "Places"; case .products: "Products" } }
+    var icon: String { switch self { case .all: "sparkles"; case .nearby: "location"; case .video: "play.circle"; case .image: "photo"; case .file: "doc.text"; case .places: "storefront"; case .products: "bag" } }
     /// What the explore() call is asked for; Places and Products use the recommendations instead.
     var postKind: String { switch self { case .video, .image, .file: rawValue; default: "ALL" } }
+    /// Nearby (Phase 1b, B3) exists only with the explore_v2 switch: no call today returns exactly those posts.
+    @MainActor static var shown: [ExploreKind] { allCases.filter { $0 != .nearby || Features.shared.isOn(.exploreV2) } }
     var placeKind: String? { switch self { case .places: "LISTING"; case .products: "PRODUCT"; default: nil } }
 }
 
@@ -50,6 +52,8 @@ struct ExploreScreen: View {
     @State private var commentsFor: String?
     @State private var viewing: Int?
     @State private var opening: AttachmentRef?
+    /// Phase 1b cold start (explore_v2 switch): pages near me that are popular and not mine or synced (popular_pages_near).
+    @State private var popularPages: [PopularPage] = []
 
     /// explore() returns the posts most recommended first (by how many of my synced people voted them up, then newest): the board's
     /// default order. Other sorts are Phase 1b and are not done on the phone.
@@ -75,16 +79,20 @@ struct ExploreScreen: View {
                     GlassIconButton("tray", label: n > 0 ? "Inbox, \(n) new" : "Inbox", dot: n > 0) { router.push(.messages) }
                 }
                 searchField
-                FlowLayout(spacing: 8) { ForEach(ExploreKind.allCases, id: \.self) { k in BucksChip(k.label, selected: kind == k, systemImage: k.icon) { kind = k } } }
+                FlowLayout(spacing: 8) { ForEach(ExploreKind.shown, id: \.self) { k in BucksChip(k.label, selected: kind == k, systemImage: k.icon) { kind = k } } }
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, Gutter).padding(.vertical, 6)
                 if loading && kind.placeKind == nil { ProgressView().progressViewStyle(.linear).tint(BucksColor.onSurface).padding(.horizontal, Gutter) }
                 page.frame(maxHeight: .infinity, alignment: .top)
             }.frame(maxHeight: .infinity, alignment: .top)
         }
         .bucksBackground().bucksHideNavigationBar()
-        .task(id: "\(session.me?.id ?? "")|\(kind.postKind)|\(q)") { await load() }
+        .task(id: "\(session.me?.id ?? "")|\(kind.rawValue)|\(q)") { await load() }
         .task(id: session.me?.id) { if session.me != nil { places = (try? await Backend.shared.forYouNamed()) ?? [] } }
         .task { if !session.discover.topLoaded { session.discover.loadTop() } }
+        .task(id: session.me?.id) {
+            guard session.me != nil, session.locationGranted, Features.shared.isOn(.exploreV2) else { return }
+            popularPages = (try? await Backend.shared.popularPagesNear(session.here)) ?? []
+        }
         .sheet(item: Binding(get: { commentsFor.map(ExploreId.init) }, set: { commentsFor = $0?.id })) { b in CommentsSheet(postId: b.id) }
         .bucksFullScreenCover(isPresented: Binding(get: { viewing != nil }, set: { if !$0 { viewing = nil } })) {
             if let start = viewing, !flat.isEmpty { ExploreViewer(items: flat, start: min(start, flat.count - 1), votes: { id in list.first { $0.id == id } }, onVote: vote, onClose: { viewing = nil }) }
@@ -154,8 +162,13 @@ struct ExploreScreen: View {
             default:
                 if list.isEmpty && shownPlaces.isEmpty && nearHits.isEmpty { empty("Public posts, and what the people you're synced with recommend, show up here.") } else {
                     ScrollView { LazyVStack(alignment: .leading, spacing: 0) {
-                        nearYou
-                        if !shownPlaces.isEmpty {
+                        if kind == .nearby {
+                            GlassSectionLabel("Near you · not from your syncs").padding(.horizontal, Gutter)
+                        } else {
+                            nearYou
+                            popularPagesRow
+                        }
+                        if kind != .nearby && !shownPlaces.isEmpty {
                             Text("Recommended by people you know").bucks(.titleMedium).foregroundStyle(BucksColor.onSurface).padding(.horizontal, Gutter).padding(.top, 6).padding(.bottom, 8)
                             ScrollView(.horizontal, showsIndicators: false) {
                                 HStack(spacing: 10) { ForEach(shownPlaces) { r in PlaceCard(item: r) { if let l = r.listingId { router.push(.listing(l)) } } } }.padding(.horizontal, Gutter)
@@ -163,7 +176,7 @@ struct ExploreScreen: View {
                         }
                         // Cold start (handoff §6b): posts no sync recommended come after the recommended ones (explore()'s order) under
                         // "Popular near you", so nothing pretends a sync recommended it.
-                        let firstPopular = list.firstIndex { $0.recommenders == 0 }
+                        let firstPopular = kind == .nearby ? nil : list.firstIndex { $0.recommenders == 0 }
                         ForEach(Array(list.enumerated()), id: \.element.id) { i, p in
                             if i == firstPopular {
                                 VStack(alignment: .leading, spacing: 2) {
@@ -207,6 +220,31 @@ struct ExploreScreen: View {
         }
     }
 
+    /// "Popular near you · not from your syncs": shown only when nobody I sync with recommends anything yet (cold start).
+    @ViewBuilder private var popularPagesRow: some View {
+        if !popularPages.isEmpty && !list.contains(where: { $0.recommenders > 0 }) && shownPlaces.isEmpty {
+            GlassSectionLabel("Popular near you · not from your syncs").padding(.horizontal, Gutter)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 10) {
+                    ForEach(popularPages) { pg in
+                        Button { router.push(.listing(pg.id)) } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(pg.title).font(.bucks(.labelLarge)).fontWeight(.heavy).foregroundStyle(BucksColor.onSurface).lineLimit(2)
+                                Text([pg.category, formatDistance(pg.distanceM)].filter { !$0.isEmpty }.joined(separator: " · ")).font(.bucks(.labelMedium))
+                                    .foregroundStyle(BucksColor.onSurfaceVariant).lineLimit(2)
+                                TrustBadge(up: pg.trustUp, down: pg.trustDown, compact: true).padding(.top, 4)
+                            }
+                            .padding(12).frame(width: 190, alignment: .leading)
+                            .background(RoundedRectangle(cornerRadius: BucksCorner.card, style: .continuous).fill(BucksColor.surface))
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain).accessibilityElement(children: .combine)
+                    }
+                }.padding(.horizontal, Gutter)
+            }.padding(.bottom, 10)
+        }
+    }
+
     private func upCount(_ n: Int, dark: Bool = true) -> some View {
         HStack(spacing: 2) { Image(systemName: "arrow.up").font(.system(size: 10, weight: .bold)); Text("\(n)").bucks(.labelSmall) }
             .foregroundStyle(dark ? .white : BucksColor.onSurface).padding(.horizontal, 6).padding(.vertical, 2)
@@ -220,7 +258,22 @@ struct ExploreScreen: View {
         if !q.trimmingCharacters(in: .whitespaces).isEmpty { try? await Task.sleep(nanoseconds: 350_000_000); if Task.isCancelled { return } }
         loading = true
         let k = kind
-        let got = ((try? await Backend.shared.explore(kind: k.postKind, q: q)) ?? []).filter { $0.matches(k) }
+        let here: LatLng? = session.locationGranted ? session.here : nil
+        var got: [FeedRow]
+        if k == .nearby {
+            // Posts near me from people and pages I don't sync with (explore_v2 NEARBY). Under-18s' posts never reach strangers here.
+            got = (try? await Features.shared.fallback(.exploreV2, next: { try await Backend.shared.exploreV2(scope: "NEARBY", kind: "ALL", q: q, at: here) }, today: { [] })) ?? []
+        } else {
+            got = ((try? await Features.shared.fallback(.exploreV2,
+                next: { try await Backend.shared.exploreV2(scope: "RECOMMENDED", kind: k.postKind, q: q, at: here) },
+                today: { try await Backend.shared.explore(kind: k.postKind, q: q) })) ?? []).filter { $0.matches(k) }
+            // Cold start (handoff §6b): nothing from my syncs, so add the most recommended posts near me, labelled as such.
+            if Features.shared.isOn(.exploreV2), !got.contains(where: { $0.recommenders > 0 }), let here {
+                let popular = ((try? await Backend.shared.exploreV2(scope: "POPULAR", kind: k.postKind, q: q, at: here)) ?? []).filter { $0.matches(k) }
+                let known = Set(got.map(\.id))
+                got += popular.filter { !known.contains($0.id) }
+            }
+        }
         if Task.isCancelled { return }
         rows = got; loading = false; viewing = nil
     }

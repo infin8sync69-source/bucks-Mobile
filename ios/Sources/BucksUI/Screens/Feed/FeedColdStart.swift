@@ -89,14 +89,14 @@ struct SyncSuggestionLists: View {
             if !pages.isEmpty {
                 GlassSectionLabel("Pages near you")
                 ForEach(pages.prefix(6)) { p in
-                    let synced = d.isSynced(p.id)
+                    let synced = d.isSynced(p.id) || d.pendingSyncs.contains(p.id)
                     row(initials: initials(p.title), square: p.kind == "BUSINESS" || p.kind == "ASSET", title: p.title,
                         detail: [p.category.isEmpty ? nil : p.category,
                                  p.syncedRecommenders > 0 ? "\(p.syncedRecommenders) you sync with recommend" : nil,
                                  p.distanceM.map { formatDistance($0) }].compactMap { $0 }.joined(separator: " · "),
-                        button: synced ? "Synced" : "Sync", on: synced, busy: d.syncing.contains(p.id),
+                        button: d.pendingSyncs.contains(p.id) ? "Requested" : synced ? "Synced" : "Sync", on: synced, busy: d.syncing.contains(p.id),
                         open: { router.push(.listing(p.id)) },
-                        action: { d.syncListing(p.id, on: !synced) })
+                        action: { if d.pendingSyncs.contains(p.id) { d.withdrawSyncRequest(p.id) } else { d.syncListing(p.id, on: !synced) } })
                 }
             }
         }

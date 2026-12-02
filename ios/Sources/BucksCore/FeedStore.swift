@@ -89,8 +89,25 @@ public final class FeedStore {
 
     // MARK: feed
 
+    /// Phase 1b (B2, feed_v2 switch): the Feed's order and kind. Newest / All is today's Feed.
+    public var sort: FeedSort = .newest
+    public var kind: FeedKind = .all
+    /// True when the rows came from feed_v2 (synced people and pages only, B1); false when they came from today's feed().
+    public private(set) var syncedOnly = false
+
+    /// One page of the Feed: feed_v2 behind its switch, today's feed() otherwise (and whenever feed_v2 fails).
+    private func page(before: String?, offset: Int) async throws -> [FeedRow] {
+        var usedNext = false
+        let rows = try await Features.shared.fallback(.feedV2, next: {
+            let r = try await Backend.shared.feedV2(sort: sort, kind: kind, before: sort == .newest ? before : nil, offset: sort == .newest ? 0 : offset)
+            usedNext = true; return r
+        }, today: { try await Backend.shared.feed(at: here, before: before) })
+        syncedOnly = usedNext
+        return rows
+    }
+
     public func refreshFeed() async {
-        do { feed = try await Backend.shared.feed(at: here); feedEnd = feed.count < Self.pageSize } catch { report(error); return }
+        do { feed = try await page(before: nil, offset: 0); feedEnd = feed.count < Self.pageSize } catch { report(error); return }
         await refreshTray()
     }
     public func loadMoreFeed() async {
@@ -98,7 +115,7 @@ public final class FeedStore {
         guard let last = feed.last, !loadingMore else { return }
         loadingMore = true; defer { loadingMore = false }
         do {
-            let more = try await Backend.shared.feed(at: here, before: last.createdAt)
+            let more = try await page(before: last.createdAt, offset: feed.count)
             let known = Set(feed.map(\.id))
             feed += more.filter { !known.contains($0.id) }
             feedEnd = more.count < Self.pageSize

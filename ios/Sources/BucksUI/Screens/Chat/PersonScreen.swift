@@ -17,6 +17,8 @@ struct PersonScreen: View {
     @State private var commentsFor: String?
     @State private var showMenu = false
     @State private var tab = "feed"
+    /// Phase 1b (B5): their "% recommend", only when the server says `shown`.
+    @State private var trust: PersonTrust?
 
     private var social: SocialStore { session.social }
     private var synced: Bool { social.synced.contains { $0.id == id } }
@@ -31,7 +33,8 @@ struct PersonScreen: View {
             coverButtons: [ProfileCoverButton(systemImage: "ellipsis", label: "More options") { showMenu = true }],
             initials: initials(name.isEmpty ? "?" : name), name: name,
             line: [person.map { "Bucks ID \(BucksIdCode.pretty($0.shortCode))" }, person?.area.isEmpty == false ? person?.area : nil].compactMap { $0 }.joined(separator: " · "),
-            stats: posts.map { [ProfileStat(value: "\($0.count)", label: $0.count == 1 ? "post" : "posts", go: { tab = "feed" })] } ?? [],
+            stats: (posts.map { [ProfileStat(value: "\($0.count)", label: $0.count == 1 ? "post" : "posts", go: { tab = "feed" })] } ?? [])
+                + (trust?.shown == true ? trust?.pct.map { [ProfileStat(value: "\($0)%", label: "recommend")] } ?? [] : []),
             actions: missing ? [] : actions,
             tabs: ProfileTabs.of(kind: "PERSON", hasProducts: false, hasServices: false, hasJobs: false), tab: $tab,
             extra: {
@@ -91,6 +94,7 @@ struct PersonScreen: View {
     }
 
     private func load() async {
+        trust = await loadPersonTrust(id)
         person = try? await Backend.shared.profiles([id]).first
         missing = person == nil
         social.refreshSyncs()

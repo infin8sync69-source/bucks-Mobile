@@ -18,6 +18,8 @@ struct AccountProfileView: View {
     @State private var votes: [String: Int] = [:]
     @State private var deleting: PostRow?
     @State private var recommended: Int?
+    /// Phase 1b (B5): my own "% recommend", only when the server says `shown`.
+    @State private var trust: PersonTrust?
 
     private var name: String { session.me.flatMap { $0.name.isEmpty ? nil : $0.name } ?? session.user?.name ?? "" }
     private var area: String { session.me.flatMap { $0.area.isEmpty ? nil : $0.area } ?? session.user?.area ?? "" }
@@ -38,7 +40,8 @@ struct AccountProfileView: View {
             line: [area.isEmpty ? nil : area, session.me.map { "Bucks ID \(BucksIdCode.pretty($0.shortCode))" }].compactMap { $0 }.joined(separator: " · "),
             stats: [ProfileStat(value: "\(model.syncedCount)", label: "synced", go: { router.push(.sync) }),
                     ProfileStat(value: posts.map { "\($0.count)" } ?? "–", label: posts?.count == 1 ? "post" : "posts", go: { tab = "feed" }),
-                    ProfileStat(value: recommended.map { "\($0)" } ?? "–", label: "locals I recommended", go: { tab = "recommendations" })],
+                    ProfileStat(value: recommended.map { "\($0)" } ?? "–", label: "locals I recommended", go: { tab = "recommendations" })]
+                + (trust?.shown == true ? trust?.pct.map { [ProfileStat(value: "\($0)%", label: "recommend")] } ?? [] : []),
             actions: [ProfileAction(systemImage: "square.and.pencil", label: "Edit profile") { router.push(.editProfile) },
                       ProfileAction(systemImage: "plus", label: "Create a post") { router.push(.createPost) },
                       ProfileAction(systemImage: "square.and.arrow.up", label: "Share", share: shareText)],
@@ -146,6 +149,7 @@ struct AccountProfileView: View {
 
     private func load() async {
         guard let me = session.me?.id else { return }
+        trust = await loadPersonTrust(me)
         session.listings.refresh()
         await model.loadSynced()
         do {

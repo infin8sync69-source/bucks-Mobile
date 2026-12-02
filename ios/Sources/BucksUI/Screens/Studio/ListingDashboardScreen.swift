@@ -185,6 +185,7 @@ private struct OverviewTab: View {
                     if l.kind != "DRIVER" { StatTile(value: c.map { "\($0.members)" } ?? "–", label: "Team") }
                 }
                 AboutCard(l: l, manage: manage) { goTo("EDIT") }
+                if manage && l.kind != "DRIVER" && Features.shared.isOn(.syncV2) { PageSyncApprovalCard(listingId: l.id) }
                 if manage { manageTiles } else { Notice("You're a store driver here: you deliver its orders. Only the owner and admins change the listing.") }
             }.padding(Gutter)
         }
