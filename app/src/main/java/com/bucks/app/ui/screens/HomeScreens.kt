@@ -390,6 +390,13 @@ fun HomeScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Unit, o
                         Text(pluralStringResource(R.plurals.gl_drivers_nearby, online, online), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     s.ride?.let { r -> ActiveRideCard(r, onReturnToRide) }
+                    // Recent (Home board): where my last rides went, newest first, from the rides this app knows (s.rides). A tap opens the place.
+                    val recent = s.rides.mapNotNull { r -> r.dest.at?.let { at -> r.dest.name to at } }.distinctBy { it.first }.take(3)
+                    if (s.ride == null && recent.isNotEmpty()) Column(Modifier.padding(bottom = 8.dp)) {
+                        Text(stringResource(R.string.gl_recent).uppercase(), style = MaterialTheme.typography.labelMedium.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        recent.forEach { (name, at) -> ListRow(name, null, leading = { Box(Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) { Icon(Icons.Outlined.History, null, Modifier.size(20.dp)) } },
+                            onClick = { com.bucks.app.ui.screens.MapsPick.place = com.bucks.app.data.MapServices.PlaceHit(name, "", at); onPlace() }) }
+                    }
                     vm.waitingVehicle?.takeIf { !showFab }?.let { v -> Column(Modifier.padding(bottom = 12.dp)) {
                         val vName = v.model.ifBlank { stringResource(R.string.g3_vehicle_generic) }
                         Notice(if (v.status == "SUSPENDED") stringResource(R.string.g3_vehicle_suspended, vName, v.plate) else stringResource(R.string.g3_vehicle_checking, vName, v.plate))

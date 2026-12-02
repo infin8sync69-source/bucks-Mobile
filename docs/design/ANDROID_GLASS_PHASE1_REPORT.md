@@ -3,8 +3,20 @@
 Branch `claude/android-glass-phase1-07f6fb`. Spec: `docs/design/GLASS_REDESIGN_HANDOFF.md` (owner's checkout). Boards read from the
 design canvas on 2026-12-01.
 
-**Nothing here has been compiled or run.** There is no JDK or Android SDK on the build machine; the first compile is Android CI after the
-branch is pushed. Every "matches the board" below means "written to match", checked by reading the code, not by a screenshot.
+**Compile status:** verified only by Android CI (no JDK or Android SDK on the build machine). Slices 1–11 passed android-ci
+(run 46683020210). Slice 12 failed on one missing import (run 46800231893), fixed in slice 13; see the latest runs on this branch for
+slices 13–14. Nothing has been run on a phone: every "matches the board" below means "written to match", checked by reading the code,
+not by a screenshot.
+
+## Glass UI switch (spec §6c, slice 12)
+
+| Item | Status |
+|---|---|
+| Remote switch | `settings` row `glass_ui_android` = rollout percent 0–100; **no row = off**. A person is in when a stable bucket of their profile id (0–99) is below the percent; raising it only adds people. Read after sign-in, cached, applied at the **next app start** (a fresh install starts with the old UI and switches on its second start if in the rollout). |
+| Preview | Test builds (sideloaded) have "New design on this phone" in Settings › App versions; Play builds follow the server only. |
+| Old UI when off | Theme (chosen theme's full scheme, old type and corners, Purple for anyone who never picked one), old tab bar and rail, buttons, sheet, chip, list row, trust badge, 20 dp gutter, plain back arrow and plain surfaces, old profile cover colours; and the pre-redesign Home, Services, Account/You, Explore, Feed, Inbox, listing page, person profile, Theme screen, ride and driver screens (`*Legacy.kt`, copied from 7d9d659). |
+| Stays in both | Copy and product decisions: driver wording, ↑/↓ only, per-item votes, no stars or hearts. New screens (Spaces, search cards, sync suggestions) are only reachable from the glass UI. |
+| Not covered | The search field style on the older Search screens and `GlassLargeTitle` on screens without a legacy copy still render the glass look when off (small). |
 
 ## Shared
 
@@ -19,19 +31,31 @@ branch is pushed. Every "matches the board" below means "written to match", chec
 | Recommend = ↑ / ↓ only (slices 7–8) | Arrows everywhere: posts (my vote on a filled pill, announced as selected), page recommendations line and Reviews tab (`VoteMini`, `RecommendLine`), product and service rows. No big Recommend buttons, no thumbs. Star icons swapped (saved places → bookmark, pro level → signal bars, main CV → check); heart icons swapped (close friends → people, NGO / volunteer → handshake); English "likes" → "votes". |
 | "You" tab label | English only; other languages still say Profile in their language. |
 
+## Spec v1.2 items (slices 13–14)
+
+| Item | Status |
+|---|---|
+| After-sign-up sync suggestions | Once, after About you (adults) or Guardian (under-18s), glass UI and cloud builds only: people (`suggest_people`) and pages (`suggest_listings`) with Sync, Skip and Done. Under-18s see pages only. |
+| Spaces "Listed by" | ASSET editor: Owner / Agent chips saved as `details.listed_by` (no migration); "By owner" / "By agent" on space cards and the listing page. |
+| Ride fare copy | Choose ride shows one exact fare per kind from settings `fare_base` + `fare_<kind>_per_km` × km (to 0.1), as `request_ride` prices it; no range, no "from", no "best offer"; button "Book bike / auto / cab"; note "pay the driver directly". |
+| No Bucks Protect | No protection or held-payment copy existed in the strings; the `VerifiedBadge` "protected" style is removed. |
+| Under-18 social proof | Client side: under-18 viewers see "N recommended" counts without names, and get no people suggestions (Feed empty state, sign-up). **Server side still needed** (backend 1b): leaving minors' votes out of the counts, no personalised ranking, never showing minors to strangers. The app can't tell which recommenders are minors. |
+| Dark mode | Reviewed in code only: new code uses theme tokens; the remaining fixed colours are over photos and video or already dark-aware. The Trip ETA band inverts (light band, dark text) in dark mode. No device screenshots. |
+| Boards still not matched | Search "Saved": no store of real saved places (the ride "saved" set is demo-only). Ride route editing (multi-stop, swap): `request_ride` takes one pickup and one drop. Driver online "Today ₹ · trips": no server earnings-today call (the local `earnings` figure is demo state). |
+
 ## Per screen
 
 | Screen | Matches the board | Differs, and why |
 |---|---|---|
 | Tab bar | Floating Regular glass pill, selected tab = raised pill with label in theme colour, others icon + spoken label, outline icons. Floats over Home's map. | On other tabs it sits below content (not over it) so no list item is hidden. |
-| Home | Map full bleed, top capsule (Where to?, Inbox, avatar), map buttons in one Clear glass column, Thick sheet with "N drivers nearby". | No "Recent" list (no recent-places data). Cart icon shows in the capsule when the cart has items. Avatar opens the existing Bucks Pro menu. |
+| Home | Map full bleed, top capsule (Where to?, Inbox, avatar), map buttons in one Clear glass column, Thick sheet with "N drivers nearby". | "Recent" (slice 14): up to 3 destinations of my past rides (`s.rides`, the rides this app knows; not a server history), tap opens the place. Cart icon shows in the capsule when the cart has items. Avatar opens the existing Bucks Pro menu. |
 | Search (slice 8) | Results grouped as cards: Products and services (matched item, page, distance, price), Businesses, Skills, Spaces (`search_listings`, 50 km), People (`search_people` cards), Places (`search_places`/maps); groups ordered by best match, then "Search all on Bucks". | search_listings returns no text score, so "best match" is worked out on the phone from the names (exact 4, starts 3, word starts 2, contains 1). Product cards show no item "% recommend" (needs one product_ratings_summary per page). "See all" per group not built; "Search all on Bucks" covers it. No Saved section. |
 | Services | Large title, six tiles (filled icons) switching a panel; Shop has Nearby / Anywhere. | Panels use the existing services and unlock tiles, not the board's sample lists; no fares on ride kinds (platform fares are not shown here); Send is the existing parcel service (any size is Phase 2). All other services kept under "All services". |
 | Explore (slices 8–9) | Large title, subtitle "Recommended by people you sync with", kind tabs All · Videos · Images · Files · Places · Products, "X and N others recommended", server order (synced ↑ first). Cold start: with no recommendation from syncs, "Popular near you" lists pages from `suggest_listings` (server-ranked ↑−↓ then distance), labelled "Not from people you sync with"; other posts are headed "Public posts". | No Nearby tab (B3). No client-side re-sort (removed in slice 9). "Popular near you" is pages, not posts: no existing call ranks nearby posts by votes. |
 | Spaces (slice 11) | Services › Spaces › Browse opens the new Spaces screen: back, List (ASSET editor), city / area / address field (moves the search to the first place match), Rent / Lease / Buy (details.mode RENT+PG / LEASE / SELL), Type dropdown, cards with photo, price line, title, area, distance. `search_listings` kinds ASSET, 50 km. | Budget and Size filters, map view and the "By owner / By agent" badge not built (no owner/agent field). Results capped at 40 by search_listings. |
 | Feed (slices 8–9) | Large title with New post and Inbox; Moments row kept. Empty Feed (cold start): "Your Feed fills up as you sync", People you may know (`suggest_people`) and Pages near you (`suggest_listings`, first use) with Sync / Requested / Accept / Synced, and "See what's popular near you" → Explore. | Filter chips removed: Phase 1b (ticket B2), no client-side stand-in. Feed not made synced-only (B1). Posts stay full-width rows, not cards. |
 | Book a ride | Glass back buttons, Regular glass pickup capsule, Thick sheets; commit buttons in theme colour. | No editable multi-stop route, no swap, no safety button in the top row, no vehicle photos (no production assets). |
-| Driver on the way / in ride / pay / rate | Sheets are Thick glass; Pay cash is the commit button. | Layout not rebuilt to the Trip board (dark ETA band, plate card). Share trip / SOS / Cancel are the existing ones. |
+| Driver on the way (slice 14) | Trip board order: ink ETA band ("Your driver is on the way" + ETA pill), plate card (plate, model · kind, "Share PIN"), driver row with ↑/↓ trust and ink Call / Message circles, route, fare, Share trip + Cancel ride, SOS over the map. In ride / pay / rate unchanged (Thick sheets). | No star rating (the board shows one; owner rule is ↑/↓ only). No vehicle photo (none stored). |
 | Driver online + ride request | Request card is a white rounded sheet; Accept is a theme-colour pill with the countdown bar. | No "Today ₹ · trips" capsule; online header not rebuilt. |
 | Inbox | One title "Inbox", Messages / Alerts segmented with counts; Home has one Inbox icon counting both. | — |
 | You (slices 7, 10; universal profile) | Universal profile: cover with Settings and Bucks Pro menu, Edit profile + Share beside the photo, name + one line, stats synced · posts (`posts_by`) · contacts, My pages, Create a post, tabs Feed · About · Media (photos/videos, then files) · Recommendations (what I recommended). | No person % (B5). |

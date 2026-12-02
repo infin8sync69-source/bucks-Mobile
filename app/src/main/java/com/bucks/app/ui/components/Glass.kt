@@ -160,6 +160,9 @@ object GlassUi {
     }
 }
 
+/** True when the signed-in person is under 18 (Safety band TEEN or CHILD); social proof hides names from them. */
+val LocalViewerIsMinor = staticCompositionLocalOf { false }
+
 /** How much of the bottom the floating tab bar covers on screens it floats over (Home), so a sheet can leave room; 0 elsewhere. */
 val LocalTabBarInset = staticCompositionLocalOf { 0.dp }
 

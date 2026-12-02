@@ -134,4 +134,8 @@
     <!-- Ride -->
     <string name="gl_ride_book">Book %1$s</string>
     <string name="gl_ride_fare_note">Fares are set by Bucks from the trip distance. Pay the driver directly.</string>
+    <string name="gl_recent">Recent</string>
+    <string name="gl_share_pin">Share PIN %1$s</string>
+    <string name="gl_cd_call_driver">Call %1$s</string>
+    <string name="gl_cd_message_driver">Message %1$s</string>
 </resources>

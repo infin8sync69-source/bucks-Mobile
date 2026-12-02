@@ -302,7 +302,7 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, onStartRouteHandl
             } }
         }) {
             // The welcome screen is purple edge to edge, including behind the status and navigation bars.
-            CompositionLocalProvider(LocalTabBar provides tabBarState) {
+            CompositionLocalProvider(LocalTabBar provides tabBarState, LocalViewerIsMinor provides vm.safety.isMinor) {
             Scaffold(containerColor = if (current == Routes.SPLASH) com.bucks.app.ui.theme.Purple else MaterialTheme.colorScheme.surface, snackbarHost = { SnackbarHost(snack) { d -> Snackbar(d, shape = MaterialTheme.shapes.medium, containerColor = MaterialTheme.colorScheme.inverseSurface, contentColor = MaterialTheme.colorScheme.inverseOnSurface, modifier = Modifier.padding(horizontal = 4.dp)) } }, bottomBar = { if (showBottomBar && !tabBarState.hidden) BucksBottomBar(currentTab) { tab(it) } }) { pad ->
                 // On Home the tab bar floats over the map and its sheet (Android Home board): the content runs to the bottom edge and Home
                 // leaves room through LocalTabBarInset. Every other tab keeps its content above the bar.

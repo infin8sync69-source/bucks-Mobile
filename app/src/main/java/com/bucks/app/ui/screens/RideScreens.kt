@@ -40,6 +40,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.bucks.app.R
 import androidx.compose.foundation.shape.RoundedCornerShape
 import kotlinx.coroutines.delay
@@ -309,31 +310,49 @@ fun DriverFoundScreen(vm: BucksViewModel, onChatWith: (String, String) -> Unit, 
     val noNumber = stringResource(R.string.g4_ride_no_number, d.name.substringBefore(' ')); val riderWord = stringResource(R.string.g4_ride_rider)
     val tripMsg = stringResource(R.string.g4_ride_share_msg, r.dest.name, d.name, d.model, d.plate); val linkCopied = stringResource(R.string.g4_ride_link_copied)
     Column(Modifier.fillMaxSize()) {
-        Box(Modifier.weight(1f).fillMaxWidth()) { BucksMap(Modifier.fillMaxSize(), listOf(pinAt(me, stringResource(R.string.g4_ride_pin_you), MaterialTheme.colorScheme.primary, true), pinAt(car, d.name.substringBefore(' '), MaterialTheme.status.good)), zoom = 15.0, route = road?.points ?: listOf(car, me)); MapAttribution(Modifier.align(Alignment.BottomEnd).padding(8.dp)) }
-        Sheet { Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState())) {
-            // The headline slides to the new status so "your rider is here" can't be missed.
-            AnimatedContent(if (arrived) stringResource(R.string.g4_ride_rider_here) else etaText(r.etaMin)?.let { stringResource(R.string.g4_ride_pickup_in, it) } ?: stringResource(R.string.g4_ride_rider_on_way), Modifier.align(Alignment.CenterHorizontally), transitionSpec = {
-                (slideInVertically(tween(Motion.MEDIUM, easing = Motion.Emphasized)) { it / 2 } + fadeIn(tween(Motion.MEDIUM))) togetherWith (slideOutVertically(tween(Motion.SHORT)) { -it / 2 } + fadeOut(tween(Motion.SHORT))) }, label = "rideHeadline") { t ->
-                Text(t, style = MaterialTheme.typography.titleMedium, color = if (arrived) MaterialTheme.status.good else MaterialTheme.colorScheme.onSurface) }
-            HorizontalDivider(Modifier.padding(vertical = 12.dp), color = MaterialTheme.colorScheme.outline)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) { Avatar(initials(d.name), size = 44); Spacer(Modifier.height(4.dp)); TrustBadge(d.trust, compact = true) }
-                Icon(d.vehicle.icon, null, Modifier.padding(start = 12.dp).size(44.dp))
-                Spacer(Modifier.weight(1f))
-                Column(horizontalAlignment = Alignment.End) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { r.pin.forEachIndexed { i, c -> Box(Modifier.defaultMinSize(26.dp, 26.dp).popIn(i).clip(MaterialTheme.shapes.small).background(MaterialTheme.colorScheme.primary).padding(horizontal = 3.dp), contentAlignment = Alignment.Center) { Text("$c", color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.titleSmall) } } }
-                    Text(d.plate, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 6.dp)); Muted(d.model); Muted(d.name)
+        Box(Modifier.weight(1f).fillMaxWidth()) { BucksMap(Modifier.fillMaxSize(), listOf(pinAt(me, stringResource(R.string.g4_ride_pin_you), MaterialTheme.colorScheme.primary, true), pinAt(car, d.name.substringBefore(' '), MaterialTheme.status.good)), zoom = 15.0, route = road?.points ?: listOf(car, me)); MapAttribution(Modifier.align(Alignment.BottomEnd).padding(8.dp))
+            Box(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(16.dp)) { SosAction(r.id, vm.cloud) { vm.mePos } } }
+        // Trip board: an ink ETA band, then the sheet: plate card with the PIN, the driver with call and message, the route, the fare,
+        // Share trip and Cancel. The driver's trust is ↑/↓ (TrustBadge), never stars. No vehicle photo: none is stored for a vehicle.
+        val call: () -> Unit = { if (vm.cloud) { if (d.phone.isBlank()) showToast(noNumber) else dial(ctx, d.phone) } else onCall(d.name, "+91 98450 12345") }
+        val message: () -> Unit = { if (vm.cloud) { if (d.phone.isBlank()) showToast(noNumber) else sms(ctx, d.phone) } else onChatWith(d.name, riderWord) }
+        val share: () -> Unit = { if (vm.cloud) scope.launch { TripSafety.shareTrip(ctx, r.id, true, tripMsg) { url -> Str.get(R.string.sf_share_msg, d.name, d.model, d.plate, url) } } else showToast(linkCopied) }
+        val ink = MaterialTheme.colorScheme.onSurface; val paper = MaterialTheme.colorScheme.surface
+        Box(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)).background(ink).padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 30.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.Schedule, null, Modifier.size(20.dp), tint = paper)
+            AnimatedContent(if (arrived) stringResource(R.string.g4_ride_rider_here) else stringResource(R.string.g4_ride_rider_on_way), Modifier.weight(1f).padding(horizontal = 10.dp), label = "rideHeadline") { t ->
+                Text(t, style = MaterialTheme.typography.titleMedium, color = paper) }
+            if (!arrived) etaText(r.etaMin)?.let { eta -> Box(Modifier.clip(CircleShape).background(paper.copy(alpha = 0.14f)).padding(horizontal = 12.dp, vertical = 4.dp)) { Text(eta, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold), color = paper) } }
+        }
+        Column(Modifier.fillMaxWidth().padding(top = 50.dp).clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)).background(paper).heightIn(max = 540.dp).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(22.dp)).padding(start = 18.dp, end = 12.dp, top = 14.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(d.plate, style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold, letterSpacing = 0.5.sp))
+                    Muted(listOfNotNull(d.model.ifBlank { null }, d.vehicle.label).joinToString(" · "))
+                    Box(Modifier.padding(top = 4.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(horizontal = 10.dp, vertical = 4.dp)) {
+                        Text(stringResource(R.string.gl_share_pin, r.pin), style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold)) }
                 }
+                Icon(d.vehicle.icon, null, Modifier.size(56.dp), tint = ink)
             }
-            Muted(stringResource(R.string.g4_ride_share_pin), Modifier.padding(top = 6.dp))
-            Box(Modifier.padding(vertical = 14.dp)) { MessageBar(stringResource(R.string.g4_ride_message_driver), onCall = { if (vm.cloud) { if (d.phone.isBlank()) showToast(noNumber) else dial(ctx, d.phone) } else onCall(d.name, "+91 98450 12345") }) { if (vm.cloud) { if (d.phone.isBlank()) showToast(noNumber) else sms(ctx, d.phone) } else onChatWith(d.name, riderWord) } }
-            RoutePoints(r.pickupLabel.ifBlank { stringResource(R.string.g4_ride_pickup_point) }, r.dest.name) { IconButton({ if (vm.cloud) scope.launch { TripSafety.shareTrip(ctx, r.id, true, tripMsg) { url -> Str.get(R.string.sf_share_msg, d.name, d.model, d.plate, url) } } else showToast(linkCopied) }) { Icon(Icons.Rounded.Share, stringResource(R.string.g4_ride_share_trip), Modifier.size(20.dp)) } }
-            Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.Center) { SosAction(r.id, vm.cloud) { vm.mePos } }
-            Row(Modifier.padding(vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) { Text(stringResource(R.string.g4_ride_total_fare), style = MaterialTheme.typography.titleMedium); Text("  " + Money.format(r.fare), style = MaterialTheme.typography.titleLarge) }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Avatar(initials(d.name), size = 48)
+                Column(Modifier.weight(1f).padding(horizontal = 12.dp)) { Text(d.name, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold)); Box(Modifier.padding(top = 2.dp)) { TrustBadge(d.trust, compact = true) } }
+                listOf(Triple(Icons.Rounded.Call, stringResource(R.string.gl_cd_call_driver, d.name.substringBefore(' ')), call), Triple(Icons.Rounded.ChatBubbleOutline, stringResource(R.string.gl_cd_message_driver, d.name.substringBefore(' ')), message)).forEach { (icon, label, go) ->
+                    Box(Modifier.padding(start = 8.dp).size(48.dp).clip(CircleShape).background(ink).clickable(onClickLabel = label, role = androidx.compose.ui.semantics.Role.Button, onClick = go), contentAlignment = Alignment.Center) { Icon(icon, label, Modifier.size(20.dp), tint = paper) } }
+            }
+            RoutePoints(r.pickupLabel.ifBlank { stringResource(R.string.g4_ride_pickup_point) }, r.dest.name)
+            Row(verticalAlignment = Alignment.CenterVertically) { Text(stringResource(R.string.g4_ride_total_fare), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f)); Text(Money.format(r.fare), style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold)) }
             // With Firebase the driver starts the trip once they've entered your PIN.
-            if (arrived && !vm.cloud) DarkButton(stringResource(R.string.g4_ride_start_trip), Modifier.padding(bottom = 10.dp)) { vm.startTrip() }
-            GhostButton(if (cancelling) stringResource(R.string.g4_ride_cancelling) else stringResource(R.string.g4_ride_cancel_ride), enabled = !cancelling) { cancel = true }
-        } }
+            if (arrived && !vm.cloud) DarkButton(stringResource(R.string.g4_ride_start_trip)) { vm.startTrip() }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                SecondaryButton(stringResource(R.string.g4_ride_share_trip), Modifier.weight(1f), onClick = share)
+                Box(Modifier.weight(1f)) { BadButton(if (cancelling) stringResource(R.string.g4_ride_cancelling) else stringResource(R.string.g4_ride_cancel_ride), enabled = !cancelling) { cancel = true } }
+            }
+        }
+        }
     }
     if (cancel) RideCancelSheet(vm, d.name.substringBefore(' '), arrived) { cancel = false }
 }

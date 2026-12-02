@@ -237,7 +237,9 @@ private fun PopularRow(l: ListingSuggestion, onOpen: () -> Unit) {
 @Composable
 fun RecommendedBy(name: String?, count: Int, modifier: Modifier = Modifier) {
     if (count <= 0) return
-    val first = name?.trim()?.substringBefore(' ')?.takeIf { it.isNotBlank() }
+    // Under-18 viewers see the count only, never who recommended (spec v1.2 strict rules). Leaving minors' own votes out of the
+    // count is the server's job (explore / for_you_named, backend 1b).
+    val first = (if (LocalViewerIsMinor.current) null else name)?.trim()?.substringBefore(' ')?.takeIf { it.isNotBlank() }
     val text = when { first == null -> pluralStringResource(R.plurals.g3_foryou_recommended_by, count, count); count == 1 -> stringResource(R.string.r1_rec_name, first)
         else -> pluralStringResource(R.plurals.r1_rec_name_others, count - 1, first, count - 1) }
     Row(modifier.clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)).padding(horizontal = 10.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
