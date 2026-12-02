@@ -73,6 +73,8 @@ files=(
   migrations/review_accounts.sql
   migrations/trip_safety.sql
   migrations/swarm_core.sql
+  migrations/content_screen.sql
+  migrations/launch_open_listings.sql
 )
 
 case "${1:-}" in

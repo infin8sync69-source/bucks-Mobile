@@ -21,6 +21,8 @@ grep -v NOTICE <<<"$out"
 psql -d "$db" -X -q -v ON_ERROR_STOP=1 >/dev/null <<'SQL' || exit 1
 update public.settings set value = 0 where key in ('rate_limits_on', 'recommend_home_cooldown_days', 'recommend_token_single_use', 'listing_blur_m', 'drivers_map_blur_m');
 update public.settings set value = 0.8 where key = 'ride_min_km_factor';
+-- launch_open_listings.sql opens go-live; the suites written before it expect the gate closed. launch_open_listings_scenarios.sql opens it again.
+update public.settings set value = 1 where key = 'golive_gate';
 grant select (auth_uid) on public.profiles to authenticated;
 SQL
 
