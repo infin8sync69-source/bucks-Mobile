@@ -44,7 +44,12 @@ private struct AppRoot: View {
         Group {
             if GlassSwitch.isOn { BucksUI.RootView(session: session) } else { BucksUILegacy.RootView(session: session) }
         }
-        .task(id: session.me?.id) { if let id = session.me?.id { await GlassSwitch.refresh(userId: id) } }
+        .task(id: session.me?.id) {
+            guard let id = session.me?.id else { return }
+            await GlassSwitch.refresh(userId: id)
+            // Phase 1b / 2 / global calls: each behind its own server switch, off until the backend is live (Features).
+            await Features.shared.refresh()
+        }
     }
 }
 
