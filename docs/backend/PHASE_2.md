@@ -1,6 +1,6 @@
 # Backend Phase 2: vehicles, owner pricing, offers, Send/freight, fleet
 
-Branch `claude/backend-phases-81f119`. Written 2026-12-02. **Nothing here is applied to the live project** (`lboxctryrktwdsvywfqp`).
+Branch `claude/backend-phases-81f119`. Written 2026-12-02. **Applied to the live project** (`lboxctryrktwdsvywfqp`) on 2026-12-02 with the owner's go-ahead; what was checked before and after is in [APPLIED_2026-12-02.md](APPLIED_2026-12-02.md).
 Spec: `docs/design/GLASS_REDESIGN_HANDOFF.md` §1.6, §6, §6d. One migration: `supabase/migrations/fleet_phase2.sql` (after `discovery_phase1b.sql`).
 
 **Note on process:** the handoff (§6) asks for a written schema and RPC design approved by the owner *before* any Phase 2 migration. This

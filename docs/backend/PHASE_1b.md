@@ -1,6 +1,6 @@
 # Backend Phase 1b: social changes, under-18 rules, discovery D1–D7
 
-Branch `claude/backend-phases-81f119`. Written 2026-12-02. **Nothing here is applied to the live project** (`lboxctryrktwdsvywfqp`).
+Branch `claude/backend-phases-81f119`. Written 2026-12-02. **Applied to the live project** (`lboxctryrktwdsvywfqp`) on 2026-12-02 with the owner's go-ahead; what was checked before and after is in [APPLIED_2026-12-02.md](APPLIED_2026-12-02.md).
 Spec: `docs/design/GLASS_REDESIGN_HANDOFF.md` §6a (B1–B5) and §6d (under-18s, D1–D7); `docs/DISCOVERY_ALGORITHMS.md` §11.
 
 ## What is verified and what is not

@@ -1,6 +1,6 @@
 # Backend global: countries, phone numbers, currency, addresses (only India on)
 
-Branch `claude/backend-phases-81f119`. Written 2026-12-02. **Nothing here is applied to the live project** (`lboxctryrktwdsvywfqp`).
+Branch `claude/backend-phases-81f119`. Written 2026-12-02. **Applied to the live project** (`lboxctryrktwdsvywfqp`) on 2026-12-02 with the owner's go-ahead; what was checked before and after is in [APPLIED_2026-12-02.md](APPLIED_2026-12-02.md).
 Spec: `docs/design/GLASS_REDESIGN_HANDOFF.md` §1.3 and §6d ("build the code, switch on India only"); `docs/design/CROSSRUN_USE_CASES.md` C1–C3.
 One migration: `supabase/migrations/global_countries.sql` (after `fleet_phase2.sql`).
 
