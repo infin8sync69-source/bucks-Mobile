@@ -280,9 +280,9 @@ private struct PageHitCard: View {
         Button(action: onTap) {
             HStack(spacing: 10) {
                 ZStack {
-                    RoundedRectangle(cornerRadius: hit.kind == "BUSINESS" || hit.kind == "ASSET" ? 14 : 22, style: .continuous).fill(BucksColor.ink)
+                    RoundedRectangle(cornerRadius: hit.kind == "BUSINESS" || hit.kind == "ASSET" ? 14 : 22, style: .continuous).fill(BucksColor.secondary)
                     if let u = Backend.shared.listingPhoto(hit.photoUrl) { ShimmerImage(url: u) }
-                    else { Text(initials(hit.title).isEmpty ? "?" : initials(hit.title)).font(.bucks(.labelLarge)).fontWeight(.heavy).foregroundStyle(.white) }
+                    else { Text(initials(hit.title).isEmpty ? "?" : initials(hit.title)).font(.bucks(.labelLarge)).fontWeight(.heavy).foregroundStyle(BucksColor.onSecondary) }
                 }
                 .frame(width: 44, height: 44)
                 .clipShape(RoundedRectangle(cornerRadius: hit.kind == "BUSINESS" || hit.kind == "ASSET" ? 14 : 22, style: .continuous))

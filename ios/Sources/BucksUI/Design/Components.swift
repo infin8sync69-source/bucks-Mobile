@@ -651,9 +651,9 @@ public struct ArrowVotes: View {
                 Image(systemName: name).font(.system(size: 13, weight: .semibold)).accessibilityHidden(true)
                 Text("\(n)").font(.bucks(.labelMedium)).fontWeight(.bold).monospacedDigit()
             }
-            .foregroundStyle(on ? Color.white : BucksColor.onSurface)
+            .foregroundStyle(on ? BucksColor.onSecondary : BucksColor.onSurface)
             .padding(.horizontal, 10).frame(minWidth: 44, minHeight: 36)
-            .background(Capsule().fill(on ? BucksColor.ink : BucksColor.surfaceVariant))
+            .background(Capsule().fill(on ? BucksColor.secondary : BucksColor.surfaceVariant))
             .frame(minHeight: 44).contentShape(Rectangle())
         }
         .buttonStyle(.plain).disabled(!enabled)

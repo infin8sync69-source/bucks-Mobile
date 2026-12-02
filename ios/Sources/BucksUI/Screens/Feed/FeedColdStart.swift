@@ -114,9 +114,9 @@ struct SyncSuggestionLists: View {
             Button(action: open) {
                 HStack(spacing: 12) {
                     Text(initials.isEmpty ? "?" : initials).font(.bucks(.labelLarge)).fontWeight(.heavy)
-                        .foregroundStyle(square ? Color.white : BucksColor.onSurface)
+                        .foregroundStyle(square ? BucksColor.onSecondary : BucksColor.onSurface)
                         .frame(width: 44, height: 44)
-                        .background(RoundedRectangle(cornerRadius: square ? 14 : 22, style: .continuous).fill(square ? BucksColor.ink : BucksColor.surfaceVariant))
+                        .background(RoundedRectangle(cornerRadius: square ? 14 : 22, style: .continuous).fill(square ? BucksColor.secondary : BucksColor.surfaceVariant))
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(title).glass(.body).foregroundStyle(BucksColor.onSurface).lineLimit(2)
@@ -132,9 +132,9 @@ struct SyncSuggestionLists: View {
                     if busy { ProgressView().controlSize(.small) }
                     else { Text(button).font(.bucks(.labelMedium)).fontWeight(.heavy) }
                 }
-                .foregroundStyle(on ? BucksColor.onSurface : Color.white)
+                .foregroundStyle(on ? BucksColor.onSurface : BucksColor.onSecondary)
                 .padding(.horizontal, 14).frame(minHeight: 36)
-                .background(Capsule().fill(on ? BucksColor.surfaceVariant : BucksColor.ink))
+                .background(Capsule().fill(on ? BucksColor.surfaceVariant : BucksColor.secondary))
                 .frame(minHeight: 44).contentShape(Rectangle())
             }
             .buttonStyle(.plain).disabled(busy)

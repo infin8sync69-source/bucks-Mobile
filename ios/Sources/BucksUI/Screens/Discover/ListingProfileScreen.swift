@@ -226,8 +226,8 @@ struct RateButton: View {
                 Image(systemName: (up ? "arrowshape.up" : "arrowshape.down") + (mine ? ".fill" : "")).font(.system(size: 16, weight: .semibold)).accessibilityHidden(true)
                 Text(up ? "Recommend" : "Not recommend").font(.bucks(.labelLarge)).fontWeight(.heavy).lineLimit(2).multilineTextAlignment(.center)
             }
-            .foregroundStyle(mine ? Color.white : BucksColor.onSurface).padding(.horizontal, 10).frame(maxWidth: .infinity, minHeight: 48)
-            .background(Capsule().fill(mine ? BucksColor.ink : BucksColor.surface))
+            .foregroundStyle(mine ? BucksColor.onSecondary : BucksColor.onSurface).padding(.horizontal, 10).frame(maxWidth: .infinity, minHeight: 48)
+            .background(Capsule().fill(mine ? BucksColor.secondary : BucksColor.surface))
             .overlay(Capsule().strokeBorder(mine ? Color.clear : BucksColor.outlineVariant, lineWidth: 1))
             .contentShape(Capsule())
         }.buttonStyle(.plain).accessibilityAddTraits(mine ? .isSelected : [])

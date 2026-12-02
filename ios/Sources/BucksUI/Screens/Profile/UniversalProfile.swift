@@ -110,7 +110,7 @@ struct UniversalProfile<Extra: View, Content: View>: View {
             .padding(.horizontal, Gutter).padding(.top, top + BucksSpace.s)
             .frame(maxHeight: .infinity, alignment: .top)
             ZStack {
-                shape.fill(BucksColor.ink)
+                shape.fill(BucksColor.secondary)
                 if let photo { RemotePhoto(url: photo) { face }.clipShape(shape) } else { face }
             }
             .frame(width: 84, height: 84)
@@ -122,7 +122,7 @@ struct UniversalProfile<Extra: View, Content: View>: View {
     }
 
     private var face: some View {
-        Text(initials.isEmpty ? "?" : initials).font(.bucks(.headlineSmall)).fontWeight(.heavy).foregroundStyle(.white)
+        Text(initials.isEmpty ? "?" : initials).font(.bucks(.headlineSmall)).fontWeight(.heavy).foregroundStyle(BucksColor.onSecondary)
     }
 
     // MARK: header
@@ -195,9 +195,9 @@ struct ProfileActionFace: View {
             else { Image(systemName: systemImage).font(.system(size: 17, weight: .medium)).frame(height: 18).accessibilityHidden(true) }
             Text(label).font(.bucks(.labelSmall)).fontWeight(.bold).lineLimit(2).multilineTextAlignment(.center).minimumScaleFactor(0.85)
         }
-        .foregroundStyle(on ? Color.white : BucksColor.onSurface)
+        .foregroundStyle(on ? BucksColor.onSecondary : BucksColor.onSurface)
         .padding(.horizontal, 4).padding(.vertical, 8).frame(maxWidth: .infinity, minHeight: 56)
-        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(on ? BucksColor.ink : BucksColor.surface))
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(on ? BucksColor.secondary : BucksColor.surface))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(on ? Color.clear : BucksColor.outlineVariant, lineWidth: 1))
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore).accessibilityLabel(label)
