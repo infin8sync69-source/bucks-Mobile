@@ -104,6 +104,9 @@ object Phase1b {
     suspend fun respondPageSync(listing: String, profile: String, accept: Boolean): String =
         text(pdb.rpc("respond_page_sync", buildJsonObject { put("p_listing", listing); put("p_profile", profile); put("p_accept", accept) }).data)
     suspend fun setPageSyncApproval(listing: String, mode: String): String = text(pdb.rpc("set_page_sync_approval", buildJsonObject { put("p_listing", listing); put("p_mode", mode) }).data)
+    /** listings.sync_approval (AUTO | MANUAL); null before Phase 1b is on the server. */
+    suspend fun pageSyncApproval(listing: String): String? = pdb.from("listings").select { filter { eq("id", listing) } }.decodeList<JsonObject>().firstOrNull()
+        ?.get("sync_approval")?.let { (it as? JsonPrimitive)?.content }
     suspend fun personTrust(profile: String): PersonTrust? = pdb.rpc("person_trust", buildJsonObject { put("p_profile", profile) }).decodeList<PersonTrust>().firstOrNull()
     suspend fun rateBuyer(order: String, vote: Int, comment: String, reason: String?) {
         pdb.rpc("rate_buyer", buildJsonObject { put("p_order", order); put("p_vote", vote); put("p_comment", comment); reason?.let { put("p_reason", it) } })

@@ -138,4 +138,33 @@
     <string name="gl_share_pin">Share PIN %1$s</string>
     <string name="gl_cd_call_driver">Call %1$s</string>
     <string name="gl_cd_message_driver">Message %1$s</string>
+    <!-- Phase 1b -->
+    <string name="gl_feed_newest">Newest</string>
+    <string name="gl_most_recommended">Most recommended</string>
+    <string name="gl_feed_kind_empty">Nothing of this kind from people and pages you sync with yet.</string>
+    <string name="gl_nearby">Nearby</string>
+    <string name="gl_nearby_note">Public posts near you from people and pages you don\'t sync with.</string>
+    <string name="gl_pref_auto_accept">Accept sync requests automatically</string>
+    <string name="gl_pref_auto_accept_d">People who ask to sync with you are synced at once. Under-18s always need your approval.</string>
+    <string name="gl_pref_personalise">Personalised order</string>
+    <string name="gl_pref_personalise_d">What people you sync with recommend comes first in Search and Explore.</string>
+    <string name="gl_pref_minor">Off for people under 18.</string>
+    <string name="gl_page_sync_requested">Request sent. The page approves syncs by hand.</string>
+    <string name="gl_page_sync_withdrawn">Request withdrawn.</string>
+    <string name="gl_page_sync_title">Sync requests</string>
+    <string name="gl_page_sync_mode">Who can sync with this page</string>
+    <string name="gl_page_sync_auto">Everyone</string>
+    <string name="gl_page_sync_manual">I approve</string>
+    <string name="gl_page_sync_auto_d">Anyone who taps Sync is synced at once.</string>
+    <string name="gl_page_sync_manual_d">Each request waits here until you accept or decline it.</string>
+    <string name="gl_page_sync_waiting">Waiting</string>
+    <string name="gl_page_sync_none">No requests waiting.</string>
+    <string name="gl_page_sync_failed">Couldn\'t load requests. Try again later.</string>
+    <string name="gl_decline">Decline</string>
+    <string name="gl_stat_recommend">recommend · %1$d</string>
+    <string name="gl_rate_buyer_title">How was this customer?</string>
+    <string name="gl_rate_buyer_body">Recommend or not. It counts toward their profile once enough people have voted; they don\'t see who voted.</string>
+    <string name="gl_rate_buyer_done">Thanks. Your vote is saved.</string>
+    <string name="gl_open_now">Open now</string>
+    <string name="gl_ships_to_you">Ships to you</string>
 </resources>

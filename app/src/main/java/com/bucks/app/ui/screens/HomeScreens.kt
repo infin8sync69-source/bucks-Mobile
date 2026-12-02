@@ -99,10 +99,18 @@ private fun SearchResults(vm: BucksViewModel, q: String, onPlacePicked: () -> Un
     }
     // Pages, products and spaces from search_listings (pages within 50 km or that ship; matched_item / matched_price for products).
     var hits by remember { mutableStateOf<List<SearchHit>>(emptyList()) }
-    LaunchedEffect(q) {
-        hits = emptyList(); val t = q.trim(); if (t.length < 2 || !social.enabled) return@LaunchedEffect
+    // Phase 1b (D3/D4, switch app_search_v2): search_v2 splits pages that ship to me from local ones (shown last, as their own group),
+    // and "Open now" keeps pages switched on. Off, or if search_v2 fails, today's search_listings with no split.
+    val v2On = com.bucks.app.data.Features.has(com.bucks.app.data.Features.SEARCH_V2)
+    var openNow by rememberSaveable { mutableStateOf(false) }
+    var ships by remember { mutableStateOf<List<SearchHit>>(emptyList()) }
+    LaunchedEffect(q, openNow, v2On) {
+        hits = emptyList(); ships = emptyList(); val t = q.trim(); if (t.length < 2 || !social.enabled) return@LaunchedEffect
         kotlinx.coroutines.delay(350)
-        hits = runCatching { Backend.search(t, near, radiusM = 50_000) }.getOrDefault(emptyList()).filter { it.kind != "DRIVER" }
+        val v2 = if (v2On) runCatching { com.bucks.app.data.Phase1b.searchV2(t, near, radiusM = 50_000, openNow = openNow) }.getOrNull() else null
+        if (v2 != null) { val rows = v2.filter { it.kind != "DRIVER" }
+            hits = rows.filter { it.section != "SHIPS" }.map { it.toHit() }; ships = rows.filter { it.section == "SHIPS" }.map { it.toHit() } }
+        else hits = runCatching { Backend.search(t, near, radiusM = 50_000) }.getOrDefault(emptyList()).filter { it.kind != "DRIVER" }
     }
     // Groups are ordered by their best match (owner decision 2026-12-01). search_listings returns no text score, so the score is
     // worked out here from the words: exact name 4, name starts with it 3, a word starts with it 2, contains it 1.
@@ -122,6 +130,7 @@ private fun SearchResults(vm: BucksViewModel, q: String, onPlacePicked: () -> Un
     @Composable fun head(text: String) { if (headed) Text(text.uppercase(), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = Gutter, end = Gutter, top = 18.dp, bottom = 4.dp).semantics { heading() }) }
     val placeIcon: @Composable () -> Unit = { Box(Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) { Icon(Icons.Outlined.Place, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurface) } }
     Column {
+      if (v2On && q.trim().length >= 2) Row(Modifier.padding(horizontal = Gutter).padding(top = 10.dp)) { Chip(stringResource(R.string.gl_open_now), selected = openNow, icon = Icons.Outlined.Schedule) { openNow = !openNow } }
       groups.forEach { g -> when (g) {
         "products" -> { head(stringResource(R.string.gl_search_products)); cardRow(products, product = true) }
         "businesses" -> { head(stringResource(R.string.gl_search_businesses)); cardRow(businesses, product = false) }
@@ -143,6 +152,8 @@ private fun SearchResults(vm: BucksViewModel, q: String, onPlacePicked: () -> Un
             }
         }
       } }
+      // D3: pages that ship to me come after everything local, as their own group.
+      if (ships.isNotEmpty()) { head(stringResource(R.string.gl_ships_to_you)); cardRow(ships, product = false) }
         if (q.trim().length >= 3) {
             head(stringResource(R.string.gl_search_on_bucks))
             ListRow(stringResource(R.string.g3_home_search_all, q.trim()), null, leading = { Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Search, null, Modifier.size(18.dp)) } }, onClick = { onSearchAll(q.trim()) })

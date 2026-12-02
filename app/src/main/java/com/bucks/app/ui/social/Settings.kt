@@ -28,6 +28,7 @@ import com.bucks.app.BuildConfig
 import com.bucks.app.data.ReportReason
 import com.bucks.app.ui.BucksViewModel
 import com.bucks.app.ui.components.*
+import kotlinx.coroutines.launch
 import com.bucks.app.ui.nav.Routes
 import com.bucks.app.ui.screens.ago
 
@@ -58,6 +59,7 @@ fun SettingsList(vm: BucksViewModel, onOpen: (String) -> Unit, onEditProfile: ()
             Item(Icons.Rounded.Block, stringResource(R.string.g2_set_blocked), null) { onOpen(Routes.SETTINGS_BLOCKED) }
             Item(Icons.Rounded.Place, stringResource(R.string.g2_set_map), stringResource(R.string.g2_set_map_d)) { onOpen(Routes.SETTINGS_MAP) }
             Item(Icons.Rounded.PeopleAlt, stringResource(R.string.g2_close_friends), stringResource(R.string.g2_set_close_d)) { onOpen(Routes.SETTINGS_CLOSE) }
+            if (com.bucks.app.data.Features.has(com.bucks.app.data.Features.SOCIAL_PREFS)) SocialPrefsRows(vm)
             Group(stringResource(R.string.g2_set_app))
             Item(Icons.Rounded.Notifications, stringResource(R.string.g2_notifications), stringResource(R.string.g2_set_notifs_d)) { onOpen(Routes.SETTINGS_NOTIFS) }
             Item(Icons.Rounded.Language, stringResource(R.string.g2_set_language), com.bucks.app.data.AppLanguages.current().native) { onOpen(Routes.LANGUAGE) }
@@ -216,3 +218,31 @@ fun StaffReportsScreen(vm: BucksViewModel, onBack: () -> Unit, onOpenPerson: (St
         confirmButton = { TextButton({ safety.review(id, action); confirm = null }) { Text(stringResource(R.string.g2_confirm), color = MaterialTheme.colorScheme.error) } },
         dismissButton = { TextButton({ confirm = null }) { Text(stringResource(R.string.g2_cancel)) } }) }
 }
+
+
+/**
+ * Phase 1b (B4, D1; switch app_social_prefs): accept sync requests automatically, and personalised order. Under-18s see both off and
+ * locked (can_change = false); the server refuses turning either on for them. Hidden when my_social_prefs isn't on the server.
+ */
+@Composable
+private fun SocialPrefsRows(vm: BucksViewModel) {
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var prefs by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<com.bucks.app.data.SocialPrefs?>(null) }
+    var busy by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(Unit) { prefs = runCatching { com.bucks.app.data.Phase1b.mySocialPrefs() }.getOrNull() }
+    val p = prefs ?: return
+    fun set(auto: Boolean? = null, pers: Boolean? = null) { if (busy) return; busy = true; scope.launch {
+        runCatching { com.bucks.app.data.Phase1b.setSocialPrefs(auto, pers) }.onSuccess { r -> if (r != null) prefs = r }.onFailure { vm.toast(it.message?.substringAfter("message\":\"")?.substringBefore('"') ?: com.bucks.app.data.Str.get(R.string.g5_something_wrong)) }
+        busy = false } }
+    Column(Modifier.padding(horizontal = Gutter, vertical = 6.dp)) {
+        ToggleLine(stringResource(R.string.gl_pref_auto_accept), stringResource(if (p.canChange) R.string.gl_pref_auto_accept_d else R.string.gl_pref_minor), p.syncAutoAccept, enabled = p.canChange && !busy) { set(auto = it) }
+        ToggleLine(stringResource(R.string.gl_pref_personalise), stringResource(if (p.canChange) R.string.gl_pref_personalise_d else R.string.gl_pref_minor), p.personalise, enabled = p.canChange && !busy) { set(pers = it) }
+    }
+}
+
+@Composable
+private fun ToggleLine(title: String, detail: String, on: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) =
+    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).padding(end = 12.dp)) { Text(title, style = MaterialTheme.typography.titleMedium); Muted(detail) }
+        Switch(on, onChange, enabled = enabled)
+    }

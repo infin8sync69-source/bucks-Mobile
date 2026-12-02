@@ -159,7 +159,9 @@ fun ListingProfileScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onO
                 // Recommendations line: % badge, then ↑ n / ↓ n (rate_listing). A tap opens the existing comment sheet with that vote picked.
                 recommend = { RecommendLine(l.trustUp, l.trustDown, myDirect?.vote, onVote = if (p.mine) null else ({ v -> rateVote = v })) },
                 actions = if (p.mine) null else ({
-                    SyncTile(if (synced) "SYNCED" else "NONE", Modifier.weight(1f), busy = id in d.syncing) { d.syncListing(id, !synced) }
+                    // A page that approves by hand shows Requested; tapping it again withdraws the request (Phase 1b, app_page_sync).
+                    val pending = d.isPending(id)
+                    SyncTile(when { synced -> "SYNCED"; pending -> "SENT"; else -> "NONE" }, Modifier.weight(1f), busy = id in d.syncing, enabled = true) { d.syncListing(id, !(synced || pending)) }
                     ActionTile(Icons.Rounded.ChatBubbleOutline, stringResource(R.string.gl_message), Modifier.weight(1f), enabled = !d.chatStarting) { message() }
                     ActionTile(Icons.Rounded.IosShare, stringResource(R.string.gl_share), Modifier.weight(1f)) { share() }
                     // The one type action: the business type's own (Book, Get a quote...), else Cart or Directions; Enquire for a skill or a space.
@@ -179,6 +181,8 @@ fun ListingProfileScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onO
                     docCount?.takeIf { it > 0 }?.let { n -> Chip(pluralStringResource(R.plurals.g3_lp_documents, n, n), icon = Icons.Rounded.Description) { tab = ProfileTab.MEDIA } }
                     if (!p.mine && l.kind == "BUSINESS") Muted(if (synced) stringResource(R.string.g3_lp_synced_note, l.title) else stringResource(R.string.g3_lp_sync_note, l.title))
                     if (p.mine) Notice(stringResource(R.string.g3_lp_mine_note))
+                    // Phase 1b B4: the page's sync requests and approval mode (owners and admins).
+                    if (p.mine && com.bucks.app.data.Features.has(com.bucks.app.data.Features.PAGE_SYNC)) SecondaryButton(stringResource(R.string.gl_page_sync_title)) { vm.open(com.bucks.app.ui.nav.Routes.pageSync(id)) }
                     if (l.kind == "DRIVER" && !p.mine) {
                         if (vk != null && vk.carriesPassengers) {
                             PrimaryButton(stringResource(R.string.g3_lp_book, vk.label.lowercase())) { onBook(vk) }

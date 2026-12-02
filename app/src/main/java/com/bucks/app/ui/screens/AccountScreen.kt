@@ -110,7 +110,7 @@ private fun CloudPersonalProfile(vm: BucksViewModel, onEditProfile: () -> Unit, 
                 Box(Modifier.size(44.dp).clip(CircleShape).background(card).border(1.dp, line, CircleShape).clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = stringResource(R.string.g5_share)) { shareText(ctx, shareProfile) }, contentAlignment = Alignment.Center) {
                     Icon(Icons.Rounded.IosShare, stringResource(R.string.g5_share), Modifier.size(18.dp), tint = ink) } } })
         UniversalProfileHeader(name, listOfNotNull(area.ifBlank { null }, me?.let { stringResource(R.string.g5_bucks_id_code, it.shortCode) } ?: handleOf(name)).joinToString(" · "), bio,
-            stats = listOfNotNull(ProfileStat("${social.synced.size}", stringResource(R.string.gl_stat_synced)) { onOpen(Routes.SYNC) },
+            stats = listOfNotNull(rememberPersonTrustStat(me?.id), ProfileStat("${social.synced.size}", stringResource(R.string.gl_stat_synced)) { onOpen(Routes.SYNC) },
                 posts?.rows?.let { ProfileStat("${it.size}", stringResource(R.string.gl_stat_posts)) { tab = ProfileTab.FEED } },
                 ProfileStat("", stringResource(R.string.gl_stat_contacts), icon = Icons.Outlined.Group) { onOpen(Routes.CONTACTS) }),
             extra = {

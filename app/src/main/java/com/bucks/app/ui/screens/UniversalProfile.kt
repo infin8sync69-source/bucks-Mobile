@@ -20,6 +20,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -131,10 +132,10 @@ fun ProfileStatsCard(stats: List<ProfileStat>) {
 
 /** The Sync tile for a person or a page: Sync (filled) / Requested / Accept / Synced. */
 @Composable
-fun SyncTile(state: String, modifier: Modifier = Modifier, busy: Boolean = false, onClick: () -> Unit) {
+fun SyncTile(state: String, modifier: Modifier = Modifier, busy: Boolean = false, enabled: Boolean = state != "SENT", onClick: () -> Unit) {
     val label = stringResource(when (state) { "SYNCED" -> R.string.gl_synced; "SENT" -> R.string.gl_requested; "INCOMING" -> R.string.gl_accept; else -> R.string.gl_sync })
     ActionTile(if (state == "SYNCED") Icons.Rounded.Check else Icons.Rounded.Sync, label, modifier,
-        on = state == "SYNCED", busy = busy, enabled = state != "SENT", onClick = onClick)
+        on = state == "SYNCED", busy = busy, enabled = enabled, onClick = onClick)
 }
 
 /** A person's About: area, Bucks ID and bio. */
@@ -163,4 +164,17 @@ fun MyPagesRow(vm: BucksViewModel, onOpen: (String) -> Unit, onNew: () -> Unit) 
                 Icon(Icons.Rounded.Add, null, Modifier.size(16.dp), tint = ink); Text(stringResource(R.string.gl_new_page), style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = ink, modifier = Modifier.padding(start = 6.dp)) }
         }
     }
+}
+
+
+/**
+ * Phase 1b B5 (switch app_person_trust): a person's "N% recommend" stat, only when person_trust says `shown` (enough votes, and
+ * the server's own rules). Null when off, not shown, or the function isn't on the server: the profile then shows no %.
+ */
+@Composable
+fun rememberPersonTrustStat(profileId: String?): ProfileStat? {
+    if (profileId == null || !com.bucks.app.data.Features.has(com.bucks.app.data.Features.PERSON_TRUST)) return null
+    val t by androidx.compose.runtime.produceState<com.bucks.app.data.PersonTrust?>(null, profileId) { value = runCatching { com.bucks.app.data.Phase1b.personTrust(profileId) }.getOrNull() }
+    val tr = t?.takeIf { it.shown && it.pct != null } ?: return null
+    return ProfileStat("${tr.pct}%", stringResource(R.string.gl_stat_recommend, tr.votes))
 }

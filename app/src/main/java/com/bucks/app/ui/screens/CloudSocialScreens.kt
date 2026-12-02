@@ -143,10 +143,34 @@ fun CloudFeedScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Un
     var muteFor by remember { mutableStateOf<TrayRow?>(null) }; var showMuted by remember { mutableStateOf(false) }
     LaunchedEffect(social.me?.id) { if (social.me != null) social.refreshFeed() }
     var hintSeen by remember { mutableStateOf(com.bucks.app.data.Prefs.voteHintSeen) }
+    // Phase 1b (B1/B2, switch app_feed_v2): synced-only Feed from feed_v2 with Newest / Most recommended and Videos / Images / Files.
+    // Off, or if feed_v2 fails (not on the server yet), the Feed is today's (feed_synced) without the chips.
+    val v2On = com.bucks.app.data.Features.has(com.bucks.app.data.Features.FEED_V2)
+    var v2Failed by remember { mutableStateOf(false) }
+    val v2 = v2On && !v2Failed
+    var fSort by rememberSaveable { mutableStateOf("NEWEST") }; var fKind by rememberSaveable { mutableStateOf("ALL") }
+    var v2Rows by remember { mutableStateOf<List<FeedRow>>(emptyList()) }; var v2End by remember { mutableStateOf(false) }; var v2Loading by remember { mutableStateOf(false) }
+    val v2Scope = rememberCoroutineScope()
+    fun loadV2(more: Boolean) { if (v2Loading) return; v2Loading = true; v2Scope.launch {
+        runCatching { com.bucks.app.data.Phase1b.feedV2(fSort, fKind, if (more && fSort == "NEWEST") v2Rows.lastOrNull()?.createdAt else null, if (more && fSort != "NEWEST") v2Rows.size else 0) }
+            .onSuccess { page -> v2Rows = if (more) (v2Rows + page).distinctBy { it.id } else page; v2End = page.size < 30; runCatching { social.namesFor(page.map { it.authorId }) } }
+            .onFailure { v2Failed = true }
+        v2Loading = false } }
+    LaunchedEffect(v2On, fSort, fKind, social.me?.id) { if (v2On && social.me != null) loadV2(false) }
+    fun voteV2(p: FeedRow, v: Int) { val me = social.me?.id ?: return
+        val prev = p.myVote ?: 0; val next = if (prev == v) 0 else v
+        fun shift(from: Int, to: Int) { v2Rows = v2Rows.map { if (it.id != p.id) it else it.copy(myVote = to.takeIf { n -> n != 0 }, up = it.up - (if (from == 1) 1 else 0) + (if (to == 1) 1 else 0), down = it.down - (if (from == -1) 1 else 0) + (if (to == -1) 1 else 0)) } }
+        shift(prev, next); v2Scope.launch { runCatching { com.bucks.app.data.Backend.vote(p.id, me, next) }.onFailure { shift(next, prev) } } }
+    val posts = if (v2) v2Rows else social.feed
     ContentColumn(Modifier.fillMaxHeight()) {
         GlassLargeTitle(stringResource(R.string.g2_feed_title)) {
             IconButton(onClick = { compose = true }) { Icon(Icons.Rounded.Add, stringResource(R.string.g5_cd_create_post)) }
             IconButton(onClick = onMessages) { BadgedIcon(androidx.compose.material.icons.Icons.Rounded.Inbox, stringResource(R.string.g4_cd_messages), social.unread, size = 24) }
+        }
+        if (v2) Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Gutter).padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(Triple("NEWEST", "ALL", R.string.gl_feed_newest), Triple("RECOMMENDED", "ALL", R.string.gl_most_recommended), Triple("NEWEST", "VIDEO", R.string.r1_explore_videos),
+                Triple("NEWEST", "IMAGE", R.string.r1_explore_images), Triple("NEWEST", "FILE", R.string.r1_explore_files)).forEach { (so, k, label) ->
+                Chip(stringResource(label), selected = fSort == so && fKind == k) { fSort = so; fKind = k } }
         }
         LazyColumn {
             item { MomentsTray(social.tray, myName = social.me?.name ?: stringResource(R.string.g2_you), onOpen = onOpenMoments, onNew = onNewMoment, onMute = { muteFor = it }, onMore = { showMuted = true }) }
@@ -163,9 +187,11 @@ fun CloudFeedScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Un
             }
             // The Feed is the people you've synced with (and pages you sync with); strangers' posts never land here.
             // Cold start (spec v1.1 §6b): an empty Feed suggests people (suggest_people) and pages near me (suggest_listings) to sync with.
-            if (social.feed.isEmpty()) item { FeedColdStart(vm, onFindPeople, onExplore) }
-            items(social.feed, key = { it.id }) { p -> CloudPostCard(vm, p, onVote = { social.vote(p.id, it); if (!hintSeen) { hintSeen = true; com.bucks.app.data.Prefs.voteHintSeen = true } }, onComments = { comments = p.id }, onShare = { shareText(ctx, Str.get(R.string.g2_share_post, p.authorName, p.body)) }, onDelete = { social.deletePost(p.id) }) }
-            if (social.feed.isNotEmpty() && !social.feedEnd) item { TextButton({ social.loadMoreFeed() }, Modifier.fillMaxWidth().padding(8.dp)) { Text(stringResource(R.string.g2_load_more)) } }
+            if (posts.isEmpty() && !(v2 && (v2Loading || fKind != "ALL"))) item { FeedColdStart(vm, onFindPeople, onExplore) }
+            if (v2 && posts.isEmpty() && !v2Loading && fKind != "ALL") item { Muted(stringResource(R.string.gl_feed_kind_empty), Modifier.padding(Gutter)) }
+            items(posts, key = { it.id }) { p -> CloudPostCard(vm, p, onVote = { if (v2) voteV2(p, it) else social.vote(p.id, it); if (!hintSeen) { hintSeen = true; com.bucks.app.data.Prefs.voteHintSeen = true } }, onComments = { comments = p.id }, onShare = { shareText(ctx, Str.get(R.string.g2_share_post, p.authorName, p.body)) }, onDelete = { social.deletePost(p.id) }) }
+            if (v2 && posts.isNotEmpty() && !v2End) item { TextButton({ loadV2(true) }, Modifier.fillMaxWidth().padding(8.dp), enabled = !v2Loading) { Text(stringResource(R.string.g2_load_more)) } }
+            if (!v2 && social.feed.isNotEmpty() && !social.feedEnd) item { TextButton({ social.loadMoreFeed() }, Modifier.fillMaxWidth().padding(8.dp)) { Text(stringResource(R.string.g2_load_more)) } }
             item { Spacer(Modifier.height(24.dp)) }
         }
     }

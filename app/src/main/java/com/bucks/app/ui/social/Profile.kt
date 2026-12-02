@@ -146,7 +146,7 @@ fun PersonScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onOpenChat:
                     })
                 if (missing) Muted(stringResource(R.string.g4_profile_unavailable), Modifier.padding(Gutter))
                 else UniversalProfileHeader(p?.name.orEmpty(), listOfNotNull(p?.area?.ifBlank { null }, p?.shortCode?.let { stringResource(R.string.g4_profile_bucks_id, it) }).joinToString(" · "), p?.bio,
-                    stats = listOfNotNull(posts.rows?.let { ProfileStat("${it.size}", stringResource(R.string.gl_stat_posts)) { tab = ProfileTab.FEED } }),
+                    stats = listOfNotNull(com.bucks.app.ui.screens.rememberPersonTrustStat(id), posts.rows?.let { ProfileStat("${it.size}", stringResource(R.string.gl_stat_posts)) { tab = ProfileTab.FEED } }),
                     actions = {
                         SyncTile(syncState, Modifier.weight(1f)) { if (incoming) social.acceptSync(id) else if (!synced) { requested = true; social.syncWith(id, p?.name.orEmpty()) } }
                         ActionTile(Icons.Rounded.ChatBubbleOutline, stringResource(R.string.gl_message), Modifier.weight(1f), enabled = p != null) { social.openDirect(id, onOpenChat) }
