@@ -4,8 +4,8 @@ Branch `claude/android-glass-phase1-07f6fb`. Spec: `docs/design/GLASS_REDESIGN_H
 design canvas on 2026-12-01.
 
 **Compile status:** verified only by Android CI (no JDK or Android SDK on the build machine). Slices 1–11 passed android-ci
-(run 46683020210). Slice 12 failed on one missing import (run 46800231893), fixed in slice 13; see the latest runs on this branch for
-slices 13–14. Nothing has been run on a phone: every "matches the board" below means "written to match", checked by reading the code,
+(run 46683020210). Slice 12 failed on one missing import (run 46800231893), fixed in slice 13; slices 12–14 pass android-ci at
+d81b8d0 (run 46835500220). Nothing has been run on a phone: every "matches the board" below means "written to match", checked by reading the code,
 not by a screenshot.
 
 ## Glass UI switch (spec §6c, slice 12)
