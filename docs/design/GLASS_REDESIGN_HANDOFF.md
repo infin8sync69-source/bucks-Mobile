@@ -141,6 +141,20 @@ Board: "Phase 1a · Feed empty and sync suggestions".
 - **Dark mode:** each Phase 1a screen gets a dark check before 10%. Most iOS boards have no dark version yet; the sessions build from tokens and attach dark screenshots.
 - **Parity:** a per-screen checklist with iOS and Android screenshots side by side is required before merge.
 
+## 6d. Spec v1.2: owner decisions for finishing every phase (2026-12-02)
+
+| Area | Decision |
+|---|---|
+| Payments | **No Bucks Protect** (no held payments) in this release. Customers pay owners directly as today. Remove protection copy from Offers and profiles. |
+| Global | **Build the code, switch on India only:** country picker and international phone sign-in, a currency on every price, international address formats, and a per-country on/off setting (only `IN` on). No screen promises other countries until they are switched on. |
+| Discovery D1–D7 | **All recommended options** from `docs/DISCOVERY_ALGORITHMS.md` §11: personalised order for adults with a visible switch; search logging under the analytics switch (no text or identity for under-18s and opted-out); ships-to-you as its own section after local results; "online" becomes one signal plus an "Open now" filter; English + Hinglish until native reviewers are named; demand stats staff-only; feed order stays by time (plus the owner's filters). |
+| Under-18s | **Strict:** their votes never count in "X recommended" social proof; sync auto-accept is off and can't be turned on; no personalised ranking; never shown to strangers in Explore Nearby. |
+| Go-live | Open (applied 2026-12-01, `launch_open_listings`); driver pages and vehicles keep their checks. |
+| Ratings | Anyone signed in can ↑/↓ products and services (unchanged). |
+| Spaces | Add "Listed by owner or agent" (in ASSET `details`, no migration). |
+
+**Order of work:** Phase 1a (apps, including the feature switch) → backend 1b (B1–B5, under-18 rules, D1–D7 server parts) → apps 1b → backend Phase 2 (vehicle kinds, owner pricing per area + extra charges, offers, Send/freight, fleet dashboard; no escrow) → apps Phase 2 → backend global → apps global → final release. Every migration: own scenario suite, Database CI green, owner approval before it touches the live database.
+
 ## 7. How the build sessions should work
 
 - Each platform works in its own worktree and branch. Do not push or open a PR without the owner's OK.
