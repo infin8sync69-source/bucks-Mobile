@@ -62,7 +62,7 @@ fun SearchScreen(vm: BucksViewModel, onBack: () -> Unit, onProvider: (String, St
     val (voice, listen) = rememberVoiceInput(s.voiceLang, onResult = { heard -> input = heard; submit(heard) }, onError = { msg -> showToast(msg) })
     val cartCount = s.cart.values.sum()
     Box(Modifier.fillMaxSize()) { ContentColumn(Modifier.fillMaxHeight()) {
-        Row(Modifier.padding(start = Gutter, end = Gutter, top = 20.dp).fillMaxWidth().height(56.dp).clip(MaterialTheme.shapes.medium).background(MaterialTheme.colorScheme.surfaceContainer).padding(start = 18.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(start = Gutter, end = Gutter, top = 20.dp).fillMaxWidth().glassSearchField().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Rounded.Search, null, Modifier.size(24.dp)); Spacer(Modifier.width(14.dp))
             BasicTextField(input, { input = it }, Modifier.weight(1f), singleLine = true, textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface), cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { submit(input) }),

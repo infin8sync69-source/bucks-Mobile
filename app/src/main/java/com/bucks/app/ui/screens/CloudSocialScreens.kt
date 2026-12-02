@@ -32,6 +32,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
@@ -40,6 +42,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
@@ -132,13 +136,42 @@ fun MomentVideo(url: String, paused: Boolean, modifier: Modifier = Modifier, loo
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CloudFeedScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Unit, onOpenMoments: (String) -> Unit, onNewMoment: () -> Unit, onFindPeople: () -> Unit = {}) {
+fun CloudFeedScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Unit, onOpenMoments: (String) -> Unit, onNewMoment: () -> Unit, onFindPeople: () -> Unit = {}, onExplore: () -> Unit = {}) {
+    if (!GlassUi.on) { CloudFeedScreenLegacy(vm = vm, onMenu = onMenu, onMessages = onMessages, onOpenMoments = onOpenMoments, onNewMoment = onNewMoment, onFindPeople = onFindPeople); return }
     val social = vm.social; val ctx = LocalContext.current
     var compose by remember { mutableStateOf(false) }; var comments by remember { mutableStateOf<String?>(null) }
     var muteFor by remember { mutableStateOf<TrayRow?>(null) }; var showMuted by remember { mutableStateOf(false) }
     LaunchedEffect(social.me?.id) { if (social.me != null) social.refreshFeed() }
     var hintSeen by remember { mutableStateOf(com.bucks.app.data.Prefs.voteHintSeen) }
-    ContentColumn(Modifier.fillMaxHeight()) { BucksTopBar(stringResource(R.string.g2_feed_title), onMenu = onMenu, unread = social.unread, onChat = onMessages)
+    // Phase 1b (B1/B2, switch app_feed_v2): synced-only Feed from feed_v2 with Newest / Most recommended and Videos / Images / Files.
+    // Off, or if feed_v2 fails (not on the server yet), the Feed is today's (feed_synced) without the chips.
+    val v2On = com.bucks.app.data.Features.has(com.bucks.app.data.Features.FEED_V2)
+    var v2Failed by remember { mutableStateOf(false) }
+    val v2 = v2On && !v2Failed
+    var fSort by rememberSaveable { mutableStateOf("NEWEST") }; var fKind by rememberSaveable { mutableStateOf("ALL") }
+    var v2Rows by remember { mutableStateOf<List<FeedRow>>(emptyList()) }; var v2End by remember { mutableStateOf(false) }; var v2Loading by remember { mutableStateOf(false) }
+    val v2Scope = rememberCoroutineScope()
+    fun loadV2(more: Boolean) { if (v2Loading) return; v2Loading = true; v2Scope.launch {
+        runCatching { com.bucks.app.data.Phase1b.feedV2(fSort, fKind, if (more && fSort == "NEWEST") v2Rows.lastOrNull()?.createdAt else null, if (more && fSort != "NEWEST") v2Rows.size else 0) }
+            .onSuccess { page -> v2Rows = if (more) (v2Rows + page).distinctBy { it.id } else page; v2End = page.size < 30; runCatching { social.namesFor(page.map { it.authorId }) } }
+            .onFailure { v2Failed = true }
+        v2Loading = false } }
+    LaunchedEffect(v2On, fSort, fKind, social.me?.id) { if (v2On && social.me != null) loadV2(false) }
+    fun voteV2(p: FeedRow, v: Int) { val me = social.me?.id ?: return
+        val prev = p.myVote ?: 0; val next = if (prev == v) 0 else v
+        fun shift(from: Int, to: Int) { v2Rows = v2Rows.map { if (it.id != p.id) it else it.copy(myVote = to.takeIf { n -> n != 0 }, up = it.up - (if (from == 1) 1 else 0) + (if (to == 1) 1 else 0), down = it.down - (if (from == -1) 1 else 0) + (if (to == -1) 1 else 0)) } }
+        shift(prev, next); v2Scope.launch { runCatching { com.bucks.app.data.Backend.vote(p.id, me, next) }.onFailure { shift(next, prev) } } }
+    val posts = if (v2) v2Rows else social.feed
+    ContentColumn(Modifier.fillMaxHeight()) {
+        GlassLargeTitle(stringResource(R.string.g2_feed_title)) {
+            IconButton(onClick = { compose = true }) { Icon(Icons.Rounded.Add, stringResource(R.string.g5_cd_create_post)) }
+            IconButton(onClick = onMessages) { BadgedIcon(androidx.compose.material.icons.Icons.Rounded.Inbox, stringResource(R.string.g4_cd_messages), social.unread, size = 24) }
+        }
+        if (v2) Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Gutter).padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(Triple("NEWEST", "ALL", R.string.gl_feed_newest), Triple("RECOMMENDED", "ALL", R.string.gl_most_recommended), Triple("NEWEST", "VIDEO", R.string.r1_explore_videos),
+                Triple("NEWEST", "IMAGE", R.string.r1_explore_images), Triple("NEWEST", "FILE", R.string.r1_explore_files)).forEach { (so, k, label) ->
+                Chip(stringResource(label), selected = fSort == so && fKind == k) { fSort = so; fKind = k } }
+        }
         LazyColumn {
             item { MomentsTray(social.tray, myName = social.me?.name ?: stringResource(R.string.g2_you), onOpen = onOpenMoments, onNew = onNewMoment, onMute = { muteFor = it }, onMore = { showMuted = true }) }
             item { Box(Modifier.padding(horizontal = Gutter, vertical = 8.dp)) { Surface(Modifier.fillMaxWidth().height(56.dp).clip(MaterialTheme.shapes.medium).clickable { compose = true }, shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer) {
@@ -153,11 +186,12 @@ fun CloudFeedScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Un
                 }
             }
             // The Feed is the people you've synced with (and pages you sync with); strangers' posts never land here.
-            if (social.feed.isEmpty()) item { Column(Modifier.padding(Gutter)) {
-                Muted(stringResource(R.string.g2_feed_empty))
-                SmallButton(stringResource(R.string.g2_feed_find_people), Modifier.padding(top = 10.dp), tonal = true, onClick = onFindPeople) } }
-            items(social.feed, key = { it.id }) { p -> CloudPostCard(vm, p, onVote = { social.vote(p.id, it); if (!hintSeen) { hintSeen = true; com.bucks.app.data.Prefs.voteHintSeen = true } }, onComments = { comments = p.id }, onShare = { shareText(ctx, Str.get(R.string.g2_share_post, p.authorName, p.body)) }, onDelete = { social.deletePost(p.id) }) }
-            if (social.feed.isNotEmpty() && !social.feedEnd) item { TextButton({ social.loadMoreFeed() }, Modifier.fillMaxWidth().padding(8.dp)) { Text(stringResource(R.string.g2_load_more)) } }
+            // Cold start (spec v1.1 §6b): an empty Feed suggests people (suggest_people) and pages near me (suggest_listings) to sync with.
+            if (posts.isEmpty() && !(v2 && (v2Loading || fKind != "ALL"))) item { FeedColdStart(vm, onFindPeople, onExplore) }
+            if (v2 && posts.isEmpty() && !v2Loading && fKind != "ALL") item { Muted(stringResource(R.string.gl_feed_kind_empty), Modifier.padding(Gutter)) }
+            items(posts, key = { it.id }) { p -> CloudPostCard(vm, p, onVote = { if (v2) voteV2(p, it) else social.vote(p.id, it); if (!hintSeen) { hintSeen = true; com.bucks.app.data.Prefs.voteHintSeen = true } }, onComments = { comments = p.id }, onShare = { shareText(ctx, Str.get(R.string.g2_share_post, p.authorName, p.body)) }, onDelete = { social.deletePost(p.id) }) }
+            if (v2 && posts.isNotEmpty() && !v2End) item { TextButton({ loadV2(true) }, Modifier.fillMaxWidth().padding(8.dp), enabled = !v2Loading) { Text(stringResource(R.string.g2_load_more)) } }
+            if (!v2 && social.feed.isNotEmpty() && !social.feedEnd) item { TextButton({ social.loadMoreFeed() }, Modifier.fillMaxWidth().padding(8.dp)) { Text(stringResource(R.string.g2_load_more)) } }
             item { Spacer(Modifier.height(24.dp)) }
         }
     }
@@ -223,14 +257,15 @@ fun CloudPostCard(vm: BucksViewModel, p: FeedRow, onVote: (Int) -> Unit, onComme
         // The same one-tap vote in the full-screen viewer as on the arrows below the post.
         PostMedia(vm, p.media, vote = com.bucks.app.ui.ViewerVote(p.up, p.down, p.myVote ?: 0, onVote = onVote))
         val my = p.myVote ?: 0
-        val upColor = if (my == 1) MaterialTheme.status.good else MaterialTheme.colorScheme.onSurfaceVariant; val downColor = if (my == -1) MaterialTheme.status.bad else MaterialTheme.colorScheme.onSurfaceVariant
+        // Board: ↑ / ↓ in ink; my vote is the bold one on a filled pill (below), never colour alone.
+        val upColor = if (my == 1) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant; val downColor = if (my == -1) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
         // One tap votes; a tap on the arrow I already chose takes my vote back (my own posts too). Saying why is the small box under the arrows.
         fun tap(v: Int) = onVote(v)
         // Only the larger side carries a number until I vote; then both do (postCountsShown).
         val (upShown, downShown) = postCountsShown(p.up, p.down, my)
         Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.minimumInteractiveComponentSize().clip(MaterialTheme.shapes.small).clickable(onClickLabel = stringResource(R.string.g2_recommend)) { tap(1) }.padding(6.dp), verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Rounded.ArrowUpward, stringResource(R.string.g2_recommend), Modifier.size(20.dp), tint = upColor); upShown?.let { Text(" $it", color = upColor, style = MaterialTheme.typography.labelLarge) } }
-            Row(Modifier.minimumInteractiveComponentSize().clip(MaterialTheme.shapes.small).clickable(onClickLabel = stringResource(R.string.g2_not_recommend)) { tap(-1) }.padding(6.dp), verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Rounded.ArrowDownward, stringResource(R.string.g2_cd_not_recommended), Modifier.size(20.dp), tint = downColor); downShown?.let { Text(" $it", color = downColor, style = MaterialTheme.typography.labelLarge) } }
+            Row(Modifier.minimumInteractiveComponentSize().clip(androidx.compose.foundation.shape.CircleShape).background(if (my == 1) MaterialTheme.colorScheme.surfaceContainerHigh else androidx.compose.ui.graphics.Color.Transparent).semantics { selected = my == 1 }.clickable(onClickLabel = stringResource(R.string.g2_recommend)) { tap(1) }.padding(6.dp), verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Rounded.ArrowUpward, stringResource(R.string.g2_recommend), Modifier.size(20.dp), tint = upColor); upShown?.let { Text(" $it", color = upColor, style = MaterialTheme.typography.labelLarge) } }
+            Row(Modifier.minimumInteractiveComponentSize().clip(androidx.compose.foundation.shape.CircleShape).background(if (my == -1) MaterialTheme.colorScheme.surfaceContainerHigh else androidx.compose.ui.graphics.Color.Transparent).semantics { selected = my == -1 }.clickable(onClickLabel = stringResource(R.string.g2_not_recommend)) { tap(-1) }.padding(6.dp), verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Rounded.ArrowDownward, stringResource(R.string.g2_cd_not_recommended), Modifier.size(20.dp), tint = downColor); downShown?.let { Text(" $it", color = downColor, style = MaterialTheme.typography.labelLarge) } }
             Spacer(Modifier.weight(1f))
             Row(Modifier.minimumInteractiveComponentSize().clip(MaterialTheme.shapes.small).clickable(onClick = onComments).padding(6.dp), verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Rounded.ChatBubbleOutline, stringResource(R.string.g2_comments), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant); Text(" ${p.comments}", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge) }
             IconButton(onClick = onShare) { Icon(Icons.Rounded.IosShare, stringResource(R.string.g2_cd_share), Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -414,19 +449,19 @@ private fun MediaChoice(icon: androidx.compose.ui.graphics.vector.ImageVector, t
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CloudMessagesScreen(vm: BucksViewModel, onBack: (() -> Unit)?, onOpen: (String) -> Unit, onSync: () -> Unit, onNewGroup: () -> Unit, onRoute: (String) -> Unit = {}, initialTab: Int = 0) {
+    if (!GlassUi.on) { CloudMessagesScreenLegacy(vm = vm, onBack = onBack, onOpen = onOpen, onSync = onSync, onNewGroup = onNewGroup, onRoute = onRoute, initialTab = initialTab); return }
     val social = vm.social; var menuFor by remember { mutableStateOf<InboxRow?>(null) }; var leaveFor by remember { mutableStateOf<InboxRow?>(null) }
     var tab by rememberSaveable { mutableIntStateOf(initialTab) }
     val report = com.bucks.app.ui.social.LocalReporter.current
     LaunchedEffect(Unit) { while (true) { social.refreshInbox(); delay(20_000) } }
     val chatUnread = social.inbox.sumOf { it.unread }
-    ContentColumn(Modifier.fillMaxHeight()) { BucksTopBar(stringResource(if (tab == 0) R.string.g2_messages else R.string.g2_notifications), onBack = onBack, actions = {
+    ContentColumn(Modifier.fillMaxHeight()) { BucksTopBar(stringResource(R.string.gl_inbox_title), onBack = onBack, actions = {
             if (tab == 0) { IconButton(onNewGroup) { Icon(Icons.Rounded.GroupAdd, stringResource(R.string.g2_new_group)) }; IconButton(onSync) { Icon(Icons.Rounded.PersonAddAlt, stringResource(R.string.g2_cd_sync_someone)) } }
             else if (social.notesUnread > 0) IconButton({ social.markAllNotesRead() }) { Icon(Icons.Rounded.Done, stringResource(R.string.g2_cd_mark_all_read)) } })
         // Two tabs in one place: conversations, and everything else that needs me (sync requests, invites, orders, recommendations, documents).
-        PrimaryTabRow(selectedTabIndex = tab, containerColor = MaterialTheme.colorScheme.surface, divider = { Divider() }) {
-            Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Row(verticalAlignment = Alignment.CenterVertically) { Text(stringResource(R.string.g2_messages), style = MaterialTheme.typography.labelLarge); if (chatUnread > 0) { Spacer(Modifier.width(6.dp)); CountBadge(chatUnread) } } })
-            Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Row(verticalAlignment = Alignment.CenterVertically) { Text(stringResource(R.string.g2_notifications), style = MaterialTheme.typography.labelLarge); if (social.notesUnread > 0) { Spacer(Modifier.width(6.dp)); CountBadge(social.notesUnread) } } })
-        }
+        // Inbox board: Messages and Alerts as one segmented control; the counts are in the labels.
+        SegmentedControl(listOf(stringResource(R.string.g2_messages) + (if (chatUnread > 0) " · $chatUnread" else ""), stringResource(R.string.gl_inbox_alerts) + (if (social.notesUnread > 0) " · ${social.notesUnread}" else "")),
+            tab, { tab = it }, Modifier.padding(horizontal = Gutter, vertical = 8.dp))
         if (tab == 1) NotificationsList(vm, onRoute) else {
         if (social.inbox.isEmpty()) Column(Modifier.padding(Gutter)) { Muted(stringResource(R.string.g2_inbox_empty))
             SmallButton(stringResource(R.string.g2_new_group), Modifier.padding(top = 12.dp), tonal = true, onClick = onNewGroup) }
@@ -733,4 +768,76 @@ private fun NotificationsList(vm: BucksViewModel, onRoute: (String) -> Unit) {
         }
         Divider()
     } }
+}
+
+
+/**
+ * The empty Feed (board "Phase 1a · Feed empty and sync suggestions"): why it is empty, people I may know (suggest_people: mutual
+ * syncs, then nearby) and pages near me (suggest_listings: recommended by my syncs, then ↑−↓, then distance), each with Sync, and a
+ * way to Explore. Nothing here claims a sync recommended something unless suggest_listings counted one.
+ */
+@Composable
+internal fun FeedColdStart(vm: BucksViewModel, onFindPeople: () -> Unit, onExplore: (() -> Unit)?, intro: Boolean = true) {
+    val social = vm.social; val d = vm.discover
+    var pages by remember { mutableStateOf<List<ListingSuggestion>?>(null) }
+    val sent = remember { androidx.compose.runtime.mutableStateMapOf<String, Boolean>() }
+    LaunchedEffect(social.me?.id) {
+        if (social.me == null) return@LaunchedEffect
+        social.refreshSuggestions(); social.refreshSyncs()
+        pages = runCatching { Backend.suggestListings(social.here) }.getOrDefault(emptyList()).filter { it.kind == "BUSINESS" || it.kind == "SKILL" }
+    }
+    val ink = MaterialTheme.colorScheme.onSurface
+    @Composable fun syncButton(state: String, onClick: () -> Unit) {
+        val filled = state == "NONE" || state == "INCOMING"
+        Box(Modifier.heightIn(min = 40.dp).clip(CircleShape).background(if (filled) ink else MaterialTheme.colorScheme.surfaceContainerHigh)
+            .clickable(enabled = filled, role = androidx.compose.ui.semantics.Role.Button, onClick = onClick).padding(horizontal = 14.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
+            Text(stringResource(when (state) { "SYNCED" -> R.string.gl_synced; "SENT" -> R.string.gl_requested; "INCOMING" -> R.string.gl_accept; else -> R.string.gl_sync }),
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold), color = if (filled) MaterialTheme.colorScheme.surface else ink, maxLines = 1)
+        }
+    }
+    Column(Modifier.padding(horizontal = Gutter, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        if (intro) Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(MaterialTheme.colorScheme.surface).border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(24.dp)).padding(20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(Modifier.size(64.dp).clip(RoundedCornerShape(22.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Group, null, Modifier.size(30.dp), tint = ink) }
+            Text(stringResource(R.string.gl_feed_empty_title), style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold), textAlign = TextAlign.Center)
+            Text(stringResource(R.string.gl_feed_empty_body), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+        }
+        // Under-18s are not shown people to sync with here (spec v1.2 strict rules); pages only.
+        val people = if (vm.safety.isMinor) emptyList() else social.suggestions.take(6)
+        if (people.isNotEmpty()) Column {
+            Text(stringResource(R.string.gl_people_may_know).uppercase(), style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            people.forEach { p ->
+                val state = when { social.synced.any { it.id == p.id } -> "SYNCED"; social.incoming.any { it.id == p.id } -> "INCOMING"; sent[p.id] == true -> "SENT"; else -> "NONE" }
+                Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.weight(1f).opensProfile(p.id, p.name), verticalAlignment = Alignment.CenterVertically) {
+                        Avatar(initials(p.name), size = 44, photoUrl = social.photoOf(p.id))
+                        Column(Modifier.padding(horizontal = 12.dp)) { Text(p.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Muted(if (p.mutual > 0) pluralStringResource(R.plurals.g7_id_mutual, p.mutual, p.mutual) else stringResource(R.string.gl_lives_near), maxLines = 1) } }
+                    syncButton(state) { if (state == "INCOMING") social.acceptSync(p.id) else { sent[p.id] = true; social.syncWith(p.id, p.name) } }
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            }
+        }
+        val pg = pages.orEmpty().take(6)
+        if (pg.isNotEmpty()) Column {
+            Text(stringResource(R.string.gl_pages_near).uppercase(), style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            pg.forEach { l ->
+                val state = if (d.isSynced(l.id)) "SYNCED" else "NONE"
+                Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.weight(1f).clickable(role = androidx.compose.ui.semantics.Role.Button) { vm.open(com.bucks.app.ui.nav.Routes.listing(l.id)) }, verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(ink), contentAlignment = Alignment.Center) { Text(initials(l.title.ifBlank { "?" }), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.surface) }
+                        Column(Modifier.padding(horizontal = 12.dp)) { Text(l.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Muted(listOfNotNull(l.category.ifBlank { null }, if (l.syncedRecommenders > 0) pluralStringResource(R.plurals.gl_synced_recommend, l.syncedRecommenders, l.syncedRecommenders) else null,
+                                l.distanceM?.let { com.bucks.app.ui.formatDistance(it) }).joinToString(" · "), maxLines = 1) } }
+                    if (l.id in d.syncing) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) else syncButton(state) { d.syncListing(l.id, true) }
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            }
+        }
+        if (people.isEmpty() && pg.isEmpty() && pages != null) SmallButton(stringResource(R.string.g2_feed_find_people), tonal = true, onClick = onFindPeople)
+        if (onExplore != null) Box(Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surface).border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
+            .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onExplore).padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
+            Text(stringResource(R.string.gl_feed_see_popular), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold), color = ink)
+        }
+    }
 }

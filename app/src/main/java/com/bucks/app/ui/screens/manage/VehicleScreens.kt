@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -82,10 +83,15 @@ fun VehiclesScreen(vm: BucksViewModel, onBack: () -> Unit, onEdit: (id: String?)
                         Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (owner) SmallButton(stringResource(R.string.g5_edit), tonal = true) { onEdit(v.id) }
                             SmallButton(stringResource(R.string.g5_veh_drivers), tonal = true) { onMembers(v.id) }
+                            if (owner && com.bucks.app.data.Features.has(com.bucks.app.data.Features.FLEET)) SmallButton(stringResource(R.string.gl_fl_offers_btn), tonal = true) { vm.open(com.bucks.app.ui.nav.Routes.vehicleOffers(v.id)) }
                         }
                     }
                 }
                 if (m.vehicles.isNotEmpty()) item { GhostButton(stringResource(R.string.g5_veh_stats), onClick = onStats) }
+                // Phase 2 (switch app_fleet): bookings for my vehicles and the fleet dashboard.
+                if (m.vehicles.isNotEmpty() && com.bucks.app.data.Features.has(com.bucks.app.data.Features.FLEET)) item { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(Modifier.weight(1f)) { SecondaryButton(stringResource(R.string.gl_fl_jobs)) { vm.open(com.bucks.app.ui.nav.Routes.VEHICLE_JOBS) } }
+                    Box(Modifier.weight(1f)) { SecondaryButton(stringResource(R.string.gl_fl_fleet)) { vm.open(com.bucks.app.ui.nav.Routes.FLEET) } } } }
             }
         }
         PrimaryButton(stringResource(R.string.g5_veh_add), Modifier.padding(horizontal = Gutter, vertical = 12.dp)) { onEdit(null) }
@@ -155,6 +161,9 @@ private fun VehicleForm(vm: BucksViewModel, existing: VehicleRow?, onBack: () ->
                 else if (existing?.status == "ACTIVE") Notice(stringResource(R.string.g5_veh_active_warn), Modifier.padding(bottom = 14.dp))
                 Label(stringResource(R.string.g5_veh_type))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { VEHICLE_KINDS.forEach { (k, l) -> Chip(l, selected = kind == k, icon = vehicleIcon(k)) { if (owner) kind = k } } }
+                // Phase 2 (switch app_fleet): every kind the server takes; new kinds go through the same staff check as a cab.
+                if (com.bucks.app.data.Features.has(com.bucks.app.data.Features.FLEET)) Row(Modifier.padding(top = 8.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    com.bucks.app.data.Phase2.KINDS.filter { it !in setOf("BIKE", "AUTO", "CAB") }.forEach { k -> Chip(vehicleKindLabel(k), selected = kind == k, icon = vehicleIcon(k)) { if (owner) kind = k } } }
                 Spacer(Modifier.height(14.dp))
                 BucksField(model, { if (owner) model = it.take(60) }, stringResource(R.string.g5_veh_model), stringResource(R.string.g5_veh_model_hint), readOnly = !owner)
                 BucksField(plate, { if (owner) plate = it.uppercase().filter { c -> c.isLetterOrDigit() }.take(12) }, stringResource(R.string.g5_veh_plate), "KA05AB1234", readOnly = !owner, keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.Characters))

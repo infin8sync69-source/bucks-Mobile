@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -42,6 +43,13 @@ import com.bucks.app.ui.kindLabel
 import com.bucks.app.ui.list
 import com.bucks.app.ui.proRate
 import com.bucks.app.ui.screens.ProfileMediaHeader
+import com.bucks.app.ui.screens.ProfileKind
+import com.bucks.app.ui.screens.ProfileStat
+import com.bucks.app.ui.screens.ProfileTab
+import com.bucks.app.ui.screens.ProfileTabRow
+import com.bucks.app.ui.screens.SyncTile
+import com.bucks.app.ui.screens.UniversalProfileHeader
+import com.bucks.app.ui.screens.universalTabs
 import com.bucks.app.ui.screens.SignedImage
 import com.bucks.app.ui.screens.ago
 import com.bucks.app.ui.screens.commerce.CartSwitchDialog
@@ -58,16 +66,10 @@ import kotlinx.serialization.json.JsonPrimitive
 /** Details keys the About tab renders with a proper label; everything else gets a generic row. */
 private val KNOWN_DETAILS = setOf("hours", "free_delivery", "delivery_radius_km", "delivery_radius_m", "rate", "level", "languages", "vehicle_kind", "vehicle", "kind", "model", "bio",
     "cod", "ships_india", "ship_fee", "free_ship_above", "dispatch_days", "delivery_time", "delivery_slot", "source", "mode", "price", "price_unit", "deposit", "area_sqft", "bedrooms", "furnishing", "available_from", "year", "km_driven", "negotiable",
-    "registration", "affiliation", "org_type", "catalogue_label")
+    "registration", "affiliation", "org_type", "catalogue_label", "listed_by")
 /** Team tab order: the owner first, then admins. Store riders are not shown on the public page. */
 private val TEAM_ORDER = mapOf("OWNER" to 0, "ADMIN" to 1)
 
-/** What a business page's tab is called: the type decides ("Services" or "Catalogue", "Gallery" / "Work" / "Campus", "Volunteer" for an NGO). */
-/**
- * Every profile, whatever its kind or type, has the same five tabs in the same order. The fourth is the page's catalogue,
- * named by the owner ("Products", "Products & Services", "Courses & Events"); see [Catalogue].
- */
-private fun profileTabs(cat: Catalogue) = listOf("feed" to Str.get(R.string.g3_lp_tab_feed), "about" to Str.get(R.string.g3_lp_tab_about), "photos" to Str.get(R.string.g3_lp_tab_gallery), "catalogue" to cat.label, "reviews" to Str.get(R.string.g3_lp_tab_reviews))
 /** How many entries the catalogue holds across its kinds. */
 private fun catalogueCount(p: ListingProfile, cat: Catalogue): Int = cat.kinds.sumOf { k -> kindRows(p, k).size }
 private fun kindRows(p: ListingProfile, k: String): List<ItemRow> = when (k) { "PRODUCT" -> p.products; "SERVICE" -> p.services; "PROGRAM" -> p.programs; else -> p.events }
@@ -79,6 +81,7 @@ private fun kindRows(p: ListingProfile, k: String): List<ItemRow> = when (k) { "
  */
 @Composable
 fun ListingProfileScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onOpenChat: (String) -> Unit, onCart: () -> Unit, onJobs: (String) -> Unit, onBook: (VehicleKind) -> Unit, onOpenListing: (String) -> Unit, onMap: () -> Unit = {}, onShowcaseDocs: (String) -> Unit = {}) {
+    if (!GlassUi.on) { ListingProfileScreenLegacy(vm = vm, id = id, onBack = onBack, onOpenChat = onOpenChat, onCart = onCart, onJobs = onJobs, onBook = onBook, onOpenListing = onOpenListing, onMap = onMap, onShowcaseDocs = onShowcaseDocs); return }
     val d = vm.discover; val social = vm.social; val ctx = LocalContext.current
     LaunchedEffect(id) { d.open(id) }
     val p = d.profiles[id]
@@ -90,15 +93,25 @@ fun ListingProfileScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onO
     val cat = PageTypes.catalogue(l)
     // Only a business page takes orders (the server checks the same: orders_module_guard).
     val sellsProducts = l.kind == "BUSINESS" && cat.sellsProducts
-    val tabs = profileTabs(cat)
-    // A page opens on its catalogue when it has something in it, else on About (a new page's Feed is often empty).
-    var tab by rememberSaveable(id) { mutableStateOf(if (catalogueCount(p, cat) > 0 || l.kind == "ASSET" || l.kind == "DRIVER") "catalogue" else "about") }
-    val tabKey = if (tabs.any { it.first == tab }) tab else tabs.first().first
-    val trust = Trust(l.trustUp, l.trustDown)
+    // Universal profile tabs (UniversalProfile.kt): Feed · About · Media · [Products · Services · Jobs | Services] · Recommendations.
+    // A type tab with nothing in it is hidden (an owner still sees it, to fill it). Programs and events, a driver's fare and a space's
+    // terms keep their own tab under the page's catalogue name, just before Recommendations.
+    val pkind = when (l.kind) { "BUSINESS" -> ProfileKind.BUSINESS; "SKILL" -> ProfileKind.SKILL; else -> ProfileKind.OTHER }
+    val hasProducts = sellsProducts && "PRODUCT" in cat.kinds && (p.products.isNotEmpty() || p.mine)
+    val hasServices = ("SERVICE" in cat.kinds || l.kind == "SKILL") && (p.services.isNotEmpty() || p.mine)
+    val hasJobs = l.kind == "BUSINESS" && (p.openJobs > 0 || (p.mine && type?.tabs?.contains("jobs") == true))
+    val moreKinds = cat.kinds.filter { (it == "PROGRAM" || it == "EVENT") && (kindRows(p, it).isNotEmpty() || p.mine) }
+    val moreLabel = when { l.kind == "ASSET" || l.kind == "DRIVER" -> cat.label; moreKinds.size == 1 -> PageTypes.kindPlural(moreKinds.first()); moreKinds.isNotEmpty() -> cat.label; else -> null }
+    val tabs = universalTabs(pkind, products = hasProducts, services = hasServices, jobs = hasJobs, more = moreLabel)
+    // A page opens on what it offers when it has something, else on About (a new page's Feed is often empty).
+    val firstOffer = listOf(ProfileTab.PRODUCTS, ProfileTab.SERVICES, ProfileTab.MORE).firstOrNull { k -> tabs.any { it.first == k } &&
+        (k != ProfileTab.PRODUCTS || p.products.isNotEmpty()) && (k != ProfileTab.SERVICES || p.services.isNotEmpty()) }
+    var tab by rememberSaveable(id) { mutableStateOf(firstOffer ?: ProfileTab.ABOUT) }
+    val tabKey = if (tabs.any { it.first == tab }) tab else ProfileTab.ABOUT
     val meId = vm.social.me?.id
     val myDirect = p.reviews.firstOrNull { it.authorId == meId && !it.verified }
     var rateVote by remember { mutableStateOf<Int?>(null) }
-    rateVote?.let { v -> RecommendSheet(vm, l, myDirect, v, onDone = { rateVote = null; tab = "reviews"; d.open(id) }, onDismiss = { rateVote = null }) }
+    rateVote?.let { v -> RecommendSheet(vm, l, myDirect, v, onDone = { rateVote = null; tab = ProfileTab.RECS; d.open(id) }, onDismiss = { rateVote = null }) }
     val vk = if (l.kind == "DRIVER") driverKind(l.details, l.category) else null
     val cartCount = vm.commerce.count
     val cartHere = cartCount > 0
@@ -114,88 +127,88 @@ fun ListingProfileScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onO
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
             // The page's cover (until one is set, its first gallery photo) and its round picture; owners and admins change both here.
-            val white = androidx.compose.ui.graphics.Color.White
             ProfileMediaHeader(vm, l.title, Backend.listingPhoto(l.photoUrl), l.coverUrl ?: l.gallery.firstOrNull()?.url,
                 editable = p.mine, busy = d.mediaBusy?.takeIf { it.first == id }?.second,
                 onPick = { slot, picked -> d.setListingPicture(id, slot, picked) }, onRemove = { d.clearListingPicture(id, it) },
-                coverHeight = 140.dp, topStart = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.g3_cd_back), tint = white) } },
-                topEnd = { IconButton(onClick = { share() }) { Icon(Icons.Rounded.IosShare, stringResource(R.string.g3_cd_share), tint = white) } })
-            Column(Modifier.padding(horizontal = Gutter, vertical = 8.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(l.title, style = MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                    if (l.status == "LIVE") { Spacer(Modifier.width(6.dp)); Icon(Icons.Rounded.Verified, stringResource(R.string.g3_cd_verified_locals), Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary) }
-                }
-                Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    KindBadge(PageTypes.badge(l.kind, l.typeKey, ships), PageTypes.badgeIcon(l.kind, l.typeKey, ships))
-                    if (l.category.isNotBlank()) Muted(l.category, maxLines = 1)
-                    when (l.status) { "PENDING" -> PillWarn(stringResource(R.string.g3_lp_not_live)); "SUSPENDED" -> PillBad(stringResource(R.string.g3_listing_suspended)); else -> {} }
-                }
-                // Every page belongs to a real person: who runs it, and how far their identity has been checked.
-                OwnerLine(vm, l, Modifier.padding(top = 4.dp))
-                Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OnlineDot(l.online); Spacer(Modifier.width(6.dp))
-                    Muted(listOfNotNull(onlineText(l.kind, l.online), distance?.let { stringResource(R.string.g3_lp_away, it) }, l.area.ifBlank { null }).joinToString(" · "), maxLines = 1)
-                }
-                if (l.kind == "ASSET") Text(assetPrice(l.details), style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 8.dp))
-                Row(Modifier.padding(top = 10.dp)) { TrustBadge(trust) }
-                // The catalogue count is the type's: products for a shop, services, programs or events for the others.
-                val catalogueStat: Triple<Int, String, (() -> Unit)?>? = catalogueCount(p, cat).takeIf { it > 0 }?.let { n -> Triple(n, cat.label, { tab = "catalogue" }) }
-                val openReviews: () -> Unit = { tab = "reviews" }
-                StatsRow(listOfNotNull(Triple(p.syncs, stringResource(R.string.g3_lp_stat_synced), null), catalogueStat, Triple(l.trustUp, stringResource(R.string.g3_lp_tab_reviews), openReviews), (Triple(p.members, stringResource(R.string.g3_lp_stat_team), null)).takeIf { p.members > 1 }), Modifier.padding(top = 10.dp))
-                val docCount by rememberShowcaseCount(id)
-                docCount?.takeIf { it > 0 }?.let { n -> Box(Modifier.padding(top = 8.dp)) { Chip(pluralStringResource(R.plurals.g3_lp_documents, n, n), icon = Icons.Rounded.Description) { tab = "about" } } }
-                if (!p.mine) Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    RateButton(true, myDirect?.vote == 1, Modifier.weight(1f)) { rateVote = 1 }
-                    RateButton(false, myDirect?.vote == -1, Modifier.weight(1f)) { rateVote = -1 }
-                }
-                if (!p.mine && l.kind == "BUSINESS") Muted(if (synced) stringResource(R.string.g3_lp_synced_note, l.title) else stringResource(R.string.g3_lp_sync_note, l.title), Modifier.padding(top = 6.dp))
-                if (p.mine) Notice(stringResource(R.string.g3_lp_mine_note), Modifier.padding(top = 12.dp))
-                else {
-                    // The page's own action: Book, Get a quote, Volunteer, Join, Directions... A shop has none here; its cart lives in Products.
-                    if (type != null && !type.isShop && type.cta != "CART" && (type.cta != "DIRECTIONS" || p.at != null)) PrimaryButton(type.ctaLabel, Modifier.padding(top = 12.dp), enabled = type.cta == "DIRECTIONS" || !d.chatStarting) {
-                        if (type.cta == "DIRECTIONS") directions() else d.startListingChat(id, onOpenChat, PageTypes.ctaMessage(type, l.title))
+                coverHeight = 140.dp, avatarShape = if (l.kind == "BUSINESS") RoundedCornerShape(26.dp) else CircleShape, topStart = { Box(Modifier.padding(start = 12.dp, top = 8.dp)) { GlassBackButton(onBack) } },
+                topEnd = { Row(Modifier.padding(top = 8.dp, end = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (!p.mine) com.bucks.app.ui.social.LocalReporter.current?.let { rep -> GlassIconButton(Icons.Rounded.OutlinedFlag, stringResource(R.string.g3_cd_report_page)) { rep(com.bucks.app.ui.social.ReportTarget("LISTING", id, l.ownerId, l.title)) } }
+                    GlassIconButton(Icons.Rounded.IosShare, stringResource(R.string.g3_cd_share)) { share() } } })
+            // Shared header: name + one line, "% recommend" with ↑ n / ↓ n, stats synced · posts · one type stat, then Sync · Message · Share + one type action.
+            val typeStat = when { p.products.isNotEmpty() && hasProducts -> ProfileStat("%,d".format(p.products.size), stringResource(R.string.gl_tab_products).lowercase()) { tab = ProfileTab.PRODUCTS }
+                p.services.isNotEmpty() && hasServices -> ProfileStat("%,d".format(p.services.size), stringResource(R.string.gl_tab_services).lowercase()) { tab = ProfileTab.SERVICES }
+                p.members > 1 -> ProfileStat("%,d".format(p.members), stringResource(R.string.g3_lp_stat_team)); else -> null }
+            UniversalProfileHeader(l.title, "", null,
+                stats = listOfNotNull(ProfileStat("%,d".format(p.syncs), stringResource(R.string.gl_stat_synced)), ProfileStat("%,d".format(p.posts.size), stringResource(R.string.gl_stat_posts)) { tab = ProfileTab.FEED }, typeStat),
+                badges = {
+                    Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        KindBadge(PageTypes.badge(l.kind, l.typeKey, ships), PageTypes.badgeIcon(l.kind, l.typeKey, ships))
+                        if (l.status == "LIVE") Icon(Icons.Rounded.Verified, stringResource(R.string.g3_cd_verified_locals), Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurface)
+                        if (l.category.isNotBlank()) Muted(l.category, maxLines = 1)
+                        when (l.status) { "PENDING" -> PillWarn(stringResource(R.string.g3_lp_not_live)); "SUSPENDED" -> PillBad(stringResource(R.string.g3_listing_suspended)); else -> {} }
                     }
-                    Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Button({ message() }, Modifier.weight(1f).height(44.dp), enabled = !d.chatStarting, shape = MaterialTheme.shapes.small, contentPadding = PaddingValues(horizontal = 12.dp)) {
-                            Icon(Icons.Rounded.Sms, null, Modifier.size(18.dp)); Text(stringResource(R.string.g3_lp_message), style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 6.dp)) }
-                        SyncButton(synced, busy = id in d.syncing, Modifier.weight(1f)) { d.syncListing(id, !synced) }
-                        phone?.let { num -> HeaderIcon(Icons.Rounded.Call, stringResource(R.string.g3_cd_call)) { com.bucks.app.ui.dial(ctx, num) } }
-                        HeaderIcon(Icons.Rounded.IosShare, stringResource(R.string.g3_cd_share)) { share() }
-                        if (!p.mine) com.bucks.app.ui.social.LocalReporter.current?.let { rep -> HeaderIcon(Icons.Rounded.OutlinedFlag, stringResource(R.string.g3_cd_report_page)) { rep(com.bucks.app.ui.social.ReportTarget("LISTING", id, l.ownerId, l.title)) } }
-                        if (p.at != null) HeaderIcon(Icons.Rounded.Place, stringResource(R.string.g3_home_directions)) { directions() }
-                        if (sellsProducts && cartHere && l.online) BadgedBox(badge = { Badge { Text("$cartCount") } }) { HeaderIcon(Icons.Rounded.ShoppingCart, stringResource(R.string.g3_cd_order), on = true, onClick = onCart) }
+                    // Every page belongs to a real person: who runs it, and how far their identity has been checked.
+                    OwnerLine(vm, l, Modifier.padding(top = 4.dp))
+                    Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        OnlineDot(l.online); Spacer(Modifier.width(6.dp))
+                        Muted(listOfNotNull(onlineText(l.kind, l.online), distance?.let { stringResource(R.string.g3_lp_away, it) }, l.area.ifBlank { null }).joinToString(" · "), maxLines = 1)
                     }
-                }
-                if (l.kind == "ASSET" && !p.mine) PrimaryButton(if (l.details.str("mode") == "SELL") stringResource(R.string.g3_lp_enquire_buy) else stringResource(R.string.g3_lp_enquire_rent), Modifier.padding(top = 12.dp), enabled = !d.chatStarting) {
-                    d.startListingChat(id, onOpenChat, Str.get(R.string.g3_lp_msg_interested, l.title)) }
-                if (l.kind == "DRIVER" && !p.mine) {
-                    if (vk != null && vk.carriesPassengers) {
-                        PrimaryButton(stringResource(R.string.g3_lp_book, vk.label.lowercase()), Modifier.padding(top = 12.dp)) { onBook(vk) }
-                        Muted(stringResource(R.string.g3_lp_driver_note, vk.label.lowercase(), l.title.substringBefore(' ')), Modifier.padding(top = 6.dp))
-                    } else Notice(stringResource(R.string.g3_lp_bike_note), Modifier.padding(top = 12.dp))
-                }
-            }
-            val tabIndex = tabs.indexOfFirst { it.first == tabKey }.coerceAtLeast(0)
-            // Five tabs on every page; long catalogue names scroll rather than truncate.
-            val tabCells: @Composable () -> Unit = {
-                tabs.forEach { (k, label) -> Tab(tabKey == k, onClick = { tab = k }, modifier = Modifier.height(48.dp), selectedContentColor = MaterialTheme.colorScheme.onSurface, unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant) {
-                    Text(label, style = MaterialTheme.typography.titleSmall.copy(fontWeight = if (tabKey == k) FontWeight.SemiBold else FontWeight.Normal), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 4.dp)) } }
-            }
-            ScrollableTabRow(tabIndex, containerColor = MaterialTheme.colorScheme.surface, edgePadding = Gutter,
-                indicator = { pos -> TabRowDefaults.SecondaryIndicator(Modifier.tabIndicatorOffset(pos[tabIndex]), height = 3.dp, color = MaterialTheme.colorScheme.primary) }, divider = { HorizontalDivider(color = MaterialTheme.colorScheme.outline) }, tabs = tabCells)
+                    if (l.kind == "ASSET") Text(assetPrice(l.details), style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.padding(top = 8.dp))
+                    if (l.kind == "ASSET") listedByLabel(l.details.str("listed_by"))?.let { Muted(it, Modifier.padding(top = 2.dp)) }
+                },
+                // Recommendations line: % badge, then ↑ n / ↓ n (rate_listing). A tap opens the existing comment sheet with that vote picked.
+                recommend = { RecommendLine(l.trustUp, l.trustDown, myDirect?.vote, onVote = if (p.mine) null else ({ v -> rateVote = v })) },
+                actions = if (p.mine) null else ({
+                    // A page that approves by hand shows Requested; tapping it again withdraws the request (Phase 1b, app_page_sync).
+                    val pending = d.isPending(id)
+                    SyncTile(when { synced -> "SYNCED"; pending -> "SENT"; else -> "NONE" }, Modifier.weight(1f), busy = id in d.syncing, enabled = true) { d.syncListing(id, !(synced || pending)) }
+                    ActionTile(Icons.Rounded.ChatBubbleOutline, stringResource(R.string.gl_message), Modifier.weight(1f), enabled = !d.chatStarting) { message() }
+                    ActionTile(Icons.Rounded.IosShare, stringResource(R.string.gl_share), Modifier.weight(1f)) { share() }
+                    // The one type action: the business type's own (Book, Get a quote...), else Cart or Directions; Enquire for a skill or a space.
+                    when {
+                        l.kind == "BUSINESS" && type != null && !type.isShop && type.cta != "CART" && type.cta != "DIRECTIONS" ->
+                            ActionTile(Icons.Rounded.EventAvailable, type.ctaLabel, Modifier.weight(1f), enabled = !d.chatStarting) { d.startListingChat(id, onOpenChat, PageTypes.ctaMessage(type, l.title)) }
+                        sellsProducts && cartHere && l.online -> BadgedBox(badge = { Badge { Text("$cartCount") } }, modifier = Modifier.weight(1f)) { ActionTile(Icons.Rounded.ShoppingBag, stringResource(R.string.gl_cart), Modifier.fillMaxWidth(), on = true, onClick = onCart) }
+                        l.kind == "BUSINESS" && p.at != null -> ActionTile(Icons.Rounded.NearMe, stringResource(R.string.g3_home_directions), Modifier.weight(1f)) { directions() }
+                        l.kind == "SKILL" -> ActionTile(Icons.Rounded.QuestionAnswer, stringResource(R.string.gl_enquire), Modifier.weight(1f), enabled = !d.chatStarting) { d.startListingChat(id, onOpenChat, Str.get(R.string.g3_lp_msg_know_more, l.title, l.category.ifBlank { l.title })) }
+                        l.kind == "ASSET" -> ActionTile(Icons.Rounded.QuestionAnswer, stringResource(R.string.gl_enquire), Modifier.weight(1f), enabled = !d.chatStarting) { d.startListingChat(id, onOpenChat, Str.get(R.string.g3_lp_msg_interested, l.title)) }
+                        else -> {}
+                    }
+                    phone?.let { num -> ActionTile(Icons.Rounded.Call, stringResource(R.string.g3_cd_call), Modifier.weight(1f)) { com.bucks.app.ui.dial(ctx, num) } }
+                }),
+                extra = {
+                    val docCount by rememberShowcaseCount(id)
+                    docCount?.takeIf { it > 0 }?.let { n -> Chip(pluralStringResource(R.plurals.g3_lp_documents, n, n), icon = Icons.Rounded.Description) { tab = ProfileTab.MEDIA } }
+                    if (!p.mine && l.kind == "BUSINESS") Muted(if (synced) stringResource(R.string.g3_lp_synced_note, l.title) else stringResource(R.string.g3_lp_sync_note, l.title))
+                    if (p.mine) Notice(stringResource(R.string.g3_lp_mine_note))
+                    // Global (switch app_countries): prices are in the page's currency; the owner sets it before the first order.
+                    if (com.bucks.app.data.Features.has(com.bucks.app.data.Features.COUNTRIES)) ListingCurrency(vm, l, p.mine)
+                    // Phase 1b B4: the page's sync requests and approval mode (owners and admins).
+                    if (p.mine && com.bucks.app.data.Features.has(com.bucks.app.data.Features.PAGE_SYNC)) SecondaryButton(stringResource(R.string.gl_page_sync_title)) { vm.open(com.bucks.app.ui.nav.Routes.pageSync(id)) }
+                    if (l.kind == "DRIVER" && !p.mine) {
+                        if (vk != null && vk.carriesPassengers) {
+                            PrimaryButton(stringResource(R.string.g3_lp_book, vk.label.lowercase())) { onBook(vk) }
+                            Muted(stringResource(R.string.g3_lp_driver_note, vk.label.lowercase(), l.title.substringBefore(' ')))
+                        } else Notice(stringResource(R.string.g3_lp_bike_note))
+                    }
+                })
+            ProfileTabRow(tabs, tabKey, { tab = it }, Modifier.padding(top = 14.dp))
             when (tabKey) {
-                "catalogue" -> CatalogueTab(vm, p, type, cat, sellsProducts, vk, onMessage = { message() }, onCart = onCart, onOpenChat = onOpenChat, onBook = onBook)
-                "feed" -> FeedTab(vm, p)
-                "photos" -> GalleryTab(vm, l, p.mine)
-                "about" -> { LaunchedEffect(p.listing.id) { vm.services.loadBadges(p.listing.id) }; AboutTab(p, type, vk, distance, onOpenListing, vm.services.badges[p.listing.id].orEmpty()); ShowcaseDocsSection(vm, id, p.mine, onManage = { onShowcaseDocs(id) })
-                    // Team and openings sit in About on every page, so the five tabs stay the same everywhere.
-                    if (l.kind == "BUSINESS" && (p.members >= 2 || p.mine) && type?.tabs?.contains("team") != false) { SectionTitle(stringResource(R.string.g3_lp_stat_team), Modifier.padding(start = Gutter, end = Gutter, top = 8.dp)); TeamTab(vm, p) }
-                    if (l.kind == "BUSINESS" && (p.openJobs > 0 || (p.mine && type?.tabs?.contains("jobs") == true))) JobsTab(p, volunteer = type?.key == "NGO_CHARITY") { onJobs(id) } }
-                "reviews" -> ReviewsTab(vm, p, myDirect) { rateVote = it }
+                ProfileTab.FEED -> FeedTab(vm, p)
+                ProfileTab.ABOUT -> { LaunchedEffect(p.listing.id) { vm.services.loadBadges(p.listing.id) }; AboutTab(p, type, vk, distance, onOpenListing, vm.services.badges[p.listing.id].orEmpty())
+                    if (l.kind == "BUSINESS" && (p.members >= 2 || p.mine) && type?.tabs?.contains("team") != false) { SectionTitle(stringResource(R.string.g3_lp_stat_team), Modifier.padding(start = Gutter, end = Gutter, top = 8.dp)); TeamTab(vm, p) } }
+                // Media = the gallery, then the showcase files (Files live inside Media).
+                ProfileTab.MEDIA -> { GalleryTab(vm, l, p.mine); ShowcaseDocsSection(vm, id, p.mine, onManage = { onShowcaseDocs(id) }) }
+                ProfileTab.PRODUCTS -> StoreProducts(vm, p, onMessage = { message() }, onCart = onCart)
+                ProfileTab.SERVICES -> ServicesTab(vm, p, type, onOpenChat)
+                ProfileTab.JOBS -> JobsTab(p, volunteer = type?.key == "NGO_CHARITY") { onJobs(id) }
+                ProfileTab.MORE -> if (l.kind == "ASSET" || l.kind == "DRIVER") CatalogueTab(vm, p, type, cat, sellsProducts, vk, onMessage = { message() }, onCart = onCart, onOpenChat = onOpenChat, onBook = onBook)
+                    else moreKinds.forEach { k -> if (moreKinds.size > 1) SectionTitle(PageTypes.kindPlural(k), Modifier.padding(start = Gutter, end = Gutter, top = 12.dp)); ProgramsTab(vm, p, type, k, onOpenChat) }
+                else -> ReviewsTab(vm, p, myDirect) { rateVote = it }
             }
             Spacer(Modifier.height(24.dp))
         }
-        if (sellsProducts && l.online && cartCount > 0 && tabKey == "catalogue") DarkButton(pluralStringResource(R.plurals.g3_lp_view_cart, cartCount, cartCount), Modifier.align(Alignment.BottomCenter).padding(Gutter), onClick = onCart)
+        if (sellsProducts && l.online && cartCount > 0 && tabKey == ProfileTab.PRODUCTS) DarkButton(pluralStringResource(R.plurals.g3_lp_view_cart, cartCount, cartCount), Modifier.align(Alignment.BottomCenter).padding(Gutter), onClick = onCart)
     }
     // Commerce: asks "Start a new cart?" when an item from a second shop is added (vm.commerce.pendingSwitch).
     CartSwitchDialog(vm)
@@ -230,36 +243,12 @@ private fun ProfilePlaceholder(vm: BucksViewModel, id: String, onBack: () -> Uni
     }
 }
 
-/** Cover band (primary gradient), back and share on top, the photo or initials overlapping the bottom edge. */
-@Composable
-private fun SyncButton(synced: Boolean, busy: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) =
-    Row(modifier.minimumInteractiveComponentSize().height(44.dp).clip(MaterialTheme.shapes.small).background(if (synced) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer).clickable(enabled = !busy, onClick = onClick).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-        val c = if (synced) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
-        if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = c) else Icon(if (synced) Icons.Rounded.Check else Icons.Rounded.Sync, null, Modifier.size(18.dp), tint = c)
-        Text(if (synced) stringResource(R.string.g3_lp_stat_synced) else stringResource(R.string.g3_lp_sync), style = MaterialTheme.typography.labelLarge, color = c, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 6.dp))
-    }
-
-/** Numbers under the name: synced, products, recommendations (opens Reviews) and team size. A stat with an action is tappable. */
-@Composable
-private fun StatsRow(stats: List<Triple<Int, String, (() -> Unit)?>>, modifier: Modifier = Modifier) = Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-    stats.forEach { (n, label, go) ->
-        val seeLabel = stringResource(R.string.g3_lp_see, label); val cd = stringResource(R.string.g3_lp_stat_cd, n.toString(), label)
-        Column(Modifier.then(if (go != null) Modifier.clip(MaterialTheme.shapes.small).clickable(onClickLabel = seeLabel, onClick = go) else Modifier).semantics(mergeDescendants = true) { contentDescription = cd }) {
-            Text("%,d".format(n), style = MaterialTheme.typography.titleMedium); Muted(label, maxLines = 1) }
-    }
-}
 
 private fun friendly(e: Throwable) = Regex("\"message\"\\s*:\\s*\"([^\"]+)\"").find(e.message ?: "")?.groupValues?.get(1) ?: Str.get(R.string.g3_lp_send_failed)
 
 /** Recommend / not recommend button; filled when it is my current vote. */
 @Composable
-private fun RateButton(up: Boolean, mine: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    val st = MaterialTheme.status; val c = if (up) st.good else st.bad
-    OutlinedButton(onClick, modifier.heightIn(min = 44.dp), shape = MaterialTheme.shapes.small, contentPadding = PaddingValues(horizontal = 10.dp),
-        colors = ButtonDefaults.outlinedButtonColors(containerColor = if (mine) c.copy(alpha = 0.14f) else androidx.compose.ui.graphics.Color.Transparent, contentColor = c)) {
-        Icon(if (up) Icons.Rounded.ArrowUpward else Icons.Rounded.ArrowDownward, if (up) stringResource(R.string.g3_cd_recommend) else stringResource(R.string.g3_cd_not_recommend), Modifier.size(22.dp))
-    }
-}
+private fun RateButton(up: Boolean, mine: Boolean, modifier: Modifier, onClick: () -> Unit) = VoteMini(up, mine, null, modifier, onClick = onClick)
 
 /** Comment box that opens on a recommend / not recommend tap; the vote and comment land in the Reviews tab. Works for shops, pros, assets and drivers. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -291,12 +280,6 @@ private fun RecommendSheet(vm: BucksViewModel, l: ListingRow, mine: ReviewRow?, 
     }
 }
 
-/** 44dp tonal icon button (48dp touch) for the header's secondary actions; [on] tints it. */
-@Composable
-private fun HeaderIcon(icon: ImageVector, label: String, on: Boolean = false, onClick: () -> Unit) =
-    Box(Modifier.minimumInteractiveComponentSize().size(44.dp).clip(MaterialTheme.shapes.small).background(if (on) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer).clickable(onClickLabel = label, onClick = onClick), contentAlignment = Alignment.Center) {
-        Icon(icon, label, Modifier.size(20.dp), tint = if (on) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface) }
-
 /* ---------- BUSINESS: Products and Jobs ---------- */
 
 /** Open jobs, or volunteer roles on an NGO page ([volunteer]); the card opens the listing's jobs. */
@@ -304,7 +287,7 @@ private fun HeaderIcon(icon: ImageVector, label: String, on: Boolean = false, on
 private fun JobsTab(p: ListingProfile, volunteer: Boolean = false, onJobs: () -> Unit) = Column(Modifier.padding(Gutter)) {
     BucksCard(onClick = onJobs) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(44.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) { Icon(if (volunteer) Icons.Rounded.Favorite else Icons.Rounded.Work, null, tint = MaterialTheme.colorScheme.onPrimaryContainer) }
+            Box(Modifier.size(44.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) { Icon(if (volunteer) Icons.Rounded.Handshake else Icons.Rounded.Work, null, tint = MaterialTheme.colorScheme.onPrimaryContainer) }
             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                 Text(if (volunteer) stringResource(R.string.g3_lp_volunteer_with, p.listing.title) else stringResource(R.string.g3_lp_jobs_at, p.listing.title), style = MaterialTheme.typography.titleMedium)
                 Muted(when {
@@ -374,6 +357,7 @@ private fun itemMessage(t: PageType, title: String, noun: String, name: String):
 @Composable
 private fun ServicesTab(vm: BucksViewModel, p: ListingProfile, type: PageType?, onOpenChat: (String) -> Unit) {
     val d = vm.discover; val l = p.listing; val services = p.services; val first = l.title.substringBefore(' ')
+    val votes = rememberItemVotes(vm, l.id); val canVote = !p.mine && l.status == "LIVE" && vm.social.me != null
     val min = services.filter { it.price > 0 }.minOfOrNull { it.price }
     val action = when (type?.cta) { null -> stringResource(R.string.g3_lp_act_request); "BOOK" -> stringResource(R.string.g3_lp_act_book); "QUOTE" -> stringResource(R.string.g3_lp_act_quote); "HIRE" -> stringResource(R.string.g3_lp_act_hire); else -> stringResource(R.string.g3_lp_act_enquire) }
     Column(Modifier.padding(Gutter)) {
@@ -395,7 +379,8 @@ private fun ServicesTab(vm: BucksViewModel, p: ListingProfile, type: PageType?, 
                     if (i > 0) Divider()
                     Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f).padding(end = 12.dp)) { Text(s.name, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis); Muted(servicePrice(s), maxLines = 1)
-                            if (s.description.isNotBlank()) Muted(s.description, maxLines = 2) }
+                            if (s.description.isNotBlank()) Muted(s.description, maxLines = 2)
+                            ItemVoteRow(votes, itemKey(s), s.name, canVote, Modifier.padding(top = 6.dp)) }
                         if (!p.mine) SmallButton(action, tonal = true, enabled = !d.chatStarting) {
                             d.startListingChat(l.id, onOpenChat, if (type != null) itemMessage(type, l.title, Str.get(R.string.g3_lp_noun_service), s.name)
                                 else Str.get(R.string.g3_lp_msg_request, s.name, Money.format(s.price) + if (s.unit.isNotBlank()) " " + s.unit else "")) }
@@ -416,9 +401,10 @@ private fun ProgramsTab(vm: BucksViewModel, p: ListingProfile, type: PageType?, 
     val d = vm.discover; val l = p.listing
     val events = kind == "EVENT"
     val rows = if (events) p.events else p.programs
+    val votes = rememberItemVotes(vm, l.id); val canVote = !p.mine && l.status == "LIVE" && vm.social.me != null
     val noun = if (events) stringResource(R.string.g3_lp_noun_event) else stringResource(R.string.g3_lp_noun_program)
     val action = if (events) stringResource(R.string.g3_lp_act_join) else stringResource(R.string.g3_lp_act_enquire)
-    val icon = if (events) Icons.Rounded.CalendarMonth else Icons.Rounded.Favorite
+    val icon = if (events) Icons.Rounded.CalendarMonth else Icons.Rounded.Handshake
     Column(Modifier.padding(Gutter)) {
         if (rows.isEmpty()) {
             Muted(if (p.mine) { if (events) stringResource(R.string.g3_lp_events_mine_empty) else stringResource(R.string.g3_lp_programs_mine_empty) } else { if (events) stringResource(R.string.g3_lp_events_empty, l.title) else stringResource(R.string.g3_lp_programs_empty, l.title) })
@@ -432,6 +418,7 @@ private fun ProgramsTab(vm: BucksViewModel, p: ListingProfile, type: PageType?, 
                         Text(s.name, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Muted(programPrice(s), maxLines = 1)
                         if (s.description.isNotBlank()) Muted(s.description, Modifier.padding(top = 2.dp), maxLines = 3)
+                        ItemVoteRow(votes, itemKey(s), s.name, canVote, Modifier.padding(top = 6.dp))
                     }
                     if (!p.mine) SmallButton(action, tonal = true) {
                         d.startListingChat(l.id, onOpenChat, if (type != null) itemMessage(type, l.title, noun, s.name) else Str.get(R.string.g3_lp_msg_know_more, l.title, s.name)) }
@@ -590,14 +577,8 @@ private fun AboutRow(icon: ImageVector, label: String, value: String) = Row(Modi
 @Composable
 private fun ReviewsTab(vm: BucksViewModel, p: ListingProfile, mine: ReviewRow?, onWrite: (Int) -> Unit) = Column(Modifier.padding(Gutter)) {
     val st = MaterialTheme.status; val l = p.listing
-    val total = l.trustUp + l.trustDown
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        TrustBadge(Trust(l.trustUp, l.trustDown))
-        if (total > 0) Muted("  " + pluralStringResource(R.plurals.g3_lp_people, total, total))
-    }
+    RecommendLine(l.trustUp, l.trustDown, mine?.vote, onVote = if (p.mine) null else onWrite)
     if (p.mine) Muted(stringResource(R.string.g3_lp_reviews_mine), Modifier.padding(top = 8.dp))
-    else Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        VoteArrow(true, mine?.vote == 1, Modifier.weight(1f)) { onWrite(1) }; VoteArrow(false, mine?.vote == -1, Modifier.weight(1f)) { onWrite(-1) } }
     if (p.reviews.isEmpty()) Muted(if (p.mine) stringResource(R.string.g3_lp_no_votes) else stringResource(R.string.g3_lp_reviews_empty, l.title), Modifier.padding(vertical = 16.dp))
     p.reviews.forEach { r ->
         val up = r.vote > 0
@@ -611,7 +592,7 @@ private fun ReviewsTab(vm: BucksViewModel, p: ListingProfile, mine: ReviewRow?, 
                 if (r.verified) Text(if (r.orderId != null) stringResource(R.string.g3_lp_verified_customer) else stringResource(R.string.g3_lp_verified_rider), style = MaterialTheme.typography.labelSmall, color = st.good, modifier = Modifier.padding(top = 4.dp))
             }
             Column(horizontalAlignment = Alignment.End) {
-                Icon(if (up) Icons.Rounded.ArrowUpward else Icons.Rounded.ArrowDownward, if (up) stringResource(R.string.g3_cd_recommends) else stringResource(R.string.g3_cd_not_recommends), Modifier.size(20.dp), tint = if (up) st.good else st.bad)
+                Icon(if (up) Icons.Rounded.ArrowUpward else Icons.Rounded.ArrowDownward, if (up) stringResource(R.string.g3_cd_recommends) else stringResource(R.string.g3_cd_not_recommends), Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurface)
                 if (r.authorId != vm.social.me?.id && r.comment.isNotBlank()) com.bucks.app.ui.social.LocalReporter.current?.let { rep ->
                     IconButton({ rep(com.bucks.app.ui.social.ReportTarget("REVIEW", r.id, r.authorId, vm.social.nameOf(r.authorId))) }, Modifier.size(40.dp)) {
                         Icon(Icons.Rounded.OutlinedFlag, stringResource(R.string.g3_cd_report_rec), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) } }
@@ -656,4 +637,18 @@ private fun GalleryTab(vm: BucksViewModel, l: ListingRow, mine: Boolean = false)
         }
     }
     open?.let { i -> com.bucks.app.ui.MediaViewer(vm, g.map { com.bucks.app.ui.ViewerMedia.Url(it.url, caption = it.caption) }, start = i, title = l.title) { open = null } }
+}
+
+
+/** The page's currency: a note for customers when it isn't theirs; for the owner, a picker of the currencies of countries that are on. */
+@Composable
+private fun ListingCurrency(vm: BucksViewModel, l: ListingRow, mine: Boolean) {
+    val scope = rememberCoroutineScope()
+    var cur by remember(l.id) { mutableStateOf(l.currency) }
+    val mineCurrency = com.bucks.app.data.Money.country.currency?.currencyCode ?: "INR"
+    val options = com.bucks.app.data.Global.countries.orEmpty().map { it.currency }.distinct()
+    if (!mine) { if (cur != mineCurrency) Muted(stringResource(R.string.gl_prices_in, cur)); return }
+    if (options.size <= 1) return
+    DropdownField(stringResource(R.string.gl_currency), cur, options, { it }, { pick -> scope.launch {
+        runCatching { com.bucks.app.data.Global.setListingCurrency(l.id, pick) }.onSuccess { cur = it.ifBlank { pick } }.onFailure { e -> vm.toast(friendly(e)) } } })
 }

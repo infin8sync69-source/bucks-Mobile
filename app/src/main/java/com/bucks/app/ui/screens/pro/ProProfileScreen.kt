@@ -125,7 +125,7 @@ fun ProProfileScreen(vm: BucksViewModel, profileId: String?, onBack: () -> Unit,
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         d.skills.forEach { s -> AssistChip(onClick = { if (mine) sheet = ProSheet.Skill(s) }, enabled = true,
                             label = { Text(s.years?.let { stringResource(R.string.g7_pp_skill_years, s.name, it.toString()) } ?: s.name) },
-                            leadingIcon = { Icon(when (s.level) { "EXPERT" -> Icons.Rounded.Star; "INTERMEDIATE" -> Icons.Rounded.StarHalf; else -> Icons.Rounded.StarOutline }, ProText.level(s.level), Modifier.size(18.dp)) }) }
+                            leadingIcon = { Icon(when (s.level) { "EXPERT" -> Icons.Rounded.SignalCellularAlt; "INTERMEDIATE" -> Icons.Rounded.SignalCellularAlt2Bar; else -> Icons.Rounded.SignalCellularAlt1Bar }, ProText.level(s.level), Modifier.size(18.dp)) }) }
                     }
                 }
                 if (shown("CERTIFICATIONS") && (mine || d.certifications.isNotEmpty())) SectionCard(stringResource(R.string.g7_pp_certs), Icons.Rounded.WorkspacePremium, if (mine) ({ sheet = ProSheet.Certification(null) }) else null, hiddenNote = mine && "CERTIFICATIONS" in hidden) {
@@ -266,7 +266,7 @@ private fun CvRow(cv: ProCv, busy: Boolean, onOpen: () -> Unit, onShare: () -> U
             DropdownMenu(menu, { menu = false }) {
                 DropdownMenuItem({ Text(stringResource(R.string.g7_pp_open)) }, { menu = false; onOpen() }, leadingIcon = { Icon(Icons.Rounded.OpenInNew, null) })
                 DropdownMenuItem({ Text(stringResource(R.string.g7_cd_share)) }, { menu = false; onShare() }, leadingIcon = { Icon(Icons.Rounded.Share, null) })
-                if (!cv.primary) DropdownMenuItem({ Text(stringResource(R.string.g7_pp_make_main)) }, { menu = false; onPrimary() }, leadingIcon = { Icon(Icons.Rounded.Star, null) })
+                if (!cv.primary) DropdownMenuItem({ Text(stringResource(R.string.g7_pp_make_main)) }, { menu = false; onPrimary() }, leadingIcon = { Icon(Icons.Rounded.CheckCircle, null) })
                 DropdownMenuItem({ Text(stringResource(R.string.g7_pp_delete), color = MaterialTheme.colorScheme.error) }, { menu = false; confirm = true }, leadingIcon = { Icon(Icons.Rounded.DeleteOutline, null, tint = MaterialTheme.colorScheme.error) })
             } }
     }
