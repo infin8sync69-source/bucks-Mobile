@@ -94,3 +94,30 @@ Not built or partial, and why:
 - **Offer "Fastest"** (board) is "Nearest" (distance to the area centre); there is no pickup ETA in `booking_offers`.
 - **Push for the new notice kinds**: the backend writes them to the bell only; the routes `page_sync/<id>` and `booking/<id>` exist in the app.
 - The Offers board's "Payment is held by Bucks" line is not used (no escrow, spec v1.2).
+
+
+## 1.1.1: owner feedback on 1.1.0 and board-by-board parity (slices 18–19)
+
+Owner feedback (iPhone screenshots, applied to Android): account hub from the You avatar, post media at full card width, Ride panel
+with vehicle photos, prices and an empty state, separate icons for booking and renting. Then every Phase 1 board on the canvas page
+"Phase 1 (build now)" was compared with the Android screen. "Fixed" = changed in 1.1.1. Checked by reading code; no device screenshots.
+
+| Board | Matches | Differences | Fixed in 1.1.1 |
+|---|---|---|---|
+| Home (iOS) / Android Home | Map full bleed, top capsule, Clear map buttons, sheet with "N drivers nearby", Recent, floating tab bar | Blur is the solid fallback (Haze off until a phone test) | — |
+| Book a ride | Vehicle rows with minutes away and drop time, one exact fare, commit button, pickup capsule | No "Add a stop" or swap (request_ride takes one pickup and one drop); no trip-safety button in the top row (SOS is on the trip screen) | Vehicle photos (bundled renders) instead of icons; "Cash or UPI · pay the driver at drop" row |
+| Explore | Large title, kind tabs, "X and N others recommended", Nearby (Phase 1b switch), Popular near you | No Sync button on each post card | Offline state |
+| Inbox | Title "Inbox", Messages / Alerts with counts | — | — |
+| You (Bucks Pro menu, opens from You) | Dark Pro ID card with Show QR, tiles My listings / Orders / Payment QR, rows Add a vehicle … Recommend a local, Trip safety, Help | "Verified" means the phone is verified (every account is) | **New**: account hub from the avatar at the top left of You |
+| Services | Six tiles in two rows of three, panels from existing services | Panels use today's service tiles | **Ride panel**: Bike / Auto / Cab always, photos, minutes away, "from" fare + per km from settings fare_*, "N drivers nearby", empty state when nobody is online, "Choose a ride"; Book by offer / Rent a vehicle / My bookings with their own icons. **Bike is parcels only** in this app (`VehicleKind.carriesPassengers`), so its row says so and opens Send: owner to decide whether bikes should carry passengers |
+| Driver on the way | ETA band, plate card with Share PIN, driver row with call / message, route, Share trip / Cancel, SOS | No star rating (↑/↓ only); no vehicle photo on the plate card (the driver's own vehicle has none stored) | — |
+| Search results as cards | Groups by best match, product / business / skill / space cards, People, Places, Ships to you (switch) | "See all N" per group not built ("Search all on Bucks" covers it) | Offline state |
+| Feed | Large title, Moments row, filter chips (switch), ↑/↓, comments, share | No "Save" bookmark (no saved-posts store); no place chip on the photo | **Post media full card width** (one photo keeps its shape up to 4:5; several swipe); posts are rounded cards; offline state |
+| Feed empty (cold start) | Card, People you may know, Pages near you, Sync buttons, See what's popular | Under-18s see pages only (strict rules) | Offline state replaces it when there's no connection |
+| Driver online, ride request | Request card with countdown, fare, route, Decline / Accept | No "Today ₹ · trips" capsule: no server call returns today's earnings | — |
+| Screen states | Skeletons where they existed; location-off notice on ride screens | "Nothing found" keeps each screen's own text (no "Ask Bucks": on hold) | **"You're offline"** card with Try again on Feed, Explore and Search |
+| Settings › Theme | Preview, Glass first, System / Light / Dark | — | — |
+| Create a business profile / Add your skills | The existing listing editor (any type, any skill) | Not restyled to these boards' step layout | — |
+| Spaces / Space listing / List a space | Rent / Lease / Buy, cards, Listed by owner or agent, listing page, ASSET editor | No Budget / Size filters or map view; List a space is the existing ASSET editor | — |
+| You tab = public profile, Business page, Skill page, Universal profile system | Shared header, tabs Feed · About · Media · [type] · Recommendations, ↑/↓ per page and per item | Post media now full width here too | Full-width media in profile and page Feed tabs |
+| Glass system spec, Components, System map | Tokens, tiers, ten components | Blur off (fallback) | — |

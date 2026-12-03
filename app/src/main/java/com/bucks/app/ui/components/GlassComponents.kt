@@ -17,6 +17,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.DropdownMenu
@@ -335,3 +336,43 @@ fun ActionTile(icon: androidx.compose.ui.graphics.vector.ImageVector, label: Str
         Text(label, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = ink, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = 2.dp))
     }
 }
+
+
+/* ---------- Screen states (board "Screen states": loading, location off, nothing found, no connection) ---------- */
+
+/** True while the phone has a network that can reach the internet; follows changes live. */
+@Composable
+fun rememberOnline(): Boolean {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val cm = remember { ctx.getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager }
+    fun now() = runCatching { cm?.getNetworkCapabilities(cm.activeNetwork)?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) }.getOrNull() ?: true
+    var online by remember { mutableStateOf(now()) }
+    androidx.compose.runtime.DisposableEffect(cm) {
+        val cb = object : android.net.ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: android.net.Network) { online = true }
+            override fun onLost(network: android.net.Network) { online = now() }
+        }
+        runCatching { cm?.registerDefaultNetworkCallback(cb) }
+        onDispose { runCatching { cm?.unregisterNetworkCallback(cb) } }
+    }
+    return online
+}
+
+/** One state card: icon in a soft square, a title, a line, then one primary and an optional secondary action. */
+@Composable
+fun StateCard(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, body: String, modifier: Modifier = Modifier,
+              primary: String? = null, onPrimary: () -> Unit = {}, secondary: String? = null, onSecondary: () -> Unit = {}) {
+    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(MaterialTheme.colorScheme.surface).border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(28.dp)).padding(22.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Box(Modifier.size(64.dp).clip(RoundedCornerShape(22.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) { Icon(icon, null, Modifier.size(28.dp), tint = MaterialTheme.colorScheme.onSurface) }
+        Text(title, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold))
+        Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (primary != null) PrimaryButton(primary, onClick = onPrimary)
+        if (secondary != null) SecondaryButton(secondary, onClick = onSecondary)
+    }
+}
+
+/** "You're offline": shown in place of a list that can't load. [onRetry] reloads. */
+@Composable
+fun OfflineCard(modifier: Modifier = Modifier, onRetry: () -> Unit) = StateCard(androidx.compose.material.icons.Icons.Rounded.WifiOff, stringResource(R.string.gl_offline_title),
+    stringResource(R.string.gl_offline_body), modifier, primary = stringResource(R.string.gl_try_again), onPrimary = onRetry)

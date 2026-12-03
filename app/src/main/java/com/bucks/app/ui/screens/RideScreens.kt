@@ -187,7 +187,13 @@ fun ChooseRideScreen(vm: BucksViewModel, onBack: () -> Unit, onConfirm: () -> Un
             }
             // A trip the server would refuse is stopped here with the reason.
             val problem = vm.bookingProblem(dest)
-            if (problem != null) Notice(problem, Modifier.padding(top = 12.dp)) else Muted(stringResource(R.string.gl_ride_fare_note), Modifier.padding(top = 10.dp))
+            if (problem != null) Notice(problem, Modifier.padding(top = 12.dp))
+            // Ride board: how you pay, as a row (cash or UPI to the driver at drop; Bucks holds nothing).
+            else Row(Modifier.padding(top = 12.dp).fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surface)
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp)).padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(36.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Payments, null, Modifier.size(20.dp)) }
+                Column(Modifier.weight(1f).padding(start = 12.dp)) { Text(stringResource(R.string.gl_ride_pay_title), style = MaterialTheme.typography.titleSmall); Muted(stringResource(R.string.gl_ride_fare_note)) }
+            }
             PrimaryButton(stringResource(R.string.gl_ride_book, s.rideKind.label.lowercase()), Modifier.padding(top = 14.dp), enabled = problem == null && vm.onlineCount(s.rideKind) > 0, onClick = onConfirm)
         }
     }

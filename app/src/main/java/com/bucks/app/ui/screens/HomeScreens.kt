@@ -129,7 +129,9 @@ private fun SearchResults(vm: BucksViewModel, q: String, onPlacePicked: () -> Un
     fun syncState(h: com.bucks.app.data.PersonHit) = when { h.synced || social.synced.any { it.id == h.id } -> "SYNCED"; social.incoming.any { it.id == h.id } -> "INCOMING"; sent[h.id] == true -> "SENT"; else -> "NONE" }
     @Composable fun head(text: String) { if (headed) Text(text.uppercase(), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = Gutter, end = Gutter, top = 18.dp, bottom = 4.dp).semantics { heading() }) }
     val placeIcon: @Composable () -> Unit = { Box(Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) { Icon(Icons.Outlined.Place, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurface) } }
+    val online = rememberOnline()
     Column {
+      if (!online && q.trim().length >= 2) OfflineCard(Modifier.padding(horizontal = Gutter, vertical = 10.dp)) { }
       if (v2On && q.trim().length >= 2) Row(Modifier.padding(horizontal = Gutter).padding(top = 10.dp)) { Chip(stringResource(R.string.gl_open_now), selected = openNow, icon = Icons.Outlined.Schedule) { openNow = !openNow } }
       groups.forEach { g -> when (g) {
         "products" -> { head(stringResource(R.string.gl_search_products)); cardRow(products, product = true) }

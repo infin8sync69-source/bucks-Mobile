@@ -324,4 +324,9 @@
     <string name="gl_hub_safety">Trip safety and trusted contacts</string>
     <string name="gl_hub_help">Help and support</string>
     <string name="gl_ride_parcels_only">Parcels only</string>
+    <!-- Screen states -->
+    <string name="gl_offline_title">You\'re offline</string>
+    <string name="gl_offline_body">Check your mobile data or Wi-Fi. Bucks refreshes as soon as you\'re back online.</string>
+    <string name="gl_try_again">Try again</string>
+    <string name="gl_ride_pay_title">Cash or UPI · pay the driver at drop</string>
 </resources>

@@ -162,6 +162,7 @@ fun CloudFeedScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Un
         fun shift(from: Int, to: Int) { v2Rows = v2Rows.map { if (it.id != p.id) it else it.copy(myVote = to.takeIf { n -> n != 0 }, up = it.up - (if (from == 1) 1 else 0) + (if (to == 1) 1 else 0), down = it.down - (if (from == -1) 1 else 0) + (if (to == -1) 1 else 0)) } }
         shift(prev, next); v2Scope.launch { runCatching { com.bucks.app.data.Backend.vote(p.id, me, next) }.onFailure { shift(next, prev) } } }
     val posts = if (v2) v2Rows else social.feed
+    val online = rememberOnline()
     ContentColumn(Modifier.fillMaxHeight()) {
         GlassLargeTitle(stringResource(R.string.g2_feed_title)) {
             IconButton(onClick = { compose = true }) { Icon(Icons.Rounded.Add, stringResource(R.string.g5_cd_create_post)) }
@@ -187,7 +188,8 @@ fun CloudFeedScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Un
             }
             // The Feed is the people you've synced with (and pages you sync with); strangers' posts never land here.
             // Cold start (spec v1.1 §6b): an empty Feed suggests people (suggest_people) and pages near me (suggest_listings) to sync with.
-            if (posts.isEmpty() && !(v2 && (v2Loading || fKind != "ALL"))) item { FeedColdStart(vm, onFindPeople, onExplore) }
+            if (posts.isEmpty() && !online) item { OfflineCard(Modifier.padding(horizontal = Gutter, vertical = 8.dp)) { if (v2) loadV2(false) else social.refreshFeed() } }
+            else if (posts.isEmpty() && !(v2 && (v2Loading || fKind != "ALL"))) item { FeedColdStart(vm, onFindPeople, onExplore) }
             if (v2 && posts.isEmpty() && !v2Loading && fKind != "ALL") item { Muted(stringResource(R.string.gl_feed_kind_empty), Modifier.padding(Gutter)) }
             items(posts, key = { it.id }) { p -> CloudPostCard(vm, p, onVote = { if (v2) voteV2(p, it) else social.vote(p.id, it); if (!hintSeen) { hintSeen = true; com.bucks.app.data.Prefs.voteHintSeen = true } }, onComments = { comments = p.id }, onShare = { shareText(ctx, Str.get(R.string.g2_share_post, p.authorName, p.body)) }, onDelete = { social.deletePost(p.id) }) }
             if (v2 && posts.isNotEmpty() && !v2End) item { TextButton({ loadV2(true) }, Modifier.fillMaxWidth().padding(8.dp), enabled = !v2Loading) { Text(stringResource(R.string.g2_load_more)) } }

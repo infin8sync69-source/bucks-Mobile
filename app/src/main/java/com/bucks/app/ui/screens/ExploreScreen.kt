@@ -108,7 +108,8 @@ fun ExploreScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Unit
     val scopeKey = if (kind == "NEARBY") "NEARBY" else "RECOMMENDED"
     var popularPosts by remember { mutableStateOf<List<FeedRow>>(emptyList()) }
     // Posts for the chosen pill and the typed words, after a short pause while typing. The old list stays up until the new one arrives.
-    LaunchedEffect(social.me?.id, postKind, q, scopeKey, v2) {
+    var reload by remember { mutableIntStateOf(0) }
+    LaunchedEffect(social.me?.id, postKind, q, scopeKey, v2, reload) {
         if (social.me == null) return@LaunchedEffect
         if (q.isNotBlank()) delay(350)
         loading = true
@@ -136,6 +137,7 @@ fun ExploreScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Unit
     // Order is the server's: explore() puts what my synced people recommended first (most recommended), then other public posts.
     // No client-side re-sort (spec v1.1 §6a: sorting one loaded page is not "most recommended").
     val list = rows.orEmpty()
+    val online = rememberOnline()
     // Everything the viewer can step through on this page: the page's kind of media, in the order the page shows it.
     val flat = list.flatMap { p -> p.mediaItems().mapIndexed { i, m -> Flat(p, i, m) } }.filter { when (kind) { "VIDEO" -> it.item.isVideo; "IMAGE" -> it.item.isImage; else -> it.item.isVideo || it.item.isImage } }
     fun openMedia(p: FeedRow, index: Int) { flat.indexOfFirst { it.post.id == p.id && it.index == index }.takeIf { it >= 0 }?.let { viewing = it } }
@@ -192,7 +194,8 @@ fun ExploreScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Unit
                         trailing = { if (p.recommenders > 0) VoteMark(p.recommenders, 0) },
                         onClick = { scope.launch { vm.toast(opening); if (!FileOpener.open(ctx, social, "posts", m.path, name + (if (ext.isNotBlank()) ".${ext.lowercase()}" else ""), m.mime)) vm.toast(cantOpen) } })
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant) } } }
-            else -> if (list.isEmpty() && shownPlaces.isEmpty() && popular.isEmpty()) empty(stringResource(R.string.r1_explore_empty_body))
+            else -> if (list.isEmpty() && !online) OfflineCard(Modifier.padding(Gutter)) { reload++ }
+                else if (list.isEmpty() && shownPlaces.isEmpty() && popular.isEmpty()) empty(stringResource(R.string.r1_explore_empty_body))
                 else LazyColumn(contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp)) {
                     // Shops, pros and products my people recommend: a row of cards above the posts.
                     if (shownPlaces.isNotEmpty()) {
