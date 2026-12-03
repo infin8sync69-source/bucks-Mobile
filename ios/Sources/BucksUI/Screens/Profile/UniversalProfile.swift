@@ -42,6 +42,8 @@ struct ProfileTrust {
 struct UniversalProfile<Extra: View, Content: View>: View {
     let coverPhoto: URL?
     let onBack: (() -> Void)?
+    /// My own profile: my avatar at the top left opens the account hub (board "You").
+    let account: (initials: String, action: () -> Void)?
     let coverButtons: [ProfileCoverButton]
     let initials: String
     let photo: URL?
@@ -57,11 +59,11 @@ struct UniversalProfile<Extra: View, Content: View>: View {
     let extra: Extra
     let content: (String) -> Content
 
-    init(coverPhoto: URL? = nil, onBack: (() -> Void)? = nil, coverButtons: [ProfileCoverButton] = [], initials: String, photo: URL? = nil, square: Bool = false,
+    init(coverPhoto: URL? = nil, onBack: (() -> Void)? = nil, account: (initials: String, action: () -> Void)? = nil, coverButtons: [ProfileCoverButton] = [], initials: String, photo: URL? = nil, square: Bool = false,
          name: String, line: String, verified: Bool = false, trust: ProfileTrust? = nil, stats: [ProfileStat], actions: [ProfileAction],
          tabs: [(key: String, label: String)], tab: Binding<String>,
          @ViewBuilder extra: () -> Extra, @ViewBuilder content: @escaping (String) -> Content) {
-        self.coverPhoto = coverPhoto; self.onBack = onBack; self.coverButtons = coverButtons; self.initials = initials; self.photo = photo; self.square = square
+        self.coverPhoto = coverPhoto; self.onBack = onBack; self.account = account; self.coverButtons = coverButtons; self.initials = initials; self.photo = photo; self.square = square
         self.name = name; self.line = line; self.verified = verified; self.trust = trust; self.stats = stats; self.actions = actions
         self.tabs = tabs; self._tab = tab; self.extra = extra(); self.content = content
     }
@@ -104,6 +106,14 @@ struct UniversalProfile<Extra: View, Content: View>: View {
             .accessibilityHidden(true)
             HStack(spacing: BucksSpace.s) {
                 if let onBack { GlassIconButton("chevron.left", label: "Back", action: onBack) }
+                if let account {
+                    Button(action: account.action) {
+                        Text(account.initials.isEmpty ? "?" : account.initials).font(.bucks(.labelLarge)).fontWeight(.heavy).foregroundStyle(BucksColor.onSurface)
+                            .frame(width: 36, height: 36).background(Circle().fill(BucksColor.surfaceVariant))
+                            .frame(width: 48, height: 48).bucksGlass(.regular, in: Circle()).contentShape(Circle())
+                    }
+                    .buttonStyle(.plain).accessibilityLabel("Your account, listings and Bucks Pro")
+                }
                 Spacer()
                 ForEach(Array(coverButtons.enumerated()), id: \.offset) { _, b in GlassIconButton(b.systemImage, label: b.label, action: b.action) }
             }

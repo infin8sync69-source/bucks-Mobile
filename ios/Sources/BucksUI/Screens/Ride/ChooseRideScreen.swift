@@ -81,9 +81,9 @@ struct ChooseRideScreen: View {
         let eta = away.map { etaFormatter.string(from: Date().addingTimeInterval(Double(($0 + Int(dest.km * 3)) * 60))).lowercased() }
         let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
         return Button { session.setRideKind(k) } label: {
-            // Radio row: the chosen one gets a ring and a filled tick, not only a different colour. Outline icons: no vehicle photos yet.
+            // Radio row: the chosen one gets a ring and a filled tick, not only a different colour. Studio photo per kind (board).
             HStack(spacing: 12) {
-                RowIcon(k.systemImage).opacity(nearest != nil ? 1 : 0.45)
+                VehiclePhoto(kind: k, width: 72, dimmed: nearest == nil)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(k.label).bucks(.titleLarge).foregroundStyle(BucksColor.onSurface)
                     Muted(away.map { "\($0) \($0 == 1 ? "min" : "mins") away · Drop \(eta ?? "")" } ?? "No drivers online nearby", maxLines: 2)

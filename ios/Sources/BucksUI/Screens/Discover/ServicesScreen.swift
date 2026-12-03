@@ -110,7 +110,9 @@ struct ServicesScreen: View {
         Text(t).glass(.section).foregroundStyle(BucksColor.onSurface).accessibilityAddTraits(.isHeader).fixedSize(horizontal: false, vertical: true)
     }
 
-    /// Bike, auto and cab are outline icons: vehicle photos are not in the app yet, and a list uses photos only when every row has one.
+    /// Board "Services · Ride": the drivers-nearby line, Where to?, then Bike, Auto and Cab, always all three, each with its studio
+    /// photo, how far the nearest driver is (or "No drivers nearby right now"), and the platform rate as the server prices it
+    /// (Fares: fare_base + per km). Bikes carry goods only (request_ride refuses a bike ride), so the Bike row opens Send.
     @ViewBuilder private var ridePanel: some View {
         let near = session.dispatch.drivers.filter { $0.online && $0.at != nil }.count
         HStack {
@@ -131,27 +133,51 @@ struct ServicesScreen: View {
             .background(Capsule(style: .continuous).fill(BucksColor.surfaceVariant)).contentShape(Capsule())
         }.buttonStyle(.plain)
         VStack(spacing: 0) {
-            ForEach(VehicleKind.passenger, id: \.self) { k in
-                let key = k == .cab ? "TAXI" : "AUTO"
-                serviceRow(key, title: k.label, subtitle: rideSubtitle(k), icon: k.systemImage)
-            }
-        }.padding(.horizontal, -Gutter)
+            ForEach([VehicleKind.bike, .auto, .cab], id: \.self) { k in rideRow(k) }
+        }
         DarkButton("Choose a ride") { session.startRide(); router.push(.destination) }
         if Features.shared.isOn(.bookings) { bookingLinks([("Book a vehicle by offer", "PEOPLE"), ("Rent a vehicle", "RENT"), ("Hire equipment", "EQUIPMENT")]) }
+    }
+
+    /// One icon per kind of booking, never the same twice in a list.
+    private func bookingIcon(_ use: String) -> String {
+        switch use { case "EQUIPMENT": "wrench.and.screwdriver"; case "GOODS": "truck.box"; case "RENT": "key"; default: "person.2" }
     }
 
     /// Phase 2 (bookings switch): jobs priced by owners' own rate cards, with offers to compare.
     @ViewBuilder private func bookingLinks(_ items: [(String, String)]) -> some View {
         VStack(spacing: 0) {
             ForEach(items, id: \.1) { title, use in
-                ListRow(title, subtitle: "Owners' own prices, compare offers", onTap: { router.push(.send(use)) }, leading: { RowIcon(use == "EQUIPMENT" ? "wrench.and.screwdriver" : use == "GOODS" ? "truck.box" : "car") })
+                ListRow(title, subtitle: "Owners' own prices, compare offers", onTap: { router.push(.send(use)) }, leading: { RowIcon(bookingIcon(use)) })
             }
             ListRow("My bookings", onTap: { router.push(.myBookings) }, leading: { RowIcon("list.bullet.rectangle") })
         }.padding(.horizontal, -Gutter)
     }
-    private func rideSubtitle(_ k: VehicleKind) -> String {
-        let n = session.onlineCount(k)
-        return (n == 0 ? "No \(k.label.lowercased())s online nearby" : "\(n) online nearby") + " · up to \(k.maxPassengers) people"
+    private func rideRow(_ k: VehicleKind) -> some View {
+        let nearest = session.dispatch.ring(from: session.mePos, kind: k).first
+        let mins = nearest.map { max(1, Int($0.distanceKm * 2.5)) }
+        let line: String = {
+            guard let mins else { return "No drivers nearby right now" }
+            return "\(mins) min away" + (k == .bike ? " · parcels" : "")
+        }()
+        return Button {
+            if k == .bike { open("PARCEL") } else { session.setRideKind(k); open(k == .cab ? "TAXI" : "AUTO") }
+        } label: {
+            HStack(spacing: 12) {
+                VehiclePhoto(kind: k, dimmed: nearest == nil)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(k.label).glass(.body).fontWeight(.bold).foregroundStyle(BucksColor.onSurface)
+                    Text(line).font(.bucks(.labelMedium)).foregroundStyle(BucksColor.onSurfaceVariant).lineLimit(2)
+                }
+                Spacer(minLength: 4)
+                Text(Fares.rateLine(k)).font(.bucks(.labelLarge)).fontWeight(.heavy).foregroundStyle(BucksColor.onSurface).lineLimit(1).minimumScaleFactor(0.8)
+            }
+            .padding(.vertical, 6).frame(minHeight: 56).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(k.label), \(line), \(Fares.rateLine(k).replacingOccurrences(of: "/km", with: " per kilometre"))")
+        .accessibilityAddTraits(.isButton)
     }
 
     /// Send any size is Phase 2 (it needs a goods booking on the server). Today Bucks sends small parcels by bike.

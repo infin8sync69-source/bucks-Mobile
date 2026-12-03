@@ -117,10 +117,8 @@ private struct ListingPost: View {
                 }
             }
             if !post.body.isEmpty { Text(post.body).bucks(.bodyMedium).foregroundStyle(BucksColor.onSurface).padding(.top, 10) }
-            if let path = post.media.first?["path"]?.string, !path.isEmpty {
-                SignedImage(bucket: "posts", path: path).frame(maxWidth: .infinity).frame(height: 260)
-                    .clipShape(RoundedRectangle(cornerRadius: BucksRadius.medium, style: .continuous)).padding(.top, 10)
-            }
+            // Every photo and video of the post, at full width (Feed board), not only the first.
+            PostMediaView(media: post.media)
             HStack(spacing: 14) {
                 count("arrow.up", post.up); count("arrow.down", post.down); count("bubble.left", post.comments)
             }.padding(.top, 10)

@@ -26,6 +26,8 @@ public enum Route: Hashable {
     case maps
     // Phase 2 (bookings / fleet switches): book with owners' offers, the owner's jobs, prices and areas, the fleet dashboard.
     case send(String), bookingOffers(String), booking(String), myBookings, vehicleJobs, vehicleRates(String), fleet
+    /// The account hub (board "You"), from my avatar at the top left of the You tab.
+    case accountHub
 
     /// Routes that belong to a ride in progress (they are replaced together as the ride moves on).
     var isRide: Bool {

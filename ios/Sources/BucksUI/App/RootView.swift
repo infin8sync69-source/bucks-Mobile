@@ -279,6 +279,7 @@ struct MainStack: View {
         case .vehicleJobs: VehicleJobsScreen()
         case .vehicleRates(let id): VehicleRatesScreen(vehicleId: id)
         case .fleet: FleetScreen()
+        case .accountHub: AccountHubScreen()
         case .editProfile: CreateProfileScreen(editing: true)
         case .account: AccountScreen().tabBarSpace(true)
         }

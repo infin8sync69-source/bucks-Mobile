@@ -49,6 +49,8 @@ private struct AppRoot: View {
             await GlassSwitch.refresh(userId: id)
             // Phase 1b / 2 / global calls: each behind its own server switch, off until the backend is live (Features).
             await Features.shared.refresh()
+            // The platform fares the server uses (settings fare_base, fare_<kind>_per_km), for every price the app shows.
+            await Fares.refresh()
         }
     }
 }

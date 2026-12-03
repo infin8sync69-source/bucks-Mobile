@@ -6,26 +6,76 @@ import UIKit
 import AppKit
 #endif
 
-/// A post's photos and video: one fills the width, several scroll sideways. A video shows a play button and streams when tapped.
+/// A post's photos and video (board "Feed"): media fills the card's width. One photo keeps its own shape, from wide (1.91:1) up to
+/// 4:5 tall; several items page sideways at full width (4:5), with a count; a video uses the same frame and plays when tapped.
+/// Used wherever a post shows: the Feed, Explore, and the Feed tab of people's profiles and pages.
 struct PostMediaView: View {
     let media: [JSONValue]
+    @State private var page = 0
     var body: some View {
         let items = postMediaItems(media)
-        if !items.isEmpty {
-            let row = HStack(spacing: 8) {
-                ForEach(items, id: \.path) { item in
-                    Group {
-                        if item.isVideo { PostVideo(path: item.path) } else { SignedImage(bucket: "posts", path: item.path) }
-                    }
-                    .frame(width: items.count == 1 ? nil : 280, height: 260)
-                    .frame(maxWidth: items.count == 1 ? .infinity : nil)
-                    .clipShape(RoundedRectangle(cornerRadius: BucksRadius.medium, style: .continuous))
-                }
-            }
+        if items.count == 1, let item = items.first {
             Group {
-                if items.count > 1 { ScrollView(.horizontal, showsIndicators: false) { row } } else { row }
-            }.padding(.top, 10)
+                if item.isVideo { PostVideo(path: item.path).aspectRatio(0.8, contentMode: .fit) } else { PostPhoto(path: item.path) }
+            }
+            .frame(maxWidth: .infinity)
+            .clipShape(RoundedRectangle(cornerRadius: BucksCorner.card, style: .continuous))
+            .padding(.top, 10)
+        } else if items.count > 1 {
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(spacing: 0) {
+                    ForEach(Array(items.enumerated()), id: \.element.path) { i, item in
+                        Group {
+                            if item.isVideo { PostVideo(path: item.path) } else { SignedImage(bucket: "posts", path: item.path) }
+                        }
+                        .containerRelativeFrame(.horizontal)
+                        .clipped()
+                        .id(i)
+                    }
+                }
+                .scrollTargetLayout()
+            }
+            .scrollTargetBehavior(.paging)
+            .scrollPosition(id: Binding(get: { Optional(page) }, set: { page = $0 ?? 0 }))
+            .aspectRatio(0.8, contentMode: .fit)
+            .frame(maxWidth: .infinity)
+            .clipShape(RoundedRectangle(cornerRadius: BucksCorner.card, style: .continuous))
+            .overlay(alignment: .topTrailing) {
+                Text("\(page + 1)/\(items.count)").font(.bucks(.labelSmall)).fontWeight(.bold).foregroundStyle(BucksColor.onSurface)
+                    .padding(.horizontal, 8).frame(minHeight: 24).bucksGlass(.regular).padding(10)
+                    .accessibilityLabel("Item \(page + 1) of \(items.count). Swipe for more.")
+            }
+            .padding(.top, 10)
         }
+    }
+}
+
+/// One post photo at full width in its own shape (clamped between 1.91:1 and 4:5), square until it has loaded.
+struct PostPhoto: View {
+    let path: String
+    @State private var image: Image?
+    @State private var aspect: CGFloat = 1
+    var body: some View {
+        Color.clear
+            .aspectRatio(aspect, contentMode: .fit)
+            .overlay {
+                if let image { image.resizable().scaledToFill() }
+                else { ZStack { BucksColor.surfaceContainer; ProgressView().controlSize(.small) } }
+            }
+            .clipped()
+            .accessibilityElement().accessibilityLabel("Photo")
+            .task(id: path) { await load() }
+    }
+    private func load() async {
+        guard let url = try? await Backend.shared.signedURL(bucket: "posts", path: path),
+              let (data, _) = try? await URLSession.shared.data(from: url) else { return }
+        #if canImport(UIKit)
+        guard let ui = UIImage(data: data), ui.size.height > 0 else { return }
+        aspect = min(1.91, max(0.8, ui.size.width / ui.size.height)); image = Image(uiImage: ui)
+        #elseif canImport(AppKit)
+        guard let ns = NSImage(data: data), ns.size.height > 0 else { return }
+        aspect = min(1.91, max(0.8, ns.size.width / ns.size.height)); image = Image(nsImage: ns)
+        #endif
     }
 }
 

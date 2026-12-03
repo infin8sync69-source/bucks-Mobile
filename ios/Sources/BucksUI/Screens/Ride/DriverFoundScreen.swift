@@ -67,7 +67,7 @@ struct DriverFoundScreen: View {
                             .padding(.top, 4)
                             .accessibilityElement(children: .ignore).accessibilityLabel("PIN \(r.pin.map(String.init).joined(separator: " "))")
                         }.frame(maxWidth: .infinity, alignment: .leading)
-                        Image(systemName: d.vehicle.systemImage).font(.system(size: 40, weight: .light)).foregroundStyle(BucksColor.onSurface).accessibilityHidden(true)
+                        VehiclePhoto(kind: d.vehicle, width: 120)
                     }
                     .padding(14)
                     .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(BucksColor.outlineVariant, lineWidth: 1))
