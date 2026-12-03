@@ -28,7 +28,12 @@ struct BookingFormScreen: View {
     @State private var notes = ""
     @State private var busy = false
 
-    init(use: String) { _use = State(initialValue: BookingUse(rawValue: use) ?? .goods) }
+    /// `use` is a BookingUse ("GOODS"), optionally with a goods size from the Send panel ("GOODS:L").
+    init(use: String) {
+        let parts = use.split(separator: ":").map(String.init)
+        _use = State(initialValue: BookingUse(rawValue: parts.first ?? "") ?? .goods)
+        if parts.count > 1 { _size = State(initialValue: parts[1]) }
+    }
 
     private var needsDrop: Bool { use == .people || use == .goods }
     private var km: Double {

@@ -182,11 +182,26 @@ struct ServicesScreen: View {
 
     /// Send any size is Phase 2 (it needs a goods booking on the server). Today Bucks sends small parcels by bike.
     @ViewBuilder private var sendPanel: some View {
-        panelTitle("Send a parcel")
-        Muted("A driver on a bike picks it up and drops it nearby. Pay after the trip, cash or UPI.")
-        VStack(spacing: 0) { serviceRow("PARCEL", title: "Small parcel", subtitle: "By bike, nearby", icon: "shippingbox") }.padding(.horizontal, -Gutter)
+        panelTitle(Features.shared.isOn(.bookings) ? "Send anything, any size" : "Send a parcel")
+        Muted("An envelope or small parcel goes now by bike. Pay after the trip, cash or UPI.")
+        VStack(spacing: 0) { serviceRow("PARCEL", title: "Envelope", subtitle: "Bike, nearby, now", icon: "envelope") }.padding(.horizontal, -Gutter)
+        if Features.shared.isOn(.bookings) {
+            // Board "Send anything, any size": an envelope goes now by bike (the instant parcel); bigger loads get owners' offers.
+            VStack(spacing: 0) {
+                sizeRow("Boxes", "Bike or mini truck", icon: "shippingbox.fill", size: "M")
+                sizeRow("Furniture", "Pickup or truck", icon: "sofa", size: "L")
+                sizeRow("Full load", "Truck or trailer", icon: "truck.box", size: "XL")
+                ListRow("My bookings", onTap: { router.push(.myBookings) }, leading: { RowIcon("list.bullet.rectangle") })
+            }
+            .padding(.horizontal, -Gutter)
+            Muted("Same city or another city. Owners set their own prices; you pay the owner directly.")
+        }
         DarkButton("Send a parcel") { open("PARCEL") }
-        if Features.shared.isOn(.bookings) { bookingLinks([("Send any size", "GOODS")]) }
+    }
+
+    private func sizeRow(_ title: String, _ sub: String, icon: String, size: String) -> some View {
+        ListRow(title, subtitle: sub, onTap: { router.push(.send("GOODS:\(size)")) }, leading: { RowIcon(icon) },
+                trailing: { Image(systemName: "chevron.right").font(.system(size: 14, weight: .semibold)).foregroundStyle(BucksColor.onSurfaceVariant) })
     }
 
     /// Nearby shops deliver in minutes; some shops also ship to an address (chosen at checkout where a shop offers it).

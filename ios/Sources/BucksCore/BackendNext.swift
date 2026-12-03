@@ -99,9 +99,9 @@ public extension Backend {
         return try await rpcList("feed_v2", p)
     }
     /// B3: RECOMMENDED (today's Explore), NEARBY (posts near me not from syncs), POPULAR (NEARBY with at least one ↑).
-    func exploreV2(scope: String, kind: String, q: String, at: LatLng?) async throws -> [FeedRow] {
+    func exploreV2(scope: String, kind: String, q: String, at: LatLng?, sort: String = "RECOMMENDED") async throws -> [FeedRow] {
         let t = q.trimmingCharacters(in: .whitespacesAndNewlines)
-        var p: [String: Any?] = ["p_scope": scope, "p_kind": kind, "q": t.isEmpty ? nil : t]
+        var p: [String: Any?] = ["p_scope": scope, "p_kind": kind, "q": t.isEmpty ? nil : t, "p_sort": sort]
         if let at { p["lat"] = at.lat; p["lng"] = at.lng }
         return try await rpcList("explore_v2", p)
     }

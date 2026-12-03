@@ -106,3 +106,26 @@ The backend for these is on `claude/backend-phases-81f119` and is **not live**. 
   - Prices across the app still format as ₹ through the old helpers. Before another country is switched on, the catalogue, cart and order screens must move to `Money`.
   - International address forms (`address_format`) and the multi-country sign-in picker are not built. Only India exists, as GLOBAL.md says.
 - **Under-18:** the server enforces the rules (votes not counted, no auto-accept, no personalisation, hidden from strangers). The app only reflects `can_change` and `shown`.
+
+# 1.1.1: owner feedback on 1.1.0 (build 13) and a board-by-board parity pass
+
+Tested by the owner with `glass_ui_ios=100` and every `ios_*` switch on. The boards were read from the design canvas (`project/*.dc.html`). The vehicle renders came from its asset store and were added to `App/Assets.xcassets` (`ride_bike`, `ride_auto`, `ride_cab`), with the white background cut away so they also work in dark mode.
+
+| Board | Matches now | Differences left | Fixed in 1.1.1 |
+|---|---|---|---|
+| **You** (Bucks Pro hub, the board the owner liked) | Opened from my avatar at the top left of the You tab: dark Bucks Pro ID card with Show QR; My listings / Orders / Payment QR tiles; my pages with online switches; Add a vehicle, Add your skills, Create a business profile, List a space, Jobs and applications, Invites (count), Recommend a local; Contacts, Synced people, Activity, Trip safety, Help. | The card's second line shows the ID's validity ("Valid till …"), not "Bucks Pro · Verified": there is no "verified" flag on a person. | Yes: hub added (`AccountHubScreen`); "Contacts" moved off the profile into the hub. |
+| **YouProfile / Business / Skill** (universal profile) | Cover, photo, name and line, stats, actions, tabs Feed · About · Media · [type] · Recommendations, ↑/↓ on pages and items. | No person % until `person_trust.shown`. | Post media now full width on the profile Feed. |
+| **Services · Ride** | Drivers-nearby line with a status dot; Where to?; **Bike, Auto, Cab always**, each with its studio photo, the nearest driver's minutes or "No drivers nearby right now", and the fare. | Fare shows the **rate** ("₹20 + ₹12/km", from `settings` `fare_base` / `fare_<kind>_per_km`, as `request_ride` prices), not "from ₹48": the board's numbers can't be derived without inventing a trip length. Bike opens Send (parcels): `request_ride` refuses bike rides ("bikes carry goods only"). | Yes. |
+| **Services · Send** | "Send anything, any size": Envelope (bike, now) / Boxes / Furniture / Full load (owners' offers, `create_booking` with the size). | No "Another country" (only India is on); no separate pick-up/drop row on the panel (the form asks). | Yes (sizes). |
+| **Services · Shop / Skills / Jobs / Spaces** | Nearby/Anywhere; skill chips + Offer your own skills; Spaces Rent/Lease/Buy + types. | Jobs: no Nearby/Remote/Part/Full chips (no "remote" field on jobs); Shop Anywhere lists no shipped sellers inline (Search's Ships section does). | — |
+| **Book a ride** | Studio photos per row, minutes away, drop time, exact fare. | No Bike row (server refuses bike rides), no Add a stop / swap / cash row, no "Book best offer" (instant rides are platform-priced). | Photos. |
+| **Driver on the way** (Trip) | Ink status banner, plate + studio photo of the vehicle kind, PIN, driver with call and message, route, Share trip, Cancel ride, SOS. | PIN chip neutral, not green; driver shows "% recommend", not stars (no stars rule). | Photo. |
+| **Home** | Avatar and Inbox on glass, clear-glass map controls, thick sheet with Where to?, Go online / drivers nearby, Search a place; expanded: **saved places and recent destinations**. | No "Now" chip (no scheduled rides). Recents are kept on the phone only. | Yes (saved + recent rows). |
+| **Search** | Grouped cards by best match; product cards with the **item's own price** (`matched_price`); business cards with **Sync**; People; Places; Ships to you; Open now. | Product cards show no item "% recommend" (one `product_ratings_summary` call per page). | Yes (price, Sync). |
+| **Feed** | Large title, New post, chips (feed_v2), Moments row with an **ink ring** (grey when seen), posts as **white cards** with full-width media, ↑/↓, comments, share. | No Save (bookmark) action on posts (no saved-posts table); no place chip over the photo. | Yes (cards, ring, media). |
+| **Explore** | Kinds on **one scrolling row**, "X and N others recommended", **Most recommended / Newest** sort answered by `explore_v2`, Nearby, Popular near you. | No Sync button on each Explore card. | Yes (sort, chips row). |
+| **Inbox** | Messages · n / Alerts · n segmented control, threads and alerts. | — | — |
+
+**Verified:** iOS CI (package and app). The run for the last commit is listed in the hand-over note.
+
+**Not verified:** nothing was rendered on a phone or simulator from this machine, so there are no screenshots. Visual spacing against the boards was checked by reading the code only.

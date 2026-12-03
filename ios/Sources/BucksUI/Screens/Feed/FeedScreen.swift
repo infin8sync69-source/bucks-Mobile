@@ -106,8 +106,8 @@ struct MomentsTray: View {
                         MomentRing(unseen: false, has: mine != nil) { Avatar(initials: initials(myName), size: 56) }
                             .contentShape(Rectangle()).onTapGesture { if let mine { onOpen(mine.authorId) } else { onNew() } }
                         Button(action: onNew) {
-                            Image(systemName: "plus").font(.system(size: 11, weight: .bold)).foregroundStyle(BucksColor.onPrimary)
-                                .frame(width: 22, height: 22).background(Circle().fill(BucksColor.primary))
+                            Image(systemName: "plus").font(.system(size: 11, weight: .bold)).foregroundStyle(BucksColor.onSecondary)
+                                .frame(width: 22, height: 22).background(Circle().fill(BucksColor.secondary))
                                 .overlay(Circle().strokeBorder(BucksColor.surface, lineWidth: 2))
                         }.buttonStyle(.plain).accessibilityLabel("Add a moment")
                     }.frame(width: 64, height: 64)
@@ -143,10 +143,11 @@ private struct MomentRing<Content: View>: View {
     @ViewBuilder var content: Content
     var body: some View {
         ZStack {
+            // Board "Feed": an ink ring for something new, a light grey one once seen (no brand gradient; shape and weight differ too).
             if unseen {
-                Circle().fill(AngularGradient(colors: [BucksColor.primary, Color(hex: 0xFF4D8D), BucksColor.primary], center: .center))
+                Circle().fill(BucksColor.onSurface)
             } else if has {
-                Circle().fill(BucksColor.outline)
+                Circle().fill(BucksColor.outlineVariant)
             }
             if unseen || has { Circle().fill(BucksColor.surface).frame(width: 58, height: 58) }
             content
@@ -207,10 +208,13 @@ struct PostCard: View {
                 actions
                 InlineCommentBox { t in Task { await session.feed.comment(post.id, t) } }.padding(.top, 2)
             }
-            .padding(.horizontal, Gutter).padding(.vertical, 14)
+            .padding(14)
+            // Board "Feed": each post is a white card (28 pt corners, hairline edge) with space between cards, not a divided list.
+            .background(RoundedRectangle(cornerRadius: BucksCorner.sheet, style: .continuous).fill(BucksColor.surface))
+            .overlay(RoundedRectangle(cornerRadius: BucksCorner.sheet, style: .continuous).strokeBorder(BucksColor.outlineVariant, lineWidth: 1))
             .contextMenu { if mine { Button("Delete post", role: .destructive, action: onDelete) } else { Button("Report post", role: .destructive, action: report) } }
-            BucksDivider()
         }
+        .padding(.horizontal, Gutter).padding(.bottom, BucksSpace.l)
     }
 
     private var header: some View {

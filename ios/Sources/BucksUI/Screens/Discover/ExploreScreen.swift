@@ -45,6 +45,8 @@ struct ExploreScreen: View {
     @Environment(Router.self) private var router
     @Environment(\.openBucksMenu) private var openMenu
     @State private var kind: ExploreKind = .all
+    /// Board "Explore": Most recommended (default) or Newest, sorted by explore_v2 on the server (only with its switch).
+    @State private var newest = false
     @State private var q = ""
     @State private var rows: [FeedRow]?
     @State private var loading = false
@@ -75,18 +77,22 @@ struct ExploreScreen: View {
             VStack(spacing: 0) {
                 // Glass Explore (board "Explore"): large title with Inbox, the search capsule, then the kinds as chips that wrap.
                 GlassHeader(large: "Explore") {
+                    if Features.shared.isOn(.exploreV2) { sortMenu }
                     let n = session.chat.unread + session.chat.notesUnread
                     GlassIconButton("tray", label: n > 0 ? "Inbox, \(n) new" : "Inbox", dot: n > 0) { router.push(.messages) }
                 }
                 searchField
-                FlowLayout(spacing: 8) { ForEach(ExploreKind.shown, id: \.self) { k in BucksChip(k.label, selected: kind == k, systemImage: k.icon) { kind = k } } }
-                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, Gutter).padding(.vertical, 6)
+                // Board "Explore": the kinds on one row that scrolls sideways.
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) { ForEach(ExploreKind.shown, id: \.self) { k in BucksChip(k.label, selected: kind == k, systemImage: k.icon) { kind = k } } }
+                        .padding(.horizontal, Gutter)
+                }.padding(.vertical, 6)
                 if loading && kind.placeKind == nil { ProgressView().progressViewStyle(.linear).tint(BucksColor.onSurface).padding(.horizontal, Gutter) }
                 page.frame(maxHeight: .infinity, alignment: .top)
             }.frame(maxHeight: .infinity, alignment: .top)
         }
         .bucksBackground().bucksHideNavigationBar()
-        .task(id: "\(session.me?.id ?? "")|\(kind.rawValue)|\(q)") { await load() }
+        .task(id: "\(session.me?.id ?? "")|\(kind.rawValue)|\(q)|\(newest)") { await load() }
         .task(id: session.me?.id) { if session.me != nil { places = (try? await Backend.shared.forYouNamed()) ?? [] } }
         .task { if !session.discover.topLoaded { session.discover.loadTop() } }
         .task(id: session.me?.id) {
@@ -98,6 +104,20 @@ struct ExploreScreen: View {
             if let start = viewing, !flat.isEmpty { ExploreViewer(items: flat, start: min(start, flat.count - 1), votes: { id in list.first { $0.id == id } }, onVote: vote, onClose: { viewing = nil }) }
         }
         .bucksAttachmentViewer(item: $opening)
+    }
+
+    private var sortMenu: some View {
+        Menu {
+            Button { newest = false } label: { if !newest { Label("Most recommended", systemImage: "checkmark") } else { Text("Most recommended") } }
+            Button { newest = true } label: { if newest { Label("Newest", systemImage: "checkmark") } else { Text("Newest") } }
+        } label: {
+            HStack(spacing: 4) {
+                Text(newest ? "Newest" : "Most recommended").font(.bucks(.labelLarge)).fontWeight(.bold).lineLimit(1)
+                Image(systemName: "chevron.down").font(.system(size: 11, weight: .bold)).accessibilityHidden(true)
+            }
+            .foregroundStyle(BucksColor.onSurface).padding(.horizontal, 12).frame(minHeight: 44).bucksGlass(.regular).contentShape(Capsule())
+        }
+        .accessibilityLabel("Sort, \(newest ? "Newest" : "Most recommended")")
     }
 
     private var searchField: some View {
@@ -262,10 +282,10 @@ struct ExploreScreen: View {
         var got: [FeedRow]
         if k == .nearby {
             // Posts near me from people and pages I don't sync with (explore_v2 NEARBY). Under-18s' posts never reach strangers here.
-            got = (try? await Features.shared.fallback(.exploreV2, next: { try await Backend.shared.exploreV2(scope: "NEARBY", kind: "ALL", q: q, at: here) }, today: { [] })) ?? []
+            got = (try? await Features.shared.fallback(.exploreV2, next: { try await Backend.shared.exploreV2(scope: "NEARBY", kind: "ALL", q: q, at: here, sort: newest ? "NEWEST" : "RECOMMENDED") }, today: { [] })) ?? []
         } else {
             got = ((try? await Features.shared.fallback(.exploreV2,
-                next: { try await Backend.shared.exploreV2(scope: "RECOMMENDED", kind: k.postKind, q: q, at: here) },
+                next: { try await Backend.shared.exploreV2(scope: "RECOMMENDED", kind: k.postKind, q: q, at: here, sort: newest ? "NEWEST" : "RECOMMENDED") },
                 today: { try await Backend.shared.explore(kind: k.postKind, q: q) })) ?? []).filter { $0.matches(k) }
             // Cold start (handoff §6b): nothing from my syncs, so add the most recommended posts near me, labelled as such.
             if Features.shared.isOn(.exploreV2), !got.contains(where: { $0.recommenders > 0 }), let here {

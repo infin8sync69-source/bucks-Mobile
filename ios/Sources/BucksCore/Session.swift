@@ -334,7 +334,24 @@ public final class AppSession: DispatchHost {
     public func resetPickup() { ridePickup = nil }
     /// One of the built-in places.
     public func chooseDest(_ name: String) { if let at = Geo.place(named: name) { chooseDestPlace(name, at: at) } }
-    public func chooseDestPlace(_ name: String, at: LatLng) { rideDest = Place(name: name, km: Geo.round1(Geo.distanceKm(mePos, at)), at: at) }
+    public func chooseDestPlace(_ name: String, at: LatLng) {
+        rideDest = Place(name: name, km: Geo.round1(Geo.distanceKm(mePos, at)), at: at)
+        if name != "Pinned location" { rememberRecent(name, at: at) }
+    }
+
+    /// The last five destinations chosen on this phone (Home board's "Recent" rows). Kept on the phone only; nothing is sent.
+    public var recentPlaces: [Place] {
+        (UserDefaults.standard.array(forKey: "recentPlaces") as? [[String: Any]] ?? []).compactMap { d in
+            guard let n = d["name"] as? String, let lat = d["lat"] as? Double, let lng = d["lng"] as? Double else { return nil }
+            let at = LatLng(lat, lng)
+            return Place(name: n, km: Geo.round1(Geo.distanceKm(mePos, at)), at: at)
+        }
+    }
+    private func rememberRecent(_ name: String, at: LatLng) {
+        var list = (UserDefaults.standard.array(forKey: "recentPlaces") as? [[String: Any]] ?? []).filter { ($0["name"] as? String) != name }
+        list.insert(["name": name, "lat": at.lat, "lng": at.lng], at: 0)
+        UserDefaults.standard.set(Array(list.prefix(5)), forKey: "recentPlaces")
+    }
     /// A point dropped on the map: named from the map's address data once it answers ("Pinned location" until then).
     public func chooseDestAt(_ p: LatLng) {
         chooseDestPlace("Pinned location", at: p)

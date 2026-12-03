@@ -146,6 +146,8 @@ struct HomeScreen: View {
                 }
             }
             if !session.locationGranted && session.location.denied { HomeLocationNotice() }
+            // Board "Home", expanded: saved places, then recent destinations (kept on this phone); a tap books a ride there.
+            if expanded && d.ride == nil { placeRows }
             if recommended && (expanded || rec.selected != nil) {
                 RecommendedSheetContent(layer: rec, me: session.hereKnown ? session.here : nil, onListing: { router.push(.listing($0)) },
                                         onDirections: { p in MapsPick.place = MapServices.PlaceHit(name: p.name, detail: "", at: p.at); router.push(.maps) },
@@ -156,6 +158,34 @@ struct HomeScreen: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .bucksGlass(.thick, in: RoundedRectangle(cornerRadius: 32, style: .continuous))
         .padding(.horizontal, BucksSpace.s).padding(.bottom, BucksSpace.s)
+    }
+
+    @ViewBuilder private var placeRows: some View {
+        let saved = session.savedPlaces.compactMap { n in Geo.place(named: n).map { Place(name: n, km: Geo.round1(Geo.distanceKm(session.mePos, $0)), at: $0) } }
+        let recent = session.recentPlaces.filter { r in !saved.contains { $0.name == r.name } }
+        if !saved.isEmpty || !recent.isEmpty {
+            VStack(spacing: 0) {
+                ForEach(saved, id: \.name) { p in placeRow(p, icon: "bookmark", kind: "Saved place") }
+                ForEach(recent.prefix(3), id: \.name) { p in placeRow(p, icon: "clock", kind: "Recent") }
+            }
+            .padding(.horizontal, 6)
+        }
+    }
+
+    private func placeRow(_ p: Place, icon: String, kind: String) -> some View {
+        Button { session.startRide(); session.chooseDestPlace(p.name, at: p.at); router.push(.chooseRide) } label: {
+            HStack(spacing: 14) {
+                Image(systemName: icon).font(.system(size: 16, weight: .medium)).foregroundStyle(BucksColor.onSurface)
+                    .frame(width: 40, height: 40).background(Circle().fill(BucksColor.surface)).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(p.name).glass(.body).fontWeight(.bold).foregroundStyle(BucksColor.onSurface).lineLimit(2)
+                    Text("\(kind) · \(String(format: "%.1f km", p.km))").font(.bucks(.labelMedium)).foregroundStyle(BucksColor.glassMuted)
+                }
+                Spacer(minLength: 0)
+            }
+            .frame(minHeight: 56).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     /// The search pill: opens Search (places, On Bucks, people). Without the server it opens the destination flow, as before.

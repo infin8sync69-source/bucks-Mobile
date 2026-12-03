@@ -74,6 +74,8 @@ public struct SearchHit: Codable, Hashable, Sendable, Identifiable {
     /// search_v2 only (Phase 1b): LOCAL or SHIPS (local always first), people I sync with who recommend it, and why it's here
     /// (PRODUCT:<item>, NEAR:<km>, RECOMMENDED:<n>, SYNCED:<n>, OPEN_NOW, SHIPS).
     public var section: String?
+    /// The matched item's own price (search_listings since content_screen / search v1), in the page's currency.
+    public var matchedPrice: Int?
     public var syncedRecommenders: Int = 0
     public var why: [String] = []
     public init(from d: Decoder) throws {
@@ -82,9 +84,10 @@ public struct SearchHit: Codable, Hashable, Sendable, Identifiable {
         category = c.str(.category); description = c.str(.description); photoUrl = c.opt(.photoUrl); area = c.str(.area); online = c.bool(.online)
         trustUp = c.int(.trustUp); trustDown = c.int(.trustDown); details = c.json(.details); distanceM = c.dbl(.distanceM); matchedItem = c.opt(.matchedItem)
         minPrice = (try? c.decodeIfPresent(Int.self, forKey: .minPrice)) ?? nil
+        matchedPrice = (try? c.decodeIfPresent(Int.self, forKey: .matchedPrice)) ?? nil
         section = c.opt(.section); syncedRecommenders = c.int(.syncedRecommenders); why = (try? c.decodeIfPresent([String].self, forKey: .why)) ?? []
     }
-    private enum K: String, CodingKey { case id, kind, title, category, description, photoUrl, area, online, trustUp, trustDown, details, distanceM, matchedItem, minPrice, section, syncedRecommenders, why }
+    private enum K: String, CodingKey { case id, kind, title, category, description, photoUrl, area, online, trustUp, trustDown, details, distanceM, matchedItem, minPrice, section, syncedRecommenders, why, matchedPrice }
     public var trust: Trust { Trust(up: trustUp, down: trustDown) }
 }
 

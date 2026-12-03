@@ -254,9 +254,8 @@ struct CloudSearchScreen: View {
     }
 }
 
-/// A matched product or service: the page's photo (items have none in search_listings), the item, the page and how far. No price: the
-/// search gives the page's cheapest item (min_price), not this item's, so the two are never joined. No item "% recommend" either: that
-/// would take one product_ratings_summary call per page.
+/// A matched product or service (board "Search"): the page's photo (items have none in search_listings), the item, the page and how
+/// far, and the item's own price (matched_price). No item "% recommend": that would take one product_ratings_summary call per page.
 private struct ProductHitCard: View {
     let hit: SearchHit; let onTap: () -> Void
     var body: some View {
@@ -268,6 +267,7 @@ private struct ProductHitCard: View {
                     Text(hit.matchedItem ?? hit.title).font(.bucks(.labelLarge)).fontWeight(.heavy).foregroundStyle(BucksColor.onSurface).lineLimit(2)
                     Text([hit.title, formatDistance(hit.distanceM)].filter { !$0.isEmpty }.joined(separator: " · ")).font(.bucks(.labelMedium))
                         .foregroundStyle(BucksColor.onSurfaceVariant).lineLimit(2)
+                    if let p = hit.matchedPrice, p > 0 { Text("₹\(p)").font(.bucks(.labelLarge)).fontWeight(.heavy).foregroundStyle(BucksColor.onSurface).padding(.top, 2) }
                 }
                 .padding(.horizontal, 12).padding(.vertical, 10)
             }
@@ -282,9 +282,37 @@ private struct ProductHitCard: View {
 }
 
 /// A business, professional, driver or space: initials or photo, name, category and distance, and its ↑ share with the vote count.
+/// Businesses get Sync under it, as on the board.
 private struct PageHitCard: View {
     let hit: SearchHit; let onTap: () -> Void
+    @Environment(AppSession.self) private var session
     var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            card
+            if hit.kind == "BUSINESS" { syncButton.padding(.horizontal, 12).padding(.bottom, 12) }
+        }
+        .frame(width: 230, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: BucksCorner.card, style: .continuous).fill(BucksColor.surface))
+        .overlay(RoundedRectangle(cornerRadius: BucksCorner.card, style: .continuous).strokeBorder(BucksColor.outlineVariant, lineWidth: 1))
+    }
+
+    private var syncButton: some View {
+        let d: DiscoverStore = session.discover
+        let synced = d.isSynced(hit.id), pending = d.pendingSyncs.contains(hit.id)
+        return Button {
+            if pending { d.withdrawSyncRequest(hit.id) } else { d.syncListing(hit.id, on: !synced) }
+        } label: {
+            Text(pending ? "Requested" : synced ? "Synced" : "Sync").font(.bucks(.labelMedium)).fontWeight(.heavy)
+                .foregroundStyle(synced || pending ? BucksColor.onSecondary : BucksColor.onSurface)
+                .frame(maxWidth: .infinity, minHeight: 36)
+                .background(Capsule().fill(synced || pending ? BucksColor.secondary : BucksColor.surfaceVariant))
+                .frame(minHeight: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).disabled(d.syncing.contains(hit.id))
+        .accessibilityLabel(synced ? "Synced with \(hit.title)" : pending ? "Sync requested" : "Sync with \(hit.title)")
+    }
+
+    @ViewBuilder private var card: some View {
         let votes = hit.trustUp + hit.trustDown
         Button(action: onTap) {
             HStack(spacing: 10) {
@@ -313,8 +341,6 @@ private struct PageHitCard: View {
                 Spacer(minLength: 0)
             }
             .padding(12).frame(width: 230, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: BucksCorner.card, style: .continuous).fill(BucksColor.surface))
-            .overlay(RoundedRectangle(cornerRadius: BucksCorner.card, style: .continuous).strokeBorder(BucksColor.outlineVariant, lineWidth: 1))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain).accessibilityElement(children: .combine)
