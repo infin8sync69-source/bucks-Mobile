@@ -294,4 +294,34 @@
     <!-- Global -->
     <string name="gl_prices_in">Prices in %1$s</string>
     <string name="gl_currency">Currency</string>
+    <!-- 1.1.1 Ride panel -->
+    <string name="gl_choose_ride">Choose a ride</string>
+    <string name="gl_ride_none_online">No drivers are online near you right now. Try again in a few minutes, or book a vehicle by offer.</string>
+    <plurals name="gl_ride_mins_away">
+        <item quantity="one">%d min away</item>
+        <item quantity="other">%d min away</item>
+    </plurals>
+    <string name="gl_ride_none_kind">No %1$ss online nearby</string>
+    <string name="gl_ride_from">from %1$s</string>
+    <string name="gl_ride_per_km">%1$s/km</string>
+    <string name="gl_bk_by_offer">Book a vehicle by offer</string>
+    <string name="gl_bk_by_offer_d">Owners\' own prices, compare offers</string>
+    <string name="gl_bk_rent">Rent a vehicle</string>
+    <string name="gl_bk_rent_d">By the hour or day, from owners</string>
+    <!-- 1.1.1 Account hub -->
+    <string name="gl_cd_account_hub">Your account: Pro ID, listings, orders</string>
+    <string name="gl_hub_pro_verified">Bucks Pro · Verified</string>
+    <string name="gl_hub_pro_id">Bucks Pro ID</string>
+    <string name="gl_hub_show_qr">Show QR</string>
+    <string name="gl_hub_listings">My listings</string>
+    <string name="gl_hub_orders">Orders</string>
+    <string name="gl_hub_add_vehicle">Add a vehicle</string>
+    <string name="gl_hub_add_skills">Add your skills</string>
+    <string name="gl_hub_create_business">Create a business profile</string>
+    <string name="gl_hub_jobs">Jobs and applications</string>
+    <string name="gl_hub_invites">Invites</string>
+    <string name="gl_hub_recommend">Recommend a local</string>
+    <string name="gl_hub_safety">Trip safety and trusted contacts</string>
+    <string name="gl_hub_help">Help and support</string>
+    <string name="gl_ride_parcels_only">Parcels only</string>
 </resources>

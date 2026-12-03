@@ -247,7 +247,9 @@ fun MutedMomentsSheet(vm: BucksViewModel, onDismiss: () -> Unit) {
 @Composable
 fun CloudPostCard(vm: BucksViewModel, p: FeedRow, onVote: (Int) -> Unit, onComments: () -> Unit, onShare: () -> Unit, onDelete: () -> Unit) {
     val mine = p.authorId == vm.social.me?.id; var menu by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth().combinedClickable(onClick = {}, onLongClick = { if (mine) menu = true }).padding(horizontal = Gutter, vertical = 14.dp)) {
+    // Feed board: each post is a rounded card (28) on the page, not a row between dividers.
+    Column(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 6.dp).clip(RoundedCornerShape(28.dp)).background(MaterialTheme.colorScheme.surface)
+        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(28.dp)).combinedClickable(onClick = {}, onLongClick = { if (mine) menu = true }).padding(horizontal = 14.dp, vertical = 14.dp)) {
         // Picture and name open the author's profile.
         Row(verticalAlignment = Alignment.CenterVertically) { Box(Modifier.opensProfile(p.authorId, p.authorName)) { Avatar(initials(p.authorName), size = 40, photoUrl = vm.social.photoOf(p.authorId)) }
             Column(Modifier.padding(start = 10.dp).weight(1f).opensProfile(p.authorId, p.authorName)) { Row(verticalAlignment = Alignment.CenterVertically) { Text(p.listingTitle ?: p.authorName, style = MaterialTheme.typography.titleMedium); if (mine) Muted("  ·  " + stringResource(R.string.g2_you)) else if (p.synced) Muted("  ·  " + stringResource(R.string.g2_synced)) }
@@ -272,7 +274,6 @@ fun CloudPostCard(vm: BucksViewModel, p: FeedRow, onVote: (Int) -> Unit, onComme
         }
         InlineCommentBox(Modifier.padding(top = 2.dp)) { vm.social.comment(p.id, it) {} }
     }
-    Divider()
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -690,23 +691,41 @@ private fun humanSize(b: Long) = when { b >= 1_048_576 -> "%.1f MB".format(b / 1
 fun PostMedia(vm: BucksViewModel, media: kotlinx.serialization.json.JsonArray, modifier: Modifier = Modifier, vote: com.bucks.app.ui.ViewerVote? = null, onOpen: ((Int) -> Unit)? = null) {
     val items = media.mapNotNull { (it as? JsonObject)?.let { o -> o.s("path").takeIf { p -> p.isNotBlank() }?.let { p -> p to o.s("mime") } } }
     if (items.isEmpty()) return
-    val width = if (items.size == 1) Modifier.fillMaxWidth() else Modifier.width(280.dp)
-    val scroll = rememberScrollState()
     // Tapping a photo opens all of the post's photos and videos full screen, on that one.
     var shown by remember { mutableStateOf<Int?>(null) }
     fun show(i: Int) { if (onOpen != null) onOpen(i) else shown = i }
-    Row(modifier.padding(top = 10.dp).then(if (items.size > 1) Modifier.horizontalScroll(scroll) else Modifier), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        items.forEachIndexed { i, (path, mime) ->
-            val shape = Modifier.then(width).height(260.dp).clip(MaterialTheme.shapes.medium)
-            if (mime.startsWith("video/") || path.endsWith(".mp4", true)) Box(shape) {
-                PostVideo(vm, path, Modifier.fillMaxSize())
-                IconButton({ show(i) }, Modifier.align(Alignment.TopEnd).padding(4.dp).size(36.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.4f))) {
-                    Icon(Icons.Rounded.Fullscreen, stringResource(R.string.g2_cd_full_screen), tint = Color.White) }
-            }
-            else SignedImage(vm, "posts", path, shape.clickable(onClickLabel = stringResource(R.string.g2_cd_view_full_screen)) { show(i) })
+    // Full card width (owner feedback on 1.1.0): one photo keeps its own shape, never taller than 4:5; several photos swipe sideways,
+    // each almost the card's width and square, with the next one peeking so it's clear there are more.
+    BoxWithConstraints(modifier.fillMaxWidth().padding(top = 10.dp)) {
+        val full = maxWidth
+        if (items.size == 1) { val (path, mime) = items.first(); PostMediaItem(vm, path, mime, Modifier.width(full), single = true) { show(0) } }
+        else Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items.forEachIndexed { i, (path, mime) -> PostMediaItem(vm, path, mime, Modifier.width(full * 0.86f), single = false) { show(i) } }
         }
     }
     shown?.let { i -> com.bucks.app.ui.MediaViewer(vm, com.bucks.app.ui.ViewerMedia.ofPost(media), start = i, vote = vote) { shown = null } }
+}
+
+/** One photo or video of a post. A single photo takes its own aspect ratio, capped at 4:5 (portrait); in a row each is square. */
+@Composable
+private fun PostMediaItem(vm: BucksViewModel, path: String, mime: String, modifier: Modifier, single: Boolean, onOpen: () -> Unit) {
+    val video = mime.startsWith("video/") || path.endsWith(".mp4", true)
+    var ratio by remember(path) { mutableStateOf<Float?>(null) }
+    val shown = if (!single) 1f else (ratio ?: if (video) 16f / 9f else 4f / 3f).coerceAtLeast(0.8f)
+    val box = modifier.aspectRatio(shown).clip(MaterialTheme.shapes.large)
+    if (video) Box(box) {
+        PostVideo(vm, path, Modifier.fillMaxSize())
+        IconButton(onOpen, Modifier.align(Alignment.TopEnd).padding(4.dp).size(36.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.4f))) {
+            Icon(Icons.Rounded.Fullscreen, stringResource(R.string.g2_cd_full_screen), tint = Color.White) }
+    } else {
+        val url by produceState<String?>(null, path) { value = runCatching { vm.social.fileUrl("posts", path) }.getOrNull() }
+        Box(box.background(MaterialTheme.colorScheme.surfaceContainer).clickable(onClickLabel = stringResource(R.string.g2_cd_view_full_screen), onClick = onOpen), contentAlignment = Alignment.Center) {
+            val u = url
+            if (u == null) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+            else AsyncImage(u, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop,
+                onSuccess = { st -> val sz = st.painter.intrinsicSize; if (sz.width > 0f && sz.height > 0f) ratio = sz.width / sz.height })
+        }
+    }
 }
 
 @Composable

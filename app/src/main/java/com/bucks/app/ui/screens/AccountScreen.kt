@@ -101,9 +101,11 @@ private fun CloudPersonalProfile(vm: BucksViewModel, onEditProfile: () -> Unit, 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         ProfileMediaHeader(vm, name, me?.photoUrl, me?.coverUrl, editable = me != null, busy = social.mediaBusy,
             onPick = { slot, picked -> social.setMyPicture(slot, picked) }, onRemove = { social.clearMyPicture(it) }, avatarSize = 88.dp,
+            // Top left: my avatar opens the account hub (board "You": Pro ID card, listings, orders, payment QR, Pro rows).
+            topStart = { Box(Modifier.padding(start = 12.dp, top = 8.dp).size(44.dp).clip(CircleShape).border(2.dp, MaterialTheme.colorScheme.surface, CircleShape)
+                .clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = stringResource(R.string.gl_cd_account_hub)) { onOpen(Routes.ACCOUNT_HUB) }) { Avatar(initials(name), size = 44, photoUrl = me?.photoUrl) } },
             topEnd = { Row(Modifier.padding(top = 8.dp, end = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                GlassIconButton(Icons.Outlined.Settings, stringResource(R.string.gl_cd_settings)) { onOpen(Routes.SETTINGS) }
-                GlassIconButton(Icons.Rounded.Menu, stringResource(R.string.gl_cd_you_menu), onClick = onMenu) } },
+                GlassIconButton(Icons.Outlined.Settings, stringResource(R.string.gl_cd_settings)) { onOpen(Routes.SETTINGS) } } },
             bottomEnd = { Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.heightIn(min = 44.dp).clip(CircleShape).background(card).border(1.dp, line, CircleShape).clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onEditProfile).padding(horizontal = 16.dp, vertical = 10.dp), contentAlignment = Alignment.Center) {
                     Text(stringResource(R.string.g5_edit_profile), style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold), color = ink) }

@@ -549,9 +549,17 @@ fun ServicesScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Uni
                             val online = drivers.count { it.online }
                             if (online > 0) { Box(Modifier.size(8.dp).clip(CircleShape).background(MaterialTheme.status.good)); Spacer(Modifier.width(6.dp)); Text(pluralStringResource(R.plurals.gl_drivers_nearby, online, online), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                         }
-                        Spacer(Modifier.height(12.dp)); tiles(listOf("TAXI", "AUTO")); Spacer(Modifier.height(14.dp))
-                        PrimaryButton(stringResource(R.string.gl_where_to), onClick = onRide)
-                        if (com.bucks.app.data.Features.has(com.bucks.app.data.Features.BOOKINGS)) SecondaryButton(stringResource(R.string.gl_bk_entry_people), Modifier.padding(top = 8.dp)) { vm.open(com.bucks.app.ui.nav.Routes.book("PEOPLE")) }
+                        Spacer(Modifier.height(12.dp))
+                        // Bikes carry parcels only (VehicleKind.carriesPassengers), so the Bike row opens Send rather than a ride.
+                        RidePanelRows(vm, drivers, onPick = { k -> if (k.carriesPassengers) { vm.setRideKind(k); onRide() } else open("PARCEL") })
+                        Spacer(Modifier.height(14.dp))
+                        PrimaryButton(stringResource(R.string.gl_choose_ride), onClick = onRide)
+                        // Phase 2 (switch app_bookings): offers from owners, renting a vehicle, and my bookings, each with its own icon.
+                        if (com.bucks.app.data.Features.has(com.bucks.app.data.Features.BOOKINGS)) Column(Modifier.padding(top = 10.dp)) {
+                            ListRow(stringResource(R.string.gl_bk_by_offer), stringResource(R.string.gl_bk_by_offer_d), leading = { RowIcon(Icons.Outlined.RequestQuote) }, onClick = { vm.open(com.bucks.app.ui.nav.Routes.book("PEOPLE")) })
+                            ListRow(stringResource(R.string.gl_bk_rent), stringResource(R.string.gl_bk_rent_d), leading = { RowIcon(Icons.Outlined.CarRental) }, onClick = { vm.open(com.bucks.app.ui.nav.Routes.book("RENT")) })
+                            ListRow(stringResource(R.string.gl_bk_mine), null, leading = { RowIcon(Icons.Outlined.ReceiptLong) }, onClick = { vm.open(com.bucks.app.ui.nav.Routes.MY_BOOKINGS) })
+                        }
                     }
                     "send" -> {
                         Text(stringResource(R.string.gl_svc_send), style = MaterialTheme.typography.headlineSmall); Muted(stringResource(R.string.gl_svc_send_body), Modifier.padding(top = 4.dp, bottom = 12.dp))
@@ -579,4 +587,46 @@ fun ServicesScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Uni
         }
     }
     sheetFor?.let { key -> serviceDef(key)?.let { def -> ServiceLockSheet(vm, def, vm.services.state(key), onDismiss = { sheetFor = null }, onList = { sheetFor = null; onListService(key) }, onRecommend = { sheetFor = null; onRecommend() }) } }
+}
+
+
+/** A 40 dp neutral circle with an outline icon, for list rows. */
+@Composable
+private fun RowIcon(icon: androidx.compose.ui.graphics.vector.ImageVector) = Box(Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
+    Icon(icon, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurface) }
+
+/**
+ * Services › Ride (board "Services", owner feedback on 1.1.0): always Bike, Auto and Cab, each with its photo, how far the nearest
+ * online driver is ("2 min away", or "No bikes online nearby"), and "from ₹…" from the server's prices (settings fare_base +
+ * fare_<kind>_per_km, the numbers request_ride uses; "from" = a 1 km trip, with the per-km rate beside it). A tap picks the kind and
+ * opens Where to. With nobody online at all, a clear note says so.
+ */
+@Composable
+private fun RidePanelRows(vm: BucksViewModel, drivers: List<com.bucks.app.data.Driver>, onPick: (VehicleKind) -> Unit) {
+    val st by vm.state.collectAsState(); val me = st.me ?: vm.mePos
+    val cfg by produceState<Map<String, Double>>(emptyMap()) {
+        value = runCatching { buildMap { listOf("fare_base", "fare_bike_per_km", "fare_auto_per_km", "fare_cab_per_km").forEach { k -> com.bucks.app.data.Backend.settingValue(k)?.let { put(k, it) } } } }.getOrDefault(emptyMap()) }
+    val anyOnline = drivers.any { it.online }
+    if (!anyOnline) Row(Modifier.fillMaxWidth().padding(bottom = 10.dp).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Outlined.Info, null, Modifier.size(20.dp)); Spacer(Modifier.width(10.dp))
+        Text(stringResource(R.string.gl_ride_none_online), style = MaterialTheme.typography.bodyMedium) }
+    listOf(VehicleKind.BIKE to R.drawable.gl_vehicle_bike, VehicleKind.AUTO to R.drawable.gl_vehicle_auto, VehicleKind.CAB to R.drawable.gl_vehicle_cab).forEach { (k, img) ->
+        val nearest = Geo.ring(me, drivers, k).firstOrNull()
+        val mins = nearest?.let { maxOf(1, (it.distanceKm * 2.5).toInt()) }
+        val base = cfg["fare_base"] ?: 20.0; val perKm = cfg["fare_${k.name.lowercase()}_per_km"] ?: k.farePerKm.toDouble()
+        val from = Math.round(base + perKm * 1.0).toInt()
+        Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).clip(RoundedCornerShape(16.dp)).clickable(role = androidx.compose.ui.semantics.Role.Button) { onPick(k) }.padding(vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(img), null, Modifier.size(width = 64.dp, height = 44.dp), contentScale = androidx.compose.ui.layout.ContentScale.Fit)
+            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                Text(k.label, style = MaterialTheme.typography.titleMedium.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold))
+                Muted(listOfNotNull(if (!k.carriesPassengers) stringResource(R.string.gl_ride_parcels_only) else null,
+                    if (mins != null) pluralStringResource(R.plurals.gl_ride_mins_away, mins, mins) else stringResource(R.string.gl_ride_none_kind, k.label.lowercase())).joinToString(" · "), maxLines = 2)
+            }
+            Column(horizontalAlignment = Alignment.End) {
+                Text(stringResource(R.string.gl_ride_from, Money.format(from)), style = MaterialTheme.typography.titleMedium.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold))
+                Muted(stringResource(R.string.gl_ride_per_km, Money.format(Math.round(perKm).toInt())), maxLines = 1)
+            }
+        }
+    }
 }
