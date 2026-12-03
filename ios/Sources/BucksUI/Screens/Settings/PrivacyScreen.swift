@@ -24,6 +24,7 @@ struct PrivacyScreen: View {
                         SettingsToggleRow("Read receipts", detail: "Off: nobody sees when you've read, and you don't see it either.", on: row.readReceipts)
                         SettingsToggleRow("Show when I'm online", on: row.showOnline)
                         SettingsToggleRow("Suggest me to people nearby", detail: "Off: you won't appear under 'People you may know'.", on: row.discoverable)
+                        SocialPrefsSection()
                         Muted("Your phone number is never shown to other users. Drivers and customers see each other's number only during a trip or delivery.").padding(.top, 12)
                         PrimaryButton("Save", enabled: row.wrappedValue != saved) { session.social.saveSettings(row.wrappedValue) }.padding(.top, 20)
                     }.padding(Gutter)

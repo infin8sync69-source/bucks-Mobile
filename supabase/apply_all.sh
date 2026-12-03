@@ -77,11 +77,16 @@ files=(
   migrations/trip_safety.sql
   migrations/swarm_core.sql
   migrations/content_screen.sql
+  migrations/swarm_phase1.sql
   migrations/launch_open_listings.sql
   migrations/search_quality2.sql
   migrations/search_lexicon_learned.sql
   migrations/discovery_log.sql
   migrations/demand_loop.sql
+  migrations/social_phase1b.sql
+  migrations/discovery_phase1b.sql
+  migrations/fleet_phase2.sql
+  migrations/global_countries.sql
 )
 
 case "${1:-}" in

@@ -88,8 +88,8 @@ public struct BucksLoader: View {
     }
 }
 
-/// Purple full-bleed background for brand screens (splash, welcome).
+/// Ink full-bleed background for brand screens (splash, welcome): Bucks has no brand colour.
 public struct SplashBackdrop: View {
     public init() {}
-    public var body: some View { BucksColor.purple.ignoresSafeArea() }
+    public var body: some View { BucksColor.ink.ignoresSafeArea() }
 }

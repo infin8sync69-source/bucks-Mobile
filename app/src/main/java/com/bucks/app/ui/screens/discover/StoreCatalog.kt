@@ -107,7 +107,6 @@ fun StoreProducts(vm: BucksViewModel, p: ListingProfile, onMessage: () -> Unit, 
         return
     }
     val canAdd = !p.mine && listing.online
-    val scopeRatings = rememberCoroutineScope()
     val all = remember(p.products) { productsOf(p.products) }
     val cats = remember(all) { all.groupBy { it.group }.map { (g, l) -> Triple(g, l.size, l.firstNotNullOfOrNull { it.photos.firstOrNull() }) } }
     var query by rememberSaveable { mutableStateOf("") }
@@ -118,9 +117,10 @@ fun StoreProducts(vm: BucksViewModel, p: ListingProfile, onMessage: () -> Unit, 
     var sortMenu by remember { mutableStateOf(false) }; var filterSheet by remember { mutableStateOf(false) }
     var open by remember { mutableStateOf<Product?>(null) }
     // Recommend / not-recommend counts for every product in one call; the cards show the share that recommend.
-    var ratings by remember(listing.id) { mutableStateOf<Map<String, RatingSummary>>(emptyMap()) }
-    fun loadRatings() { scopeRatings.launch { ratings = runCatching { Backend.productRatings(listing.id) }.getOrDefault(emptyList()).associateBy { it.key } } }
-    LaunchedEffect(listing.id) { loadRatings() }
+    // ↑ / ↓ on each card (owner decision 2026-12-01) share this state with the product sheet's feedback.
+    val votes = rememberItemVotes(vm, listing.id); val ratings = votes.ratings
+    val canVote = !p.mine && listing.status == "LIVE" && vm.social.me != null
+    fun loadRatings() = votes.load()
     val filtersOn = (if (inStockOnly) 1 else 0) + (if (onSaleOnly) 1 else 0) + (if (band != 0) 1 else 0)
 
     val result = remember(all, cat, query, sort, inStockOnly, onSaleOnly, band, ratings) {
@@ -174,7 +174,7 @@ fun StoreProducts(vm: BucksViewModel, p: ListingProfile, onMessage: () -> Unit, 
                 } else {
                     result.take(shown).chunked(2).forEach { row ->
                         Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            row.forEach { pr -> ProductCard(vm, p, pr, ratings[pr.key], canAdd, Modifier.weight(1f)) { open = pr } }
+                            row.forEach { pr -> ProductCard(vm, p, pr, ratings[pr.key], canAdd, Modifier.weight(1f), votes, canVote) { open = pr } }
                             if (row.size == 1) Spacer(Modifier.weight(1f))
                         }
                     }
@@ -232,7 +232,7 @@ private fun CategoryTab(name: String, count: Int, photo: String?, selected: Bool
 
 /** A product card: photo, name, price (with the marked-down price struck through), then Add / a stepper / Choose / Sold out. */
 @Composable
-private fun ProductCard(vm: BucksViewModel, p: ListingProfile, pr: Product, rating: RatingSummary?, canAdd: Boolean, modifier: Modifier, onOpen: () -> Unit) {
+private fun ProductCard(vm: BucksViewModel, p: ListingProfile, pr: Product, rating: RatingSummary?, canAdd: Boolean, modifier: Modifier, votes: ItemVotes, canVote: Boolean, onOpen: () -> Unit) {
     val one = pr.options.first(); val qty = pr.options.sumOf { vm.commerce.qty(it.id ?: "") }
     val dim = if (pr.anyInStock) 1f else 0.5f
     val price = if (pr.multi && pr.from != pr.to) stringResource(R.string.g5_from_price_cap, rs(pr.from)) else rs(pr.from)
@@ -253,7 +253,7 @@ private fun ProductCard(vm: BucksViewModel, p: ListingProfile, pr: Product, rati
                 Text(price, style = MaterialTheme.typography.titleSmall, modifier = Modifier.alpha(dim))
                 if (!pr.multi) one.mrp?.takeIf { it > one.price }?.let { Text(rs(it), style = MaterialTheme.typography.labelSmall.copy(textDecoration = TextDecoration.LineThrough), color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
-            rating?.let { r -> shownVote(r.up, r.down)?.let { side -> Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) { VoteMark(r.up, r.down, size = 14, side = side) } } }
+            ItemVoteRow(votes, pr.key, pr.title, canVote, Modifier.padding(top = 6.dp))
             if (pr.multi) Muted(optionsText, Modifier.padding(top = 2.dp), maxLines = 1)
             Box(Modifier.padding(top = 8.dp).fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
                 when {

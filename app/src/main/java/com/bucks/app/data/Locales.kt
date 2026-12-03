@@ -82,9 +82,15 @@ object Countries {
     private lateinit var util: PhoneNumberUtil
     fun init(ctx: Context) { util = PhoneNumberUtil.createInstance(ctx.applicationContext) }
 
-    /** Every region libphonenumber knows, sorted by name in the app's language. */
+    /**
+     * Countries people can sign up from, bundled in the app because the server can't be asked before sign-in (GLOBAL.md risk 1).
+     * Spec v1.2: build the code, switch on India only; add a code here when the server's `countries.enabled` is switched on for it.
+     */
+    val SIGN_UP = listOf("IN")
+
+    /** The sign-up countries, sorted by name in the app's language. */
     fun all(locale: Locale = Locale.getDefault()): List<Country> =
-        util.supportedRegions.map { Country(it, util.getCountryCodeForRegion(it)) }.sortedBy { it.name(locale) }
+        util.supportedRegions.filter { it in SIGN_UP }.map { Country(it, util.getCountryCodeForRegion(it)) }.sortedBy { it.name(locale) }
 
     fun of(iso: String): Country = Country(iso.uppercase(), util.getCountryCodeForRegion(iso.uppercase()).takeIf { it > 0 } ?: 91)
 
@@ -92,7 +98,7 @@ object Countries {
     fun detect(ctx: Context): Country {
         val tm = ctx.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager
         val iso = listOfNotNull(tm?.simCountryIso, tm?.networkCountryIso, Locale.getDefault().country)
-            .map { it.uppercase() }.firstOrNull { it.length == 2 && util.getCountryCodeForRegion(it) > 0 } ?: "IN"
+            .map { it.uppercase() }.firstOrNull { it.length == 2 && util.getCountryCodeForRegion(it) > 0 && it in SIGN_UP } ?: SIGN_UP.first()
         return of(iso)
     }
 
@@ -122,4 +128,11 @@ object Money {
         return f.format(amount)
     }
     val symbol: String get() = country.currency?.getSymbol(Locale.getDefault()) ?: "₹"
+    /** An amount in a given ISO currency (a page's, a booking's, a rate's), cents only when there are any. Unknown code: the code itself. */
+    fun formatIn(code: String, amount: Double): String = runCatching {
+        val f = NumberFormat.getCurrencyInstance(Locale.getDefault()); f.currency = java.util.Currency.getInstance(code)
+        val whole = amount == Math.floor(amount)
+        f.maximumFractionDigits = if (whole) 0 else 2; f.minimumFractionDigits = if (whole) 0 else 2
+        f.format(amount)
+    }.getOrDefault("$code ${"%.2f".format(amount)}")
 }

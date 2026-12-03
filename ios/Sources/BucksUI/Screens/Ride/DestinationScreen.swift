@@ -1,7 +1,7 @@
 import SwiftUI
 import BucksCore
 
-/// Where to: search the built-in places and the map's address data, star favourites, or drop a pin on the map.
+/// Where to: search the built-in places and the map's address data, save favourites, or drop a pin on the map.
 struct DestinationScreen: View {
     @Environment(AppSession.self) private var session
     @Environment(Router.self) private var router
@@ -53,7 +53,7 @@ struct DestinationScreen: View {
             HStack(spacing: 12) {
                 Circle().fill(BucksColor.good).frame(width: 8, height: 8)
                 Text(noFix ? "Waiting for your location" : session.hereLabel.map { "Current location · \($0)" } ?? "Current location")
-                    .bucks(.bodyMedium).foregroundStyle(BucksColor.onSurface).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                    .bucks(.bodyMedium).foregroundStyle(BucksColor.onSurface).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: "location.fill").font(.system(size: 14)).foregroundStyle(BucksColor.onSurface)
                     .accessibilityLabel(noFix ? "Location not found yet" : "Using current location")
             }.padding(.vertical, 8)
@@ -86,7 +86,7 @@ struct DestinationScreen: View {
         }
         Button { savedOpen.toggle() } label: {
             HStack(spacing: 10) {
-                Image(systemName: "star.fill").font(.system(size: 16)).foregroundStyle(BucksColor.primary)
+                Image(systemName: "bookmark.fill").font(.system(size: 16)).foregroundStyle(BucksColor.onSurface)
                 Text("Saved places").bucks(.bodyMedium).foregroundStyle(BucksColor.onSurface).frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: savedOpen ? "chevron.up" : "chevron.down").foregroundStyle(BucksColor.onSurface)
             }.padding(.vertical, 14).contentShape(Rectangle())
@@ -143,7 +143,7 @@ struct DestinationScreen: View {
 
     private var mapPicker: some View {
         ZStack {
-            BucksMap(pins: [MapPin(id: "me", at: me, title: "You", tint: BucksColor.purple, isMe: true)], zoomMeters: 3000, onCenterChange: { center = $0 })
+            BucksMap(pins: [MapPin(id: "me", at: me, title: "You", tint: BucksColor.accent, isMe: true)], zoomMeters: 3000, onCenterChange: { center = $0 })
                 .ignoresSafeArea(edges: .bottom)
             Image(systemName: "mappin").font(.system(size: 44)).foregroundStyle(BucksColor.primary)
                 .padding(.bottom, 36).allowsHitTesting(false).accessibilityLabel("Destination")
@@ -184,7 +184,7 @@ private struct PlaceRow: View {
                     }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                 }.buttonStyle(.plain)
                 Button(action: onStar) {
-                    Image(systemName: saved ? "star.fill" : "star").foregroundStyle(saved ? BucksColor.primary : BucksColor.onSurfaceVariant).frame(width: 44, height: 44).contentShape(Rectangle())
+                    Image(systemName: saved ? "bookmark.fill" : "bookmark").foregroundStyle(saved ? BucksColor.onSurface : BucksColor.onSurfaceVariant).frame(width: 44, height: 44).contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityLabel(saved ? "Unsave" : "Save place")
             }
             .padding(.vertical, 10).padding(.horizontal, 4)
@@ -202,7 +202,7 @@ struct HitRow: View {
                 HStack(spacing: 10) {
                     Image(systemName: "mappin").font(.system(size: 18)).foregroundStyle(BucksColor.primary).frame(width: 20)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(hit.name).bucks(.bodyMedium).foregroundStyle(BucksColor.onSurface).lineLimit(1)
+                        Text(hit.name).bucks(.bodyMedium).foregroundStyle(BucksColor.onSurface).lineLimit(2)
                         Muted([hit.detail, kmAway(km)].filter { !$0.isEmpty }.joined(separator: " · "), maxLines: 1)
                     }.frame(maxWidth: .infinity, alignment: .leading)
                 }

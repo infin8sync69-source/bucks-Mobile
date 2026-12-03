@@ -36,7 +36,7 @@ private struct ListingMembersScreen: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
                         Text(title).bucks(.titleMedium).foregroundStyle(BucksColor.onSurface)
-                        Muted("The owner, admins who help run it, and the store's own delivery riders.")
+                        Muted("The owner, admins who help run it, and the store's own delivery drivers.")
                         SectionTitle("People").padding(.top, 20).padding(.bottom, 4)
                         people
                         if owner { invite } else { Notice("Only the owner can invite or remove people.").padding(.top, 20) }
@@ -89,7 +89,7 @@ private struct ListingMembersScreen: View {
         FieldLabel("Role")
         HStack(spacing: 8) {
             BucksChip("Admin", selected: role == "ADMIN") { role = "ADMIN" }
-            BucksChip("Store rider", selected: role == "STORE_RIDER") { role = "STORE_RIDER" }
+            BucksChip("Store driver", selected: role == "STORE_RIDER") { role = "STORE_RIDER" }
             Spacer(minLength: 0)
         }
         Muted(roleExplain(role, vehicle: false)).padding(.top, 6)

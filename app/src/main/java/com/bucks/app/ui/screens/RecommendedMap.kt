@@ -99,7 +99,7 @@ fun RecommendedLoader(layer: RecommendedLayer, cmds: MapCommands, signedIn: Bool
 fun RecommendedControls(layer: RecommendedLayer, modifier: Modifier = Modifier) {
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = Gutter), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            MapChip(stringResource(R.string.m1_recommended), layer.on, Icons.Rounded.ThumbUp) { layer.on = !layer.on; layer.selected = null }
+            MapChip(stringResource(R.string.m1_recommended), layer.on, Icons.Rounded.ArrowUpward) { layer.on = !layer.on; layer.selected = null }
             if (layer.on) {
                 listOf("ALL" to R.string.m1_cat_all, "FOOD" to R.string.m1_cat_food, "SHOPS" to R.string.m1_cat_shops, "SERVICES" to R.string.m1_cat_services).forEach { (k, label) ->
                     MapChip(stringResource(label), layer.cat == k) { layer.cat = k; layer.selected = null }

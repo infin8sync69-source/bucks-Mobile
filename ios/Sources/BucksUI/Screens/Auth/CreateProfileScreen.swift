@@ -101,6 +101,8 @@ struct CreateProfileScreen: View {
         saving = true
         let home = homeAt ?? (!editing && session.hereKnown ? session.here : nil)
         let n = name.trimmingCharacters(in: .whitespaces), b = bio.trimmingCharacters(in: .whitespaces)
+        // A new account sees the sync suggestions once, after the remaining sign-up steps (RootView, handoff §6b).
+        if !editing { UserDefaults.standard.set(true, forKey: SyncSuggestionsScreen.pendingKey) }
         Task {
             await session.createProfile(name: n, area: area, bio: b, gender: gender, interests: interests, home: home)
             saving = false

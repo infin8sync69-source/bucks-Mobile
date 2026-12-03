@@ -53,18 +53,22 @@ struct BucksButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         let (bg, fg): (Color, Color) = {
             switch kind {
-            case .primary: (BucksColor.primary, BucksColor.onPrimary)
+            // The one commit button per screen carries the theme colour (ink for Glass); everything else stays neutral.
+            case .primary: (BucksColor.accent, BucksColor.onAccent)
             case .dark: (BucksColor.secondary, BucksColor.onSecondary)
-            case .ghost: (.clear, BucksColor.primary)
-            case .tint: (BucksColor.primaryContainer, BucksColor.onPrimaryContainer)
+            case .ghost: (.clear, BucksColor.onSurface)
+            case .tint: (BucksColor.secondaryContainer, BucksColor.onSecondaryContainer)
             case .good: (BucksColor.good, .white)
             case .bad: (.clear, BucksColor.error)
             }
         }()
-        let shape = RoundedRectangle(cornerRadius: BucksRadius.medium, style: .continuous)
+        // Pills: 48 for the filled commit buttons, 44 for secondary ones; they grow with Dynamic Type instead of clipping.
+        let shape = Capsule(style: .continuous)
         configuration.label
-            .font(.bucks(.labelLarge)).foregroundStyle(fg)
-            .frame(maxWidth: .infinity).frame(height: kind == .bad ? 48 : 52)
+            .font(.bucks(.labelLarge)).fontWeight(kind == .primary || kind == .dark || kind == .good ? .heavy : .bold).foregroundStyle(fg)
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 20).padding(.vertical, 12)
+            .frame(maxWidth: .infinity).frame(minHeight: kind == .primary || kind == .dark || kind == .good ? 48 : 44)
             .background(shape.fill(bg))
             .overlay { if kind == .ghost { shape.strokeBorder(BucksColor.outline, lineWidth: 1) } }
             .contentShape(shape)
@@ -75,11 +79,11 @@ struct BucksButtonStyle: ButtonStyle {
 }
 
 private func bucksButton(_ title: String, kind: ButtonKind, enabled: Bool, haptic: Bool = true, action: @escaping () -> Void) -> some View {
-    Button { if haptic { Haptics.tap() }; action() } label: { Text(title).lineLimit(1) }
+    Button { if haptic { Haptics.tap() }; action() } label: { Text(title).lineLimit(2) }
         .buttonStyle(BucksButtonStyle(kind: kind)).disabled(!enabled)
 }
 
-/// Full-width purple button.
+/// Full-width commit button in the theme colour (ink for Glass). One per screen: Book, Accept, Pay, Send.
 public struct PrimaryButton: View {
     let title: String; var enabled: Bool; let action: () -> Void
     public init(_ title: String, enabled: Bool = true, action: @escaping () -> Void) { self.title = title; self.enabled = enabled; self.action = action }
@@ -97,7 +101,7 @@ public struct GhostButton: View {
     public init(_ title: String, enabled: Bool = true, action: @escaping () -> Void) { self.title = title; self.enabled = enabled; self.action = action }
     public var body: some View { bucksButton(title, kind: .ghost, enabled: enabled, haptic: false, action: action) }
 }
-/// Full-width tinted (purple container) button.
+/// Full-width secondary button on the quiet grey fill.
 public struct TintButton: View {
     let title: String; var enabled: Bool; let action: () -> Void
     public init(_ title: String, enabled: Bool = true, action: @escaping () -> Void) { self.title = title; self.enabled = enabled; self.action = action }
@@ -116,15 +120,15 @@ public struct BadButton: View {
     public var body: some View { bucksButton(title, kind: .bad, enabled: enabled, haptic: false, action: action) }
 }
 
-/// Compact 38pt button. `tonal` uses the soft container colour.
+/// Compact 38pt pill: ink, or the soft grey fill when `tonal`. Never the theme colour (that is the screen's one PrimaryButton).
 public struct SmallButton: View {
     let title: String; var tonal: Bool; var enabled: Bool; let action: () -> Void
     public init(_ title: String, tonal: Bool = false, enabled: Bool = true, action: @escaping () -> Void) { self.title = title; self.tonal = tonal; self.enabled = enabled; self.action = action }
     public var body: some View {
         Button(action: action) {
-            Text(title).font(.bucks(.labelMedium)).lineLimit(1).padding(.horizontal, 14).frame(minHeight: 38)
-                .foregroundStyle(tonal ? BucksColor.onSecondaryContainer : BucksColor.onPrimary)
-                .background(RoundedRectangle(cornerRadius: BucksRadius.small, style: .continuous).fill(tonal ? BucksColor.secondaryContainer : BucksColor.primary))
+            Text(title).font(.bucks(.labelMedium)).fontWeight(.bold).lineLimit(2).multilineTextAlignment(.center).padding(.horizontal, 14).padding(.vertical, 6).frame(minHeight: 38)
+                .foregroundStyle(tonal ? BucksColor.onSecondaryContainer : BucksColor.onSecondary)
+                .background(Capsule(style: .continuous).fill(tonal ? BucksColor.secondaryContainer : BucksColor.secondary))
                 .padding(.vertical, 3)   // 44 pt tap target around the 38 pt pill
                 .contentShape(Rectangle())
         }
@@ -141,14 +145,14 @@ public struct AddStepper: View {
         else {
             HStack(spacing: 0) {
                 stepButton("minus", "Remove one", -1)
-                Text("\(qty)").font(.bucks(.labelMedium)).foregroundStyle(BucksColor.onPrimary).frame(minWidth: 18)
+                Text("\(qty)").font(.bucks(.labelMedium)).foregroundStyle(BucksColor.onSecondary).frame(minWidth: 18)
                 stepButton("plus", "Add one", 1)
             }
-            .frame(height: 38).background(RoundedRectangle(cornerRadius: BucksRadius.small, style: .continuous).fill(BucksColor.primary))
+            .frame(height: 38).background(Capsule(style: .continuous).fill(BucksColor.secondary))
         }
     }
     private func stepButton(_ icon: String, _ label: String, _ d: Int) -> some View {
-        Button { onAdd(d) } label: { Image(systemName: icon).font(.system(size: 14, weight: .bold)).foregroundStyle(BucksColor.onPrimary).frame(width: 38, height: 38).contentShape(Rectangle()) }
+        Button { onAdd(d) } label: { Image(systemName: icon).font(.system(size: 14, weight: .bold)).foregroundStyle(BucksColor.onSecondary).frame(width: 38, height: 38).contentShape(Rectangle()) }
             .buttonStyle(.plain).accessibilityLabel(label)
     }
 }
@@ -161,8 +165,8 @@ public struct IconAction: View {
         Button(action: action) {
             VStack(spacing: 4) {
                 Image(systemName: systemImage).font(.system(size: 19)).foregroundStyle(BucksColor.onSurface)
-                    .frame(width: 46, height: 46).background(Circle().fill(BucksColor.surfaceContainerHigh))
-                Text(label).font(.bucks(.labelSmall)).foregroundStyle(BucksColor.onSurfaceVariant)
+                    .frame(width: 46, height: 46).background(Circle().fill(BucksColor.surfaceVariant))
+                Text(label).font(.bucks(.labelSmall)).foregroundStyle(BucksColor.onSurfaceVariant).lineLimit(2).multilineTextAlignment(.center)
             }.padding(6).contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityLabel(label)
     }
@@ -173,7 +177,7 @@ public struct ListingSwitch: View {
     @Binding var isOn: Bool
     public init(_ isOn: Binding<Bool>) { self._isOn = isOn }
     public var body: some View {
-        Toggle("", isOn: $isOn).labelsHidden().tint(BucksColor.primary)
+        Toggle("", isOn: $isOn).labelsHidden().tint(BucksColor.good)
             .onChange(of: isOn) { _, _ in Haptics.tap() }
     }
 }
@@ -203,7 +207,7 @@ public struct BucksField: View {
             .padding(.horizontal, 14).padding(.vertical, 14)
             .frame(minHeight: 56, alignment: .topLeading)
             .background(RoundedRectangle(cornerRadius: BucksRadius.medium, style: .continuous).fill(BucksColor.surface))
-            .overlay(RoundedRectangle(cornerRadius: BucksRadius.medium, style: .continuous).strokeBorder(focused ? BucksColor.primary : BucksColor.outline, lineWidth: focused ? 2 : 1))
+            .overlay(RoundedRectangle(cornerRadius: BucksRadius.medium, style: .continuous).strokeBorder(focused ? BucksColor.onSurface : BucksColor.outline, lineWidth: focused ? 2 : 1))
         }
         .padding(.bottom, 14)
     }
@@ -227,7 +231,7 @@ public struct PinBoxes: View {
                     Text(digit).bucks(.headlineSmall).foregroundStyle(BucksColor.onSurface)
                         .frame(minWidth: 52, minHeight: 52).padding(.horizontal, 6)
                         .overlay(RoundedRectangle(cornerRadius: BucksRadius.small, style: .continuous)
-                            .strokeBorder(BucksColor.primary.opacity(focused && i == value.count ? 1 : 0.5), lineWidth: 2))
+                            .strokeBorder(BucksColor.onSurface.opacity(focused && i == value.count ? 1 : 0.3), lineWidth: 2))
                 }
             }
             .contentShape(Rectangle()).onTapGesture { focused = true }
@@ -249,26 +253,32 @@ public struct BucksCard<Content: View>: View {
     public var body: some View {
         let card = VStack(alignment: .leading, spacing: 0) { content }
             .padding(padding).frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: BucksRadius.large, style: .continuous).fill(tint ? BucksColor.primaryContainer : BucksColor.surfaceContainer))
+            .background(RoundedRectangle(cornerRadius: BucksRadius.large, style: .continuous).fill(tint ? BucksColor.surfaceVariant : BucksColor.surface))
+            .overlay(RoundedRectangle(cornerRadius: BucksRadius.large, style: .continuous).strokeBorder(BucksColor.outlineVariant, lineWidth: tint ? 0 : 1))
             .contentShape(RoundedRectangle(cornerRadius: BucksRadius.large, style: .continuous))
         if let onTap { Button(action: onTap) { card }.buttonStyle(.plain) } else { card }
     }
 }
 
-/// Bottom panel floating over a map: top corners 28, grabber, shadow.
+/// Bottom panel over a map (component 9): thick glass, top corners 28, a full-width handle row. Body text lives on it.
 public struct Sheet<Content: View>: View {
     var scrollable: Bool
     let content: Content
     public init(scrollable: Bool = false, @ViewBuilder content: () -> Content) { self.scrollable = scrollable; self.content = content() }
     public var body: some View {
         let inner = VStack(alignment: .leading, spacing: 0) {
-            Capsule().fill(BucksColor.outline).frame(width: 36, height: 4).frame(maxWidth: .infinity).padding(.bottom, 14)
+            Capsule().fill(BucksColor.onSurface.opacity(0.22)).frame(width: 36, height: 5).frame(maxWidth: .infinity).padding(.bottom, 14)
+                .accessibilityHidden(true)
             content
-        }.padding(.horizontal, 20).padding(.vertical, 16)
+        }.padding(.horizontal, BucksSpace.edge).padding(.vertical, 12)
         Group { if scrollable { ScrollView { inner } } else { inner } }
             .frame(maxWidth: .infinity)
-            .background(UnevenRoundedRectangle(topLeadingRadius: BucksRadius.sheet, topTrailingRadius: BucksRadius.sheet, style: .continuous)
-                .fill(BucksColor.surface).shadow(color: .black.opacity(0.18), radius: 12, y: -2).ignoresSafeArea(edges: .bottom))
+            // The glass runs on down behind the home indicator, as the old solid sheet did.
+            .background {
+                Color.clear
+                    .bucksGlass(.thick, in: UnevenRoundedRectangle(topLeadingRadius: BucksRadius.sheet, topTrailingRadius: BucksRadius.sheet, style: .continuous))
+                    .ignoresSafeArea(edges: .bottom)
+            }
     }
 }
 
@@ -284,16 +294,16 @@ public struct ContentColumn<Content: View>: View {
     public var body: some View { content.frame(maxWidth: 720).frame(maxWidth: .infinity, alignment: .top) }
 }
 
-/// Info box with a leading icon on the purple container.
+/// Info box with a leading outline icon on the quiet grey fill.
 public struct Notice: View {
     let text: String
     public init(_ text: String) { self.text = text }
     public var body: some View {
         HStack(alignment: .top, spacing: 8) {
-            Image(systemName: "info.circle.fill").font(.system(size: 14)).foregroundStyle(BucksColor.onPrimaryContainer).padding(.top, 2)
-            Text(text).bucks(.bodySmall).foregroundStyle(BucksColor.onPrimaryContainer).frame(maxWidth: .infinity, alignment: .leading)
+            Image(systemName: "info.circle").font(.system(size: 14, weight: .medium)).foregroundStyle(BucksColor.onSurface).padding(.top, 2)
+            Text(text).bucks(.bodySmall).foregroundStyle(BucksColor.onSurface).frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(12).background(RoundedRectangle(cornerRadius: BucksRadius.small, style: .continuous).fill(BucksColor.primaryContainer))
+        .padding(12).background(RoundedRectangle(cornerRadius: BucksRadius.small, style: .continuous).fill(BucksColor.surfaceVariant))
         .accessibilityElement(children: .combine)
     }
 }
@@ -302,12 +312,9 @@ public struct Notice: View {
 public struct LoadError: View {
     let message: String; var title: String; let retry: () -> Void
     public init(_ message: String, title: String = "Couldn't load this", retry: @escaping () -> Void) { self.message = message; self.title = title; self.retry = retry }
+    /// The "no connection" state of the States board.
     public var body: some View {
-        BucksCard {
-            Text(title).bucks(.titleMedium).foregroundStyle(BucksColor.onSurface)
-            Muted(message).padding(.top, 4)
-            SmallButton("Try again", tonal: true, action: retry).padding(.top, 12)
-        }
+        StateView(icon: "wifi.slash", title: title, message: message, primary: (title: "Try again", action: retry))
     }
 }
 
@@ -320,7 +327,7 @@ public struct Avatar: View {
     public init(systemImage: String, size: CGFloat = 44, tinted: Bool = true) { face = .icon(systemImage); self.size = size; self.tinted = tinted }
     public var body: some View {
         ZStack {
-            Circle().fill(tinted ? BucksColor.primaryContainer : BucksColor.surfaceContainerHigh)
+            Circle().fill(tinted ? BucksColor.surfaceVariant : BucksColor.surfaceContainerHigh)
             switch face {
             case .icon(let n): Image(systemName: n).font(.system(size: size * 0.45)).foregroundStyle(tinted ? BucksColor.onPrimaryContainer : BucksColor.onSurfaceVariant)
             case .text(let t): Text(t).bucks(size >= 64 ? .headlineSmall : .titleSmall).foregroundStyle(tinted ? BucksColor.onPrimaryContainer : BucksColor.onSurface)
@@ -329,19 +336,20 @@ public struct Avatar: View {
     }
 }
 
-/// The one trust number shown everywhere, coloured by the recommend rate.
+/// The one trust number shown everywhere (recommend rate). Ink, or red when most people do not recommend.
 public struct TrustBadge: View {
     let up: Int; let down: Int; var compact: Bool; var onTap: (() -> Void)?
     public init(up: Int, down: Int, compact: Bool = false, onTap: (() -> Void)? = nil) { self.up = up; self.down = down; self.compact = compact; self.onTap = onTap }
     public var body: some View {
         let total = up + down; let pct: Int? = total == 0 ? nil : up * 100 / total
+        // Neutral: green is reserved for verified (VerifiedBadge); a low rate is still flagged in red.
         let (fg, bg): (Color, Color) = {
-            guard let pct else { return (BucksColor.onSurfaceVariant, BucksColor.surfaceContainer) }
-            return pct >= 85 ? (BucksColor.good, BucksColor.goodTint) : pct >= 60 ? (BucksColor.warn, BucksColor.warnTint) : (BucksColor.bad, BucksColor.badTint)
+            guard let pct else { return (BucksColor.onSurfaceVariant, BucksColor.surfaceVariant) }
+            return pct >= 60 ? (BucksColor.onSurface, BucksColor.surfaceVariant) : (BucksColor.bad, BucksColor.badTint)
         }()
         let text = pct == nil ? (compact ? "New" : "New · no votes yet") : compact ? "\(pct!)% recommend" : "\(pct!)% recommend · \(total) votes"
         let pill = HStack(spacing: 5) {
-            Image(systemName: "hand.thumbsup.fill").font(.system(size: 11)).foregroundStyle(fg)
+            Image(systemName: "arrow.up").font(.system(size: 11, weight: .bold)).foregroundStyle(fg)
             Text(text).font(.bucks(.labelMedium)).foregroundStyle(fg).lineLimit(1)
         }.padding(.horizontal, 10).padding(.vertical, 5).background(Capsule().fill(bg))
         if let onTap { Button(action: onTap) { pill }.buttonStyle(.plain).accessibilityHint("How is this ranked") } else { pill }
@@ -357,27 +365,31 @@ public func PillGood(_ t: String) -> Pill { Pill(t, bg: BucksColor.goodTint, fg:
 public func PillWarn(_ t: String) -> Pill { Pill(t, bg: BucksColor.warnTint, fg: BucksColor.warn) }
 public func PillBad(_ t: String) -> Pill { Pill(t, bg: BucksColor.badTint, fg: BucksColor.bad) }
 public func PillGrey(_ t: String) -> Pill { Pill(t, bg: BucksColor.surfaceContainerHigh, fg: BucksColor.onSurfaceVariant) }
-public func PillPurple(_ t: String) -> Pill { Pill(t, bg: BucksColor.primaryContainer, fg: BucksColor.onPrimaryContainer) }
-/// Purple pill used for kinds ("Delivery", "Taxi").
+public func PillPurple(_ t: String) -> Pill { Pill(t, bg: BucksColor.surfaceVariant, fg: BucksColor.onSurface) }
+/// Neutral pill used for kinds ("Delivery", "Taxi").
 public struct BrandPill: View {
     let text: String
     public init(_ text: String) { self.text = text }
-    public var body: some View { Text(text).font(.bucks(.labelSmall)).foregroundStyle(BucksColor.onPrimaryContainer).padding(.horizontal, 12).padding(.vertical, 3).background(Capsule().fill(BucksColor.primaryContainer)) }
+    public var body: some View { Text(text).font(.bucks(.labelSmall)).foregroundStyle(BucksColor.onSurface).padding(.horizontal, 12).padding(.vertical, 3).background(Capsule().fill(BucksColor.surfaceVariant)) }
 }
 
+/// Filter chip (component 3): ink fill and a tick when on, white with a hairline when off, so the state never rests on colour alone.
 public struct BucksChip: View {
     let title: String; var selected: Bool; var systemImage: String?; let action: () -> Void
     public init(_ title: String, selected: Bool = false, systemImage: String? = nil, action: @escaping () -> Void) { self.title = title; self.selected = selected; self.systemImage = systemImage; self.action = action }
     public var body: some View {
-        let fg = selected ? BucksColor.onPrimaryContainer : BucksColor.onSurface
         Button(action: action) {
             HStack(spacing: 6) {
-                if let systemImage { Image(systemName: systemImage).font(.system(size: 13)) }
-                Text(title).font(.bucks(.labelMedium)).lineLimit(1)
+                if selected { Image(systemName: "checkmark").font(.system(size: 11, weight: .heavy)) }
+                else if let systemImage { Image(systemName: systemImage).font(.system(size: 13)) }
+                Text(title).font(.bucks(.labelMedium)).fontWeight(.bold).lineLimit(1)
             }
-            .foregroundStyle(fg).padding(.horizontal, 13).padding(.vertical, 8).frame(minWidth: 48)
-            .background(Capsule().fill(selected ? BucksColor.primaryContainer : BucksColor.surfaceContainer))
-            .contentShape(Capsule())
+            .foregroundStyle(selected ? BucksColor.onSecondary : BucksColor.onSurface)
+            .padding(.horizontal, 12).frame(minWidth: 48, minHeight: 34)
+            .background(Capsule().fill(selected ? BucksColor.secondary : BucksColor.surface))
+            .overlay(Capsule().strokeBorder(selected ? Color.clear : BucksColor.outline, lineWidth: 1))
+            .padding(.vertical, 5)   // 44 pt tap target around the 34 pt chip
+            .contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
@@ -434,14 +446,15 @@ public struct ListRow<Leading: View, Trailing: View>: View {
         self.title = title; self.subtitle = subtitle; self.onTap = onTap; self.leading = leading(); self.trailing = trailing()
     }
     public var body: some View {
+        // List row (component 6): at least 56 high and growing with the text; titles wrap to two lines before they cut off.
         let row = HStack(spacing: 14) {
             leading
             VStack(alignment: .leading, spacing: 0) {
-                Text(title).bucks(.titleMedium).foregroundStyle(BucksColor.onSurface).lineLimit(1)
-                if let subtitle { Text(subtitle).bucks(.bodySmall).foregroundStyle(BucksColor.onSurfaceVariant).lineLimit(1) }
+                Text(title).bucks(.titleMedium).fontWeight(.bold).foregroundStyle(BucksColor.onSurface).lineLimit(2)
+                if let subtitle { Text(subtitle).bucks(.bodySmall).foregroundStyle(BucksColor.onSurfaceVariant).lineLimit(2) }
             }.frame(maxWidth: .infinity, alignment: .leading)
             trailing
-        }.padding(.horizontal, 20).padding(.vertical, 12).contentShape(Rectangle())
+        }.padding(.horizontal, Gutter).padding(.vertical, 8).frame(minHeight: 56).contentShape(Rectangle())
         if let onTap { Button(action: onTap) { row }.buttonStyle(.plain) } else { row }
     }
 }
@@ -458,7 +471,7 @@ public struct StatusLine: View {
     public var body: some View {
         HStack(alignment: .top, spacing: 14) {
             VStack(spacing: 0) {
-                Circle().fill(done ? BucksColor.good : now ? BucksColor.primary : BucksColor.outline).frame(width: 12, height: 12)
+                Circle().fill(done ? BucksColor.good : now ? BucksColor.onSurface : BucksColor.outline).frame(width: 12, height: 12)
                 if !last { Rectangle().fill(done ? BucksColor.good : BucksColor.outlineVariant).frame(width: 2, height: 30) }
             }
             VStack(alignment: .leading, spacing: 0) {
@@ -585,7 +598,7 @@ public func postCountsShown(up: Int, down: Int, my: Int) -> (up: Int?, down: Int
     return up >= down ? (up > 0 ? up : nil, nil) : (nil, down)
 }
 
-/// ↑ | ↓ in one rounded pill (Android's VotePill). One tap votes; tapping the arrow I already chose takes my vote back. The arrow hops
+/// ↑ | ↓ (recommend | not recommend) in one rounded pill (Android's VotePill). One tap votes; tapping the arrow I already chose takes my vote back. The arrow hops
 /// when it lights up and the number rolls to its new value.
 public struct VotePill: View {
     let my: Int, up: Int, down: Int; let onVote: (Int) -> Void
@@ -593,24 +606,59 @@ public struct VotePill: View {
     public var body: some View {
         let shown = postCountsShown(up: up, down: down, my: my)
         HStack(spacing: 0) {
-            half("arrow.up", 1, shown.up, BucksColor.good, label: "Recommend, \(up)", hint: my == 1 ? "Remove recommendation" : "Recommend")
+            half("arrowshape.up", 1, shown.up, label: "Recommend, \(up)", hint: my == 1 ? "Remove recommendation" : "Recommend")
             Rectangle().fill(BucksColor.outlineVariant).frame(width: 1, height: 20)
-            half("arrow.down", -1, shown.down, BucksColor.bad, label: "Not for me, \(down)", hint: my == -1 ? "Take back my vote" : "Not for me")
+            half("arrowshape.down", -1, shown.down, label: "Not recommend, \(down)", hint: my == -1 ? "Take back my vote" : "Not recommend")
         }
         .background(Capsule().fill(BucksColor.surfaceContainer))
         .animation(bucksReduceMotion ? nil : Motion.emphasized(), value: up)
         .animation(bucksReduceMotion ? nil : Motion.emphasized(), value: down)
     }
-    private func half(_ icon: String, _ v: Int, _ n: Int?, _ on: Color, label: String, hint: String) -> some View {
-        let color = my == v ? on : BucksColor.onSurfaceVariant
+    /// Glass: my choice is ink with a filled arrow (shape, not colour alone); green and red stay for verified and SOS.
+    private func half(_ icon: String, _ v: Int, _ n: Int?, label: String, hint: String) -> some View {
+        let color = my == v ? BucksColor.onSurface : BucksColor.onSurfaceVariant
         return Button { onVote(v) } label: {
             HStack(spacing: 0) {
-                Image(systemName: icon).font(.system(size: 16, weight: .semibold)).nudgeWhen(my == v, dir: CGFloat(v))
+                Image(systemName: my == v ? icon + ".fill" : icon).font(.system(size: 16, weight: .semibold)).nudgeWhen(my == v, dir: CGFloat(v))
                 if let n { Text(" \(n)").bucks(.labelLarge).contentTransition(.numericText(value: Double(n))) }
             }
             .foregroundStyle(color).padding(.horizontal, 12).frame(minHeight: 44).contentShape(Capsule())
         }
         .buttonStyle(.plain).accessibilityLabel(label).accessibilityHint(hint)
+        .accessibilityAddTraits(my == v ? .isSelected : [])
+    }
+}
+
+/// The compact ↑ n / ↓ n pair (owner decision: arrows only, no big Recommend buttons). Used for a page's own vote, and for every
+/// product and service row. `mine` is my vote (1, -1 or nil): that arrow is ink with a filled shape. `onVote` gets the arrow tapped;
+/// the caller decides whether a second tap on my arrow takes the vote back. `enabled` false shows the counts only (my own page).
+public struct ArrowVotes: View {
+    let up: Int; let down: Int; let mine: Int?; var enabled: Bool; var subject: String; let onVote: (Int) -> Void
+    public init(up: Int, down: Int, mine: Int?, enabled: Bool = true, subject: String = "", onVote: @escaping (Int) -> Void) {
+        self.up = up; self.down = down; self.mine = mine; self.enabled = enabled; self.subject = subject; self.onVote = onVote
+    }
+    public var body: some View {
+        HStack(spacing: 6) {
+            arrow(1, up, "Recommend")
+            arrow(-1, down, "Not recommend")
+        }
+    }
+    private func arrow(_ v: Int, _ n: Int, _ word: String) -> some View {
+        let on = mine == v
+        let name = (v == 1 ? "arrowshape.up" : "arrowshape.down") + (on ? ".fill" : "")
+        return Button { onVote(v) } label: {
+            HStack(spacing: 4) {
+                Image(systemName: name).font(.system(size: 13, weight: .semibold)).accessibilityHidden(true)
+                Text("\(n)").font(.bucks(.labelMedium)).fontWeight(.bold).monospacedDigit()
+            }
+            .foregroundStyle(on ? BucksColor.onSecondary : BucksColor.onSurface)
+            .padding(.horizontal, 10).frame(minWidth: 44, minHeight: 36)
+            .background(Capsule().fill(on ? BucksColor.secondary : BucksColor.surfaceVariant))
+            .frame(minHeight: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).disabled(!enabled)
+        .accessibilityLabel(subject.isEmpty ? "\(word), \(n)" : "\(word) \(subject), \(n)")
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 
@@ -652,7 +700,7 @@ public struct BucksTopBar<Actions: View>: View {
             else if let onMenu { barButton("line.3.horizontal", "Menu", onMenu) }
             else { Color.clear.frame(width: 12, height: 44) }
             Group {
-                if let title { Text(title).bucks(.titleLarge).foregroundStyle(BucksColor.onSurface).lineLimit(1).accessibilityAddTraits(.isHeader) }
+                if let title { Text(title).glass(.section).foregroundStyle(BucksColor.onSurface).lineLimit(2).minimumScaleFactor(0.85).accessibilityAddTraits(.isHeader) }
                 else { BucksWordmark(height: 26) }
             }.frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 4)
             actions
@@ -672,8 +720,7 @@ public struct BucksTopBar<Actions: View>: View {
         .padding(.horizontal, 8).padding(.vertical, 6).frame(maxWidth: .infinity)
     }
     private func barButton(_ icon: String, _ label: String, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) { Image(systemName: icon).font(.system(size: 20, weight: .semibold)).foregroundStyle(BucksColor.onSurface).frame(width: 44, height: 44).contentShape(Rectangle()) }
-            .buttonStyle(.plain).accessibilityLabel(label)
+        GlassIconButton(icon, label: label, action: action).padding(.trailing, 4)
     }
 }
 public extension BucksTopBar where Actions == EmptyView {
@@ -699,7 +746,7 @@ public struct RoutePoints<Trailing: View>: View {
     private func row(_ t: String, _ c: Color, showTrailing: Bool) -> some View {
         HStack(spacing: 10) {
             Circle().fill(c).frame(width: 8, height: 8)
-            Text(t).bucks(.bodySmall).foregroundStyle(BucksColor.onSurface).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+            Text(t).bucks(.bodySmall).foregroundStyle(BucksColor.onSurface).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
             if showTrailing { trailing }
         }.padding(.vertical, 5)
     }
@@ -716,13 +763,13 @@ public struct MessageBar: View {
         HStack(spacing: 10) {
             Button(action: onCall) {
                 Image(systemName: "phone.fill").font(.system(size: 17)).foregroundStyle(BucksColor.onSurface)
-                    .frame(width: 44, height: 44).background(Circle().fill(BucksColor.surfaceContainer))
+                    .frame(width: 44, height: 44).background(Circle().fill(BucksColor.surfaceVariant))
             }.buttonStyle(.plain).accessibilityLabel("Call")
             Button(action: onMessage) {
                 HStack {
                     Text(hint).bucks(.bodySmall).foregroundStyle(BucksColor.onSurfaceVariant).frame(maxWidth: .infinity, alignment: .leading)
                     Image(systemName: "paperplane.fill").font(.system(size: 15)).foregroundStyle(BucksColor.onSurfaceVariant)
-                }.padding(.horizontal, 16).frame(height: 44).background(Capsule().fill(BucksColor.surfaceContainer)).contentShape(Capsule())
+                }.padding(.horizontal, 16).frame(minHeight: 44).background(Capsule().fill(BucksColor.surfaceVariant)).contentShape(Capsule())
             }.buttonStyle(.plain).accessibilityLabel("Message")
         }
     }

@@ -281,7 +281,7 @@ struct ReviewsManageTab: View {
                                 Muted(Studio.ago(r.createdAt))
                                 Text(r.comment).bucks(.bodyMedium).foregroundStyle(BucksColor.onSurface).padding(.top, 4)
                             }.frame(maxWidth: .infinity, alignment: .leading)
-                            Image(systemName: up ? "hand.thumbsup.fill" : "arrow.down").foregroundStyle(up ? BucksColor.good : BucksColor.bad)
+                            Image(systemName: up ? "arrowshape.up.fill" : "arrowshape.down.fill").foregroundStyle(BucksColor.onSurface)
                                 .accessibilityLabel(up ? "Recommends" : "Doesn't recommend")
                         }
                     }

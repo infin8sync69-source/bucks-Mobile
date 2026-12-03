@@ -5,9 +5,16 @@ import BucksCore
 
 private let vehicleKindChoices: [(key: String, label: String)] = [("AUTO", "Auto"), ("CAB", "Cab"), ("BIKE", "Bike (delivery only)")]
 
+/// Phase 2 (fleet switch): every vehicle kind (trucks, tractors, cranes…), checked by staff like a cab. Off: today's three.
+@MainActor private func currentKindChoices() -> [(key: String, label: String)] {
+    guard Features.shared.isOn(.fleet) else { return vehicleKindChoices }
+    return vehicleKindChoices + FleetKind.all.filter { !["AUTO", "CAB", "BIKE"].contains($0.key) }
+}
+
 /// Add or edit a vehicle; documents go to the private docs bucket under my folder. Only the owner can save.
 struct VehicleEditScreen: View {
     var id: String?
+
     @Environment(Router.self) private var router
     @State private var store = VehicleStore()
 
@@ -125,7 +132,7 @@ private struct VehicleForm: View {
             else if existing?.status == "ACTIVE" { Notice("This vehicle is checked and active. Changing its type, number plate or documents puts it back under review; it can't go online until Bucks checks it again.").padding(.bottom, 14) }
             FieldLabel("Vehicle type")
             HStack(spacing: 8) {
-                ForEach(vehicleKindChoices, id: \.key) { c in BucksChip(c.label, selected: kind == c.key, systemImage: vehicleSymbol(c.key)) { if owner { kind = c.key } } }
+                ForEach(currentKindChoices(), id: \.key) { c in BucksChip(c.label, selected: kind == c.key, systemImage: vehicleSymbol(c.key)) { if owner { kind = c.key } } }
             }.padding(.bottom, 14)
             BucksField(Binding(get: { model }, set: { if owner { model = String($0.prefix(60)) } }), label: "Model", placeholder: "Honda Activa, Bajaj RE, Maruti Dzire", readOnly: !owner)
             BucksField(Binding(get: { plate }, set: { if owner { plate = String($0.uppercased().filter { $0.isLetter || $0.isNumber }.prefix(12)) } }), label: "Number plate", placeholder: "KA05AB1234", readOnly: !owner).bucksAutocapCharacters()
