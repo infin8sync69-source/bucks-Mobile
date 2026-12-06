@@ -57,7 +57,7 @@ struct VehicleJobsScreen: View {
             if j.status == "OFFERED" && members.count > 1 {
                 DropdownField("Driver",
                               options: members.map { m in
-                                  let n = session.listings.names[m.profileId] ?? ""
+                                  let n = session.names[m.profileId] ?? ""
                                   return (value: m.profileId, label: n.isEmpty ? "Driver" : n)
                               },
                               selection: Binding<String?>(get: { drivers[j.id] ?? session.me?.id }, set: { if let v = $0 { drivers[j.id] = v } }))
