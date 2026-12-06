@@ -91,6 +91,9 @@ private struct ListingForm: View {
     @State private var moveHere: Bool
     @State private var confirmDelete = false
     @State private var areaSeeded = false
+    @State private var step = 1
+
+    private var wizard: Bool { existing == nil && kind == "BUSINESS" }
 
     init(kind: String, existing: ListingRow?, initialService: String?) {
         self.kind = kind; self.existing = existing
@@ -150,21 +153,30 @@ private struct ListingForm: View {
         VStack(spacing: 0) {
             ContentColumn {
                 VStack(spacing: 0) {
-                    BucksTopBar(title: screenTitle, onBack: { router.pop() })
+                    if wizard {
+                        GlassHeader(step: step, of: 2, onBack: { if step == 2 { step = 1 } else { router.pop() } })
+                    } else {
+                        BucksTopBar(title: screenTitle, onBack: { router.pop() })
+                    }
                     if m.busy { StudioBusyBar() }
                     ScrollView {
                         VStack(alignment: .leading, spacing: 0) {
+                            if wizard && step == 1 {
+                                Text(screenTitle).glass(.section).foregroundStyle(BucksColor.onSurface).padding(.bottom, 12)
+                            }
                             switch kind {
                             case "BUSINESS": business
                             case "SKILL": skill
                             case "ASSET": asset
                             default: driver
                             }
-                            PhotoField(label: kind == "BUSINESS" || kind == "ASSET" ? "Cover photo" : "Profile photo", url: existing?.photoUrl, preview: photo,
-                                       systemImage: kind == "BUSINESS" ? "storefront.fill" : kind == "ASSET" ? Studio.assetIcon(category) : "person.fill",
-                                       onPick: { picking = true }, onClear: { photo = nil })
-                            FieldLabel("Location")
-                            locationNote
+                            if !wizard || step == 1 {
+                                PhotoField(label: kind == "BUSINESS" || kind == "ASSET" ? "Cover photo" : "Profile photo", url: existing?.photoUrl, preview: photo,
+                                           systemImage: kind == "BUSINESS" ? "storefront.fill" : kind == "ASSET" ? Studio.assetIcon(category) : "person.fill",
+                                           onPick: { picking = true }, onClear: { photo = nil })
+                                FieldLabel("Location")
+                                locationNote
+                            }
                             if let existing, kind != "DRIVER", Features.shared.isOn(.global), m.canManage(existing.id) {
                                 ListingCurrencyRow(listingId: existing.id, current: existing.currency)
                             }
@@ -173,7 +185,11 @@ private struct ListingForm: View {
                 }
             }
             VStack(alignment: .leading, spacing: 0) {
-                PrimaryButton(m.busy ? "Saving…" : existing == nil ? "Save" : "Save changes", enabled: !m.busy && (existing != nil || fix != nil)) { save() }
+                if wizard && step == 1 {
+                    PrimaryButton("Continue") { nextStep() }
+                } else {
+                    PrimaryButton(m.busy ? "Saving…" : existing == nil ? "Save" : "Save changes", enabled: !m.busy && (existing != nil || fix != nil)) { save() }
+                }
                 if let existing, kind != "DRIVER", m.canManage(existing.id) {
                     SmallButton("Documents for Bucks to check", tonal: true) { router.push(.listingDocs(existing.id)) }.padding(.bottom, 6)
                 }
@@ -203,49 +219,54 @@ private struct ListingForm: View {
     // MARK: kind sections
 
     @ViewBuilder private var business: some View {
-        BucksField(limited($title, 80), label: "Business name", placeholder: "Sri Lakshmi Stores")
-        FieldLabel("Service")
-        FlowChips(businessServices.compactMap { serviceDef($0)?.label }, selected: [serviceDef(service)?.label ?? ""]) { picked in
-            if serviceLocked { session.toast("A live listing can't move to another service. Ask Bucks support.") }
-            else if let key = businessServices.first(where: { serviceDef($0)?.label == picked }) {
-                service = key
-                if !(serviceDef(key)?.categories.contains(category) ?? false) { category = "" }
+        if !wizard || step == 1 {
+            BucksField(limited($title, 80), label: "Business name", placeholder: "Sri Lakshmi Stores")
+            FieldLabel("Service")
+            FlowChips(businessServices.compactMap { serviceDef($0)?.label }, selected: [serviceDef(service)?.label ?? ""]) { picked in
+                if serviceLocked { session.toast("A live listing can't move to another service. Ask Bucks support.") }
+                else if let key = businessServices.first(where: { serviceDef($0)?.label == picked }) {
+                    service = key
+                    if !(serviceDef(key)?.categories.contains(category) ?? false) { category = "" }
+                }
             }
+            Muted(serviceLocked ? "Customers find you under \(serviceDef(service)?.label ?? ""). It can't change while you're live." : "Where customers find you in Services. It decides the documents Bucks checks.").padding(.top, 6).padding(.bottom, 12)
+            FieldLabel("Category"); FlowChips(serviceDef(service)?.categories ?? [], selected: [category]) { category = $0 }
+            Spacer().frame(height: 14)
+            BucksField(limited($description, 600), label: "About the business", placeholder: "What you sell, what you're known for", singleLine: false, minLines: 3)
+            BucksField(limited($hours, 80), label: "Opening hours", placeholder: "9 am - 9 pm, closed Sundays")
+            BucksField(limited($area, 60), label: "Area", placeholder: "Jayanagar")
         }
-        Muted(serviceLocked ? "Customers find you under \(serviceDef(service)?.label ?? ""). It can't change while you're live." : "Where customers find you in Services. It decides the documents Bucks checks.").padding(.top, 6).padding(.bottom, 12)
-        FieldLabel("Category"); FlowChips(serviceDef(service)?.categories ?? [], selected: [category]) { category = $0 }
-        Spacer().frame(height: 14)
-        BucksField(limited($description, 600), label: "About the business", placeholder: "What you sell, what you're known for", singleLine: false, minLines: 3)
-        BucksField(limited($hours, 80), label: "Opening hours", placeholder: "9 am - 9 pm, closed Sundays")
-        BucksField(limited($area, 60), label: "Area", placeholder: "Jayanagar")
-        SectionTitle("Delivery and payment").padding(.top, 6).padding(.bottom, 4)
-        SwitchRow(title: "Free delivery", detail: "You pay the driver's fee instead of the customer.", isOn: $freeDelivery)
-        BucksField(digits($radius, 2), label: "Delivery radius (km)", placeholder: "3", keyboard: .number)
-        FieldLabel("Delivery time")
-        FlowLayout(spacing: 8) {
-            ForEach(DeliveryTime.allCases, id: \.self) { o in
-                BucksChip(o.label, selected: deliveryTime == o, systemImage: "timer") { deliveryTime = deliveryTime == o ? nil : o }
+        if !wizard || step == 2 {
+            if wizard && fix == nil { locationNote.padding(.bottom, 10) }
+            SectionTitle("Delivery and payment").padding(.top, 6).padding(.bottom, 4)
+            SwitchRow(title: "Free delivery", detail: "You pay the driver's fee instead of the customer.", isOn: $freeDelivery)
+            BucksField(digits($radius, 2), label: "Delivery radius (km)", placeholder: "3", keyboard: .number)
+            FieldLabel("Delivery time")
+            FlowLayout(spacing: 8) {
+                ForEach(DeliveryTime.allCases, id: \.self) { o in
+                    BucksChip(o.label, selected: deliveryTime == o, systemImage: "timer") { deliveryTime = deliveryTime == o ? nil : o }
+                }
             }
-        }
-        Muted("How soon you usually deliver after you accept an order. Customers see it on your page and in the cart. Pick one you can keep: with a Bucks delivery agent it also depends on one being free near you. Tap it again to clear it. You can change it any time.").padding(.top, 6).padding(.bottom, 10)
-        BucksField(limited($deliverySlot, DeliveryTime.slotMax), label: "Preferred delivery time (optional)", placeholder: "6 pm to 9 pm, or mornings only")
-        SwitchRow(title: "Cash on delivery", detail: "With your own store drivers, or with the courier on shipped orders. You collect the cash.", isOn: $cod)
-            .task(id: existing?.id) {
-                await session.commerce.loadDeliveryRadius()
-                if let id = existing?.id { riderCount = (try? await Backend.shared.storeRiders(id))?.count } else { riderCount = 0 }
+            Muted("How soon you usually deliver after you accept an order. Customers see it on your page and in the cart. Pick one you can keep: with a Bucks delivery agent it also depends on one being free near you. Tap it again to clear it. You can change it any time.").padding(.top, 6).padding(.bottom, 10)
+            BucksField(limited($deliverySlot, DeliveryTime.slotMax), label: "Preferred delivery time (optional)", placeholder: "6 pm to 9 pm, or mornings only")
+            SwitchRow(title: "Cash on delivery", detail: "With your own store drivers, or with the courier on shipped orders. You collect the cash.", isOn: $cod)
+                .task(id: existing?.id) {
+                    await session.commerce.loadDeliveryRadius()
+                    if let id = existing?.id { riderCount = (try? await Backend.shared.storeRiders(id))?.count } else { riderCount = 0 }
+                }
+            // A new shop has no riders of its own, and Bucks delivery agents may not be near it yet: say so while it is being set up.
+            if riderCount == 0 {
+                Notice("Add your own delivery drivers. A delivery goes to your own store driver, or to a Bucks delivery agent (someone on a bike for pick-up and drop) who is online near your shop, and there may be none near you yet. After you save, open Team and invite each driver by their Bucks ID as Store driver.").padding(.top, 4)
+                Muted(storeRiderNeeds(session.commerce.deliveryRadiusLabel)).padding(.top, 6).padding(.bottom, 8)
             }
-        // A new shop has no riders of its own, and Bucks delivery agents may not be near it yet: say so while it is being set up.
-        if riderCount == 0 {
-            Notice("Add your own delivery drivers. A delivery goes to your own store driver, or to a Bucks delivery agent (someone on a bike for pick-up and drop) who is online near your shop, and there may be none near you yet. After you save, open Team and invite each driver by their Bucks ID as Store driver.").padding(.top, 4)
-            Muted(storeRiderNeeds(session.commerce.deliveryRadiusLabel)).padding(.top, 6).padding(.bottom, 8)
-        }
-        SectionTitle("Ship across India").padding(.top, 14).padding(.bottom, 4)
-        SwitchRow(title: "Ship by courier", detail: "Customers anywhere can find you and order. You accept, pack, hand it to a courier and enter the tracking number.", isOn: $ships)
-        if ships {
-            BucksField(digits($shipFee, 5), label: "Shipping fee (₹)", placeholder: "99, or 0 for free shipping", keyboard: .number)
-            BucksField(digits($freeAbove, 6), label: "Free shipping above (₹)", placeholder: "1999, or leave empty for none", keyboard: .number)
-            BucksField(limited($dispatchDays, 30), label: "Ships in (days)", placeholder: "2 to 4")
-            Muted("Buyers pay the items and the shipping to you (UPI, or cash on delivery if you turned it on). You have 24 hours to accept each order.").padding(.bottom, 8)
+            SectionTitle("Ship across India").padding(.top, 14).padding(.bottom, 4)
+            SwitchRow(title: "Ship by courier", detail: "Customers anywhere can find you and order. You accept, pack, hand it to a courier and enter the tracking number.", isOn: $ships)
+            if ships {
+                BucksField(digits($shipFee, 5), label: "Shipping fee (₹)", placeholder: "99, or 0 for free shipping", keyboard: .number)
+                BucksField(digits($freeAbove, 6), label: "Free shipping above (₹)", placeholder: "1999, or leave empty for none", keyboard: .number)
+                BucksField(limited($dispatchDays, 30), label: "Ships in (days)", placeholder: "2 to 4")
+                Muted("Buyers pay the items and the shipping to you (UPI, or cash on delivery if you turned it on). You have 24 hours to accept each order.").padding(.bottom, 8)
+            }
         }
     }
 
@@ -392,6 +413,13 @@ private struct ListingForm: View {
             d["vehicle_kind"] = .string(vehicleKind); d["model"] = .string(model.trimmingCharacters(in: .whitespaces)); d["languages"] = langs
         }
         return .object(d)
+    }
+
+    private func nextStep() {
+        let t = title.trimmingCharacters(in: .whitespaces)
+        if t.isEmpty { session.toast("Add the business name."); return }
+        if category.isEmpty { session.toast("Pick a category so people can find you."); return }
+        step = 2
     }
 
     private func save() {

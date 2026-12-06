@@ -297,7 +297,8 @@ class BucksViewModel(val repo: BucksRepository) : ViewModel() {
     fun chooseDestPlace(name: String, p: LatLng) { val (x, y) = Geo.toPercent(p); _s.update { it.copy(rideDest = Place(name, x, y, (Geo.distanceKm(mePos, p) * 10).roundToInt() / 10.0, at = p)) } }
     /** The road distance for the chosen destination, so the fare follows the roads rather than a straight line. */
     fun setDestKm(km: Double) { if (km > 0) _s.update { u -> u.rideDest?.let { d -> if (d.km != km) u.copy(rideDest = d.copy(km = km)) else u } ?: u } }
-    fun isAgentQuery(q: String): Boolean { val l = q.lowercase(); return Regex("\\b(bike|scooter|taxi|cab|auto|ride|car|compare|cheapest|best|sort|my orders|my rides|history|post a request|go online|become|provider|pro profile|yes|confirm|cancel|show the map|book|take me|drop me)\\b").containsMatchIn(l) }
+    fun isAgentQuery(q: String): Boolean { val l = q.lowercase().trim(); return l.endsWith("?") || Regex("\\b(bike|scooter|taxi|cab|auto|ride|car|compare|cheapest|best|sort|my orders|my rides|history|post a request|go online|become|provider|pro profile|yes|confirm|cancel|show the map|book|take me|drop me|help me|how do|how does|where is|can you|i need a|i want to|deliver|parcel)\\b").containsMatchIn(l) }
+    fun clearAgent() = _s.update { it.copy(agent = emptyList(), askMode = AskMode.RESULTS) }
 
     /** Every typed or spoken command enters here. */
     fun submitQuery(raw: String) {
@@ -343,7 +344,7 @@ class BucksViewModel(val repo: BucksRepository) : ViewModel() {
             Tools.SEARCH -> { val q = i.args["query"]?.ifBlank { null } ?: raw; val res = sorted(repo.search(q))
                 if (res.isEmpty()) AgentMessage(false, Str.get(R.string.g8_agent_no_one_offers, q), actions = listOf("Post a request for $q")) to null
                 else AgentMessage(false, Str.get(R.string.g8_agent_recommended) + via, cards = res.take(3).map { p -> AgentCard(p.name, Str.plural(R.plurals.g8_agent_card_search, trustFor(p).total, (trustFor(p).pct ?: "—").toString(), trustFor(p).total, p.distanceKm.toString()), if (p.type == ProviderType.BUSINESS) Str.get(R.string.g8_order) else Str.get(R.string.g8_request), if (p.type == ProviderType.BUSINESS) AgentAction.OpenProvider(p.id, "items") else AgentAction.Request(p.id)) }) to null }
-            else -> AgentMessage(false, if (cloudEnabled) Str.get(R.string.g8_agent_not_understood) else Str.get(R.string.g8_agent_not_understood_demo), actions = listOf("Auto to MG Road", "Order sugar", "Find a doctor", "Compare biriyani", "Show my orders")) to null
+            else -> AgentMessage(false, i.args["reply"]?.takeIf { it.isNotBlank() } ?: if (cloudEnabled) Str.get(R.string.g8_agent_not_understood) else Str.get(R.string.g8_agent_not_understood_demo), actions = listOf("Auto to MG Road", "Order sugar", "Find a doctor", "Compare biriyani", "Show my orders")) to null
         }
     }
 

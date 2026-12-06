@@ -182,15 +182,16 @@ public final class DiscoverStore {
     private func refreshSyncsNow() async throws {
         guard let me = session.me?.id else { return }
         let rows = try await Backend.shared.myListingSyncs(me: me)
+        let pending: [MyPageSyncRequest] = Features.shared.isOn(.syncV2) ? ((try? await Backend.shared.myPageSyncRequests()) ?? []) : []
         guard session.me?.id == me else { return }
-        mySyncs = Set(rows.map(\.listingId)); syncsLoaded = true
+        mySyncs = Set(rows.map(\.listingId)); pendingSyncs = Set(pending.map(\.listingId)); syncsLoaded = true
     }
     /// Sign-out and account deletion: results, profiles (which carry "mine" and "synced") and my listing syncs belong to this person only.
     public func signedOut() {
         searchTask?.cancel(); searchTask = nil; searchSeq += 1
         query = ""; service = nil; results = []; searching = false; searched = false; pendingQuery = ""
         profiles = [:]; loading = []; missing = []; failed = []
-        mySyncs = []; syncing = []; syncsLoaded = false
+        mySyncs = []; syncing = []; pendingSyncs = []; syncsLoaded = false
         top = []; topLoaded = false
     }
     public func isSynced(_ id: String) -> Bool { mySyncs.contains(id) }

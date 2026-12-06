@@ -12,3 +12,4 @@ build/
 .idea/
 *.jks
 /app/google-services.json
+/stitch_mobile_app_screen_redesign/

@@ -109,7 +109,7 @@ fun Modifier.glass(tier: GlassTier, shape: Shape, source: GlassSource? = null, e
     val dark = isDarkScheme()
     val base = glassBase()
     val highlight = if (dark) Color.White.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.90f)
-    val edge = if (dark) Color.White.copy(alpha = 0.08f) else Color(0xFF15111C).copy(alpha = 0.06f)
+    val edge = if (dark) Color.White.copy(alpha = 0.08f) else Color(0xFF111318).copy(alpha = 0.06f)
     // The 1 px top highlight: a hairline border that is bright at the top and fades to a faint edge below.
     val rim = Brush.verticalGradient(0f to highlight, 0.35f to edge, 1f to edge)
     val lifted = if (elevated) this.shadow(if (tier == GlassTier.THICK) 16.dp else 10.dp, shape, clip = false,

@@ -30,7 +30,7 @@ concurrency:
 
 jobs:
   release:
-    runs-on: macos-15
+    runs-on: xcode-27
     timeout-minutes: 60
     defaults:
       run:
@@ -66,14 +66,15 @@ jobs:
           if [ -z "$GRIEVANCE_OFFICER" ]; then echo "::warning::No GRIEVANCE_OFFICER secret: Help shows no grievance officer (only the grievance page)."; fi
           printf '%s' "$VERSION" | grep -Eq '^[0-9]+(\.[0-9]+){1,2}$' || { echo "::error::version must look like 1.0 or 1.0.0"; exit 1; }
           printf '%s' "$BUILD" | grep -Eq '^[0-9]+$' || { echo "::error::build must be a whole number"; exit 1; }
-      - name: Xcode 26
-        # App Store Connect only accepts builds made with the iOS 26 SDK or later; the runner's default Xcode can be older.
+      - name: Xcode 27 (iOS 27 SDK or later)
+        # App Store Connect requires builds made with the iOS 27 SDK or later (starting April 2027, and warns earlier).
         run: |
-          x="$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)"
-          [ -n "$x" ] || { ls -d /Applications/Xcode*.app; echo "::error::no Xcode 26 on this runner image"; exit 1; }
-          sudo xcode-select -s "$x/Contents/Developer"
+          x="$(ls -d /Applications/Xcode_2[7-9]*.app /Applications/Xcode_[3-9][0-9]*.app 2>/dev/null | sort -V | tail -1 || true)"
+          if [ -n "$x" ]; then sudo xcode-select -s "$x/Contents/Developer"; fi
           xcodebuild -version
-          xcodebuild -showsdks | grep -i iphoneos
+          sdks="$(xcodebuild -showsdks | grep -i iphoneos)"
+          echo "$sdks"
+          printf '%s\n' "$sdks" | grep -Eq 'iphoneos(2[7-9]|[3-9][0-9])' || { ls -d /Applications/Xcode*.app; echo "::error::iOS 27 SDK or later not found on this runner"; exit 1; }
       - name: XcodeGen
         run: brew install xcodegen
       - name: Config and Firebase file

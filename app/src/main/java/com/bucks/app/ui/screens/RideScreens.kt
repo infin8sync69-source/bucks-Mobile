@@ -36,6 +36,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -154,7 +157,7 @@ private fun Place.latLng() = at ?: Geo.fromPercent(x, y)
 private val HHMM = java.text.SimpleDateFormat("h:mma", java.util.Locale.ENGLISH)
 
 @Composable
-fun ChooseRideScreen(vm: BucksViewModel, onBack: () -> Unit, onConfirm: () -> Unit = {}) {
+fun ChooseRideScreen(vm: BucksViewModel, onBack: () -> Unit, onConfirm: () -> Unit = {}, onSafety: () -> Unit = {}) {
     if (!GlassUi.on) { ChooseRideScreenLegacy(vm = vm, onBack = onBack, onConfirm = onConfirm); return }
     val s by vm.state.collectAsState(); val drivers by vm.repo.drivers.collectAsState()
     val dest = s.rideDest ?: return; val me = vm.pickupAt
@@ -166,27 +169,50 @@ fun ChooseRideScreen(vm: BucksViewModel, onBack: () -> Unit, onConfirm: () -> Un
     val fareCfg by produceState<Map<String, Double>>(emptyMap()) {
         value = runCatching { buildMap { listOf("fare_base", "fare_bike_per_km", "fare_auto_per_km", "fare_cab_per_km").forEach { k -> com.bucks.app.data.Backend.settingValue(k)?.let { put(k, it) } } } }.getOrDefault(emptyMap()) }
     fun exactFare(k: VehicleKind, km: Double): Int = Math.round((fareCfg["fare_base"] ?: 20.0) + (fareCfg["fare_${k.name.lowercase()}_per_km"] ?: k.farePerKm.toDouble()) * (Math.round(km * 10) / 10.0)).toInt()
-    Column(Modifier.fillMaxSize()) {
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            BucksMap(Modifier.fillMaxSize(), listOf(pinAt(me, if (s.ridePickup != null) stringResource(R.string.g4_ride_pickup) else stringResource(R.string.g4_ride_pin_you), MeColor, true), pinAt(dest.latLng(), dest.name, MaterialTheme.colorScheme.primary)) + drivers.filter { it.online }.map { pinAt(it.pos, "", MaterialTheme.status.good) }, route = road?.points ?: listOf(me, dest.latLng()))
-            MapAttribution(Modifier.align(Alignment.BottomEnd).padding(8.dp)) }
-        Sheet {
-            Box(Modifier.fillMaxWidth()) { Box(Modifier.align(Alignment.CenterStart)) { GlassBackButton(onBack) }; Text(stringResource(R.string.g4_ride_choose_vehicle), style = MaterialTheme.typography.titleMedium, modifier = Modifier.align(Alignment.Center)) }
-            Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                VehicleKind.PASSENGER.forEach { k -> val nearest = Geo.ring(me, drivers, k).firstOrNull(); val on = s.rideKind == k; val f = exactFare(k, dest.km)
-                    val away = nearest?.let { maxOf(1, (it.distanceKm * 2.5).toInt()) }; val eta = away?.let { HHMM.format(java.util.Date(System.currentTimeMillis() + (it + dest.km * 3).toLong() * 60_000)).lowercase() }
-                    Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).background(if (on) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer).border(if (on) 2.dp else 0.dp, if (on) MaterialTheme.colorScheme.primary else Color.Transparent, MaterialTheme.shapes.small).clickable(enabled = nearest != null) { vm.setRideKind(k) }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(k.icon, null, Modifier.size(40.dp), tint = if (nearest != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline)
-                        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) { Text(k.label, style = MaterialTheme.typography.titleSmall)
-                            Muted(if (away != null) pluralStringResource(R.plurals.g4_ride_mins_away_eta, away, away, eta.orEmpty()) else stringResource(R.string.g4_ride_no_riders)); Muted(stringResource(R.string.g4_ride_max_seats_fare, when (k) { VehicleKind.BIKE -> 1; VehicleKind.AUTO -> 3; VehicleKind.CAB -> 4 }, Money.format(k.farePerKm))) }
-                        // One exact fare (spec v1.2): no range, no "from", no "best offer".
-                        Text(Money.format(f), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold))
-                    } }
+    val pickupName = s.ridePickup?.name ?: stringResource(R.string.g4_loc_current)
+    val routeDesc = stringResource(R.string.gl_cd_change_dest, pickupName, dest.name)
+    Box(Modifier.fillMaxSize()) {
+        BucksMap(Modifier.fillMaxSize(), listOf(pinAt(me, if (s.ridePickup != null) stringResource(R.string.g4_ride_pickup) else stringResource(R.string.g4_ride_pin_you), MeColor, true), pinAt(dest.latLng(), dest.name, MaterialTheme.colorScheme.primary)) + drivers.filter { it.online }.map { pinAt(it.pos, "", MaterialTheme.status.good) }, route = road?.points ?: listOf(me, dest.latLng()))
+        Row(Modifier.align(Alignment.TopCenter).fillMaxWidth().statusBarsPadding().padding(horizontal = Gutter, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
+            GlassBackButton(onBack)
+            GlassSurface(Modifier.weight(1f).clip(RoundedCornerShape(22.dp)).clickable(role = Role.Button, onClick = onBack).semantics { contentDescription = routeDesc }, tier = GlassTier.REGULAR, shape = RoundedCornerShape(22.dp)) {
+                Column(Modifier.fillMaxWidth().padding(start = 14.dp, end = 10.dp, top = 2.dp, bottom = 2.dp)) {
+                    Row(Modifier.heightIn(min = 38.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Box(Modifier.size(10.dp).clip(CircleShape).background(MaterialTheme.status.good))
+                        Text(pickupName, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                    Row(Modifier.heightIn(min = 38.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Box(Modifier.size(10.dp).clip(RoundedCornerShape(2.dp)).background(MaterialTheme.colorScheme.onSurface))
+                        Text(dest.name, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                }
             }
-            // A trip the server would refuse is stopped here with the reason.
-            val problem = vm.bookingProblem(dest)
-            if (problem != null) Notice(problem, Modifier.padding(top = 12.dp)) else Muted(stringResource(R.string.gl_ride_fare_note), Modifier.padding(top = 10.dp))
-            PrimaryButton(stringResource(R.string.gl_ride_book, s.rideKind.label.lowercase()), Modifier.padding(top = 14.dp), enabled = problem == null && vm.onlineCount(s.rideKind) > 0, onClick = onConfirm)
+            GlassIconButton(Icons.Rounded.VerifiedUser, stringResource(R.string.gl_cd_trip_safety), onClick = onSafety)
+        }
+        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().statusBarsPadding().padding(top = 104.dp)) {
+            MapAttribution(Modifier.align(Alignment.End).padding(horizontal = 12.dp, vertical = 4.dp))
+            Sheet(scrollable = true) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.gl_ride_choose), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
+                    Muted(stringResource(R.string.gl_ride_km, "%.1f".format(dest.km)))
+                }
+                Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    VehicleKind.PASSENGER.forEach { k -> val nearest = Geo.ring(me, drivers, k).firstOrNull(); val on = s.rideKind == k; val f = exactFare(k, dest.km)
+                        val away = nearest?.let { maxOf(1, (it.distanceKm * 2.5).toInt()) }; val eta = away?.let { HHMM.format(java.util.Date(System.currentTimeMillis() + (it + dest.km * 3).toLong() * 60_000)).lowercase() }
+                        Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).background(if (on) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer).border(if (on) 2.dp else 0.dp, if (on) MaterialTheme.colorScheme.primary else Color.Transparent, MaterialTheme.shapes.small).clickable(enabled = nearest != null) { vm.setRideKind(k) }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(k.icon, null, Modifier.size(40.dp), tint = if (nearest != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline)
+                            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) { Text(k.label, style = MaterialTheme.typography.titleSmall)
+                                Muted(if (away != null) pluralStringResource(R.plurals.g4_ride_mins_away_eta, away, away, eta.orEmpty()) else stringResource(R.string.g4_ride_no_riders)); Muted(stringResource(R.string.g4_ride_max_seats_fare, when (k) { VehicleKind.BIKE -> 1; VehicleKind.AUTO -> 3; VehicleKind.CAB -> 4 }, Money.format(k.farePerKm))) }
+                            // One exact fare (spec v1.2): no range, no "from", no "best offer".
+                            Text(Money.format(f), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold))
+                        } }
+                }
+                // A trip the server would refuse is stopped here with the reason.
+                val problem = vm.bookingProblem(dest)
+                if (problem != null) Notice(problem, Modifier.padding(top = 12.dp)) else Muted(stringResource(R.string.gl_ride_fare_note), Modifier.padding(top = 10.dp))
+                PrimaryButton(stringResource(R.string.gl_ride_book, s.rideKind.label.lowercase()), Modifier.padding(top = 14.dp), enabled = problem == null && vm.onlineCount(s.rideKind) > 0, onClick = onConfirm)
+            }
         }
     }
 }
@@ -302,7 +328,7 @@ fun SearchingScreen(vm: BucksViewModel, onChangeType: () -> Unit, onBack: () -> 
 }
 
 @Composable
-fun DriverFoundScreen(vm: BucksViewModel, onChatWith: (String, String) -> Unit, onCall: (String, String) -> Unit, showToast: (String) -> Unit) {
+fun DriverFoundScreen(vm: BucksViewModel, onChatWith: (String, String) -> Unit, onCall: (String, String) -> Unit, showToast: (String) -> Unit, onBack: (() -> Unit)? = null) {
     if (!GlassUi.on) { DriverFoundScreenLegacy(vm = vm, onChatWith = onChatWith, onCall = onCall, showToast = showToast); return }
     val s by vm.state.collectAsState(); val r = s.ride ?: return; val d = r.driver ?: return
     val arrived = r.status == RideStatus.ARRIVED; var cancel by remember { mutableStateOf(false) }; val ctx = LocalContext.current; val cancelling = vm.dispatch.cancelling; val scope = rememberCoroutineScope()
@@ -311,6 +337,7 @@ fun DriverFoundScreen(vm: BucksViewModel, onChatWith: (String, String) -> Unit, 
     val tripMsg = stringResource(R.string.g4_ride_share_msg, r.dest.name, d.name, d.model, d.plate); val linkCopied = stringResource(R.string.g4_ride_link_copied)
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f).fillMaxWidth()) { BucksMap(Modifier.fillMaxSize(), listOf(pinAt(me, stringResource(R.string.g4_ride_pin_you), MaterialTheme.colorScheme.primary, true), pinAt(car, d.name.substringBefore(' '), MaterialTheme.status.good)), zoom = 15.0, route = road?.points ?: listOf(car, me)); MapAttribution(Modifier.align(Alignment.BottomEnd).padding(8.dp))
+            onBack?.let { Box(Modifier.align(Alignment.TopStart).statusBarsPadding().padding(16.dp)) { GlassBackButton(it) } }
             Box(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(16.dp)) { SosAction(r.id, vm.cloud) { vm.mePos } } }
         // Trip board: an ink ETA band, then the sheet: plate card with the PIN, the driver with call and message, the route, the fare,
         // Share trip and Cancel. The driver's trust is ↑/↓ (TrustBadge), never stars. No vehicle photo: none is stored for a vehicle.

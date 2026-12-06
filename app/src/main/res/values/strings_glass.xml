@@ -132,6 +132,13 @@
     <string name="gl_listed_owner_line">By owner</string>
     <string name="gl_listed_agent_line">By agent</string>
     <!-- Ride -->
+    <string name="gl_ride_choose">Choose a ride</string>
+    <string name="gl_ride_km">%1$s km</string>
+    <string name="gl_cd_trip_safety">Trip safety</string>
+    <string name="gl_cd_change_dest">Route from %1$s to %2$s. Change destination</string>
+    <string name="gl_step_continue">Continue</string>
+    <string name="gl_step_continue_docs">Continue to documents</string>
+    <string name="gl_new_search">Back to search</string>
     <string name="gl_ride_book">Book %1$s</string>
     <string name="gl_ride_fare_note">Fares are set by Bucks from the trip distance. Pay the driver directly.</string>
     <string name="gl_recent">Recent</string>

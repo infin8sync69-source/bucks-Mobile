@@ -73,6 +73,17 @@ public struct PageSyncRequester: Decodable, Hashable, Sendable, Identifiable {
     private enum K: String, CodingKey { case profileId, name, shortCode, area, requestedAt }
 }
 
+/// A manual-approval page sync request I have sent that is still pending (my_page_sync_requests).
+public struct MyPageSyncRequest: Decodable, Hashable, Sendable, Identifiable {
+    public var listingId: String, title: String, kind: String, requestedAt: String
+    public var id: String { listingId }
+    public init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: K.self)
+        listingId = try c.decode(String.self, forKey: .listingId); title = c.s(.title); kind = c.s(.kind); requestedAt = c.s(.requestedAt)
+    }
+    private enum K: String, CodingKey { case listingId, title, kind, requestedAt }
+}
+
 /// person_trust: show "N% recommend" only when `shown` (enough votes; `pct` is nil below the minimum).
 public struct PersonTrust: Decodable, Hashable, Sendable {
     public var up: Int, down: Int, votes: Int, pct: Int?, shown: Bool
@@ -115,6 +126,7 @@ public extension Backend {
     func syncPage(_ listing: String) async throws -> String { try await rpc("sync_page", ["p_listing": listing]) }
     func unsyncPage(_ listing: String) async throws { try await rpcVoid("unsync_page", ["p_listing": listing]) }
     func pageSyncState(_ listing: String) async throws -> String { try await rpc("page_sync_state", ["p_listing": listing]) }
+    func myPageSyncRequests() async throws -> [MyPageSyncRequest] { try await rpcList("my_page_sync_requests") }
     func pageSyncRequests(_ listing: String) async throws -> [PageSyncRequester] { try await rpcList("page_sync_requests", ["p_listing": listing]) }
     func respondPageSync(_ listing: String, profile: String, accept: Bool) async throws -> String {
         try await rpc("respond_page_sync", ["p_listing": listing, "p_profile": profile, "p_accept": accept])
@@ -124,6 +136,9 @@ public extension Backend {
         try await rpc("set_page_sync_approval", ["p_listing": listing, "p_mode": manual ? "MANUAL" : "AUTO"])
     }
     func personTrust(_ profile: String) async throws -> PersonTrust? { try await rpcList("person_trust", ["p_profile": profile]).first }
+    func rateBuyer(_ order: String, vote: Int, comment: String, reason: String?) async throws {
+        try await rpcVoid("rate_buyer", ["p_order": order, "p_vote": vote, "p_comment": comment, "p_reason": reason])
+    }
     /// D1, D3, D4: search_listings' answer plus section (LOCAL before SHIPS), the open-now filter and why each result is there.
     func searchV2(_ q: String, at: LatLng, radiusM: Int, kinds: [String]?, services: [String]?, openNow: Bool) async throws -> [SearchHit] {
         var p: [String: Any?] = ["q": q, "lat": at.lat, "lng": at.lng, "radius_m": radiusM, "p_open_now": openNow]
@@ -259,6 +274,18 @@ public struct FleetDriver: Decodable, Hashable, Sendable, Identifiable {
     private enum K: String, CodingKey { case profileId, name, vehicleId, plate, role, online }
 }
 
+public struct FleetJob: Decodable, Hashable, Sendable, Identifiable {
+    public var source: String, id: String, vehicleId: String?, plate: String, driverId: String?, driverName: String?
+    public var status: String, km: Double?, amount: Double?, currency: String, at: String
+    public init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: K.self)
+        source = c.s(.source); id = try c.decode(String.self, forKey: .id); vehicleId = c.so(.vehicleId); plate = c.s(.plate)
+        driverId = c.so(.driverId); driverName = c.so(.driverName); status = c.s(.status); km = c.n(.km); amount = c.n(.amount)
+        currency = c.s(.currency, "INR"); at = c.s(.at)
+    }
+    private enum K: String, CodingKey { case source, id, vehicleId, plate, driverId, driverName, status, km, amount, currency, at }
+}
+
 public struct FleetPayout: Decodable, Hashable, Sendable, Identifiable {
     public var vehicleId: String, plate: String, driverId: String?, driverName: String, currency: String, jobs: Int, gross: Double
     public var id: String { vehicleId + (driverId ?? "") + currency }
@@ -306,6 +333,7 @@ public extension Backend {
 
     func fleetVehicles() async throws -> [FleetVehicle] { try await rpcList("fleet_vehicles") }
     func fleetDrivers() async throws -> [FleetDriver] { try await rpcList("fleet_drivers") }
+    func fleetJobs() async throws -> [FleetJob] { try await rpcList("fleet_jobs") }
     func fleetPayouts() async throws -> [FleetPayout] { try await rpcList("fleet_payouts") }
 }
 

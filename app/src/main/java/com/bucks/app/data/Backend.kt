@@ -108,6 +108,14 @@ object Backend {
         } finally { c.disconnect() }
     }
 
+    /** Signed-in Firebase ID token carrying `role=authenticated` for Edge Function calls (`ai-assist`). */
+    suspend fun currentAccessToken(): String? {
+        if (!enabled) return null
+        val user = FirebaseAuth.getInstance().currentUser ?: return null
+        val cached = runCatching { user.getIdToken(false).await() }.getOrNull() ?: return null
+        return if (cached.claims["role"] == null) roleToken(user, cached.token.orEmpty()) else cached.token
+    }
+
     /** Postgres geography input: PostGIS reads this text form directly. */
     fun point(p: LatLng) = "SRID=4326;POINT(${p.lng} ${p.lat})"
 

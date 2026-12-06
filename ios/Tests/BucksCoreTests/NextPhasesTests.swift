@@ -21,8 +21,12 @@ import Testing
         #expect(booking.statusLabel == "Waiting for the owner" && booking.active)
         let fleet = try decode(FleetVehicle.self, ["id": "v", "kind": "TRUCK", "plate": "KA01", "status": "ACTIVE", "uses": ["GOODS"], "areas": 1, "rates": 2, "online": false, "drivers": 2, "jobs_30d": 4, "earned_30d": ["INR": 1090.0]])
         #expect(fleet.jobs30d == 4 && Money.totals(fleet.earned30d) == Money.format(1090, currency: "INR"))
+        let job = try decode(FleetJob.self, ["source": "BOOKING", "id": "j1", "plate": "KA01", "driver_name": "Suresh", "status": "COMPLETED", "km": 10.0, "amount": 1090.0, "currency": "INR", "at": "2026-12-02T10:00:00Z"])
+        #expect(job.source == "BOOKING" && job.amount == 1090.0)
         let hit = try decode(SearchHit.self, ["id": "l", "kind": "BUSINESS", "title": "Shop", "section": "SHIPS", "synced_recommenders": 2, "why": ["SHIPS", "SYNCED:2"]])
         #expect(hit.section == "SHIPS" && hit.syncedRecommenders == 2 && hit.why.count == 2)
+        let req = try decode(MyPageSyncRequest.self, ["listing_id": "l1", "title": "Bakery", "kind": "BUSINESS", "requested_at": "2026-12-02"])
+        #expect(req.id == "l1" && req.title == "Bakery")
         let row = try decode(FeedRow.self, ["id": "p", "author_id": "a", "reason": "POPULAR", "distance_m": 800])
         #expect(row.reason == "POPULAR" && row.distanceM == 800)
     }

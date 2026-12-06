@@ -726,9 +726,10 @@ private fun PostVideo(vm: BucksViewModel, path: String, modifier: Modifier) {
 
 
 private fun noteIcon(kind: String) = when (kind) {
-    "SYNC_REQUEST", "SYNC_ACCEPTED" -> Icons.Rounded.PersonAddAlt
+    "SYNC_REQUEST", "SYNC_ACCEPTED", "SYNC_AUTO", "PAGE_SYNC_REQUEST", "PAGE_SYNC_ACCEPTED" -> Icons.Rounded.PersonAddAlt
     "INVITE" -> Icons.Rounded.MailOutline
     "ORDER_NEW", "ORDER_UPDATE" -> Icons.Rounded.ShoppingBag
+    "BOOKING_OFFER", "BOOKING_DECLINED", "BOOKING_CONFIRMED", "BOOKING_COMPLETED", "BOOKING_CANCELLED" -> Icons.Rounded.DirectionsCar
     "RECOMMENDED" -> Icons.Rounded.ArrowUpward
     "LISTING_LIVE" -> Icons.Rounded.Verified
     "LISTING_PAUSED" -> Icons.Rounded.Block
