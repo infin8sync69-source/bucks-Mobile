@@ -1,13 +1,27 @@
 // Bucks "ai-assist": server-side proxy for Gemini (`gemini-flash-latest`) so no Google API key ever ships inside Android or iOS builds.
 //
-// Deploy:  supabase functions deploy ai-assist
-// Secret:  supabase secrets set GEMINI_API_KEY="<key>"
+// Deploy:  supabase functions deploy ai-assist --no-verify-jwt   (verifies caller's Firebase RS256 ID token against Google JWKS)
+// Secrets: GEMINI_API_KEY; optional FCM_SERVICE_ACCOUNT / FIREBASE_PROJECT_ID (defaults to Firebase project gen-lang-client-0213345088)
 //
-// Accepts POST { text: string, context?: string, schema?: string, places?: string[] } with a signed-in Supabase/Firebase JWT.
+// Accepts POST { text: string, context?: string, schema?: string, places?: string[] } with a signed-in Firebase ID token.
 // Enforces input caps and per-user rate limits, then maps the user's command into one validated tool JSON payload.
+
+type Jwk = JsonWebKey & { kid?: string };
 
 const GEMINI_API_KEY = (Deno.env.get("GEMINI_API_KEY") ?? "").trim();
 const GEMINI_MODEL = (Deno.env.get("GEMINI_MODEL") ?? "gemini-flash-latest").trim();
+const JWKS_URL = "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com";
+const PROJECT_ID = (() => {
+  const rawSa = Deno.env.get("FIREBASE_SERVICE_ACCOUNT") || Deno.env.get("FCM_SERVICE_ACCOUNT") || "";
+  if (rawSa) {
+    try {
+      const parsed = JSON.parse(rawSa) as { project_id?: string };
+      if (parsed.project_id) return parsed.project_id;
+    } catch { /* fallback below */ }
+  }
+  return (Deno.env.get("FIREBASE_PROJECT_ID") || "gen-lang-client-0213345088").trim();
+})();
+
 const MAX_TEXT = 500;
 const MAX_CONTEXT = 300;
 const WINDOW_MS = 60_000;
@@ -46,6 +60,7 @@ const DEFAULT_SCHEMA = JSON.stringify({
 });
 
 const buckets = new Map<string, number[]>();
+let jwksCache: { keys: Jwk[]; until: number } | null = null;
 
 function allowRequest(userId: string): boolean {
   const now = Date.now();
@@ -68,18 +83,43 @@ function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 }
 
-function decodeJwtSubject(authHeader: string | null): string | null {
+const fromB64url = (s: string) =>
+  Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4)), (c) => c.charCodeAt(0));
+
+async function googleKeys(): Promise<Jwk[]> {
+  if (jwksCache && jwksCache.until > Date.now()) return jwksCache.keys;
+  const r = await fetch(JWKS_URL);
+  if (!r.ok) throw new Error(`Google keys: ${r.status}`);
+  const body = (await r.json()) as { keys: Jwk[] };
+  jwksCache = { keys: body.keys, until: Date.now() + 3_600_000 };
+  return body.keys;
+}
+
+async function verifyFirebaseUser(authHeader: string | null): Promise<string | null> {
   if (!authHeader || !authHeader.startsWith("Bearer ")) return null;
   const token = authHeader.slice(7).trim();
   const parts = token.split(".");
   if (parts.length !== 3) return null;
+  const [h, p, s] = parts;
   try {
-    const b64 = parts[1].replace(/-/g, "+").replace(/_/g, "/") + "===".slice((parts[1].length + 3) % 4);
-    const claims = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))));
+    const header = JSON.parse(new TextDecoder().decode(fromB64url(h)));
+    const claims = JSON.parse(new TextDecoder().decode(fromB64url(p)));
+    if (header.alg !== "RS256" || typeof header.kid !== "string") return null;
+    let jwk = (await googleKeys()).find((k) => k.kid === header.kid);
+    if (!jwk) {
+      jwksCache = null;
+      jwk = (await googleKeys()).find((k) => k.kid === header.kid);
+    }
+    if (!jwk) return null;
+    const key = await crypto.subtle.importKey("jwk", jwk, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
+    const ok = await crypto.subtle.verify("RSASSA-PKCS1-v1_5", key, fromB64url(s), new TextEncoder().encode(`${h}.${p}`));
+    if (!ok) return null;
+    const now = Math.floor(Date.now() / 1000);
+    if (claims.aud !== PROJECT_ID || claims.iss !== `https://securetoken.google.com/${PROJECT_ID}`) return null;
+    if (typeof claims.exp !== "number" || claims.exp < now - 60 || (claims.iat ?? 0) > now + 60) return null;
     const sub = typeof claims.sub === "string" ? claims.sub : "";
     const role = typeof claims.role === "string" ? claims.role : "";
-    const now = Math.floor(Date.now() / 1000);
-    if (!sub || role !== "authenticated" || typeof claims.exp !== "number" || claims.exp < now - 60) return null;
+    if (!sub || role !== "authenticated") return null;
     return sub;
   } catch {
     return null;
@@ -90,7 +130,7 @@ Deno.serve(async (req: Request) => {
   if (req.method !== "POST") return json({ error: "POST only" }, 405);
   if (!GEMINI_API_KEY) return json({ error: "GEMINI_API_KEY secret is not configured" }, 503);
 
-  const uid = decodeJwtSubject(req.headers.get("Authorization"));
+  const uid = await verifyFirebaseUser(req.headers.get("Authorization"));
   if (!uid) return json({ error: "unauthorized" }, 401);
   if (!allowRequest(uid)) return json({ error: "rate_limited" }, 429);
 
