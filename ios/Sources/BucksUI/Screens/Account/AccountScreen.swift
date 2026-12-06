@@ -6,18 +6,25 @@ import BucksCore
 struct AccountScreen: View {
     @Environment(AppSession.self) private var session
     @Environment(Router.self) private var router
-    @State private var tab = "profile"
+    @State private var tab = "hub"
     @State private var model = AccountModel()
 
     private let tabs = [("activity", "Activity"), ("settings", "Settings")]
 
     var body: some View {
         Group {
-            if tab == "profile" || tab == "you" { AccountProfileView(model: model) { tab = "settings"; router.accountTab = "settings" } }
-            else {
+            if tab == "hub" || tab == "you" {
+                YouHubView(
+                    onPublicProfile: { tab = "profile"; router.accountTab = "profile" },
+                    onActivity: { tab = "activity"; router.accountTab = "activity" },
+                    onSettings: { tab = "settings"; router.accountTab = "settings" }
+                )
+            } else if tab == "profile" {
+                AccountProfileView(model: model, onSettings: { tab = "settings"; router.accountTab = "settings" }, onHub: { tab = "hub"; router.accountTab = "hub" })
+            } else {
                 ContentColumn {
                     VStack(spacing: 0) {
-                        BucksTopBar(title: "Account", onBack: { tab = "profile"; router.accountTab = "profile" }, unread: session.chat.unread, onChat: { router.push(.messages) })
+                        BucksTopBar(title: "Account", onBack: { tab = "hub"; router.accountTab = "hub" }, unread: session.chat.unread, onChat: { router.push(.messages) })
                         tabRow
                         ScrollView {
                             VStack(alignment: .leading, spacing: 0) {

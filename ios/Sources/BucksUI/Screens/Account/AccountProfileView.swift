@@ -12,6 +12,8 @@ struct AccountProfileView: View {
     let model: AccountModel
     /// Opens the Account tab's Settings page.
     var onSettings: () -> Void = {}
+    /// Returns to the You hub screen.
+    var onHub: (() -> Void)? = nil
     @State private var tab = "feed"
     @State private var posts: [PostRow]?
     @State private var failed = false
@@ -35,7 +37,8 @@ struct AccountProfileView: View {
     var body: some View {
         UniversalProfile(
             coverButtons: [ProfileCoverButton(systemImage: "gearshape", label: "Settings", action: onSettings),
-                           ProfileCoverButton(systemImage: "line.3.horizontal", label: "Bucks Pro menu", action: openMenu)],
+                           ProfileCoverButton(systemImage: "line.3.horizontal", label: "Bucks Pro menu", action: openMenu)]
+                + (onHub.map { [ProfileCoverButton(systemImage: "chevron.left", label: "You", action: $0)] } ?? []),
             initials: initials(name), name: name,
             line: [area.isEmpty ? nil : area, session.me.map { "Bucks ID \(BucksIdCode.pretty($0.shortCode))" }].compactMap { $0 }.joined(separator: " · "),
             stats: [ProfileStat(value: "\(model.syncedCount)", label: "synced", go: { router.push(.sync) }),

@@ -112,7 +112,7 @@ public final class AssistantRouter {
             let tries = ["Auto to MG Road", "Order sugar", "Find a doctor", "Compare biriyani", "Show my orders"]
             if let reply = i.args["reply"], !reply.isEmpty { return (say(reply, tries), nil) }
             return cloudEnabled ? (say("I didn't get that. Try 'auto to MG Road', 'order sugar' or 'compare biriyani'.", tries), nil)
-                : (say("I didn't get that. Try one of these (add a Gemini key to understand free-form commands):", tries), nil)
+                : (say("Sign in online for Cloud AI on free-form commands, or try one of these:", tries), nil)
         }
     }
 

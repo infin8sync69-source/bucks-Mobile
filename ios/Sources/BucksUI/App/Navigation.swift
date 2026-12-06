@@ -52,18 +52,18 @@ public final class Router {
     public var tab: BottomTab = .home
     /// The "Bucks Pro" side menu.
     public var menuOpen = false
-    /// Which part of the You tab opens: "profile" (my public profile), "activity" or "settings" (Android's account?tab=…).
-    public var accountTab = "profile"
+    /// Which part of the You tab opens: "hub" (You Pro hub), "profile" (my public profile), "activity" or "settings" (Android's account?tab=…).
+    public var accountTab = "hub"
     public init() {}
     public func push(_ r: Route) { path.append(r) }
     public func pop() { if !path.isEmpty { path.removeLast() } }
     public func popToRoot() { path.removeAll() }
     /// Sign-in or sign-out: nothing of the previous person's navigation (tab, open screens, menu) may survive.
-    public func reset() { path.removeAll(); tab = .home; menuOpen = false; accountTab = "profile" }
+    public func reset() { path.removeAll(); tab = .home; menuOpen = false; accountTab = "hub" }
     /// A bottom-bar tap: back to the tab's root, whatever was open (Android pops to Home).
     public func select(_ t: BottomTab, accountTab: String? = nil) {
         path.removeAll(); tab = t
-        if t == .account { self.accountTab = accountTab ?? "profile" }
+        if t == .account { self.accountTab = accountTab ?? "hub" }
     }
     /// Shows the ride screen for `r`, replacing the booking screens and any earlier ride screen.
     public func showRide(_ r: Route) { path = path.filter { !$0.isRide } + [r] }
