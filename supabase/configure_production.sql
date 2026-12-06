@@ -34,11 +34,10 @@ insert into public.settings (key, value) values
   ('ios_global', 1)
 on conflict (key) do update set value = excluded.value;
 
--- 2. Staged Liquid Glass UI rollout (0..100 percent of profiles, deterministic by profile id).
---    Starts at 10% canary; raise to 50 or 100 once telemetry and crash rates look clean.
+-- 2. Liquid Glass UI rollout (0..100 percent of profiles, deterministic by profile id).
 insert into public.settings (key, value) values
-  ('glass_ui_android', 10),
-  ('glass_ui_ios', 10)
+  ('glass_ui_android', 100),
+  ('glass_ui_ios', 100)
 on conflict (key) do update set value = excluded.value;
 
 -- 3. Ensure pilot bypasses remain off for production traffic.
