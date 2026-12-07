@@ -386,6 +386,9 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, onStartRouteHandl
                         if (s.call != null) CallOverlay(vm)
                         ConfirmationSheet(vm, toast)
                         vm.reports.asking?.let { ReportSheet(vm, it) }
+                        // Nothing else until the person has agreed to the current privacy policy and terms (consent.sql).
+                        LaunchedEffect(vm.social.me?.id) { if (vm.social.me != null) vm.legal.check() }
+                        if (loggedIn && vm.social.me != null) vm.legal.required?.let { v -> Surface(Modifier.fillMaxSize()) { ConsentScreen(vm, v, onSignOut = logout) } }
                         // A banned account: the server answers nothing else for it, so nothing else is shown (reports.sql).
                         if (loggedIn && vm.social.me?.status == "BANNED") Surface(Modifier.fillMaxSize()) { BannedScreen(onSignOut = logout) }
                         }

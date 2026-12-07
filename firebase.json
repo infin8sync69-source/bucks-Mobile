@@ -1,3 +1,9 @@
 {
-  "functions": [{ "source": "firebase/functions", "codebase": "default" }]
+  "functions": [{ "source": "firebase/functions", "codebase": "default" }],
+  "hosting": {
+    "public": "web",
+    "cleanUrls": true,
+    "trailingSlash": false,
+    "headers": [{ "source": "**", "headers": [{ "key": "Cache-Control", "value": "public, max-age=300" }] }]
+  }
 }

@@ -133,6 +133,9 @@ private struct AccountSettingsHub: View {
             }
             SectionTitle("About").padding(.top, 22).padding(.bottom, 6)
             AccountSettingRow(icon: "arrow.down.app.fill", label: "App version", detail: "Build \(Self.build)", chevron: false) {}
+            AccountSettingRow(icon: "hand.raised.fill", label: "Privacy policy", detail: "What Bucks collects, why, and your rights") { openSystemURL(LegalStore.privacy) }
+            AccountSettingRow(icon: "doc.text.fill", label: "Terms of use") { openSystemURL(LegalStore.terms) }
+            AccountSettingRow(icon: "person.crop.circle.badge.questionmark", label: "Grievance Officer", detail: "Complaints about content, your data or a decision") { openSystemURL(LegalStore.grievance) }
             AccountSettingRow(icon: "hammer.fill", label: "Community rules") {
                 session.toast("Review only what you actually ordered or booked. Every review needs a reason. One account per person.")
             }

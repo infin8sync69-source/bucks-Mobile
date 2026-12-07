@@ -62,6 +62,9 @@ fun SettingsHub(vm: BucksViewModel, identity: @Composable () -> Unit, onOpen: (S
     SectionTitle("About", Modifier.padding(top = 22.dp, bottom = 6.dp))
     val ctx = androidx.compose.ui.platform.LocalContext.current
     SettingRow(Icons.Rounded.SystemUpdate, "App version", "Build ${com.bucks.app.data.AppUpdate.currentBuild}" + if (com.bucks.app.data.AppUpdate.enabled) (if (vm.updates.checking) " · Checking…" else " · Check for updates") else "") { vm.updates.check(ctx, manual = true) }
+    SettingRow(Icons.Rounded.PrivacyTip, "Privacy policy", "What Bucks collects, why, and your rights") { com.bucks.app.ui.Legal.open(ctx, com.bucks.app.ui.Legal.privacy) }
+    SettingRow(Icons.Rounded.Description, "Terms of use") { com.bucks.app.ui.Legal.open(ctx, com.bucks.app.ui.Legal.terms) }
+    SettingRow(Icons.Rounded.SupportAgent, "Grievance Officer", "Complaints about content, your data or a decision") { com.bucks.app.ui.Legal.open(ctx, com.bucks.app.ui.Legal.grievance) }
     SettingRow(Icons.Rounded.Gavel, "Community rules") { showToast("Review only what you actually ordered or booked. Every review needs a reason. One account per person.") }
     SectionTitle("Account", Modifier.padding(top = 22.dp, bottom = 6.dp))
     SettingRow(Icons.Rounded.Logout, "Log out", onClick = onLogout)

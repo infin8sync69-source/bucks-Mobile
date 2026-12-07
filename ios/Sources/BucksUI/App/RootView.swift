@@ -26,7 +26,11 @@ public struct RootView: View {
             case .signedOut: AuthFlow()
             case .needsProfile: CreateProfileScreen()
             // A banned account: the server answers nothing else for it, so nothing else is shown (reports.sql).
-            case .ready: if session.me?.banned == true { BannedScreen() } else { MainStack() }
+            // Then nothing else until the person has agreed to the current privacy policy and terms (consent.sql).
+            case .ready:
+                if session.me?.banned == true { BannedScreen() }
+                else if let v = session.legal.required { ConsentScreen(version: v) }
+                else { MainStack().task(id: session.me?.id) { await session.legal.check() } }
             }
         }
         .environment(session)
