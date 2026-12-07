@@ -1,12 +1,12 @@
 import SwiftUI
 import BucksCore
 
-/// The You tab. Opens on my public profile (the "You tab = public social profile" board); "Activity" and "Settings" share a tab row
-/// behind it. The Bucks Pro menu stays the side menu. `Router.accountTab` picks which one a link opens.
+/// The You tab. Bottom navigation opens on Personal Profile ("profile"); Home's top profile icon opens the You Hub ("hub").
 struct AccountScreen: View {
     @Environment(AppSession.self) private var session
     @Environment(Router.self) private var router
-    @State private var tab = "hub"
+    @State private var tab = "profile"
+    @State private var returnTab = "profile"
     @State private var model = AccountModel()
 
     private let tabs = [("activity", "Activity"), ("settings", "Settings")]
@@ -16,15 +16,19 @@ struct AccountScreen: View {
             if tab == "hub" || tab == "you" {
                 YouHubView(
                     onPublicProfile: { tab = "profile"; router.accountTab = "profile" },
-                    onActivity: { tab = "activity"; router.accountTab = "activity" },
-                    onSettings: { tab = "settings"; router.accountTab = "settings" }
+                    onActivity: { returnTab = "hub"; tab = "activity"; router.accountTab = "activity" },
+                    onSettings: { returnTab = "hub"; tab = "settings"; router.accountTab = "settings" }
                 )
             } else if tab == "profile" {
-                AccountProfileView(model: model, onSettings: { tab = "settings"; router.accountTab = "settings" }, onHub: { tab = "hub"; router.accountTab = "hub" })
+                AccountProfileView(
+                    model: model,
+                    onSettings: { returnTab = "profile"; tab = "settings"; router.accountTab = "settings" },
+                    onHub: { tab = "hub"; router.accountTab = "hub" }
+                )
             } else {
                 ContentColumn {
                     VStack(spacing: 0) {
-                        GlassHeader("Account", onBack: { tab = "hub"; router.accountTab = "hub" }) {
+                        GlassHeader("Account", onBack: { tab = returnTab; router.accountTab = returnTab }) {
                             GlassIconButton("bubble.left.and.bubble.right", label: "Messages", dot: session.chat.unread > 0) {
                                 router.push(.messages)
                             }

@@ -21,6 +21,7 @@ struct AccountProfileView: View {
     @State private var recommended: Int?
     /// Phase 1b (B5): my own "% recommend", only when the server says `shown`.
     @State private var trust: PersonTrust?
+    @State private var pickingType = false
 
     private var name: String { session.me.flatMap { $0.name.isEmpty ? nil : $0.name } ?? session.user?.name ?? "" }
     private var area: String { session.me.flatMap { $0.area.isEmpty ? nil : $0.area } ?? session.user?.area ?? "" }
@@ -36,7 +37,7 @@ struct AccountProfileView: View {
     var body: some View {
         UniversalProfile(
             coverButtons: [ProfileCoverButton(systemImage: "gearshape", label: "Settings", action: onSettings)]
-                + (onHub.map { [ProfileCoverButton(systemImage: "chevron.left", label: "You", action: $0)] } ?? []),
+                + (onHub.map { [ProfileCoverButton(systemImage: "square.grid.2x2", label: "Bucks Pro hub", action: $0)] } ?? []),
             initials: initials(name), name: name,
             line: [area.isEmpty ? nil : area, session.me.map { "Bucks ID \(BucksIdCode.pretty($0.shortCode))" }].compactMap { $0 }.joined(separator: " · "),
             stats: [ProfileStat(value: "\(model.syncedCount)", label: "synced", go: { router.push(.sync) }),
@@ -72,6 +73,21 @@ struct AccountProfileView: View {
         .bucksConfirm(isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), title: "Delete this post?", confirmTitle: "Delete", destructive: true) {
             if let p = deleting { Task { await delete(p) } }
         }
+        .sheet(isPresented: $pickingType) {
+            PageTypePickerSheet(
+                selected: nil,
+                onPick: { t in
+                    pickingType = false
+                    router.push(.listingEdit(id: nil, kind: "BUSINESS", service: t.service, type: t.key))
+                },
+                onPickSkill: {
+                    pickingType = false
+                    router.push(.listingEdit(id: nil, kind: "SKILL", service: nil))
+                },
+                onDismiss: { pickingType = false }
+            )
+            .presentationDetents([.large]).presentationDragIndicator(.visible)
+        }
     }
 
     private var shareText: String {
@@ -102,7 +118,7 @@ struct AccountProfileView: View {
                         .accessibilityLabel("\(l.title), \(Studio.kindLabel(l.kind))\(l.status == "LIVE" ? "" : ", not live yet")")
                     }
                     Menu {
-                        Button("Business page") { router.push(.listingEdit(id: nil, kind: "BUSINESS", service: nil)) }
+                        Button("Business or org") { pickingType = true }
                         Button("Skill page") { router.push(.listingEdit(id: nil, kind: "SKILL", service: nil)) }
                         Button("List a space") { router.push(.listingEdit(id: nil, kind: "ASSET", service: "PROPERTIES")) }
                         Button("Add a vehicle") { router.push(.vehicles) }

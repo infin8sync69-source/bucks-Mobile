@@ -89,8 +89,7 @@ struct YouHubView: View {
         let sub = primaryLicence.map { "\($0.planLabel) · \(area.isEmpty ? "Bucks Pro" : area)" }
             ?? (area.isEmpty ? "Bucks ID" : area)
 
-        return Button { router.push(.bucksId) } label: {
-            VStack(alignment: .leading, spacing: BucksSpace.m) {
+        return VStack(alignment: .leading, spacing: BucksSpace.m) {
                 HStack(alignment: .top, spacing: 12) {
                     Text(initials(name).isEmpty ? "?" : initials(name))
                         .font(.bucks(.titleMedium)).fontWeight(.heavy)
@@ -138,9 +137,10 @@ struct YouHubView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(BucksColor.ink))
             .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Color.white.opacity(0.10), lineWidth: 1))
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Bucks Pro ID card for \(name)")
+            .contentShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .onTapGesture { router.push(.bucksId) }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Bucks Pro ID card for \(name)")
     }
 
     private var quickTiles: some View {
