@@ -12,12 +12,14 @@ public enum Route: Hashable {
     // Commerce
     case cart, order(String), myOrders, vendorOrders(String), deliveryTrack(String)
     // Studio (my listings)
-    case myListings, studio(String), listingEdit(id: String?, kind: String, service: String?), listingDocs(String), staffReview, itemEdit(listing: String, item: String?)
+    case myListings, studio(String), listingEdit(id: String?, kind: String, service: String?), listingDocs(String), staffReview, staffReports, itemEdit(listing: String, item: String?)
     case members(String), recommendShow(String), recommendScan
     // Jobs
     case listingJobs(String), job(String), jobNew(String), myApplications, jobsNear
     // Social
     case messages, chat(String), newGroup, sync, moments(String), momentNew, post(String), createPost, contacts, bucksId
+    // Reports (reports.sql)
+    case myReports
     // Settings
     case settingsPrivacy, settingsNotifications, settingsAppearance, settingsBlocked, settingsCloseFriends
     // Maps

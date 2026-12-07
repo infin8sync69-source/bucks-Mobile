@@ -263,7 +263,7 @@ struct ReviewsTab: View {
             if p.reviews.isEmpty {
                 Muted(p.mine ? "No reviews yet." : "No reviews yet. Be the first to recommend \(l.title).").padding(.vertical, 16)
             }
-            ForEach(p.reviews) { r in
+            ForEach(p.reviews.filter { !session.reports.hidden.contains($0.id) }) { r in
                 let up = r.vote > 0, name = session.social.nameOf(r.authorId)
                 HStack(alignment: .top, spacing: 12) {
                     Avatar(initials: initials(name).isEmpty ? "?" : initials(name), size: 40)
@@ -275,6 +275,11 @@ struct ReviewsTab: View {
                         if !r.comment.trimmingCharacters(in: .whitespaces).isEmpty { Text(r.comment).bucks(.bodySmall).foregroundStyle(BucksColor.onSurface).padding(.top, 2) }
                         else { Muted(up ? "Recommended, no comment." : "Not recommended, no comment.").padding(.top, 2) }
                         if r.verified { Text("Verified \(r.orderId != nil ? "order" : "trip")").bucks(.labelSmall).foregroundStyle(BucksColor.good).padding(.top, 4) }
+                        if r.authorId != session.me?.id {
+                            Button { session.reports.ask(ReportTarget(type: "REVIEW", id: r.id, what: "review", authorId: r.authorId, authorName: name)) } label: {
+                                Text("Report").bucks(.labelSmall).foregroundStyle(BucksColor.onSurfaceVariant)
+                            }.buttonStyle(.plain).padding(.top, 4)
+                        }
                     }.frame(maxWidth: .infinity, alignment: .leading)
                     VStack(alignment: .trailing, spacing: 4) {
                         Image(systemName: up ? "arrow.up" : "arrow.down").font(.system(size: 17, weight: .semibold)).foregroundStyle(up ? BucksColor.good : BucksColor.bad)

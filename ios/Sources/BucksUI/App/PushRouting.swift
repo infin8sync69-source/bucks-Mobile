@@ -15,6 +15,7 @@ public enum PushRouting {
         case "my/listings": return .myListings
         case "jobs-near": return .jobsNear
         case "bucks-id": return .bucksId
+        case "my/reports": return .myReports
         default: break
         }
         let table: [(String, (String) -> Route)] = [

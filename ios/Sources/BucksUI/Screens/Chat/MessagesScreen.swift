@@ -32,6 +32,7 @@ struct MessagesScreen: View {
         .confirmationDialog(menuFor.map(rowName) ?? "Chat", isPresented: Binding(get: { menuFor != nil }, set: { if !$0 { menuFor = nil } }), titleVisibility: .visible, presenting: menuFor) { c in
             Button(c.muted ? "Unmute" : "Mute notifications") { chat.mute(c.conversationId, on: !c.muted) }
             if c.kind == "GROUP" { Button("Leave group", role: .destructive) { leaveFor = c } }
+            if let o = c.otherId { Button("Report \(c.otherName ?? "")", role: .destructive) { session.reports.ask(ReportTarget(type: "PROFILE", id: o, what: c.otherName ?? "this person", authorId: o, authorName: c.otherName)) } }
             if let o = c.otherId { Button("Block \(c.otherName ?? "")", role: .destructive) { session.social.block(o) } }
             Button("Close", role: .cancel) {}
         }

@@ -204,7 +204,13 @@ private struct ProfileHeader: View {
             if l.kind == "ASSET" {
                 Text(assetPriceLine(l.details)).bucks(.titleLarge).fontWeight(.semibold).foregroundStyle(BucksColor.primary).padding(.top, 8)
             }
-            HStack { TrustBadge(up: l.trustUp, down: l.trustDown); Spacer(minLength: 0) }.padding(.top, 10)
+            HStack {
+                TrustBadge(up: l.trustUp, down: l.trustDown); Spacer(minLength: 0)
+                if !p.mine {
+                    Button { session.reports.ask(ReportTarget(type: "LISTING", id: l.id, what: l.title)) } label: { Text("Report").bucks(.labelLarge).foregroundStyle(BucksColor.onSurfaceVariant) }
+                        .buttonStyle(.plain).frame(minHeight: 44)
+                }
+            }.padding(.top, 10)
             StatsRow(stats: stats(p)).padding(.top, 10)
             if !p.mine {
                 HStack(spacing: 8) {

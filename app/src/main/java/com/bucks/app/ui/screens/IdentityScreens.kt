@@ -25,6 +25,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bucks.app.data.ProfileRow
+import com.bucks.app.ui.ReportTarget
 import com.bucks.app.ui.BucksViewModel
 import com.bucks.app.ui.components.*
 import com.bucks.app.ui.shareText
@@ -102,6 +103,7 @@ fun SyncScreen(vm: BucksViewModel, onBack: () -> Unit, onOpenChat: (String) -> U
             TextButton({ linkFor = p; menuFor = null }) { Text(if (social.links.containsKey(p.id)) "Edit contact details" else "Contact details") }
             TextButton({ social.setClose(p.id, !close); menuFor = null }) { Text(if (close) "Remove from close friends" else "Add to close friends") }
             TextButton({ social.unsync(p.id); menuFor = null }) { Text("Unsync") }
+            TextButton({ vm.reports.ask(ReportTarget("PROFILE", p.id, p.name, p.id, p.name)); menuFor = null }) { Text("Report", color = MaterialTheme.colorScheme.error) }
             TextButton({ social.block(p.id); menuFor = null }) { Text("Block", color = MaterialTheme.colorScheme.error) }
         } }, confirmButton = { TextButton({ menuFor = null }) { Text("Close") } }) }
     linkFor?.let { p -> ContactLinkSheet(vm, p) { linkFor = null } }

@@ -17,6 +17,7 @@ struct JobScreen: View {
         ContentColumn {
             VStack(spacing: 0) {
                 BucksTopBar(title: job?.title ?? "Job", onBack: { router.pop() }) {
+                    if let job, !manager { JobsBarButton("flag", "Report this job") { session.reports.ask(ReportTarget(type: "JOB", id: job.id, what: "job")) } }
                     JobsBarButton("arrow.clockwise", "Refresh") { jobs.loadJob(id) }
                 }
                 if let job {

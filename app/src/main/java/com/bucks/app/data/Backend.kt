@@ -336,7 +336,9 @@ object Backend {
 @Serializable data class ProfileRow(val id: String, @SerialName("short_code") val shortCode: String, val name: String = "", val bio: String = "", val area: String = "",
     @SerialName("photo_url") val photoUrl: String? = null, @SerialName("trust_up") val trustUp: Int = 0, @SerialName("trust_down") val trustDown: Int = 0,
     /** When the current Bucks ID card was issued; it is valid for a year (studio.sql renew_bucks_id). */
-    @SerialName("id_issued_at") val idIssuedAt: String? = null)
+    @SerialName("id_issued_at") val idIssuedAt: String? = null,
+    /** ACTIVE, BANNED (reports.sql: the app shows only the banned screen) or DELETED. */
+    val status: String = "ACTIVE")
 /** A photo in a listing's gallery or a product's photos: a public listing-media URL and an optional caption (studio.sql). */
 @Serializable data class MediaPhoto(val url: String, val caption: String = "")
 @Serializable data class SyncRow(@SerialName("requester_id") val requesterId: String, @SerialName("addressee_id") val addresseeId: String, val status: String)
