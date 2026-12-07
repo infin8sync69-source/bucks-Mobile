@@ -198,6 +198,37 @@ extension Backend {
             "p_address": address, "p_payment": payment,
         ])
     }
+
+    /// `placeOrder` with a reference: sending the same `ref` again returns the order it already made instead of placing a second one
+    /// (order_idempotency.sql), so a retry after a lost answer is safe. On a server without that migration it places the order the old way.
+    public func placeOrderOnce(ref: String, listingId: String, lines: [(itemId: String, qty: Int)], drop: LatLng, dropLabel: String, payment: String, mode: String) async throws -> String {
+        do {
+            return try await rpc("place_order_once", [
+                "p_ref": ref, "p_listing": listingId,
+                "p_lines": lines.map { ["item_id": $0.itemId, "qty": $0.qty] as [String: Any] },
+                "p_lat": drop.lat, "p_lng": drop.lng, "p_drop_label": dropLabel, "p_payment": payment, "p_mode": mode,
+            ])
+        } catch where Self.isMissingFunction(error) {
+            return try await placeOrder(listingId: listingId, lines: lines, drop: drop, dropLabel: dropLabel, payment: payment, mode: mode)
+        }
+    }
+    /// `placeShipOrder` with a reference; see `placeOrderOnce`.
+    public func placeShipOrderOnce(ref: String, listingId: String, lines: [(itemId: String, qty: Int)], address: [String: Any], payment: String) async throws -> String {
+        do {
+            return try await rpc("place_order_ship_once", [
+                "p_ref": ref, "p_listing": listingId,
+                "p_lines": lines.map { ["item_id": $0.itemId, "qty": $0.qty] as [String: Any] },
+                "p_address": address, "p_payment": payment,
+            ])
+        } catch where Self.isMissingFunction(error) {
+            return try await placeShipOrder(listingId: listingId, lines: lines, address: address, payment: payment)
+        }
+    }
+    /// PostgREST's "no such function" (PGRST202): the server doesn't have order_idempotency.sql yet.
+    static func isMissingFunction(_ error: Error) -> Bool {
+        guard case let BackendError.http(_, body) = error else { return false }
+        return body.contains("PGRST202") || body.contains("Could not find the function")
+    }
     /// The shop hands an accepted shipped order to a carrier ("Self delivery" is fine) with an optional tracking number and link.
     public func shipOrder(_ orderId: String, carrier: String, tracking: String, url: String) async throws {
         try await rpcVoid("ship_order", ["p_order": orderId, "p_carrier": carrier, "p_tracking": tracking, "p_url": url])

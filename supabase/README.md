@@ -51,8 +51,9 @@ safe to re-run (each is idempotent) but must run after the ones before it in the
 | 18 | `migrations/ecommerce.sql` | Shipping across India (`place_order_ship`, address book, `ship_order`, `mark_delivered`), local delivery inside the shop's radius, `rate_listing`. |
 | 19 | `migrations/hardening_dispatch.sql` | Audit fixes for dispatch, rides, deliveries, orders and reviews (its `place_order`, `place_order_ship` and `contact_for_order` keep ecommerce.sql's rules). |
 | 20 | `migrations/hardening_platform.sql` | Audit fixes for privacy, storage, data shape and account deletion (P1 to P14 of the audit; the header of the file lists them; its `search_listings` and `can_see_post` keep ecommerce.sql's and product_feedback.sql's rules). |
+| 21 | `migrations/order_idempotency.sql` | Placing an order exactly once: `place_order_once` / `place_order_ship_once` take a reference from the app, and the same reference from the same buyer returns the order already made (a retry after a lost answer). Wraps the hardening versions; changes no other function. |
 
-The two hardening files come last on purpose: they redefine the latest version of functions that earlier files define.
+The two hardening files come last on purpose: they redefine the latest version of functions that earlier files define. Files after them only add new functions that call those versions; they never redefine one.
 
 Not part of the order:
 

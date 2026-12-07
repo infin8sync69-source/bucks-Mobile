@@ -18,7 +18,7 @@ DATABASE_URL='postgresql://postgres:<password>@db.<ref>.supabase.co:5432/postgre
 ```
 
 schema.sql, manage, owner_read, commerce, discover, jobs, dispatch, social-extras, contact_links, services, **studio (after services)**, push, notifications, interactions,
-hardening_dispatch, hardening_platform. What each file does, how to run the tests locally and the known limits are in `supabase/README.md`. After applying, run
+hardening_dispatch, hardening_platform, order_idempotency. What each file does, how to run the tests locally and the known limits are in `supabase/README.md`. After applying, run
 `supabase/tests/catalog_assertions.sql` (every line `ok`) and, before real users, `supabase/launch_checklist.sql` (every row `ok`).
 `supabase/pilot_test_settings.sql` is for **test projects only**: it lowers the recommendation count, the account age and every service's `min_supply` so two phones can
 exercise everything. Never run it on the production project.

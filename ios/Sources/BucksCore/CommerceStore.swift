@@ -75,8 +75,17 @@ public final class CommerceStore {
             return st.lines.isEmpty ? nil : st
         }
     }
-    public func clearStore(_ listingId: String) { stores.removeAll { $0.listing.id == listingId } }
-    public func clear() { stores = [] }
+    public func clearStore(_ listingId: String) { stores.removeAll { $0.listing.id == listingId }; orderRefs[listingId] = nil }
+    public func clear() { stores = []; orderRefs = [:] }
+
+    /// One order reference per store's part of the cart (listing id -> what was being ordered, and its reference). Placing the same part
+    /// again, e.g. after a lost answer, sends the same reference, so the server returns the order it already made instead of a second one
+    /// (order_idempotency.sql). Changing the part (items, quantities, delivery, payment, address) gives it a new reference.
+    private var orderRefs: [String: (what: String, ref: String)] = [:]
+    private func orderRef(_ listingId: String, _ what: String) -> String {
+        if let cur = orderRefs[listingId], cur.what == what { return cur.ref }
+        let ref = UUID().uuidString.lowercased(); orderRefs[listingId] = (what, ref); return ref
+    }
 
     /// True when the shop has its own delivery riders (listing_members with role STORE_RIDER is readable by everyone).
     public func hasStoreRiders(_ listingId: String) async throws -> Bool {
@@ -100,14 +109,18 @@ public final class CommerceStore {
                 if ls.isEmpty { continue }
                 do {
                     let id: String
+                    let what = ls.sorted { $0.itemId < $1.itemId }.map { "\($0.itemId)x\($0.qty)" }.joined(separator: ",") + "|\(c.mode)|\(c.payment)"
                     if c.mode == "SHIP" {
                         guard let a = c.address else { failed += 1; self.toast("Add a delivery address for \(st.listing.title)'s order."); continue }
-                        id = try await Backend.shared.placeShipOrder(listingId: st.listing.id, lines: ls, address: a.json, payment: c.payment)
+                        let ref = self.orderRef(st.listing.id, "\(what)|\(a.name)|\(a.phone)|\(a.oneLine)")
+                        id = try await Backend.shared.placeShipOrderOnce(ref: ref, listingId: st.listing.id, lines: ls, address: a.json, payment: c.payment)
                         shipped += 1
                     } else {
                         let fix: LatLng? = drop ?? (c.mode == "PICKUP" ? self.session.here : nil)
                         guard let at = fix else { failed += 1; self.toast("Turn on location to get \(st.listing.title)'s order delivered, or choose pick-up."); continue }
-                        id = try await Backend.shared.placeOrder(listingId: st.listing.id, lines: ls, drop: at, dropLabel: c.dropLabel.trimmingCharacters(in: .whitespacesAndNewlines), payment: c.payment, mode: c.mode)
+                        let label = c.dropLabel.trimmingCharacters(in: .whitespacesAndNewlines)
+                        let ref = self.orderRef(st.listing.id, "\(what)|\(label)")
+                        id = try await Backend.shared.placeOrderOnce(ref: ref, listingId: st.listing.id, lines: ls, drop: at, dropLabel: label, payment: c.payment, mode: c.mode)
                     }
                     placed.append(id); self.clearStore(st.listing.id)
                 } catch is CancellationError { throw CancellationError() }

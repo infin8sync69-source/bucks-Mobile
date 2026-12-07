@@ -16,6 +16,8 @@ Verified on the live Supabase project as a rolled-back scenario (nothing left in
 ## Findings fixed
 - `contact_for_order` dropped phone/UPI once an order was SHIPPED; patched.
 - URL regex over Postgres repetition limit; replaced.
+- A retried checkout after a lost answer placed a second order and took the stock twice; orders now carry a reference from the app
+  (`migrations/order_idempotency.sql`, `supabase/tests/order_idempotency_scenarios.sql`, iOS `CommerceTests`).
 - Nobody can verify documents: the `staff` table is empty. Aspire More was set LIVE directly in SQL.
 
 ## Limits
