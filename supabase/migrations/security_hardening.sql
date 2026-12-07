@@ -84,34 +84,6 @@ end $$;
 
 -- ---------- 1. drivers on the map ----------
 
-create or replace function public.online_drivers_near(p_lat double precision, p_lng double precision, radius_m integer default 5000)
-returns table (profile_id uuid, kind text, lat double precision, lng double precision, name text, model text, plate text, up integer, down integer)
-language plpgsql volatile security definer set search_path = public, extensions as $$
-#variable_conflict use_column
-declare blur double precision := coalesce(setting('drivers_map_blur_m'), 300) / 111320.0; my uuid := me();
-begin
-  perform rate_hit('drivers_map');
-  return query
-  select case when blur > 0 then md5(p.profile_id::text || coalesce(my::text, '') || to_char(date_trunc('hour', now()), 'YYYYMMDDHH24'))::uuid else p.profile_id end,
-         p.kind,
-         case when blur > 0 then st_y(st_snaptogrid(p.location::geometry, blur)) else st_y(p.location::geometry) end,
-         case when blur > 0 then st_x(st_snaptogrid(p.location::geometry, blur)) else st_x(p.location::geometry) end,
-         case when blur > 0 then '' else pr.name end,
-         v.model,
-         case when blur > 0 then '' else '••' || right(v.plate, 4) end,
-         coalesce(l.trust_up, 0), coalesce(l.trust_down, 0)
-  from driver_presence p
-  join profiles pr on pr.id = p.profile_id and pr.status = 'ACTIVE'
-  join vehicles v on v.id = p.vehicle_id and v.status = 'ACTIVE'
-  left join listings l on l.owner_id = p.profile_id and l.kind = 'DRIVER'
-  where p.online and p.location is not null
-    and p.updated_at > now() - make_interval(secs => dispatch_cfg('claim_fresh_seconds', 180)::double precision)
-    and p.profile_id is distinct from my
-    and st_dwithin(p.location, geo(p_lat, p_lng), least(greatest(coalesce(radius_m, 5000), 0), 10000))
-  order by st_distance(p.location, geo(p_lat, p_lng))
-  limit 30;
-end $$;
-
 -- ---------- 2. skill and driver pages: a grid point, not the home ----------
 
 create table if not exists public.listing_exact_location (
@@ -190,36 +162,6 @@ end $$;
 revoke execute on function public.profile_home_moved() from public, anon, authenticated;
 drop trigger if exists profile_home_moved on public.profiles;
 create trigger profile_home_moved before update on public.profiles for each row execute function public.profile_home_moved();
-
-create or replace function public.recommend(p_token text, lat double precision, lng double precision) returns integer
-language plpgsql security definer set search_path = public, extensions as $$
-declare tok recommend_tokens; l listings; me_p profiles; here geography := geo(lat, lng); n int; added int;
-  cooldown numeric := coalesce(setting('recommend_home_cooldown_days'), 7);
-begin
-  select * into tok from recommend_tokens where token = p_token and expires_at > now() for update;
-  if not found then raise exception 'this code has expired, ask them to show a new one'; end if;
-  select * into l from listings where id = tok.listing_id;
-  select * into me_p from profiles where id = me();
-  if me_p.id is null then raise exception 'not signed in'; end if;
-  if listing_role(l.id) is not null then raise exception 'you cannot recommend your own listing'; end if;
-  if me_p.created_at > now() - make_interval(days => setting('recommender_min_account_days')::int) then raise exception 'your account is too new to recommend'; end if;
-  if cooldown > 0 and me_p.home_changed_at > now() - make_interval(days => cooldown::int) then
-    raise exception 'you changed where you live recently; you can recommend again % days after the move', cooldown::int;
-  end if;
-  if me_p.home is null or l.location is null or not st_dwithin(me_p.home, l.location, setting('recommend_radius_m')) then raise exception 'only people who live nearby can recommend'; end if;
-  if not st_dwithin(here, l.location, setting('recommend_radius_m')) then raise exception 'recommend in person, near where they work'; end if;
-  if coalesce(setting('rate_limits_on'), 1) >= 1 and coalesce(setting('recommend_per_listing_per_hour'), 10) > 0
-     and (select count(*) from recommendations r where r.listing_id = l.id and r.created_at > now() - interval '1 hour') >= setting('recommend_per_listing_per_hour') then
-    raise exception 'this page got a lot of recommendations in the last hour; try again later';
-  end if;
-  insert into recommendations values (l.id, me_p.id, here) on conflict do nothing;
-  get diagnostics added = row_count;
-  -- One recommender per code: a code shared in a group chat can't collect a crowd.
-  if added > 0 and coalesce(setting('recommend_token_single_use'), 1) >= 1 then delete from recommend_tokens where token = p_token; end if;
-  select count(*) into n from recommendations where listing_id = l.id;
-  perform try_go_live(l.id);
-  return n;
-end $$;
 
 -- ---------- 5. the Firebase id stays private ----------
 
@@ -313,3 +255,8 @@ begin
   end;
   return t;
 end $$;
+
+revoke execute on function public.report_content(text, uuid, text, text), public.report_queue(int),
+  public.request_ride(text, double precision, double precision, text, double precision, double precision, text, numeric, integer) from public, anon;
+grant execute on function public.report_content(text, uuid, text, text), public.report_queue(int),
+  public.request_ride(text, double precision, double precision, text, double precision, double precision, text, numeric, integer) to authenticated;

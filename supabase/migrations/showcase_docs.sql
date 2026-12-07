@@ -87,6 +87,7 @@ $$;
 create or replace function public.showcase_path_open(p_path text) returns boolean language sql stable security definer set search_path = public, extensions as $$
   select exists (select 1 from listing_showcase_docs d where d.path = p_path and showcase_can_open(d.id))
 $$;
+drop policy if exists "docs showcase read" on storage.objects;
 create policy "docs showcase read" on storage.objects for select using (bucket_id = 'docs' and public.showcase_path_open(name));
 
 -- ---------- shared checks ----------
@@ -100,36 +101,6 @@ begin
 end $$;
 
 -- ---------- owner: add / edit / delete ----------
-create or replace function public.add_showcase_doc(p_listing uuid, p_kind text, p_title text, p_issuer text, p_number text, p_registry text, p_path text, p_mime text, p_size int, p_visibility text, p_expires date)
-returns uuid language plpgsql security definer set search_path = public, extensions as $$
-declare new_id uuid; n int;
-begin
-  if not can_manage_listing(p_listing) then raise exception 'only the owner or an admin can add documents'; end if;
-  select count(*) into n from listing_showcase_docs where listing_id = p_listing;
-  if n >= 20 then raise exception 'up to 20 documents per profile; remove one first'; end if;
-  if p_path is null or p_path not like me()::text || '/%' then raise exception 'upload the file first'; end if;
-  perform showcase_check_fields(p_title, p_number, nullif(p_registry, ''));
-  insert into listing_showcase_docs (listing_id, kind, title, issuer, number, registry, path, mime, size_bytes, visibility, expires_on, sort)
-  values (p_listing, p_kind, trim(p_title), left(trim(coalesce(p_issuer, '')), 80), upper(trim(coalesce(p_number, ''))), nullif(p_registry, ''), p_path, p_mime, p_size, coalesce(p_visibility, 'ON_REQUEST'), p_expires, n)
-  returning listing_showcase_docs.id into new_id;
-  return new_id;
-end $$;
-
-create or replace function public.update_showcase_doc(p_doc uuid, p_title text, p_issuer text, p_number text, p_registry text, p_visibility text, p_expires date) returns void
-language plpgsql security definer set search_path = public, extensions as $$
-declare d listing_showcase_docs;
-begin
-  select * into d from listing_showcase_docs where id = p_doc for update;
-  if not found or not can_manage_listing(d.listing_id) then raise exception 'document not found'; end if;
-  perform showcase_check_fields(p_title, p_number, nullif(p_registry, ''));
-  update listing_showcase_docs set title = trim(p_title), issuer = left(trim(coalesce(p_issuer, '')), 80), number = upper(trim(coalesce(p_number, ''))), registry = nullif(p_registry, ''),
-         visibility = coalesce(p_visibility, visibility), expires_on = p_expires, updated_at = now() where id = p_doc;
-  -- Going private ends every open grant: nobody keeps access to a document the owner has taken back.
-  if p_visibility = 'PRIVATE' then
-    update doc_access_requests set status = 'REVOKED', decided_by = me(), decided_at = now() where doc_id = p_doc and status in ('PENDING', 'APPROVED');
-  end if;
-end $$;
-
 -- Returns the storage path so the app can remove the file after the row is gone.
 create or replace function public.delete_showcase_doc(p_doc uuid) returns text language plpgsql security definer set search_path = public, extensions as $$
 declare d listing_showcase_docs;
@@ -164,57 +135,6 @@ begin
 end $$;
 
 -- ---------- viewer: ask, open, say whether it looks genuine ----------
-create or replace function public.request_doc_access(p_doc uuid, p_message text default '') returns text language plpgsql security definer set search_path = public, extensions as $$
-declare d listing_showcase_docs; l listings; n int;
-begin
-  if me() is null then raise exception 'sign in to ask'; end if;
-  select * into d from listing_showcase_docs where id = p_doc;
-  if not found then raise exception 'document not found'; end if;
-  select * into l from listings where id = d.listing_id;
-  if l.status <> 'LIVE' or blocked_between(me(), l.owner_id) then raise exception 'document not found'; end if;
-  if listing_role(l.id) is not null then raise exception 'this is your own document'; end if;
-  if d.visibility <> 'ON_REQUEST' then raise exception '%', case when d.visibility = 'PUBLIC' then 'this document is already open to everyone' else 'the owner keeps this document private' end; end if;
-  update doc_access_requests set status = 'EXPIRED' where doc_id = p_doc and requester_id = me() and status in ('PENDING', 'APPROVED') and expires_at < now();
-  if exists (select 1 from doc_access_requests where doc_id = p_doc and requester_id = me() and status = 'APPROVED') then return 'APPROVED'; end if;
-  if exists (select 1 from doc_access_requests where doc_id = p_doc and requester_id = me() and status = 'PENDING') then return 'PENDING'; end if;
-  select count(*) into n from doc_access_requests where requester_id = me() and created_at > now() - interval '1 day';
-  if n >= 5 then raise exception 'you have asked for 5 documents today; try again tomorrow'; end if;
-  select count(*) into n from doc_access_requests r join listing_showcase_docs x on x.id = r.doc_id where x.listing_id = l.id and r.status = 'PENDING' and r.expires_at > now();
-  if n >= 20 then raise exception 'this page has many requests waiting; try again in a few days'; end if;
-  if char_length(coalesce(p_message, '')) > 200 then raise exception 'keep the message under 200 characters'; end if;
-  insert into doc_access_requests (doc_id, requester_id, message) values (p_doc, me(), trim(coalesce(p_message, '')));
-  perform push_note_team(l.id, 'DOC_REQUEST', pname(me()) || ' asked to see ' || d.title, coalesce(nullif(trim(p_message), ''), 'Open Document requests to approve or decline.'), 'doc-requests/' || l.id);
-  return 'PENDING';
-end $$;
-
-create or replace function public.decide_doc_request(p_req uuid, p_approve boolean, p_days int default 30) returns text language plpgsql security definer set search_path = public, extensions as $$
-declare r doc_access_requests; d listing_showcase_docs;
-begin
-  select * into r from doc_access_requests where id = p_req for update;
-  if not found then raise exception 'request not found'; end if;
-  select * into d from listing_showcase_docs where id = r.doc_id;
-  if not can_manage_listing(d.listing_id) then raise exception 'request not found'; end if;
-  if r.status <> 'PENDING' or r.expires_at < now() then raise exception 'this request has already been answered or has lapsed'; end if;
-  if p_approve then
-    update doc_access_requests set status = 'APPROVED', decided_by = me(), decided_at = now(), expires_at = now() + make_interval(days => least(greatest(coalesce(p_days, 30), 1), 90)) where id = p_req;
-    perform push_note(r.requester_id, 'DOC_REQUEST_RESULT', 'You can now open ' || d.title, 'Access lasts ' || least(greatest(coalesce(p_days, 30), 1), 90) || ' days.', 'l/' || d.listing_id);
-    return 'APPROVED';
-  end if;
-  update doc_access_requests set status = 'DECLINED', decided_by = me(), decided_at = now() where id = p_req;
-  perform push_note(r.requester_id, 'DOC_REQUEST_RESULT', 'Your request for ' || d.title || ' was declined', 'The owner chose not to share it.', 'l/' || d.listing_id);
-  return 'DECLINED';
-end $$;
-
-create or replace function public.revoke_doc_access(p_req uuid) returns void language plpgsql security definer set search_path = public, extensions as $$
-declare r doc_access_requests; d listing_showcase_docs;
-begin
-  select * into r from doc_access_requests where id = p_req for update;
-  if not found then raise exception 'request not found'; end if;
-  select * into d from listing_showcase_docs where id = r.doc_id;
-  if not can_manage_listing(d.listing_id) then raise exception 'request not found'; end if;
-  update doc_access_requests set status = 'REVOKED', decided_by = me(), decided_at = now() where id = p_req and status in ('PENDING', 'APPROVED');
-end $$;
-
 -- Requests waiting, and approvals still running, for the owner / admin to act on.
 create or replace function public.doc_requests_for(p_listing uuid)
 returns table (id uuid, doc_id uuid, doc_title text, requester_id uuid, requester_name text, relation text, message text, status text, created_at timestamptz, expires_at timestamptz)
@@ -244,30 +164,6 @@ begin
   return jsonb_build_object('path', d.path, 'mime', d.mime, 'title', d.title, 'expires_on', d.expires_on);
 end $$;
 
-create or replace function public.check_showcase_doc(p_doc uuid, p_vote int, p_comment text default '') returns void language plpgsql security definer set search_path = public, extensions as $$
-declare d listing_showcase_docs; me_p profiles;
-begin
-  if p_vote not in (1, -1) then raise exception 'vote must be looks genuine or does not look right'; end if;
-  select * into d from listing_showcase_docs where id = p_doc;
-  if not found or d.visibility = 'PRIVATE' then raise exception 'document not found'; end if;
-  if can_manage_listing(d.listing_id) then raise exception 'you cannot check your own document'; end if;
-  select * into me_p from profiles where id = me();
-  if me_p.id is null then raise exception 'sign in first'; end if;
-  if me_p.created_at > now() - make_interval(days => coalesce(setting('recommender_min_account_days'), 0)::int) then raise exception 'your account is too new to give an opinion'; end if;
-  if not exists (select 1 from doc_views v where v.doc_id = p_doc and v.viewer_id = me()) then raise exception 'open the document before giving an opinion'; end if;
-  if (select count(*) from doc_checks where profile_id = me() and updated_at > now() - interval '1 hour') >= 20 then raise exception 'slow down; try again later'; end if;
-  if char_length(coalesce(p_comment, '')) > 300 then raise exception 'keep the comment under 300 characters'; end if;
-  insert into doc_checks (doc_id, profile_id, vote, comment) values (p_doc, me(), p_vote, trim(coalesce(p_comment, '')))
-  on conflict (doc_id, profile_id) do update set vote = excluded.vote, comment = excluded.comment, updated_at = now();
-  update listing_showcase_docs set checks_up = (select count(*) from doc_checks where doc_id = p_doc and vote = 1), checks_down = (select count(*) from doc_checks where doc_id = p_doc and vote = -1) where id = p_doc;
-end $$;
-
-create or replace function public.clear_showcase_check(p_doc uuid) returns void language plpgsql security definer set search_path = public, extensions as $$
-begin
-  delete from doc_checks where doc_id = p_doc and profile_id = me();
-  update listing_showcase_docs set checks_up = (select count(*) from doc_checks where doc_id = p_doc and vote = 1), checks_down = (select count(*) from doc_checks where doc_id = p_doc and vote = -1) where id = p_doc;
-end $$;
-
 -- Who opened what, newest first (owner / admin).
 create or replace function public.doc_view_log(p_listing uuid)
 returns table (doc_title text, viewer_id uuid, viewer_name text, last_at timestamptz, times int)
@@ -287,12 +183,10 @@ end $$;
 
 -- ---------- grants ----------
 revoke execute on function public.showcase_path_open(text), public.showcase_can_open(uuid), public.showcase_check_fields(text, text, text),
-  public.add_showcase_doc(uuid, text, text, text, text, text, text, text, int, text, date), public.update_showcase_doc(uuid, text, text, text, text, text, date),
-  public.delete_showcase_doc(uuid), public.showcase_docs(uuid), public.request_doc_access(uuid, text), public.decide_doc_request(uuid, boolean, int),
-  public.revoke_doc_access(uuid), public.doc_requests_for(uuid), public.open_showcase_doc(uuid), public.check_showcase_doc(uuid, int, text),
-  public.clear_showcase_check(uuid), public.doc_view_log(uuid), public.review_showcase_doc(uuid, boolean) from anon, public;
+  public.delete_showcase_doc(uuid), public.showcase_docs(uuid),
+  public.doc_requests_for(uuid), public.open_showcase_doc(uuid),
+  public.doc_view_log(uuid), public.review_showcase_doc(uuid, boolean) from anon, public;
 grant execute on function public.showcase_path_open(text), public.showcase_can_open(uuid),
-  public.add_showcase_doc(uuid, text, text, text, text, text, text, text, int, text, date), public.update_showcase_doc(uuid, text, text, text, text, text, date),
-  public.delete_showcase_doc(uuid), public.showcase_docs(uuid), public.request_doc_access(uuid, text), public.decide_doc_request(uuid, boolean, int),
-  public.revoke_doc_access(uuid), public.doc_requests_for(uuid), public.open_showcase_doc(uuid), public.check_showcase_doc(uuid, int, text),
-  public.clear_showcase_check(uuid), public.doc_view_log(uuid), public.review_showcase_doc(uuid, boolean) to authenticated;
+  public.delete_showcase_doc(uuid), public.showcase_docs(uuid),
+  public.doc_requests_for(uuid), public.open_showcase_doc(uuid),
+  public.doc_view_log(uuid), public.review_showcase_doc(uuid, boolean) to authenticated;

@@ -20,30 +20,6 @@ create or replace function public.golive_open(k text) returns boolean language s
   select coalesce(public.setting('golive_gate'), 1) < 1 and coalesce(k, '') <> 'DRIVER'
 $$;
 
--- try_go_live from services.sql, with the open branch first.
-create or replace function public.try_go_live(p_listing uuid) returns text language plpgsql security definer set search_path = public, extensions as $$
-declare l listings; recs int;
-begin
-  select * into l from listings where id = p_listing for update;
-  if not found then return null; end if;
-  if public.golive_open(l.kind) then
-    -- Open: a new page goes live; a page held only for a document comes back. A page suspended for any other reason
-    -- (compliance_hold false: staff or safety action) stays suspended.
-    if l.status = 'PENDING' or (l.status = 'SUSPENDED' and l.compliance_hold) then
-      update listings set status = 'LIVE', compliance_hold = false where id = l.id;
-      return 'LIVE';
-    end if;
-    return l.status;
-  end if;
-  if l.status = 'PENDING' then
-    select count(*) into recs from recommendations where listing_id = l.id;
-    if recs >= setting('min_recommendations') and listing_compliant(l.id) then update listings set status = 'LIVE' where id = l.id; return 'LIVE'; end if;
-  elsif l.status = 'SUSPENDED' and l.compliance_hold and listing_compliant(l.id) then
-    update listings set status = 'LIVE', compliance_hold = false where id = l.id; return 'LIVE';
-  end if;
-  return l.status;
-end $$;
-
 -- New pages go live on creation while the gate is open.
 create or replace function public.listing_open_golive() returns trigger language plpgsql security definer set search_path = public, extensions as $$
 begin
@@ -52,17 +28,6 @@ begin
 end $$;
 drop trigger if exists listing_open_golive on public.listings;
 create trigger listing_open_golive after insert on public.listings for each row execute function public.listing_open_golive();
-
--- expire_documents from services.sql: documents still expire; pages are only suspended while the gate is on (or for DRIVER pages).
-create or replace function public.expire_documents() returns void language plpgsql security definer set search_path = public, extensions as $$
-begin
-  update listing_documents set status = 'EXPIRED', updated_at = now() where status in ('VERIFIED', 'PENDING') and expires_on < current_date;
-  update listings l set status = 'SUSPENDED', compliance_hold = true, online = false
-  where l.status = 'LIVE' and not public.golive_open(l.kind) and exists (
-    select 1 from service_doc_rules r where r.service = l.service and r.required and not exists (
-      select 1 from listing_documents d where d.listing_id = l.id and d.doc_type = r.doc_type
-        and (d.expires_on is null or d.expires_on >= current_date - 7) and d.status <> 'REJECTED'));
-end $$;
 
 revoke execute on function public.try_go_live(uuid), public.expire_documents(), public.listing_open_golive() from public, anon, authenticated;
 revoke execute on function public.golive_open(text) from public, anon;

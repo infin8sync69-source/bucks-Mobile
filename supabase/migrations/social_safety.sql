@@ -39,31 +39,6 @@ create or replace function public.is_minor(p uuid) returns boolean language sql 
   select age_band_of(p) in ('CHILD', 'TEEN')
 $$;
 
--- Set once, from the sign-up screen. A wrong date is corrected by support (staff), never by the person, so nobody can age up to lift the
--- protections. Under-13s are refused while allow_children is 0. Minors start with private defaults.
-create or replace function public.set_birth_date(p_date date) returns text
-language plpgsql security definer set search_path = public, extensions as $$
-declare my uuid := me(); prev date; years int; band text;
-begin
-  if my is null then raise exception 'not signed in'; end if;
-  if p_date is null or p_date > current_date or p_date < date '1900-01-01' then raise exception 'enter a real date of birth'; end if;
-  select birth_date into prev from profile_safety where profile_id = my;
-  if prev is not null then
-    if prev = p_date then return age_band_of(my); end if;
-    raise exception 'your date of birth is already set; contact support to correct it';
-  end if;
-  years := extract(year from age(current_date, p_date))::int;
-  band := case when years >= setting('adult_age') then 'ADULT' when years >= setting('teen_age') then 'TEEN' else 'CHILD' end;
-  if band = 'CHILD' and coalesce(setting('allow_children'), 0) < 1 then raise exception 'too young: Bucks is for people aged 13 and over for now'; end if;
-  insert into profile_safety (profile_id, birth_date, age_band) values (my, p_date, band);
-  if band <> 'ADULT' then
-    insert into user_settings (profile_id, who_can_message, discoverable, moments_audience)
-    values (my, 'SYNCED', band = 'TEEN', 'SYNCED')
-    on conflict (profile_id) do update set who_can_message = 'SYNCED', discoverable = excluded.discoverable, moments_audience = 'SYNCED';
-  end if;
-  return band;
-end $$;
-
 -- ---------- 3. guardian consent ----------
 
 create table if not exists public.guardian_consents (
@@ -110,6 +85,8 @@ begin
     if new.who_can_message = 'EVERYONE' then new.who_can_message := 'SYNCED'; end if;
     if new.moments_audience = 'LOCAL' then new.moments_audience := 'SYNCED'; end if;
     if band = 'CHILD' then new.discoverable := false; new.who_can_sync := 'NOBODY'; end if;
+    new.sync_auto_accept := false;
+    new.personalise := false;
   end if;
   return new;
 end $$;
@@ -218,148 +195,14 @@ create policy reports_read on public.reports for select to authenticated using (
 revoke all on public.reports from anon, authenticated;
 grant select on public.reports to authenticated;
 
--- File a report. The reporter must be able to see what they report (so nobody reports by guessing ids). Reporting the same thing twice is a
--- no-op. A person reported for CHILD_SAFETY or SELF_HARM goes to the top of the staff queue (ordering in report_queue).
-create or replace function public.report_content(p_kind text, p_target uuid, p_reason text, p_detail text default '') returns uuid
-language plpgsql security definer set search_path = public, extensions as $$
-declare my uuid := me(); owner uuid; rid uuid; k text := upper(p_kind);
-begin
-  if my is null then raise exception 'not signed in'; end if;
-  owner := case k
-    when 'POST'    then (select p.author_id from posts p where p.id = p_target and can_see_post(p))
-    when 'COMMENT' then (select c.author_id from post_comments c join posts p on p.id = c.post_id where c.id = p_target and can_see_post(p))
-    when 'MOMENT'  then (select m.author_id from moments m where m.id = p_target)
-    when 'MESSAGE' then (select m.sender_id from messages m where m.id = p_target and is_member(m.conversation_id))
-    when 'PROFILE' then (select p.id from profiles p where p.id = p_target)
-  end;
-  if owner is null then raise exception 'nothing to report: it was removed or you can''t see it'; end if;
-  if owner = my then raise exception 'you can''t report yourself'; end if;
-  insert into reports (reporter_id, target_kind, target_id, target_owner, reason, detail)
-  values (my, k, p_target, owner, upper(p_reason), left(coalesce(btrim(p_detail), ''), 500))
-  on conflict (reporter_id, target_kind, target_id) do nothing
-  returning id into rid;
-  return coalesce(rid, (select id from reports where reporter_id = my and target_kind = k and target_id = p_target));
-end $$;
-
--- Staff: the open queue, most urgent first, with how many people reported the same thing.
-create or replace function public.report_queue(lim int default 50)
-returns table (id uuid, target_kind text, target_id uuid, target_owner uuid, owner_name text, reason text, detail text, reporters int, created_at timestamptz, preview text)
-language sql stable security definer set search_path = public, extensions as $$
-  select r.id, r.target_kind, r.target_id, r.target_owner, o.name, r.reason, r.detail,
-         (select count(*)::int from reports x where x.target_kind = r.target_kind and x.target_id = r.target_id and x.status = 'OPEN'),
-         r.created_at,
-         left(case r.target_kind
-           when 'POST'    then (select body from posts where id = r.target_id)
-           when 'COMMENT' then (select body from post_comments where id = r.target_id)
-           when 'MOMENT'  then (select caption from moments where id = r.target_id)
-           when 'MESSAGE' then (select body from messages where id = r.target_id)
-           when 'PROFILE' then (select name || ' · ' || bio from profiles where id = r.target_id)
-         end, 280)
-  from reports r left join profiles o on o.id = r.target_owner
-  where is_staff() and r.status = 'OPEN'
-  order by (r.reason in ('CHILD_SAFETY', 'SELF_HARM')) desc, r.created_at
-  limit greatest(1, least(coalesce(lim, 50), 200))
-$$;
-
--- Staff decision on a report. REMOVE takes the content down (and closes every open report on it); BAN also suspends the owner;
--- DISMISS closes this report only.
-create or replace function public.review_report(p_report uuid, p_action text) returns void
-language plpgsql security definer set search_path = public, extensions as $$
-declare r public.reports; a text := upper(p_action);
-begin
-  if not is_staff() then raise exception 'staff only'; end if;
-  select * into r from reports where id = p_report for update;
-  if not found then raise exception 'no such report'; end if;
-  if a = 'DISMISS' then
-    update reports set status = 'DISMISSED', action = 'NONE', reviewed_by = me(), reviewed_at = now() where id = p_report; return;
-  end if;
-  if a not in ('REMOVE', 'BAN') then raise exception 'action must be REMOVE, BAN or DISMISS'; end if;
-  case r.target_kind
-    when 'POST'    then update posts set deleted_at = now() where id = r.target_id and deleted_at is null;
-    when 'COMMENT' then delete from post_comments where id = r.target_id;
-    when 'MOMENT'  then delete from moments where id = r.target_id;
-    when 'MESSAGE' then update messages set deleted_at = now() where id = r.target_id and deleted_at is null;
-    else null;
-  end case;
-  if a = 'BAN' and r.target_owner is not null then update profiles set status = 'BANNED' where id = r.target_owner and status = 'ACTIVE'; end if;
-  update reports set status = 'ACTIONED', action = case a when 'BAN' then 'BANNED' else 'REMOVED' end, reviewed_by = me(), reviewed_at = now()
-   where target_kind = r.target_kind and target_id = r.target_id and status = 'OPEN';
-end $$;
-
 -- ---------- account deletion ----------
--- delete_my_account from hardening_platform.sql, plus: the reports I filed, my date of birth and band, and the guardian consent. Reports about me stay (staff records; target_owner is cleared when the profile row goes, which it never does).
-create or replace function public.delete_my_account() returns void
-language plpgsql security definer set search_path = public, extensions as $$
-declare my uuid := me(); uid text; mine text[];
-begin
-  if my is null then raise exception 'not signed in'; end if;
-  select auth_uid into uid from profiles where id = my;
-  select coalesce(array_agg(id::text), '{}') into mine from listings where owner_id = my;
-  if to_regclass('storage.objects') is not null then
-    insert into storage_cleanup (bucket, name)
-      select o.bucket_id, o.name from storage.objects o
-       where (o.bucket_id in ('avatars', 'posts', 'moments', 'docs') and (storage.foldername(o.name))[1] = my::text)
-          or (o.bucket_id = 'listing-media' and (storage.foldername(o.name))[1] = any(mine))
-          or (o.bucket_id = 'chat' and uid in (to_jsonb(o) ->> 'owner_id', to_jsonb(o) ->> 'owner'))
-    on conflict do nothing;
-  end if;
-  delete from driver_presence where profile_id = my;
-  update tasks set status = 'CANCELLED' where requester_id = my and status in ('SEARCHING', 'MATCHED', 'ARRIVED', 'NO_DRIVER');
-  insert into task_events (task_id, driver_id, vehicle_id, event) select id, my, vehicle_id, 'CANCELLED' from tasks where driver_id = my and status in ('MATCHED', 'ARRIVED');
-  update tasks set status = 'SEARCHING', driver_id = null, vehicle_id = null, driver_location = null where driver_id = my and status in ('MATCHED', 'ARRIVED');
-  delete from profile_private where profile_id = my;
-  delete from syncs where my in (requester_id, addressee_id);
-  update listings set status = 'DELETED', online = false, photo_url = null, description = '', area = '', gallery = '[]',
-                      details = case when kind = 'ASSET' then details else '{}'::jsonb end,
-                      title = case when kind = 'BUSINESS' then title else 'Deleted listing' end
-   where owner_id = my;
-  delete from posts where author_id = my;
-  delete from moments where author_id = my;
-  delete from post_comments where author_id = my;
-  delete from post_votes where profile_id = my;
-  update messages set deleted_at = now() where sender_id = my and deleted_at is null;
-  delete from conversation_members where profile_id = my;
-  delete from close_friends where my in (profile_id, friend_id);
-  delete from listing_syncs where profile_id = my;
-  delete from contact_links where my in (owner_id, profile_id);
-  delete from user_settings where profile_id = my;
-  delete from blocks where my in (blocker_id, blocked_id);
-  delete from moment_views where viewer_id = my;
-  delete from moment_mutes where my in (profile_id, muted_id);
-  delete from moment_access where viewer_id = my;
-  delete from device_tokens where profile_id = my;
-  delete from applications where applicant_id = my;
-  delete from invites where my in (inviter_id, invitee_id);
-  delete from vehicles where owner_id = my;
-  delete from vehicle_members where profile_id = my;
-  delete from notifications where profile_id = my;
-  delete from recommendations where recommender_id = my;
-  delete from staff where profile_id = my;
-  if to_regclass('public.addresses') is not null then delete from addresses where profile_id = my; end if;
-  if to_regclass('public.product_ratings') is not null then delete from product_ratings where profile_id = my; end if;
-  -- The pilot tables (trust_phase0.sql, showcase_docs.sql) also reference the kept profile row: votes I gave or got as a rider/driver,
-  -- my document access requests, the documents I opened and the checks I made. Deleting my votes recounts the other person's trust.
-  if to_regclass('public.profile_votes') is not null then delete from profile_votes where my in (voter_id, subject_id); end if;
-  if to_regclass('public.doc_access_requests') is not null then delete from doc_access_requests where requester_id = my; end if;
-  if to_regclass('public.doc_views') is not null then delete from doc_views where viewer_id = my; end if;
-  if to_regclass('public.doc_checks') is not null then delete from doc_checks where profile_id = my; end if;
-  delete from reports where reporter_id = my;
-  delete from guardian_consents where profile_id = my;
-  delete from profile_safety where profile_id = my;
-  -- Feedback board (feedback_board.sql runs after this file, so the tables may not exist yet on the first install).
-  if to_regclass('public.feedback_posts') is not null then delete from feedback_votes where profile_id = my; delete from feedback_posts where author_id = my; end if;
-  update profiles set name = '', bio = '', area = '', photo_url = null, home = null, status = 'DELETED', auth_uid = 'deleted:' || id::text where id = my;
-end $$;
-
 -- ---------- grants ----------
 revoke execute on function public.guard_minor_settings(), public.guard_minor_post() from public, anon, authenticated;
 -- Only server functions ask for someone's band; exposing these to signed-in callers would let anyone look up who is a minor.
 revoke execute on function public.age_band_of(uuid), public.is_minor(uuid) from public, anon, authenticated;
-revoke execute on function public.set_birth_date(date), public.my_safety(), public.record_guardian_consent(text, text, text),
-                           public.report_content(text, uuid, text, text), public.report_queue(int), public.review_report(uuid, text),
-                           public.suggest_people(double precision, double precision, int), public.delete_my_account(),
+revoke execute on function public.my_safety(), public.record_guardian_consent(text, text, text),
+                           public.suggest_people(double precision, double precision, int),
                            public.search_people(text, int), public.posts_by(uuid, timestamptz, int) from public, anon;
-grant execute on function public.set_birth_date(date), public.my_safety(), public.record_guardian_consent(text, text, text),
-                          public.report_content(text, uuid, text, text), public.report_queue(int), public.review_report(uuid, text),
-                          public.suggest_people(double precision, double precision, int), public.delete_my_account(),
+grant execute on function public.my_safety(), public.record_guardian_consent(text, text, text),
+                          public.suggest_people(double precision, double precision, int),
                           public.search_people(text, int), public.posts_by(uuid, timestamptz, int) to authenticated;

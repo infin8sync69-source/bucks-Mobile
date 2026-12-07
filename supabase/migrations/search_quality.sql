@@ -61,50 +61,8 @@ create or replace function public.search_item_match(name text, v text) returns b
       or (length(v) >= 5 and word_similarity(v, name) >= 0.6)
 $$;
 
--- ---------- 3. search ----------
-drop function if exists public.search_listings(text, double precision, double precision, int, text[], int, text[]);
-create or replace function public.search_listings(q text, lat double precision, lng double precision, radius_m int default 10000, kinds text[] default null,
-                                                  lim int default 40, services text[] default null)
-returns table (id uuid, kind text, title text, category text, description text, photo_url text, area text, online boolean, trust_up int, trust_down int,
-               details jsonb, distance_m double precision, matched_item text, min_price int, type_key text, group_key text, owner_id uuid, owner_name text,
-               matched_price int)
-language sql stable security definer set search_path = public, extensions as $$
-  with here as (select public.geo(lat, lng) g), term as (select nullif(trim(q), '') t),
-       vars as (select case when nullif(trim(q), '') is null then '{}'::text[] else public.search_variants(q) end a)
-  select l.id, l.kind, l.title, l.category, l.description, l.photo_url, l.area, l.online, l.trust_up, l.trust_down, l.details,
-         st_distance(l.location, here.g) as distance_m,
-         m.name as matched_item,
-         (select min(i.price) from items i where i.listing_id = l.id and i.in_stock and i.price > 0) as min_price,
-         l.type_key, t.group_key, l.owner_id, coalesce(nullif(o.name, ''), 'Bucks member'),
-         m.price as matched_price
-  from listings l left join listing_types t on t.key = l.type_key join profiles o on o.id = l.owner_id
-       cross join here cross join term cross join vars
-       -- The cheapest in-stock product that answers the query (out of stock only when nothing else does).
-       left join lateral (select i.name, nullif(i.price, 0)::int price from items i
-                          where i.listing_id = l.id and term.t is not null and exists (select 1 from unnest(vars.a) v where public.search_item_match(i.name, v))
-                          order by i.in_stock desc, i.price limit 1) m on true
-  where l.status = 'LIVE'
-    and not public.blocked_between(public.me(), l.owner_id)
-    and (kinds is null or l.kind = any(kinds))
-    and (services is null or l.service = any(services))
-    and ((l.location is not null and st_dwithin(l.location, here.g, least(greatest(coalesce(radius_m, 10000), 0), 50000)))
-         or (l.kind = 'BUSINESS' and lower(coalesce(l.details->>'ships_india', '')) = 'true'))
-    and (term.t is null or m.name is not null or exists (select 1 from unnest(vars.a) v where
-           l.search @@ websearch_to_tsquery('simple', v) or l.title % v
-           or coalesce(l.category, '') ilike '%' || v || '%' or coalesce(t.label, '') ilike '%' || v || '%' or o.name ilike '%' || v || '%'
-           or (length(v) >= 5 and (word_similarity(v, l.title) >= 0.6 or word_similarity(v, coalesce(l.category, '')) >= 0.6
-                                   or word_similarity(v, coalesce(t.label, '')) >= 0.6))))
-  order by (l.online) desc,
-           (case when term.t is null then 0 else
-              (select max(ts_rank(l.search, websearch_to_tsquery('simple', v)) + similarity(l.title, v) + word_similarity(v, coalesce(l.category, '')))
-                 from unnest(vars.a) v) end) desc nulls last,
-           (l.trust_up - l.trust_down) desc, distance_m
-  limit greatest(1, least(coalesce(lim, 40), 100))
-$$;
-
+-- ---------- 3. search (defined in search_quality2.sql) ----------
 -- ---------- grants ----------
-revoke all on function public.search_listings(text, double precision, double precision, int, text[], int, text[]) from public, anon;
-grant execute on function public.search_listings(text, double precision, double precision, int, text[], int, text[]) to authenticated;
 revoke all on function public.search_variants(text) from public, anon;
 grant execute on function public.search_variants(text) to authenticated;
 revoke all on function public.search_singular(text), public.search_item_match(text, text) from public, anon;
