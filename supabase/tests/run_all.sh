@@ -16,6 +16,10 @@ if ! out="$(DATABASE_URL="postgresql:///$db" "$here/../apply_all.sh" 2>&1)"; the
   grep -v NOTICE <<<"$out"; echo "::error::apply_all.sh failed"; exit 1
 fi
 grep -v NOTICE <<<"$out"
+# Again on the built database: apply_all.sh is also how every later change reaches the live project, so a second run must succeed too.
+if ! out="$(DATABASE_URL="postgresql:///$db" "$here/../apply_all.sh" 2>&1)"; then
+  grep -v NOTICE <<<"$out"; echo "::error::apply_all.sh failed when re-run on a database that already has the stack"; exit 1
+fi
 
 failed=0
 report() {   # name, output

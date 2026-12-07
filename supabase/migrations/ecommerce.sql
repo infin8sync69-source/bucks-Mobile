@@ -223,6 +223,7 @@ $$;
 
 -- ---------- direct recommendations: up / down with a comment, on any live listing ----------
 alter table public.reviews drop constraint if exists reviews_comment_check;
+alter table public.reviews drop constraint if exists reviews_comment_len;
 alter table public.reviews add constraint reviews_comment_len check (length(comment) <= 500);
 create unique index if not exists reviews_direct_once on public.reviews (listing_id, author_id) where task_id is null and order_id is null;
 
