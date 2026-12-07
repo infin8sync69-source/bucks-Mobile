@@ -119,12 +119,12 @@ public enum PageTypes {
 
     public static func of(_ l: ListingRow) -> PageType? {
         guard l.kind == "BUSINESS" else { return nil }
-        return byKey(l.typeKey) ?? byKey(l.details.sBool("ships_india") ? "D2C_STORE" : "RETAIL_SHOP")
+        return byKey(l.typeKey) ?? byKey(l.details["ships_india"]?.bool == true ? "D2C_STORE" : "RETAIL_SHOP")
     }
 
     public static func of(_ h: SearchHit) -> PageType? {
         guard h.kind == "BUSINESS" else { return nil }
-        return byKey(h.typeKey) ?? byKey(h.details.sBool("ships_india") ? "D2C_STORE" : "RETAIL_SHOP")
+        return byKey(h.typeKey) ?? byKey(h.details["ships_india"]?.bool == true ? "D2C_STORE" : "RETAIL_SHOP")
     }
 
     public static func badge(kind: String, typeKey: String?, ships: Bool = false) -> String {
