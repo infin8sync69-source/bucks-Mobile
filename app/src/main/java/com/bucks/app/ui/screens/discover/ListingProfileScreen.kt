@@ -30,6 +30,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.bucks.app.data.*
+import com.bucks.app.ui.ReportTarget
 import com.bucks.app.ui.BucksViewModel
 import com.bucks.app.ui.ListingProfile
 import com.bucks.app.ui.components.*
@@ -105,7 +106,8 @@ fun ListingProfileScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onO
                     Muted(listOfNotNull(onlineText(l.kind, l.online), distance?.let { "$it away" }, l.area.ifBlank { null }).joinToString(" · "), maxLines = 1)
                 }
                 if (l.kind == "ASSET") Text(assetPrice(l.details), style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 8.dp))
-                Row(Modifier.padding(top = 10.dp)) { TrustBadge(trust) }
+                Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) { TrustBadge(trust)
+                    if (!p.mine) { Spacer(Modifier.weight(1f)); TextButton({ vm.reports.ask(ReportTarget("LISTING", l.id, l.title)) }) { Text("Report", color = MaterialTheme.colorScheme.onSurfaceVariant) } } }
                 StatsRow(listOfNotNull(Triple(p.syncs, "Synced", null), (Triple(p.products.size, "Products", { tab = "products" })).takeIf { l.kind == "BUSINESS" && p.products.isNotEmpty() }, Triple(l.trustUp, "Recommendations") { tab = "reviews" }, (Triple(p.members, "Team", null)).takeIf { p.members > 1 }), Modifier.padding(top = 10.dp))
                 if (!p.mine) Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     RateButton(true, myDirect?.vote == 1, Modifier.weight(1f)) { rateVote = 1 }
@@ -413,7 +415,7 @@ private fun ReviewsTab(vm: BucksViewModel, p: ListingProfile, mine: ReviewRow?, 
     if (p.mine) Muted("Reviews come from customers. You can't rate or remove them.", Modifier.padding(top = 8.dp))
     else PrimaryButton(if (mine != null) "Edit my review" else "Write a review", Modifier.padding(top = 12.dp)) { onWrite(mine?.vote ?: 1) }
     if (p.reviews.isEmpty()) Muted(if (p.mine) "No reviews yet." else "No reviews yet. Be the first to recommend ${l.title}.", Modifier.padding(vertical = 16.dp))
-    p.reviews.forEach { r ->
+    p.reviews.filterNot { it.id in vm.reports.hidden }.forEach { r ->
         val up = r.vote > 0
         Row(Modifier.padding(vertical = 14.dp), verticalAlignment = Alignment.Top) {
             Avatar(initials(vm.social.nameOf(r.authorId)).ifBlank { "?" }, size = 40)
@@ -422,6 +424,8 @@ private fun ReviewsTab(vm: BucksViewModel, p: ListingProfile, mine: ReviewRow?, 
                 if (r.comment.isNotBlank()) Text(r.comment, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 2.dp))
                 else Muted(if (up) "Recommended, no comment." else "Not recommended, no comment.", Modifier.padding(top = 2.dp))
                 if (r.verified) Text("Verified ${if (r.orderId != null) "order" else "trip"}", style = MaterialTheme.typography.labelSmall, color = st.good, modifier = Modifier.padding(top = 4.dp))
+                if (r.authorId != vm.social.me?.id) Text("Report", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp).clickable { vm.reports.ask(ReportTarget("REVIEW", r.id, "review", r.authorId, vm.social.nameOf(r.authorId))) })
             }
             Column(horizontalAlignment = Alignment.End) {
                 Icon(if (up) Icons.Rounded.ArrowUpward else Icons.Rounded.ArrowDownward, if (up) "Recommends" else "Doesn't recommend", Modifier.size(20.dp), tint = if (up) st.good else st.bad)

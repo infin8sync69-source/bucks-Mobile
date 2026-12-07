@@ -106,9 +106,11 @@ private struct AccountSettingsHub: View {
             AccountSettingRow(icon: "bell.fill", label: "Notifications", detail: "What Bucks tells you about, and quiet hours") { router.push(.settingsNotifications) }
             AccountSettingRow(icon: "paintpalette.fill", label: "Appearance and data", detail: "Theme, text size, motion, media on mobile data") { router.push(.settingsAppearance) }
             AccountSettingRow(icon: "nosign", label: "Blocked people") { router.push(.settingsBlocked) }
+            AccountSettingRow(icon: "flag.fill", label: "My reports", detail: "What you reported and what Bucks decided") { router.push(.myReports) }
             AccountSettingRow(icon: "heart.fill", label: "Close friends", detail: "Who sees Moments you share with close friends") { router.push(.settingsCloseFriends) }
             if model.isStaff {
                 AccountSettingRow(icon: "checklist", label: "Review documents", detail: "Bucks staff: shop and pro documents waiting for a check") { router.push(.staffReview) }
+                AccountSettingRow(icon: "exclamationmark.bubble.fill", label: "Review reports", detail: "Bucks staff: reported posts, people and listings") { router.push(.staffReports) }
             }
             ListRow("Payment QR", subtitle: "How customers pay you by UPI: rides, deliveries and shop orders", onTap: { router.push(.paymentQr) },
                     leading: { Avatar(systemImage: "qrcode") }, trailing: { Image(systemName: "chevron.right").foregroundStyle(BucksColor.onSurfaceVariant) })
@@ -131,6 +133,9 @@ private struct AccountSettingsHub: View {
             }
             SectionTitle("About").padding(.top, 22).padding(.bottom, 6)
             AccountSettingRow(icon: "arrow.down.app.fill", label: "App version", detail: "Build \(Self.build)", chevron: false) {}
+            AccountSettingRow(icon: "hand.raised.fill", label: "Privacy policy", detail: "What Bucks collects, why, and your rights") { openSystemURL(LegalStore.privacy) }
+            AccountSettingRow(icon: "doc.text.fill", label: "Terms of use") { openSystemURL(LegalStore.terms) }
+            AccountSettingRow(icon: "person.crop.circle.badge.questionmark", label: "Grievance Officer", detail: "Complaints about content, your data or a decision") { openSystemURL(LegalStore.grievance) }
             AccountSettingRow(icon: "hammer.fill", label: "Community rules") {
                 session.toast("Review only what you actually ordered or booked. Every review needs a reason. One account per person.")
             }

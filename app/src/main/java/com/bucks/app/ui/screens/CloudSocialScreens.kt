@@ -52,6 +52,7 @@ import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
 import com.bucks.app.data.*
 import com.bucks.app.ui.BucksViewModel
+import com.bucks.app.ui.ReportTarget
 import com.bucks.app.ui.Social
 import com.bucks.app.ui.components.*
 import com.bucks.app.ui.shareText
@@ -140,7 +141,7 @@ fun CloudFeedScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Un
             item { Box(Modifier.padding(horizontal = Gutter, vertical = 8.dp)) { Surface(Modifier.fillMaxWidth().height(56.dp).clip(MaterialTheme.shapes.medium).clickable { compose = true }, shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer) {
                 Row(Modifier.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Rounded.Edit, null, Modifier.size(24.dp)); Spacer(Modifier.width(16.dp)); Text("Share with your neighbours", style = MaterialTheme.typography.bodyLarge) } } } }
             if (social.feed.isEmpty()) item { Muted("Nothing here yet. Sync with people nearby, or be the first to post.", Modifier.padding(Gutter)) }
-            items(social.feed, key = { it.id }) { p -> CloudPostCard(vm, p, onVote = { social.vote(p.id, it) }, onComments = { comments = p.id }, onShare = { shareText(ctx, "${p.authorName} on Bucks: ${p.body}") }, onDelete = { social.deletePost(p.id) }) }
+            items(social.feed.filterNot { it.id in vm.reports.hidden }, key = { it.id }) { p -> CloudPostCard(vm, p, onVote = { social.vote(p.id, it) }, onComments = { comments = p.id }, onShare = { shareText(ctx, "${p.authorName} on Bucks: ${p.body}") }, onDelete = { social.deletePost(p.id) }) }
             if (social.feed.isNotEmpty() && !social.feedEnd) item { TextButton({ social.loadMoreFeed() }, Modifier.fillMaxWidth().padding(8.dp)) { Text("Load more") } }
             item { Spacer(Modifier.height(24.dp)) }
         }
@@ -197,11 +198,13 @@ fun MutedMomentsSheet(vm: BucksViewModel, onDismiss: () -> Unit) {
 @Composable
 fun CloudPostCard(vm: BucksViewModel, p: FeedRow, onVote: (Int) -> Unit, onComments: () -> Unit, onShare: () -> Unit, onDelete: () -> Unit) {
     val mine = p.authorId == vm.social.me?.id; var menu by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth().combinedClickable(onClick = {}, onLongClick = { if (mine) menu = true }).padding(horizontal = Gutter, vertical = 14.dp)) {
+    Column(Modifier.fillMaxWidth().combinedClickable(onClick = {}, onLongClick = { menu = true }).padding(horizontal = Gutter, vertical = 14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) { Avatar(initials(p.authorName), size = 40)
             Column(Modifier.padding(start = 10.dp).weight(1f)) { Row(verticalAlignment = Alignment.CenterVertically) { Text(p.listingTitle ?: p.authorName, style = MaterialTheme.typography.titleMedium); if (mine) Muted("  ·  You") else if (p.synced) Muted("  ·  Synced") }
                 Muted(listOfNotNull(ago(p.createdAt), p.area.ifBlank { null }, when (p.visibility) { "SYNCED" -> "Synced only"; "PUBLIC" -> "Public"; else -> null }).joinToString(" · ")) }
-            if (mine) Box { IconButton({ menu = true }) { Icon(Icons.Rounded.MoreHoriz, "More") }; DropdownMenu(menu, { menu = false }) { DropdownMenuItem({ Text("Delete post") }, { menu = false; onDelete() }) } } }
+            Box { IconButton({ menu = true }) { Icon(Icons.Rounded.MoreHoriz, "More") }; DropdownMenu(menu, { menu = false }) {
+                if (mine) DropdownMenuItem({ Text("Delete post") }, { menu = false; onDelete() })
+                else DropdownMenuItem({ Text("Report post") }, { menu = false; vm.reports.ask(ReportTarget("POST", p.id, "post", p.authorId, p.authorName)) }) } } }
         if (p.body.isNotBlank()) Text(p.body, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 10.dp))
         PostMedia(vm, p.media)
         val my = p.myVote ?: 0
@@ -217,13 +220,13 @@ fun CloudPostCard(vm: BucksViewModel, p: FeedRow, onVote: (Int) -> Unit, onComme
     Divider()
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun CloudCommentsSheet(vm: BucksViewModel, postId: String, onDismiss: () -> Unit) {
     val social = vm.social; var rows by remember { mutableStateOf<List<CommentRow>>(emptyList()) }; var reply by remember { mutableStateOf("") }; var tick by remember { mutableIntStateOf(0) }
     LaunchedEffect(postId, tick) { rows = runCatching { social.comments(postId) }.getOrDefault(emptyList()) }
     ModalBottomSheet(onDismissRequest = onDismiss) { Column(Modifier.padding(20.dp).padding(bottom = 24.dp)) { Text("Comments", style = MaterialTheme.typography.titleLarge)
-        if (rows.isEmpty()) Muted("Be the first to reply.", Modifier.padding(vertical = 12.dp)) else rows.forEach { c -> Column(Modifier.padding(vertical = 10.dp)) { Row { Text(social.nameOf(c.authorId), style = MaterialTheme.typography.titleSmall); Muted("  ${ago(c.createdAt)}") }; Text(c.body, style = MaterialTheme.typography.bodyMedium) }; Divider() }
+        if (rows.isEmpty()) Muted("Be the first to reply.", Modifier.padding(vertical = 12.dp)) else rows.filterNot { it.id in vm.reports.hidden }.forEach { c -> Column(Modifier.fillMaxWidth().combinedClickable(onClick = {}, onLongClick = { if (c.authorId != social.me?.id) vm.reports.ask(ReportTarget("COMMENT", c.id, "comment", c.authorId, social.nameOf(c.authorId))) }).padding(vertical = 10.dp)) { Row { Text(social.nameOf(c.authorId), style = MaterialTheme.typography.titleSmall); Muted("  ${ago(c.createdAt)}") }; Text(c.body, style = MaterialTheme.typography.bodyMedium) }; Divider() }
         Row(Modifier.padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) { OutlinedTextField(reply, { reply = it }, placeholder = { Text("Reply") }, modifier = Modifier.weight(1f), shape = MaterialTheme.shapes.medium, singleLine = true); Spacer(Modifier.width(8.dp))
             FilledIconButton(onClick = { val t = reply.trim(); if (t.isNotEmpty()) social.comment(postId, t) { reply = ""; tick++ } }, enabled = reply.isNotBlank()) { Icon(Icons.AutoMirrored.Rounded.Send, "Send") } } } }
 }
@@ -299,6 +302,7 @@ fun MomentViewerScreen(vm: BucksViewModel, author: String, onClose: () -> Unit, 
                 Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) { Avatar(initials(social.nameOf(m.authorId).ifBlank { "?" }), size = 32)
                     Column(Modifier.weight(1f).padding(start = 10.dp)) { Text(social.nameOf(m.authorId), color = Color.White, style = MaterialTheme.typography.titleSmall); Text(listOfNotNull(ago(m.createdAt), if (isVideo) "Video" else null).joinToString(" · "), color = Color.White.copy(alpha = .7f), style = MaterialTheme.typography.labelSmall) }
                     if (mine) IconButton({ social.deleteMoment(m.id); if (slides.size == 1) onClose() else { slides = slides.filterNot { it.first.id == m.id }; index = index.coerceAtMost(slides.lastIndex) } }) { Icon(Icons.Rounded.DeleteOutline, "Delete", tint = Color.White) }
+                    if (!mine) IconButton({ vm.reports.ask(ReportTarget("MOMENT", m.id, "Moment", m.authorId, social.nameOf(m.authorId))) }) { Icon(Icons.Rounded.Flag, "Report", tint = Color.White) }
                     IconButton(onClose) { Icon(Icons.Rounded.Close, "Close", tint = Color.White) } }
             }
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .7f)))).navigationBarsPadding().imePadding().padding(16.dp)) {
@@ -419,6 +423,7 @@ fun CloudMessagesScreen(vm: BucksViewModel, onBack: () -> Unit, onOpen: (String)
     menuFor?.let { c -> AlertDialog(onDismissRequest = { menuFor = null }, title = { Text(c.otherName ?: c.title ?: "Chat") }, text = { Column {
         TextButton({ social.mute(c.conversationId, !c.muted); menuFor = null }) { Text(if (c.muted) "Unmute" else "Mute notifications") }
         if (c.kind == "GROUP") TextButton({ leaveFor = c; menuFor = null }) { Text("Leave group", color = MaterialTheme.colorScheme.error) }
+        c.otherId?.let { o -> TextButton({ vm.reports.ask(ReportTarget("PROFILE", o, "${c.otherName ?: "this person"}", o, c.otherName)); menuFor = null }) { Text("Report ${c.otherName ?: ""}", color = MaterialTheme.colorScheme.error) } }
         c.otherId?.let { o -> TextButton({ social.block(o); menuFor = null }) { Text("Block ${c.otherName ?: ""}", color = MaterialTheme.colorScheme.error) } }
     } }, confirmButton = { TextButton({ menuFor = null }) { Text("Close") } }) }
     leaveFor?.let { c -> LeaveGroupDialog(c.title ?: "this group", onConfirm = { social.leaveConversation(c.conversationId); leaveFor = null }, onDismiss = { leaveFor = null }) }
@@ -529,7 +534,7 @@ fun CloudChatScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onOpenLi
         LazyColumn(Modifier.weight(1f).padding(horizontal = 20.dp), state = listState, contentPadding = PaddingValues(vertical = 12.dp)) {
             items(msgs, key = { it.id }) { m -> val mine = m.senderId == meId
                 Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
-                    Column(Modifier.widthIn(max = 320.dp).clip(MaterialTheme.shapes.large).background(if (mine) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainer).combinedClickable(onClick = {}, onLongClick = { if (mine && m.deletedAt == null) menuFor = m }).padding(4.dp)) {
+                    Column(Modifier.widthIn(max = 320.dp).clip(MaterialTheme.shapes.large).background(if (mine) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainer).combinedClickable(onClick = {}, onLongClick = { if (m.deletedAt == null) { if (mine) menuFor = m else vm.reports.ask(ReportTarget("MESSAGE", m.id, "message", m.senderId, social.nameOf(m.senderId))) } }).padding(4.dp)) {
                         val fg = if (mine) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
                         // Groups and listing inboxes have several people on the other side, so every bubble that isn't mine carries its sender.
                         if (!mine && kind != "DIRECT") Text(social.nameOf(m.senderId), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 10.dp, top = 6.dp))

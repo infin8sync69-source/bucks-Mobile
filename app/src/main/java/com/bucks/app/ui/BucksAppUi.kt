@@ -355,6 +355,8 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, onStartRouteHandl
                                     onCreated = { id -> nav.navigate(Routes.studioListing(id)) { popUpTo(Routes.LISTING_EDIT) { inclusive = true } } }) }
                             composable(Routes.LISTING_DOCS, arguments = listOf(navArgument("id") { type = NavType.StringType })) { e -> ListingDocsScreen(vm, e.arguments!!.getString("id")!!, onBack = { nav.popBackStack() }) }
                             composable(Routes.STAFF_REVIEW) { StaffReviewScreen(vm, onBack = { nav.popBackStack() }) }
+                            composable(Routes.STAFF_REPORTS) { StaffReportsScreen(vm, onBack = { nav.popBackStack() }) }
+                            composable(Routes.MY_REPORTS) { MyReportsScreen(vm, onBack = { nav.popBackStack() }) }
                             // ITEM_EDIT convention (there is no separate items-list route): item == null -> the list (ItemsScreen); item == "new" -> add; any other id -> edit that item.
                             composable(Routes.ITEM_EDIT, arguments = listOf(navArgument("listing") { type = NavType.StringType }, navArgument("item") { type = NavType.StringType; nullable = true; defaultValue = null })) { e ->
                                 val listing = e.arguments!!.getString("listing")!!; val item = e.arguments?.getString("item")
@@ -383,6 +385,12 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, onStartRouteHandl
                             RideRequestCard(dr, onAccept = { vm.driverAccept() }, onDecline = { vm.driverDecline() }, busy = vm.dispatch.busy, modifier = Modifier.align(Alignment.Center).imePadding()) }
                         if (s.call != null) CallOverlay(vm)
                         ConfirmationSheet(vm, toast)
+                        vm.reports.asking?.let { ReportSheet(vm, it) }
+                        // Nothing else until the person has agreed to the current privacy policy and terms (consent.sql).
+                        LaunchedEffect(vm.social.me?.id) { if (vm.social.me != null) vm.legal.check() }
+                        if (loggedIn && vm.social.me != null) vm.legal.required?.let { v -> Surface(Modifier.fillMaxSize()) { ConsentScreen(vm, v, onSignOut = logout) } }
+                        // A banned account: the server answers nothing else for it, so nothing else is shown (reports.sql).
+                        if (loggedIn && vm.social.me?.status == "BANNED") Surface(Modifier.fillMaxSize()) { BannedScreen(onSignOut = logout) }
                         }
                     }
                 }

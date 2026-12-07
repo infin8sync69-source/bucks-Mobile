@@ -22,7 +22,7 @@ struct FeedScreen: View {
                                 onOpen: { router.push(.moments($0)) }, onNew: { router.push(.momentNew) }, onMute: { muteFor = $0 }, onMore: { showMuted = true })
                     composeBar
                     if feed.feed.isEmpty { Muted("Nothing here yet. Sync with people nearby, or be the first to post.").padding(Gutter) }
-                    ForEach(feed.feed) { p in
+                    ForEach(feed.feed.filter { !session.reports.hidden.contains($0.id) }) { p in
                         PostCard(post: p, onVote: { v in Task { await feed.vote(p.id, v) } }, onComments: { commentsFor = p.id }, onDelete: { Task { await feed.deletePost(p.id) } })
                     }
                     if !feed.feed.isEmpty && !feed.feedEnd {
@@ -176,6 +176,12 @@ struct PostCard: View {
 
     private var mine: Bool { post.authorId == session.me?.id }
 
+    /// Mine: delete. Someone else's: report (reports.sql).
+    @ViewBuilder private var menuItems: some View {
+        if mine { Button("Delete post", role: .destructive, action: onDelete) }
+        else { Button("Report post", role: .destructive) { session.reports.ask(ReportTarget(type: "POST", id: post.id, what: "post", authorId: post.authorId, authorName: post.authorName)) } }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 0) {
@@ -187,7 +193,7 @@ struct PostCard: View {
                 actions
             }
             .padding(.horizontal, Gutter).padding(.vertical, 14)
-            .contextMenu { if mine { Button("Delete post", role: .destructive, action: onDelete) } }
+            .contextMenu { menuItems }
             BucksDivider()
         }
     }
@@ -200,11 +206,9 @@ struct PostCard: View {
                  + Text(mine ? "  ·  You" : (post.synced ? "  ·  Synced" : "")).font(.bucks(.bodySmall)).foregroundColor(BucksColor.onSurfaceVariant)).lineLimit(1)
                 Muted([feedAgo(post.createdAt), post.area.isEmpty ? nil : post.area, post.visibility == "SYNCED" ? "Synced only" : (post.visibility == "PUBLIC" ? "Public" : nil)].compactMap { $0 }.joined(separator: " · "))
             }.frame(maxWidth: .infinity, alignment: .leading)
-            if mine {
-                Menu { Button("Delete post", role: .destructive, action: onDelete) } label: {
-                    Image(systemName: "ellipsis").font(.system(size: 18)).foregroundStyle(BucksColor.onSurface).frame(width: 44, height: 44).contentShape(Rectangle())
-                }.accessibilityLabel("More")
-            }
+            Menu { menuItems } label: {
+                Image(systemName: "ellipsis").font(.system(size: 18)).foregroundStyle(BucksColor.onSurface).frame(width: 44, height: 44).contentShape(Rectangle())
+            }.accessibilityLabel("More")
         }
     }
 
@@ -239,6 +243,8 @@ struct CommentsSheet: View {
     @Environment(AppSession.self) private var session
     let postId: String
     @State private var rows: [CommentRow] = []
+    /// Reported from inside this sheet: a sheet can't open the main stack's report sheet over itself.
+    @State private var reporting: ReportTarget?
     @State private var reply = ""
     @State private var tick = 0
     @State private var sending = false
@@ -250,11 +256,14 @@ struct CommentsSheet: View {
                 SheetBody {
                     Text("Comments").bucks(.titleLarge).foregroundStyle(BucksColor.onSurface)
                     if rows.isEmpty { Muted("Be the first to reply.").padding(.vertical, 12) }
-                    ForEach(rows) { c in
+                    ForEach(rows.filter { !session.reports.hidden.contains($0.id) }) { c in
                         VStack(alignment: .leading, spacing: 0) {
                             (Text(feed.nameOf(c.authorId)).font(.bucks(.titleSmall)).foregroundColor(BucksColor.onSurface) + Text("  \(feedAgo(c.createdAt))").font(.bucks(.bodySmall)).foregroundColor(BucksColor.onSurfaceVariant))
                             Text(c.body).bucks(.bodyMedium).foregroundStyle(BucksColor.onSurface)
                         }.padding(.vertical, 10).frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                        // Someone else's comment: press and hold to report it.
+                        .contextMenu { if c.authorId != session.me?.id { Button("Report comment", role: .destructive) { reporting = ReportTarget(type: "COMMENT", id: c.id, what: "comment", authorId: c.authorId, authorName: feed.nameOf(c.authorId)) } } }
                         BucksDivider()
                     }
                 }
@@ -273,6 +282,7 @@ struct CommentsSheet: View {
         }
         .background(BucksColor.surface.ignoresSafeArea())
         .task(id: tick) { rows = (try? await feed.comments(postId)) ?? [] }
+        .sheet(item: $reporting) { ReportSheet(target: $0) }
     }
 
     private func send() {

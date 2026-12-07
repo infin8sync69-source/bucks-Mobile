@@ -6,6 +6,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material3.*
@@ -16,6 +17,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import com.bucks.app.data.JobApplicationRow
 import com.bucks.app.data.JobPageRow
+import com.bucks.app.ui.ReportTarget
 import com.bucks.app.ui.BucksViewModel
 import com.bucks.app.ui.Jobs
 import com.bucks.app.ui.components.*
@@ -34,7 +36,9 @@ fun JobScreen(vm: BucksViewModel, jobId: String, onBack: () -> Unit, onOpenListi
     var applySheet by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf<Confirm?>(null) }
     ContentColumn(Modifier.fillMaxHeight()) {
-        BucksTopBar(job?.title ?: "Job", onBack = onBack, actions = { IconButton({ jobs.loadJob(jobId) }) { Icon(Icons.Rounded.Refresh, "Refresh") } })
+        BucksTopBar(job?.title ?: "Job", onBack = onBack, actions = {
+            if (job != null && !manager) IconButton({ vm.reports.ask(ReportTarget("JOB", job.id, "job")) }) { Icon(Icons.Rounded.Flag, "Report this job") }
+            IconButton({ jobs.loadJob(jobId) }) { Icon(Icons.Rounded.Refresh, "Refresh") } })
         when {
             job == null && jobs.jobMissing == jobId -> Column(Modifier.padding(Gutter)) {
                 Text("This job isn't available", style = MaterialTheme.typography.titleMedium)

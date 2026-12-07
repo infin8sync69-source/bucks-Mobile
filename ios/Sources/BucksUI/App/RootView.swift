@@ -25,7 +25,12 @@ public struct RootView: View {
             case .launching: LaunchingView()
             case .signedOut: AuthFlow()
             case .needsProfile: CreateProfileScreen()
-            case .ready: MainStack()
+            // A banned account: the server answers nothing else for it, so nothing else is shown (reports.sql).
+            // Then nothing else until the person has agreed to the current privacy policy and terms (consent.sql).
+            case .ready:
+                if session.me?.banned == true { BannedScreen() }
+                else if let v = session.legal.required { ConsentScreen(version: v) }
+                else { MainStack().task(id: session.me?.id) { await session.legal.check() } }
             }
         }
         .environment(session)
@@ -124,6 +129,8 @@ struct MainStack: View {
         .environment(\.bucksCartAction, session.cloud ? CartAction(count: session.commerce.count) { if router.path.last != .cart { router.push(.cart) } } : nil)
         .animation(.easeOut(duration: 0.25), value: session.dispatch.driverRide?.id)
         .confirmationGate()
+        // The report sheet, for whichever screen asked (ReportsStore.ask).
+        .sheet(item: Binding(get: { session.reports.asking }, set: { session.reports.asking = $0 })) { ReportSheet(target: $0) }
         .rideRing(session.dispatch.driverRide?.status == .ringing)
         .bucksPushRouting()
         .onChange(of: RideKey(id: session.dispatch.ride?.id, status: session.dispatch.ride?.status)) { old, new in rideChanged(from: old, to: new) }
@@ -217,6 +224,8 @@ struct MainStack: View {
         case .listingEdit(let id, let kind, let service): ListingEditScreen(id: id, kind: kind, service: service)
         case .listingDocs(let id): ListingDocsScreen(id: id)
         case .staffReview: StaffReviewScreen()
+        case .staffReports: StaffReportsScreen()
+        case .myReports: MyReportsScreen()
         case .itemEdit(let listing, let item): ItemEditScreen(listing: listing, item: item)
         case .members(let id): MembersScreen(id: id)
         case .recommendShow(let id): RecommendShowScreen(id: id)

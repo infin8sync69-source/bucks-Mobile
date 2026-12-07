@@ -112,7 +112,11 @@ struct ChatScreen: View {
                 LazyVStack(spacing: 0) {
                     ForEach(msgs) { m in
                         MessageBubble(m: m, mine: m.senderId == meId, showSender: kind != "DIRECT", sender: session.social.nameOf(m.senderId),
-                                      onLongPress: { if m.senderId == meId && m.deletedAt == nil { menuFor = m } }, onOpen: open)
+                                      onLongPress: {
+                                          guard m.deletedAt == nil else { return }
+                                          if m.senderId == meId { menuFor = m }
+                                          else { session.reports.ask(ReportTarget(type: "MESSAGE", id: m.id, what: "message", authorId: m.senderId, authorName: session.social.nameOf(m.senderId))) }
+                                      }, onOpen: open)
                             .id(m.id).padding(.bottom, 8)
                     }
                     if let lastMine = msgs.last(where: { $0.senderId == meId }), let seen, seen >= lastMine.createdAt {

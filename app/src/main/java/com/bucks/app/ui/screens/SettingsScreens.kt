@@ -51,9 +51,10 @@ fun SettingsHub(vm: BucksViewModel, identity: @Composable () -> Unit, onOpen: (S
     SettingRow(Icons.Rounded.Lock, "Privacy", if (cloud) "Who can message and sync with you, Moments audience, read receipts" else "Available once you're signed in with Bucks online") { if (cloud) onOpen(Routes.SETTINGS_PRIVACY) else showToast("Privacy settings need the online build.") }
     SettingRow(Icons.Rounded.Notifications, "Notifications", "What Bucks tells you about, and quiet hours") { if (cloud) onOpen(Routes.SETTINGS_NOTIFS) else showToast("Notification settings need the online build.") }
     SettingRow(Icons.Rounded.Palette, "Appearance and data", "Theme, text size, motion, media on mobile data") { onOpen(Routes.SETTINGS_APPEARANCE) }
-    if (cloud) { SettingRow(Icons.Rounded.Block, "Blocked people") { onOpen(Routes.SETTINGS_BLOCKED) }; SettingRow(Icons.Rounded.Favorite, "Close friends", "Who sees Moments you share with close friends") { onOpen(Routes.SETTINGS_CLOSE) } }
+    if (cloud) { SettingRow(Icons.Rounded.Block, "Blocked people") { onOpen(Routes.SETTINGS_BLOCKED) }; SettingRow(Icons.Rounded.Flag, "My reports", "What you reported and what Bucks decided") { onOpen(Routes.MY_REPORTS) }; SettingRow(Icons.Rounded.Favorite, "Close friends", "Who sees Moments you share with close friends") { onOpen(Routes.SETTINGS_CLOSE) } }
     LaunchedEffect(cloud) { if (cloud) vm.services.checkStaff() }
     if (vm.services.isStaff) SettingRow(Icons.Rounded.FactCheck, "Review documents", "Bucks staff: shop and pro documents waiting for a check") { onOpen(Routes.STAFF_REVIEW) }
+    if (vm.services.isStaff) SettingRow(Icons.Rounded.Report, "Review reports", "Bucks staff: reported posts, people and listings") { onOpen(Routes.STAFF_REPORTS) }
     if (vm.dispatch.enabled) ListRow("Payment QR", "How customers pay you by UPI: rides, deliveries and shop orders", leading = { Avatar(icon = Icons.Rounded.QrCode2) }, trailing = { Icon(Icons.Rounded.ChevronRight, null) }) { onOpen(Routes.PAYMENT_QR) }
     SectionTitle("Voice and AI", Modifier.padding(top = 22.dp, bottom = 10.dp))
     BucksCard { Text("Voice language", style = MaterialTheme.typography.titleSmall); Row(Modifier.padding(top = 8.dp).horizontalScrollIfNeeded(), horizontalArrangement = Arrangement.spacedBy(6.dp)) { VOICE_LANGS.forEach { (tag, label) -> Chip(label, selected = s.voiceLang == tag) { vm.setVoiceLang(tag) } } }
@@ -61,6 +62,9 @@ fun SettingsHub(vm: BucksViewModel, identity: @Composable () -> Unit, onOpen: (S
     SectionTitle("About", Modifier.padding(top = 22.dp, bottom = 6.dp))
     val ctx = androidx.compose.ui.platform.LocalContext.current
     SettingRow(Icons.Rounded.SystemUpdate, "App version", "Build ${com.bucks.app.data.AppUpdate.currentBuild}" + if (com.bucks.app.data.AppUpdate.enabled) (if (vm.updates.checking) " · Checking…" else " · Check for updates") else "") { vm.updates.check(ctx, manual = true) }
+    SettingRow(Icons.Rounded.PrivacyTip, "Privacy policy", "What Bucks collects, why, and your rights") { com.bucks.app.ui.Legal.open(ctx, com.bucks.app.ui.Legal.privacy) }
+    SettingRow(Icons.Rounded.Description, "Terms of use") { com.bucks.app.ui.Legal.open(ctx, com.bucks.app.ui.Legal.terms) }
+    SettingRow(Icons.Rounded.SupportAgent, "Grievance Officer", "Complaints about content, your data or a decision") { com.bucks.app.ui.Legal.open(ctx, com.bucks.app.ui.Legal.grievance) }
     SettingRow(Icons.Rounded.Gavel, "Community rules") { showToast("Review only what you actually ordered or booked. Every review needs a reason. One account per person.") }
     SectionTitle("Account", Modifier.padding(top = 22.dp, bottom = 6.dp))
     SettingRow(Icons.Rounded.Logout, "Log out", onClick = onLogout)

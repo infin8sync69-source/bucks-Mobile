@@ -23,6 +23,10 @@ object Routes {
     const val LISTING_DOCS = "listing-docs/{id}"; fun listingDocs(id: String) = "listing-docs/${Uri.encode(id)}"
     /** Bucks staff: documents waiting for review. */
     const val STAFF_REVIEW = "staff/review"
+    /** Bucks staff: reported posts, people and listings (reports.sql). */
+    const val STAFF_REPORTS = "staff/reports"
+    /** What I reported and what Bucks decided; report notifications open it. */
+    const val MY_REPORTS = "my/reports"
     const val ITEM_EDIT = "edit-item/{listing}?item={item}"; fun itemEdit(listing: String, item: String?) = "edit-item/${Uri.encode(listing)}" + (item?.let { "?item=${Uri.encode(it)}" } ?: "")
     const val VEHICLE_EDIT = "edit-vehicle?id={id}"; fun vehicleEdit(id: String?) = "edit-vehicle" + (id?.let { "?id=${Uri.encode(it)}" } ?: "")
     const val RECOMMEND_SHOW = "recommend/{id}"; fun recommendShow(id: String) = "recommend/${Uri.encode(id)}"; const val RECOMMEND_SCAN = "recommend-scan"
