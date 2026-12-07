@@ -14,7 +14,7 @@ public enum Route: Hashable {
     // Commerce
     case cart, order(String), myOrders, vendorOrders(String), deliveryTrack(String)
     // Studio (my listings)
-    case myListings, studio(String), listingEdit(id: String?, kind: String, service: String?), listingDocs(String), staffReview, itemEdit(listing: String, item: String?)
+    case myListings, studio(String), listingEdit(id: String?, kind: String, service: String?, type: String? = nil), listingDocs(String), staffReview, itemEdit(listing: String, item: String?)
     case members(String), recommendShow(String), recommendScan
     // Jobs
     case listingJobs(String), job(String), jobNew(String), myApplications, jobsNear

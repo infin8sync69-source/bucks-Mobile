@@ -144,7 +144,7 @@ struct ServicesScreen: View {
     @ViewBuilder private func bookingLinks(_ items: [(String, String)]) -> some View {
         VStack(spacing: 0) {
             ForEach(items, id: \.1) { title, use in
-                ListRow(title, subtitle: "Owners' own prices, compare offers", onTap: { router.push(.send(use)) }, leading: { RowIcon(use == "EQUIPMENT" ? "wrench.and.screwdriver" : use == "GOODS" ? "truck.box" : "car") })
+                ListRow(title, subtitle: "Owners' own prices, compare offers", onTap: { router.push(.send(use)) }, leading: { VehicleArtwork(kind: use == "EQUIPMENT" ? "CRANE" : use == "GOODS" ? "PICKUP" : "CAB", size: CGSize(width: 56, height: 40)) })
             }
             ListRow("My bookings", onTap: { router.push(.myBookings) }, leading: { RowIcon("list.bullet.rectangle") })
         }.padding(.horizontal, -Gutter)
@@ -174,6 +174,12 @@ struct ServicesScreen: View {
             Muted("Stores around you, delivered to your door in minutes.")
             VStack(spacing: 0) {
                 ForEach(["FOOD", "GROCERY", "VEGETABLES", "MEAT", "SHOPPING"], id: \.self) { key in
+                    if let def = serviceDef(key) { serviceRow(key, title: def.label, subtitle: def.categories.prefix(3).joined(separator: ", "), icon: outline(def.icon)) }
+                }
+            }.padding(.horizontal, -Gutter)
+            SectionTitle("Organizations & local services").padding(.top, 8)
+            VStack(spacing: 0) {
+                ForEach(["LOCAL_SERVICES", "BIZ_PRO", "COMMUNITY", "INSTITUTIONS"], id: \.self) { key in
                     if let def = serviceDef(key) { serviceRow(key, title: def.label, subtitle: def.categories.prefix(3).joined(separator: ", "), icon: outline(def.icon)) }
                 }
             }.padding(.horizontal, -Gutter)
@@ -218,7 +224,7 @@ struct ServicesScreen: View {
         let st = session.services.state(key)
         let locked = !(st?.usable ?? false)
         return ListRow(title, subtitle: locked ? (st?.state == "SOON" ? "Coming soon" : "Not open near you yet") : subtitle,
-                       onTap: { open(key) }, leading: { RowIcon(icon) }, trailing: {
+                       onTap: { open(key) }, leading: { if key == "AUTO" || key == "TAXI" { VehicleArtwork(kind: key == "AUTO" ? "AUTO" : "CAB", size: CGSize(width: 56, height: 40)) } else { RowIcon(icon) } }, trailing: {
             Image(systemName: locked ? "lock" : "chevron.right").font(.system(size: 14, weight: .semibold)).foregroundStyle(BucksColor.onSurfaceVariant)
         })
         .accessibilityHint(locked ? "Explains what opens it here" : "")
@@ -255,6 +261,10 @@ struct ServicesScreen: View {
         case "TAXI", "AUTO", "PARCEL": router.push(.vehicles)
         case "GIGS": router.push(.listingEdit(id: nil, kind: "SKILL", service: nil))
         case "JOBS": router.push(.myListings)
+        case "LOCAL_SERVICES": router.push(.listingEdit(id: nil, kind: "BUSINESS", service: key, type: "LOCAL_SERVICE"))
+        case "BIZ_PRO": router.push(.listingEdit(id: nil, kind: "BUSINESS", service: key, type: "IT_COMPANY"))
+        case "COMMUNITY": router.push(.listingEdit(id: nil, kind: "BUSINESS", service: key, type: "NGO_CHARITY"))
+        case "INSTITUTIONS": router.push(.listingEdit(id: nil, kind: "BUSINESS", service: key, type: "SCHOOL_COLLEGE"))
         default: router.push(.listingEdit(id: nil, kind: "BUSINESS", service: key))
         }
     }

@@ -7,12 +7,13 @@ import BucksCore
 struct YouHubView: View {
     @Environment(AppSession.self) private var session
     @Environment(Router.self) private var router
-    @Environment(\.openBucksMenu) private var openMenu
     var onPublicProfile: () -> Void
     var onActivity: () -> Void
     var onSettings: () -> Void
 
     @State private var licences: [LicenceRow] = []
+    @State private var pickingType = false
+    @State private var logoutAsk = false
 
     private var name: String {
         session.me.flatMap { $0.name.isEmpty ? nil : $0.name } ?? session.user?.name ?? "You"
@@ -33,6 +34,7 @@ struct YouHubView: View {
                     quickTiles
                     earnCard
                     menuList
+                    accountFooter
                 }
                 .padding(.horizontal, Gutter)
                 .padding(.top, BucksSpace.s)
@@ -46,13 +48,30 @@ struct YouHubView: View {
             if session.listings.listings.isEmpty && session.listings.vehicles.isEmpty { session.listings.refresh() }
             licences = (try? await Backend.shared.myLicences()) ?? licences
         }
+        .sheet(isPresented: $pickingType) {
+            PageTypePickerSheet(
+                selected: nil,
+                onPick: { t in
+                    pickingType = false
+                    router.push(.listingEdit(id: nil, kind: "BUSINESS", service: t.service, type: t.key))
+                },
+                onPickSkill: {
+                    pickingType = false
+                    router.push(.listingEdit(id: nil, kind: "SKILL", service: nil))
+                },
+                onDismiss: { pickingType = false }
+            )
+            .presentationDetents([.large]).presentationDragIndicator(.visible)
+        }
+        .bucksConfirm(isPresented: $logoutAsk, title: "Log out?", message: "You can sign back in any time with your mobile number.", confirmTitle: "Log out") {
+            Task { await session.logout() }
+        }
     }
 
     private var header: some View {
         HStack {
             Text("You").glass(.title).foregroundStyle(BucksColor.onSurface)
             Spacer(minLength: 0)
-            GlassIconButton("line.3.horizontal", label: "Bucks Pro menu", action: openMenu)
             GlassIconButton("gearshape", label: "Settings", action: onSettings)
         }
     }
@@ -169,7 +188,7 @@ struct YouHubView: View {
                                 .padding(.horizontal, 14).frame(minHeight: 38)
                                 .background(Capsule().fill(BucksColor.primary))
                         }.buttonStyle(.plain)
-                        earnChip("Create business") { router.push(.listingEdit(id: nil, kind: "BUSINESS", service: nil)) }
+                        earnChip("Create business or org") { pickingType = true }
                         earnChip("Add skills") { router.push(.listingEdit(id: nil, kind: "SKILL", service: nil)) }
                     }
                     .padding(.top, 4)
@@ -197,7 +216,7 @@ struct YouHubView: View {
             BucksDivider()
             hubRow("Add your skills") { router.push(.listingEdit(id: nil, kind: "SKILL", service: nil)) }
             BucksDivider()
-            hubRow("Create a business profile") { router.push(.listingEdit(id: nil, kind: "BUSINESS", service: nil)) }
+            hubRow("Create business or org", badge: "IT, Schools, Shops") { pickingType = true }
             BucksDivider()
             hubRow("Jobs and applications") { router.push(.myApplications) }
             BucksDivider()
@@ -212,6 +231,27 @@ struct YouHubView: View {
             }
             BucksDivider()
             hubRow("Activity (rides & orders)", action: onActivity)
+        }
+        .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(BucksColor.surface))
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(BucksColor.outlineVariant, lineWidth: 1))
+    }
+
+    private var accountFooter: some View {
+        VStack(spacing: 0) {
+            hubRow("Account settings", action: onSettings)
+            BucksDivider()
+            hubRow("Help and support") { router.push(.help) }
+            BucksDivider()
+            Button { logoutAsk = true } label: {
+                HStack(spacing: 10) {
+                    Text("Log out").font(.bucks(.bodyLarge)).fontWeight(.medium).foregroundStyle(BucksColor.bad)
+                    Spacer(minLength: 8)
+                    Image(systemName: "rectangle.portrait.and.arrow.right").font(.system(size: 14, weight: .semibold)).foregroundStyle(BucksColor.bad)
+                }
+                .padding(.horizontal, 16).frame(minHeight: 54)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
         }
         .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(BucksColor.surface))
         .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(BucksColor.outlineVariant, lineWidth: 1))

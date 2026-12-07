@@ -66,7 +66,7 @@ fun VehiclesScreen(vm: BucksViewModel, onBack: () -> Unit, onEdit: (id: String?)
                     val owner = v.ownerId == m.me?.id; val people = m.vehicleMembers[v.id]; val docs = m.vehicleDocs[v.id].orEmpty()
                     BucksCard {
                         Row(verticalAlignment = Alignment.Top) {
-                            Avatar(icon = vehicleIcon(v.kind), size = 56)
+                            VehicleArtwork(v.kind, width = 64.dp, height = 46.dp)
                             Column(Modifier.weight(1f).padding(start = 14.dp)) {
                                 Text(v.model.ifBlank { vehicleKindLabel(v.kind) }, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Muted(stringResource(R.string.g5_acct_amount_status, vehicleKindLabel(v.kind), v.plate))
@@ -174,12 +174,43 @@ private fun VehicleForm(vm: BucksViewModel, existing: VehicleRow?, onBack: () ->
                 if (!owner) Notice(stringResource(R.string.g5_veh_not_owner), Modifier.padding(bottom = 14.dp))
                 else if (existing?.status == "ACTIVE") Notice(stringResource(R.string.g5_veh_active_warn), Modifier.padding(bottom = 14.dp))
                 if (!wizard || step == 1) {
-                    Label(stringResource(R.string.g5_veh_type))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { VEHICLE_KINDS.forEach { (k, l) -> Chip(l, selected = kind == k, icon = vehicleIcon(k)) { if (owner) kind = k } } }
-                    // Phase 2 (switch app_fleet): every kind the server takes; new kinds go through the same staff check as a cab.
-                    if (com.bucks.app.data.Features.has(com.bucks.app.data.Features.FLEET)) Row(Modifier.padding(top = 8.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        com.bucks.app.data.Phase2.KINDS.filter { it !in setOf("BIKE", "AUTO", "CAB") }.forEach { k -> Chip(vehicleKindLabel(k), selected = kind == k, icon = vehicleIcon(k)) { if (owner) kind = k } } }
-                    Spacer(Modifier.height(14.dp))
+                    val allKinds = remember {
+                        val base = VEHICLE_KINDS.map { it.first }
+                        val extra = if (com.bucks.app.data.Features.has(com.bucks.app.data.Features.FLEET)) {
+                            com.bucks.app.data.Phase2.KINDS.filter { it !in base }
+                        } else emptyList()
+                        base + extra
+                    }
+                    if (owner) {
+                        DropdownField(
+                            label = stringResource(R.string.g5_veh_type),
+                            value = kind.ifBlank { null },
+                            options = allKinds,
+                            optionLabel = { k -> VEHICLE_KINDS.firstOrNull { it.first == k }?.second ?: vehicleKindLabel(k) },
+                            onPick = { kind = it },
+                            placeholder = stringResource(R.string.g5_veh_type)
+                        )
+                    } else {
+                        Label(stringResource(R.string.g5_veh_type))
+                        Text(vehicleKindLabel(kind), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 12.dp))
+                    }
+                    if (kind.isNotBlank()) {
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 14.dp)
+                                .clip(MaterialTheme.shapes.medium)
+                                .background(MaterialTheme.colorScheme.surfaceContainer)
+                                .padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            VehicleArtwork(kind, width = 80.dp, height = 56.dp)
+                            Column(Modifier.padding(start = 12.dp)) {
+                                Text(vehicleKindLabel(kind), style = MaterialTheme.typography.titleSmall)
+                                Muted(stringResource(if (kind == "BIKE") R.string.g5_veh_ready_deliveries else R.string.g5_veh_ready_rides))
+                            }
+                        }
+                    }
                     BucksField(model, { if (owner) model = it.take(60) }, stringResource(R.string.g5_veh_model), stringResource(R.string.g5_veh_model_hint), readOnly = !owner)
                     BucksField(plate, { if (owner) plate = it.uppercase().filter { c -> c.isLetterOrDigit() }.take(12) }, stringResource(R.string.g5_veh_plate), "KA05AB1234", readOnly = !owner, keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.Characters))
                 }
@@ -256,7 +287,7 @@ fun VehicleStatsScreen(vm: BucksViewModel, onBack: () -> Unit) {
             items(rows, key = { it.vehicleId }) { s ->
                 BucksCard {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Avatar(icon = vehicleIcon(s.kind), size = 44)
+                        VehicleArtwork(s.kind, width = 56.dp, height = 40.dp)
                         Column(Modifier.weight(1f).padding(start = 12.dp)) { Text(s.model.ifBlank { vehicleKindLabel(s.kind) }, style = MaterialTheme.typography.titleMedium); Muted(s.plate) }
                         Text(Money.format(s.earnings), style = MaterialTheme.typography.titleLarge)
                     }

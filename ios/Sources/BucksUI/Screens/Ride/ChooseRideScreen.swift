@@ -83,7 +83,7 @@ struct ChooseRideScreen: View {
         return Button { session.setRideKind(k) } label: {
             // Radio row: the chosen one gets a ring and a filled tick, not only a different colour. Outline icons: no vehicle photos yet.
             HStack(spacing: 12) {
-                RowIcon(k.systemImage).opacity(nearest != nil ? 1 : 0.45)
+                VehicleArtwork(kind: k.rawValue, size: CGSize(width: 68, height: 48)).opacity(nearest != nil ? 1 : 0.45)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(k.label).bucks(.titleLarge).foregroundStyle(BucksColor.onSurface)
                     Muted(away.map { "\($0) \($0 == 1 ? "min" : "mins") away · Drop \(eta ?? "")" } ?? "No drivers online nearby", maxLines: 2)

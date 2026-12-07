@@ -24,7 +24,11 @@ struct AccountScreen: View {
             } else {
                 ContentColumn {
                     VStack(spacing: 0) {
-                        BucksTopBar(title: "Account", onBack: { tab = "hub"; router.accountTab = "hub" }, unread: session.chat.unread, onChat: { router.push(.messages) })
+                        GlassHeader("Account", onBack: { tab = "hub"; router.accountTab = "hub" }) {
+                            GlassIconButton("bubble.left.and.bubble.right", label: "Messages", dot: session.chat.unread > 0) {
+                                router.push(.messages)
+                            }
+                        }
                         tabRow
                         ScrollView {
                             VStack(alignment: .leading, spacing: 0) {

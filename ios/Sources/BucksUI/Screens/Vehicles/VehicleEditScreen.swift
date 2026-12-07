@@ -26,7 +26,7 @@ struct VehicleEditScreen: View {
             if let id, existing == nil || store.docs[id] == nil {
                 ContentColumn {
                     VStack(alignment: .leading, spacing: 0) {
-                        BucksTopBar(title: "Edit vehicle", onBack: { router.pop() })
+                        GlassHeader("Edit vehicle", onBack: { router.pop() })
                         if store.loaded && existing == nil {
                             VStack(alignment: .leading, spacing: 0) {
                                 Text("Vehicle not found").bucks(.titleMedium).foregroundStyle(BucksColor.onSurface)
@@ -89,7 +89,7 @@ private struct VehicleForm: View {
                     if wizard {
                         GlassHeader(step: step, of: 2, onBack: { if step == 2 { step = 1 } else { router.pop() } })
                     } else {
-                        BucksTopBar(title: "Edit vehicle", onBack: { router.pop() })
+                        GlassHeader("Edit vehicle", onBack: { router.pop() })
                     }
                     if store.busy { ProgressView().progressViewStyle(.linear).tint(BucksColor.primary) }
                     ScrollView { fields.padding(.horizontal, Gutter).padding(.top, 8).padding(.bottom, 16) }.scrollDismissesKeyboard(.interactively)
@@ -154,10 +154,33 @@ private struct VehicleForm: View {
             if !owner { Notice("You drive this vehicle but don't own it, so only the owner can change it.").padding(.bottom, 14) }
             else if existing?.status == "ACTIVE" { Notice("This vehicle is checked and active. Changing its type, number plate or documents puts it back under review; it can't go online until Bucks checks it again.").padding(.bottom, 14) }
             if !wizard || step == 1 {
-                FieldLabel("Vehicle type")
-                FlowLayout(spacing: 8) {
-                    ForEach(currentKindChoices(), id: \.key) { c in BucksChip(c.label, selected: kind == c.key, systemImage: vehicleSymbol(c.key)) { if owner { kind = c.key } } }
-                }.padding(.bottom, 14)
+                if owner {
+                    DropdownField(
+                        "Vehicle type",
+                        options: currentKindChoices().map { (value: $0.key, label: $0.label) },
+                        selection: Binding(
+                            get: { kind.isEmpty ? nil : kind },
+                            set: { if let v = $0 { kind = v } }
+                        ),
+                        placeholder: "Choose vehicle type"
+                    )
+                } else {
+                    FieldLabel("Vehicle type")
+                    PillGrey(vehicleKindLabel(kind)).padding(.bottom, 10)
+                }
+                if !kind.isEmpty {
+                    HStack(spacing: 12) {
+                        VehicleArtwork(kind: kind, size: CGSize(width: 80, height: 56))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(vehicleKindLabel(kind)).bucks(.titleSmall).foregroundStyle(BucksColor.onSurface)
+                            Muted(kind == "BIKE" ? "Eligible for parcel & local deliveries." : "Carries passengers, charters, or local trips once checked.")
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .padding(12)
+                    .background(RoundedRectangle(cornerRadius: BucksRadius.medium, style: .continuous).fill(BucksColor.surfaceContainer))
+                    .padding(.bottom, 14)
+                }
                 BucksField(Binding(get: { model }, set: { if owner { model = String($0.prefix(60)) } }), label: "Model", placeholder: "Honda Activa, Bajaj RE, Maruti Dzire", readOnly: !owner)
                 BucksField(Binding(get: { plate }, set: { if owner { plate = String($0.uppercased().filter { $0.isLetter || $0.isNumber }.prefix(12)) } }), label: "Number plate", placeholder: "KA05AB1234", readOnly: !owner).bucksAutocapCharacters()
             }

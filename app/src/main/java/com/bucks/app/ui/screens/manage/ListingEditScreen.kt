@@ -322,8 +322,18 @@ private fun ListingForm(vm: BucksViewModel, kind: String, existing: ListingRow?,
                     }
                     else -> {
                         BucksCard(Modifier.padding(bottom = 14.dp), padding = 12) { Muted(stringResource(R.string.g4_le_shown_to_riders)); Text(driverTitle, style = MaterialTheme.typography.titleMedium) }
-                        Label(stringResource(R.string.g4_le_what_you_drive)); Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { VEHICLE_KINDS.forEach { (k, l) -> Chip(l, selected = vehicleKind == k, icon = vehicleIcon(k)) { vehicleKind = k } } }
-                        Muted(if (vehicleKind == "BIKE") stringResource(R.string.g4_le_bike_note) else stringResource(R.string.g4_le_passenger_note), Modifier.padding(top = 6.dp, bottom = 14.dp))
+                        DropdownField(
+                            label = stringResource(R.string.g4_le_what_you_drive),
+                            value = vehicleKind.ifBlank { null },
+                            options = VEHICLE_KINDS.map { it.first },
+                            optionLabel = { k -> VEHICLE_KINDS.firstOrNull { it.first == k }?.second ?: vehicleKindLabel(k) },
+                            onPick = { vehicleKind = it },
+                            placeholder = stringResource(R.string.g4_le_what_you_drive)
+                        )
+                        Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                            VehicleArtwork(vehicleKind, width = 72.dp, height = 50.dp)
+                            Muted(if (vehicleKind == "BIKE") stringResource(R.string.g4_le_bike_note) else stringResource(R.string.g4_le_passenger_note), Modifier.padding(start = 12.dp))
+                        }
                         BucksField(model, { model = it.take(60) }, stringResource(R.string.g4_le_vehicle_model), "Bajaj RE, Maruti Dzire")
                         Label(stringResource(R.string.g4_le_languages)); FlowChips(LANGUAGES, languages) { languages = if (it in languages) languages - it else languages + it }
                         Spacer(Modifier.height(14.dp))

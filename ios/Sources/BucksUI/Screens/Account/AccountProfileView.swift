@@ -8,7 +8,6 @@ import BucksCore
 struct AccountProfileView: View {
     @Environment(AppSession.self) private var session
     @Environment(Router.self) private var router
-    @Environment(\.openBucksMenu) private var openMenu
     let model: AccountModel
     /// Opens the Account tab's Settings page.
     var onSettings: () -> Void = {}
@@ -36,8 +35,7 @@ struct AccountProfileView: View {
 
     var body: some View {
         UniversalProfile(
-            coverButtons: [ProfileCoverButton(systemImage: "gearshape", label: "Settings", action: onSettings),
-                           ProfileCoverButton(systemImage: "line.3.horizontal", label: "Bucks Pro menu", action: openMenu)]
+            coverButtons: [ProfileCoverButton(systemImage: "gearshape", label: "Settings", action: onSettings)]
                 + (onHub.map { [ProfileCoverButton(systemImage: "chevron.left", label: "You", action: $0)] } ?? []),
             initials: initials(name), name: name,
             line: [area.isEmpty ? nil : area, session.me.map { "Bucks ID \(BucksIdCode.pretty($0.shortCode))" }].compactMap { $0 }.joined(separator: " · "),
