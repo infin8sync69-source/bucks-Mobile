@@ -20,9 +20,8 @@ psql "$DATABASE_URL" -X -f supabase/launch_checklist.sql             # every row
 
 **Do not paste `schema.sql` or a single migration into the SQL Editor on a live project.** `schema.sql` is the base, not an idempotent patch: it
 drops every policy in `public` and re-creates the first versions, re-grants full table privileges (undoing the column protections on
-`profiles.home` and `tasks.pin`) and `execute` on every function (making internal ones such as `push_note` callable through the API), and re-creates
-older versions of functions that later migrations replaced (`recommend` goes live without the document check, `review` loses its own-listing and
-duplicate checks, `claim_task`, `open_tasks_near`, `contact_for_task` and `place_order` revert, `open_tasks_near` returns the PIN again). It now refuses to
+`profiles.home` and `tasks.pin`) and `execute` on every function (making internal ones such as `push_note` callable through the API), and leaves the
+later migrations' tables, columns and policies out, so functions that need them break. It refuses to
 run on a database that already has Bucks tables (`schema.sql would undo later migrations: run supabase/apply_all.sh`); `apply_all.sh` lifts that guard for
 its own session only (`set bucks.allow_schema_rerun = 'on'`) and follows it with every migration, which puts everything back. A migration on its own is
 safe to re-run (each is idempotent) but must run after the ones before it in the order below.
@@ -41,19 +40,28 @@ safe to re-run (each is idempotent) but must run after the ones before it in the
 | 8 | `migrations/social-extras.sql` | Group members, what members may change, nearby moments that can be opened, post edit guard. |
 | 9 | `migrations/contact_links.sql` | Private contact details attached to people you are synced with. |
 | 10 | `migrations/services.sql` | Services menu and unlock rules, listing documents and their review, `recommend` with the document gate, `search_listings` by service. |
-| 11 | `migrations/studio.sql` | Assets, galleries, item stock, the Bucks ID card. **After `services.sql`** (it replaces `listing_service_rules` and `place_order`). |
+| 11 | `migrations/studio.sql` | Assets, galleries (`media_urls_ok`, which also accepts the Aspire More store's own Shopify CDN photos), item stock, the Bucks ID card. **After `services.sql`** (it replaces `listing_service_rules` and `place_order`). |
 | 12 | `migrations/push.sql` | Device tokens, `push_notify` webhook to the `notify` Edge Function. |
 | 13 | `migrations/notifications.sql` | In-app notifications written by triggers. |
 | 14 | `migrations/interactions.sql` | Comment, like and reaction notifications. |
 | 15 | `migrations/ring_drivers.sql` | `drivers_to_ring`: who the `notify` function pushes a new ride or delivery request to. |
-| 16 | `migrations/aspire_media.sql` | `media_urls_ok` also accepts the Aspire More store's own Shopify CDN photos. |
-| 17 | `migrations/product_feedback.sql` | Product recommend / not recommend, the slim `catalog_items`, a store's posts in its followers' Feed. |
-| 18 | `migrations/ecommerce.sql` | Shipping across India (`place_order_ship`, address book, `ship_order`, `mark_delivered`), local delivery inside the shop's radius, `rate_listing`. |
-| 19 | `migrations/hardening_dispatch.sql` | Audit fixes for dispatch, rides, deliveries, orders and reviews (its `place_order`, `place_order_ship` and `contact_for_order` keep ecommerce.sql's rules). |
-| 20 | `migrations/hardening_platform.sql` | Audit fixes for privacy, storage, data shape and account deletion (P1 to P14 of the audit; the header of the file lists them; its `search_listings` and `can_see_post` keep ecommerce.sql's and product_feedback.sql's rules). |
-| 21 | `migrations/order_idempotency.sql` | Placing an order exactly once: `place_order_once` / `place_order_ship_once` take a reference from the app, and the same reference from the same buyer returns the order already made (a retry after a lost answer). Wraps the hardening versions; changes no other function. |
+| 16 | `migrations/product_feedback.sql` | Product recommend / not recommend, the slim `catalog_items`, a store's posts in its followers' Feed. |
+| 17 | `migrations/ecommerce.sql` | Shipping across India (`place_order_ship`, address book, `ship_order`, `mark_delivered`), local delivery inside the shop's radius, `rate_listing`. |
+| 18 | `migrations/hardening_dispatch.sql` | Audit fixes for dispatch, rides, deliveries, orders and reviews: settings, columns, triggers, policies, timeouts (the functions the audit changed carry the fixes where they are defined; the file's header lists them). |
+| 19 | `migrations/hardening_platform.sql` | Audit fixes for privacy, storage, data shape and account deletion (P1 to P14 of the audit; the header of the file lists them and where the changed functions are defined). |
+| 20 | `migrations/order_idempotency.sql` | Placing an order exactly once: `place_order_once` / `place_order_ship_once` take a reference from the app, and the same reference from the same buyer returns the order already made (a retry after a lost answer). Wraps `place_order` / `place_order_ship`; changes no other function. |
 
-The two hardening files come last on purpose: they redefine the latest version of functions that earlier files define. Files after them only add new functions that call those versions; they never redefine one.
+### One definition per function
+
+Every function is defined in exactly one file: the one where something (a trigger, a policy, a constraint, a grant or another function) first needs it.
+To change a function, find it with `grep -n "function public.<name>(" supabase/schema.sql supabase/migrations/*.sql` and edit it there. Never add a
+second `create or replace function` for it in another file: whichever copy runs last would win, an edit to the other copy would do nothing, and that is
+how fixes were lost before. Database CI fails if a function is defined twice.
+
+Because a function can now sit in a file that runs before a column or table it reads (a later file adds it), `apply_all.sh` creates functions with
+`check_function_bodies` off, as `pg_restore` does; `tests/catalog_assertions.sql` then checks every SQL function body against the finished schema.
+The hardening files hold the settings, columns, triggers, policies and new functions of their audits; the functions those audits changed carry the
+fixes where they are defined (each hardening file's header lists them).
 
 Not part of the order:
 
@@ -83,7 +91,7 @@ psql -d scratch -X -q -f supabase/tests/hardening_platform_scenarios.sql | grep 
 dropdb scratch
 ```
 
-`ecommerce_scenarios.sql` checks shipping, local delivery radius, store search and follower posts as they stand after the hardening files (which redefine those functions).
+`ecommerce_scenarios.sql` checks shipping, local delivery radius, store search and follower posts as they stand with every migration applied.
 `hardening_platform_scenarios.sql` starts every audit item as an exploit: run against the stack **without** `hardening_platform.sql` it prints `FAIL: ... (exploit works ...)`
 lines, with it every line is `ok`. `local_auth_shim.sql` is only for tests: it is not applied to Supabase, and a real project needs neither it nor a local copy of `auth` or `storage`.
 

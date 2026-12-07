@@ -12,8 +12,8 @@
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-# Order matters: services.sql before studio.sql (studio replaces listing_service_rules and place_order), ecommerce.sql after studio.sql
-# (it replaces place_order again), the two hardening files last (they carry the latest version of every function they redefine).
+# Order matters: each file uses tables, columns and functions from the files before it (services.sql before studio.sql, which adds assets
+# to the service rules; the hardening files last). Every function is defined in exactly one file (supabase/README.md).
 files=(
   schema.sql
   migrations/manage.sql
@@ -30,7 +30,6 @@ files=(
   migrations/notifications.sql
   migrations/interactions.sql
   migrations/ring_drivers.sql
-  migrations/aspire_media.sql
   migrations/product_feedback.sql
   migrations/ecommerce.sql
   migrations/hardening_dispatch.sql
@@ -56,8 +55,10 @@ for f in "${files[@]}"; do [ -f "$here/$f" ] || { echo "missing supabase/$f" >&2
 : "${DATABASE_URL:?set DATABASE_URL to the direct or session-pooler connection string}"
 command -v psql >/dev/null || { echo "psql is not installed" >&2; exit 1; }
 
-# One transaction, stop at the first error, and lift schema.sql's re-run guard for this session only.
-args=(-X -q -v ON_ERROR_STOP=1 --single-transaction -c "set bucks.allow_schema_rerun = 'on'")
+# One transaction, stop at the first error, and lift schema.sql's re-run guard for this session only. Every function is defined once, where
+# something first needs it, so a SQL function can be created before a column or table it reads exists (a later file adds it): bodies are
+# checked when called, as pg_restore does, and tests/catalog_assertions.sql checks every SQL function body against the finished schema.
+args=(-X -q -v ON_ERROR_STOP=1 --single-transaction -c "set bucks.allow_schema_rerun = 'on'" -c "set check_function_bodies = off")
 for f in "${files[@]}"; do args+=(-f "$here/$f"); done
 echo "Applying ${#files[@]} files from $here ..."
 psql "$DATABASE_URL" "${args[@]}"

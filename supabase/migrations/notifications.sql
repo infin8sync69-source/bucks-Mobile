@@ -73,17 +73,19 @@ end $$;
 drop trigger if exists note_invite on public.invites;
 create trigger note_invite after insert on public.invites for each row execute function public.note_invite();
 
--- ---------- orders ----------
+-- ---------- the buyer and the shop hear about each step ----------
 create or replace function public.note_order() returns trigger language plpgsql security definer set search_path = public, extensions as $$
 declare shop text; verb text;
 begin
   select title into shop from listings where id = new.listing_id;
   if tg_op = 'INSERT' then
-    perform push_note_team(new.listing_id, 'ORDER_NEW', 'New order · ₹' || new.subtotal, pname(new.buyer_id) || ' ordered from ' || coalesce(shop, 'your shop') || '. Accept it in time.', 'orders-for/' || new.listing_id);
+    perform push_note_team(new.listing_id, 'ORDER_NEW', 'New order · ₹' || new.subtotal, pname(new.buyer_id) || ' ordered from ' || coalesce(shop, 'your shop') || case when new.delivery_mode = 'SHIP' then '. Accept it and ship it.' else '. Accept it in time.' end, 'orders-for/' || new.listing_id);
   elsif new.status is distinct from old.status then
     verb := case new.status when 'ACCEPTED' then 'was accepted' when 'REJECTED' then 'was declined' when 'READY' then 'is ready' when 'PICKED_UP' then 'is on its way'
-                            when 'DELIVERED' then 'was delivered' when 'CANCELLED' then case when new.cancelled_by = 'BUYER' then null else 'was cancelled by the shop' end end;
-    if verb is not null then perform push_note(new.buyer_id, 'ORDER_UPDATE', 'Your order from ' || coalesce(shop, 'the shop') || ' ' || verb, 'Tap to see the details.', 'cloud-order/' || new.id); end if;
+                            when 'SHIPPED' then 'has shipped' when 'DELIVERED' then 'was delivered' when 'CANCELLED' then case when new.cancelled_by = 'BUYER' then null else 'was cancelled by the shop' end end;
+    if verb is not null then perform push_note(new.buyer_id, 'ORDER_UPDATE', 'Your order from ' || coalesce(shop, 'the shop') || ' ' || verb,
+        case when new.status = 'SHIPPED' then trim(new.carrier || ' ' || new.tracking_no) else 'Tap to see the details.' end, 'cloud-order/' || new.id); end if;
+    if new.status = 'DELIVERED' and new.delivery_mode = 'SHIP' then perform push_note_team(new.listing_id, 'ORDER_UPDATE', 'Delivered', pname(new.buyer_id) || ' received their order.', 'orders-for/' || new.listing_id); end if;
   end if;
   return null;
 end $$;
@@ -127,11 +129,13 @@ end $$;
 drop trigger if exists note_document on public.listing_documents;
 create trigger note_document after update of status on public.listing_documents for each row execute function public.note_document();
 
+-- the team hears about a new recommendation even when it has no comment
 create or replace function public.note_review() returns trigger language plpgsql security definer set search_path = public, extensions as $$
 declare ttl text;
 begin
   select title into ttl from listings where id = new.listing_id;
-  perform push_note_team(new.listing_id, 'REVIEW', case when new.vote > 0 then 'New recommendation for ' else 'New feedback for ' end || coalesce(ttl, 'your listing'), new.comment, 'studio/' || new.listing_id);
+  perform push_note_team(new.listing_id, 'REVIEW', case when new.vote > 0 then 'New recommendation for ' else 'New feedback for ' end || coalesce(ttl, 'your listing'),
+                         coalesce(nullif(new.comment, ''), case when new.vote > 0 then 'Someone recommended you.' else 'Someone did not recommend you.' end), 'studio/' || new.listing_id);
   return null;
 end $$;
 drop trigger if exists note_review on public.reviews;
