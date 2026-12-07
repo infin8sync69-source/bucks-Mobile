@@ -95,7 +95,7 @@ class GeminiIntentEngine(
         if (apiKey.isBlank()) return null
         return withContext(Dispatchers.IO) {
             runCatching {
-                val prompt = "You convert a user command for a Bengaluru super app into one JSON tool call. Tools:\n${Tools.schema}\nContext: $context\nKnown places: ${Seed.PLACES.joinToString()}\nReply with JSON only: {\"tool\":..., \"args\":{...}, \"confidence\":0-1}. If tool is \"$HELP\", include a concise helpful answer (<=160 chars) in args.reply. Command: \"$text\""
+                val prompt = "You convert a user command for a Bengaluru super app into one JSON tool call. Tools:\n${Tools.schema}\nContext: $context\nKnown places: ${Seed.PLACES.joinToString()}\nReply with JSON only: {\"tool\":..., \"args\":{...}, \"confidence\":0-1}. If tool is \"${Tools.HELP}\", include a concise helpful answer (<=160 chars) in args.reply. Command: \"$text\""
                 val body = JSONObject().put("contents", JSONArray().put(JSONObject().put("parts", JSONArray().put(JSONObject().put("text", prompt))))).put("generationConfig", JSONObject().put("responseMimeType", "application/json").put("temperature", 0))
                 val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent")
                 val res = postJson(url, mapOf("X-goog-api-key" to apiKey), body) ?: return@runCatching null
