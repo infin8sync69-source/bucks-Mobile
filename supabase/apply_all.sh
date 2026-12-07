@@ -35,6 +35,7 @@ files=(
   migrations/hardening_dispatch.sql
   migrations/hardening_platform.sql
   migrations/order_idempotency.sql
+  migrations/reports.sql
 )
 
 case "${1:-}" in

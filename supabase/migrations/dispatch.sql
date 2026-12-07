@@ -214,6 +214,7 @@ begin
   delete from moment_views where viewer_id = my;
   delete from moment_mutes where my in (profile_id, muted_id);
   delete from moment_access where viewer_id = my;
+  update reports set reporter_id = null where reporter_id = my;   -- the reports stay for staff, no longer tied to me
   delete from device_tokens where profile_id = my;
   delete from applications where applicant_id = my;
   delete from invites where my in (inviter_id, invitee_id);
