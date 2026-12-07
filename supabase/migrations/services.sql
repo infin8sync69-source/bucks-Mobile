@@ -1,6 +1,6 @@
 -- Services: which services a customer can use where they stand, and the documents a listing needs to go live.
 -- Design and the reasoning behind every number: docs/SERVICES_UNLOCK.md. Safe to re-run; apply after the other migrations
--- (it redefines recommend() and search_listings()).
+-- (recommend() and search_listings() are defined here).
 --
 --   service_rules          one row per tile in the Services menu: what supply unlocks it, within what radius, how many
 --   services_near(lat,lng) each service's state for a customer at that point: SOON / LOCKED / QUIET / OPEN, with the counts
@@ -72,12 +72,13 @@ create or replace function public.service_for_category(c text) returns text lang
     else 'SHOPPING' end
 $$;
 
--- Skills are always Gigs and drivers have no service tile of their own. A business picks one of the business services.
+-- Skills are always Gigs and drivers have no service tile of their own. A business picks one of the business services; assets have none.
 -- A LIVE listing cannot move to another service from the app: the new service may need documents it never showed.
 create or replace function public.listing_service_rules() returns trigger language plpgsql set search_path = public, extensions as $$
 begin
   if new.kind = 'SKILL' then new.service := 'GIGS';
   elsif new.kind = 'DRIVER' then new.service := null;
+  elsif new.kind = 'ASSET' then new.service := public.asset_service(new.category);
   elsif new.service is null or new.service not in (select key from public.service_rules where supply = 'LISTINGS' and listing_kind = 'BUSINESS') then
     new.service := public.service_for_category(new.category);
   end if;
@@ -127,24 +128,21 @@ end $$;
 -- QUIET:  unlocked, but fewer than min_online of them are online right now ("no autos online nearby right now").
 -- OPEN:   usable now.
 -- Supply only counts what already passed the community cap and document checks (LIVE listings, ACTIVE vehicles), so a
--- service does not flicker: it locks again only if providers are suspended or leave. Online counts change by the minute,
--- which is why they decide QUIET/OPEN and never LOCKED. delivery_now: a Bucks rider is online close enough to deliver.
+-- service does not flicker. Stores that ship count as supply everywhere, so Shopping opens for people with no shop nearby.
 create or replace function public.services_near(lat double precision, lng double precision)
-returns table (key text, label text, mode text, state text, supply int, min_supply int, online int, min_online int, supply_noun text,
-               radius_m int, delivery boolean, delivery_now boolean, interested int, mine boolean)
+returns table (key text, label text, mode text, state text, supply integer, min_supply integer, online integer, min_online integer, supply_noun text, radius_m integer, delivery boolean, delivery_now boolean, interested integer, mine boolean)
 language sql stable security definer set search_path = public, extensions as $$
   with here as (select public.geo(lat, lng) g),
   counted as (
     select r.*,
       (case r.supply
-        when 'LISTINGS' then (select count(*) from listings l, here where l.status = 'LIVE' and l.service = r.key and l.location is not null and st_dwithin(l.location, here.g, r.radius_m))
-        -- a vehicle "serves here" when it went online nearby in the last two weeks; vehicles have no home address
+        when 'LISTINGS' then (select count(*) from listings l, here where l.status = 'LIVE' and l.service = r.key and ((l.location is not null and st_dwithin(l.location, here.g, r.radius_m)) or lower(coalesce(l.details->>'ships_india', '')) = 'true'))
         when 'VEHICLES' then (select count(distinct p.vehicle_id) from driver_presence p join vehicles v on v.id = p.vehicle_id and v.status = 'ACTIVE', here
                                where p.kind = r.vehicle_kind and p.location is not null and p.updated_at > now() - interval '14 days' and st_dwithin(p.location, here.g, r.radius_m))
         else (select count(*) from jobs j join listings l on l.id = j.listing_id, here where j.open and l.status = 'LIVE' and l.location is not null and st_dwithin(l.location, here.g, r.radius_m))
       end)::int as supply_n,
       (case r.supply
-        when 'LISTINGS' then (select count(*) from listings l, here where l.status = 'LIVE' and l.online and l.service = r.key and l.location is not null and st_dwithin(l.location, here.g, r.radius_m))
+        when 'LISTINGS' then (select count(*) from listings l, here where l.status = 'LIVE' and l.online and l.service = r.key and ((l.location is not null and st_dwithin(l.location, here.g, r.radius_m)) or lower(coalesce(l.details->>'ships_india', '')) = 'true'))
         when 'VEHICLES' then (select count(*) from driver_presence p, here where p.online and p.kind = r.vehicle_kind and p.location is not null and p.updated_at > now() - interval '5 minutes' and st_dwithin(p.location, here.g, r.radius_m))
         else 0
       end)::int as online_n
@@ -296,7 +294,7 @@ begin
   return l.status;
 end $$;
 
--- recommend() from schema.sql; the last step now goes through try_go_live, so documents count too.
+-- recommend(): an in-person recommendation from a scanned QR token; the last step goes through try_go_live, so documents count too.
 create or replace function public.recommend(p_token text, lat double precision, lng double precision) returns int
 language plpgsql security definer set search_path = public, extensions as $$
 declare tok recommend_tokens; l listings; me_p profiles; here geography := geo(lat, lng); n int;
@@ -439,8 +437,9 @@ drop trigger if exists profile_deleted_cleanup on public.profiles;
 create trigger profile_deleted_cleanup after update of status on public.profiles for each row execute function public.profile_deleted_cleanup();
 
 -- ---------- search by service ----------
--- search_listings from schema.sql plus a services filter (the Food / Grocery / ... tiles open search with it).
+-- The six-argument search_listings of older installs is replaced by this one, which adds a services filter (the Food / Grocery / ... tiles).
 drop function if exists public.search_listings(text, double precision, double precision, int, text[], int);
+-- Live listings (and their items) near a point; an empty query is everything nearby. Radius capped at 50 km and the limit at 100 (audit P14).
 create or replace function public.search_listings(q text, lat double precision, lng double precision, radius_m int default 10000, kinds text[] default null,
                                                   lim int default 40, services text[] default null)
 returns table (id uuid, kind text, title text, category text, description text, photo_url text, area text, online boolean, trust_up int, trust_down int,
@@ -455,13 +454,14 @@ language sql stable security definer set search_path = public, extensions as $$
   where l.status = 'LIVE'
     and (kinds is null or l.kind = any(kinds))
     and (services is null or l.service = any(services))
-    and l.location is not null and st_dwithin(l.location, here.g, radius_m)
+    and ((l.location is not null and st_dwithin(l.location, here.g, least(greatest(coalesce(radius_m, 10000), 0), 50000)))
+         or (l.kind = 'BUSINESS' and lower(coalesce(l.details->>'ships_india', '')) = 'true'))   -- stores that ship are found from anywhere (ecommerce.sql)
     and (term.t is null or l.search @@ websearch_to_tsquery('simple', term.t) or l.title % term.t or l.category ilike '%' || term.t || '%'
          or exists (select 1 from items i where i.listing_id = l.id and i.name ilike '%' || term.t || '%'))
   order by (l.online) desc,
            (case when term.t is null then 0 else ts_rank(l.search, websearch_to_tsquery('simple', term.t)) + similarity(l.title, term.t) end) desc,
            (l.trust_up - l.trust_down) desc, distance_m
-  limit lim
+  limit greatest(1, least(coalesce(lim, 40), 100))
 $$;
 
 -- ---------- grants ----------

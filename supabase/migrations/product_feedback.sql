@@ -2,7 +2,7 @@
 -- Bucks: product feedback, follower feed, slim catalogue (bucks_28)
 --  1. product_ratings: anyone signed in can recommend / not recommend any product of a live store, with an optional comment (one per person
 --     per product, editable). Written only through rate_product(), read through product_ratings_summary() / product_ratings_list().
---  2. can_see_post: a store's posts are visible to the people who synced with the store (listing_syncs), so they show in their Feed.
+--  2. can_see_post (schema.sql): a store's posts are visible to the people who synced with the store (listing_syncs), so they show in their Feed.
 --  3. catalog_items(): a store's items without descriptions and extra photos (about a tenth of the size) for the Products tab; the full
 --     row is fetched when a product is opened.
 --  4. push_posts: a store's new post is pushed to its followers (the notify function does the fan-out).
@@ -78,13 +78,6 @@ $$;
 
 revoke execute on function public.rate_product(uuid, text, int, text), public.clear_product_rating(uuid, text), public.product_ratings_summary(uuid), public.product_ratings_list(uuid, text, timestamptz, int) from public, anon;
 grant execute on function public.rate_product(uuid, text, int, text), public.clear_product_rating(uuid, text), public.product_ratings_summary(uuid), public.product_ratings_list(uuid, text, timestamptz, int) to authenticated;
-
--- ---------- 2. a store's posts reach the people who synced with it ----------
-create or replace function public.can_see_post(p posts) returns boolean language sql stable security definer set search_path = public, extensions as $$
-  select p.deleted_at is null and not blocked_between(me(), p.author_id) and
-         (p.author_id = me() or p.visibility in ('PUBLIC', 'LOCAL') or (p.visibility = 'SYNCED' and synced(me(), p.author_id))
-          or (p.listing_id is not null and exists (select 1 from listing_syncs s where s.profile_id = me() and s.listing_id = p.listing_id)))
-$$;
 
 -- ---------- 3. slim catalogue ----------
 create or replace function public.catalog_items(p_listing uuid) returns setof public.items

@@ -1,4 +1,4 @@
--- Placing an order exactly once. Apply after the two hardening files (supabase/apply_all.sh does). Idempotent; additive only.
+-- Placing an order exactly once. Apply after the other migrations (supabase/apply_all.sh does). Idempotent; additive only.
 --
 -- Checkout used to call place_order / place_order_ship with nothing that identifies the attempt. When the order went in but the answer
 -- was lost (a dropped mobile connection, a timeout), the shop's part stayed in the cart and "Place order" again made a second order and
@@ -6,7 +6,7 @@
 -- changes) through place_order_once / place_order_ship_once: the same reference from the same buyer returns the order it already made.
 --
 -- place_order and place_order_ship are not touched, so app versions that still call them keep working, and the order rules stay in one
--- place (hardening_dispatch.sql). The wrappers take the buyer's order lock first (the same key place_order takes again, which is
+-- place (place_order in schema.sql, place_order_ship in ecommerce.sql). The wrappers take the buyer's order lock first (the same key place_order takes again, which is
 -- re-entrant within a transaction), so two copies of one request arriving together cannot both get past the lookup.
 
 alter table public.orders add column if not exists client_ref uuid;

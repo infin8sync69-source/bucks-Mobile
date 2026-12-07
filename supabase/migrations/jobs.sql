@@ -12,13 +12,12 @@ set search_path = public, extensions;
 
 -- ---------- reading ----------
 
--- Open jobs near a point, from live listings only, nearest first.
 create or replace function public.jobs_near(lat double precision, lng double precision, radius_m int default 15000)
 returns table (id uuid, listing_id uuid, listing_title text, area text, title text, pay text, job_type text, created_at timestamptz, distance_m double precision)
 language sql stable security definer set search_path = public, extensions as $$
   select j.id, j.listing_id, l.title, l.area, j.title, j.pay, j.job_type, j.created_at, st_distance(l.location, public.geo(lat, lng)) as distance_m
   from public.jobs j join public.listings l on l.id = j.listing_id
-  where j.open and l.status = 'LIVE' and l.location is not null and st_dwithin(l.location, public.geo(lat, lng), radius_m)
+  where j.open and l.status = 'LIVE' and l.location is not null and st_dwithin(l.location, public.geo(lat, lng), least(greatest(coalesce(radius_m, 15000), 0), 50000))
   order by distance_m, j.created_at desc
   limit 100
 $$;
@@ -33,14 +32,14 @@ create view public.jobs_with_counts with (security_invoker = true) as
   from public.jobs j;
 grant select on public.jobs_with_counts to authenticated;
 
--- One job with its business. Visible while open, and always to the people who run the listing and to anyone who applied.
+-- One job with its business: open jobs of LIVE listings for everyone; the listing's team and people who applied always see it.
 create or replace function public.job_page(p_job uuid)
 returns table (id uuid, listing_id uuid, listing_title text, area text, title text, description text, pay text, job_type text, open boolean, created_at timestamptz)
 language sql stable security definer set search_path = public, extensions as $$
   select j.id, j.listing_id, l.title, l.area, j.title, j.description, j.pay, j.job_type, j.open, j.created_at
   from public.jobs j join public.listings l on l.id = j.listing_id
   where j.id = p_job and public.me() is not null
-    and (j.open or public.can_manage_listing(j.listing_id) or exists (select 1 from public.applications a where a.job_id = j.id and a.applicant_id = public.me()))
+    and ((j.open and l.status = 'LIVE') or public.can_manage_listing(j.listing_id) or exists (select 1 from public.applications a where a.job_id = j.id and a.applicant_id = public.me()))
 $$;
 
 -- My applications with the job and business names, newest first. Closed jobs are hidden from the jobs table by
@@ -56,13 +55,14 @@ $$;
 
 -- ---------- rules ----------
 
--- Applying: not to a job of a listing you run, and only with skill profiles you own.
+-- Applying: only to an open job of a LIVE listing you don't run, and only with skill profiles you own.
 create or replace function public.check_application() returns trigger language plpgsql security definer set search_path = public, extensions as $$
 declare j public.jobs; n int;
 begin
   select * into j from public.jobs where id = new.job_id;
   if j.id is null then raise exception 'this job no longer exists'; end if;
   if not j.open then raise exception 'this job is closed'; end if;
+  if not exists (select 1 from public.listings where id = j.listing_id and status = 'LIVE') then raise exception 'this job is not open for applications'; end if;
   if public.can_manage_listing(j.listing_id) then raise exception 'you cannot apply to a job at your own listing'; end if;
   new.skill_listing_ids := (select coalesce(array_agg(distinct s), '{}') from unnest(new.skill_listing_ids) s);
   select count(*) into n from public.listings where id = any(new.skill_listing_ids) and kind = 'SKILL' and owner_id = new.applicant_id;
@@ -106,7 +106,7 @@ create trigger application_guard before update on public.applications for each r
 
 -- ---------- talking to an applicant ----------
 
--- The people who run a listing open (or reuse) a one-to-one chat with someone who applied to one of its jobs,
+-- The people who run a LIVE listing open (or reuse) a one-to-one chat with someone who applied to one of its jobs,
 -- whatever that person's "who can message me" setting says: applying is asking the business to get in touch.
 -- One direction only (the applicant reaches the business through start_listing_chat, the shared listing inbox),
 -- only while the application stands (not withdrawn), and blocks always win. Same direct_key as start_direct,
@@ -117,7 +117,9 @@ begin
   if public.me() is null then raise exception 'not signed in'; end if;
   select * into a from public.applications where id = p_application;
   if a.id is not null then select listing_id into l from public.jobs where id = a.job_id; end if;
-  if a.id is null or l is null or not public.can_manage_listing(l) then raise exception 'this application is not available'; end if;
+  if a.id is null or l is null or not public.can_manage_listing(l) or not exists (select 1 from public.listings x where x.id = l and x.status = 'LIVE') then
+    raise exception 'this application is not available';
+  end if;
   if a.applicant_id = public.me() then raise exception 'that is you'; end if;
   if a.status = 'WITHDRAWN' then raise exception 'they withdrew this application'; end if;
   if public.blocked_between(public.me(), a.applicant_id) then raise exception 'you cannot message this person'; end if;
