@@ -948,9 +948,9 @@ create table if not exists public.post_comments (
   created_at timestamptz not null default now()
 );
 -- Who may see a post: what feed() and the posts and storage policies all ask. A post made as a listing is only seen while that listing
--- is LIVE, or by its team.
+-- is LIVE, or by its team. hidden_for_me (migrations/reports.sql): a banned author's posts, posts on hold, posts the caller reported.
 create or replace function public.can_see_post(p public.posts) returns boolean language sql stable security definer set search_path = public, extensions as $$
-  select p.deleted_at is null and not blocked_between(me(), p.author_id)
+  select p.deleted_at is null and not blocked_between(me(), p.author_id) and not hidden_for_me('POST', p.id, p.author_id)
          and (p.listing_id is null or exists (select 1 from listings l where l.id = p.listing_id and (l.status = 'LIVE' or listing_role(l.id) is not null)))
          and (p.author_id = me() or p.visibility in ('PUBLIC', 'LOCAL') or (p.visibility = 'SYNCED' and synced(me(), p.author_id))
               -- a store's posts reach the people who synced with the store (product_feedback.sql)
@@ -1000,7 +1000,7 @@ create table if not exists public.moment_mutes (
 );
 create or replace function public.can_see_moment(m public.moments, lat double precision default null, lng double precision default null) returns boolean
 language sql stable security definer set search_path = public, extensions as $$
-  select m.expires_at > now() and not blocked_between(me(), m.author_id) and (
+  select m.expires_at > now() and not blocked_between(me(), m.author_id) and not hidden_for_me('MOMENT', m.id, m.author_id) and (
     m.author_id = me()
     or (m.audience = 'SYNCED' and synced(me(), m.author_id))
     or (m.audience = 'CLOSE' and exists (select 1 from close_friends c where c.profile_id = m.author_id and c.friend_id = me()))

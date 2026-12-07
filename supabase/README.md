@@ -50,6 +50,7 @@ safe to re-run (each is idempotent) but must run after the ones before it in the
 | 18 | `migrations/hardening_dispatch.sql` | Audit fixes for dispatch, rides, deliveries, orders and reviews: settings, columns, triggers, policies, timeouts (the functions the audit changed carry the fixes where they are defined; the file's header lists them). |
 | 19 | `migrations/hardening_platform.sql` | Audit fixes for privacy, storage, data shape and account deletion (P1 to P14 of the audit; the header of the file lists them and where the changed functions are defined). |
 | 20 | `migrations/order_idempotency.sql` | Placing an order exactly once: `place_order_once` / `place_order_ship_once` take a reference from the app, and the same reference from the same buyer returns the order already made (a retry after a lost answer). Wraps `place_order` / `place_order_ship`; changes no other function. |
+| 21 | `migrations/reports.sql` | Reports and moderation: `report` (post, comment, Moment, message, profile, listing, review, job), `my_reports`, and for staff `reports_to_review`, `resolve_report` (dismiss, take down, ban) and `staff_unban`. A reporter stops seeing what they reported; three people's reports hold a post, comment, Moment or review until staff decide; a banned person's content is hidden. `can_see_post` / `can_see_moment` (schema.sql) and the `comments_read` / `reviews_read` policies call `hidden_for_me`. Resolved reports are kept 180 days. |
 
 ### One definition per function
 
