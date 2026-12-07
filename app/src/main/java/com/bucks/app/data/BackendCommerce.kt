@@ -125,6 +125,37 @@ suspend fun Backend.placeShipOrder(listingId: String, lines: List<Pair<String, I
         put("p_lines", buildJsonArray { lines.forEach { (item, qty) -> add(buildJsonObject { put("item_id", item); put("qty", qty) }) } })
         put("p_address", address); put("p_payment", payment)
     }).decodeAs()
+
+/** PostgREST's "no such function" (PGRST202): the server doesn't have order_idempotency.sql yet. */
+private fun isMissingFunction(e: Exception) = e.message.orEmpty().let { "PGRST202" in it || "Could not find the function" in it }
+
+/**
+ * [Backend.placeOrder] with a reference: sending the same [ref] again returns the order it already made instead of placing a second
+ * one (order_idempotency.sql), so a retry after a lost answer is safe. On a server without that migration it places the order the old way.
+ */
+suspend fun Backend.placeOrderOnce(ref: String, listingId: String, lines: List<Pair<String, Int>>, drop: LatLng, dropLabel: String, payment: String, mode: String): String =
+    try {
+        client.postgrest.rpc("place_order_once", buildJsonObject {
+            put("p_ref", ref); put("p_listing", listingId)
+            put("p_lines", buildJsonArray { lines.forEach { (item, qty) -> add(buildJsonObject { put("item_id", item); put("qty", qty) }) } })
+            put("p_lat", drop.lat); put("p_lng", drop.lng); put("p_drop_label", dropLabel); put("p_payment", payment); put("p_mode", mode)
+        }).decodeAs()
+    } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
+        if (isMissingFunction(e)) placeOrder(listingId, lines, drop, dropLabel, payment, mode) else throw e
+    }
+
+/** [placeShipOrder] with a reference; see [placeOrderOnce]. */
+suspend fun Backend.placeShipOrderOnce(ref: String, listingId: String, lines: List<Pair<String, Int>>, address: JsonObject, payment: String): String =
+    try {
+        client.postgrest.rpc("place_order_ship_once", buildJsonObject {
+            put("p_ref", ref); put("p_listing", listingId)
+            put("p_lines", buildJsonArray { lines.forEach { (item, qty) -> add(buildJsonObject { put("item_id", item); put("qty", qty) }) } })
+            put("p_address", address); put("p_payment", payment)
+        }).decodeAs()
+    } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
+        if (isMissingFunction(e)) placeShipOrder(listingId, lines, address, payment) else throw e
+    }
+
 /** The shop hands an accepted shipped order to a carrier ("Self delivery" is fine) with an optional tracking number and link. */
 suspend fun Backend.shipOrder(orderId: String, carrier: String, tracking: String, url: String) {
     client.postgrest.rpc("ship_order", buildJsonObject { put("p_order", orderId); put("p_carrier", carrier); put("p_tracking", tracking); put("p_url", url) })

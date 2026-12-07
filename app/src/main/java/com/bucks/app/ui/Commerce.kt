@@ -57,8 +57,17 @@ class Commerce(private val scope: CoroutineScope, private val social: Social, pr
         }
     }
     fun remove(itemId: String) { stores = stores.mapNotNull { st -> val ls = st.lines.filterNot { it.item.id == itemId }; if (ls.isEmpty()) null else st.copy(lines = ls) } }
-    fun clearStore(listingId: String) { stores = stores.filterNot { it.listing.id == listingId } }
-    fun clear() { stores = emptyList() }
+    fun clearStore(listingId: String) { stores = stores.filterNot { it.listing.id == listingId }; orderRefs.remove(listingId) }
+    fun clear() { stores = emptyList(); orderRefs.clear() }
+
+    /**
+     * One order reference per store's part of the cart (listing id -> what was being ordered, and its reference). Placing the same part
+     * again, e.g. after a lost answer, sends the same reference, so the server returns the order it already made instead of a second one
+     * (order_idempotency.sql). Changing the part (items, quantities, delivery, payment, address) gives it a new reference.
+     */
+    private val orderRefs = HashMap<String, Pair<String, String>>()
+    private fun orderRef(listingId: String, what: String): String =
+        orderRefs[listingId]?.takeIf { it.first == what }?.second ?: java.util.UUID.randomUUID().toString().also { orderRefs[listingId] = what to it }
     /** Kept so older call sites compile; the cart no longer asks to switch stores. */
     fun confirmSwitch() {}
     fun dismissSwitch() {}
@@ -83,14 +92,17 @@ class Commerce(private val scope: CoroutineScope, private val social: Social, pr
                 val ls = st.lines.mapNotNull { l -> l.item.id?.let { it to l.qty } }.filter { it.second > 0 }
                 if (ls.isEmpty()) continue
                 try {
+                    val what = ls.sortedBy { it.first }.joinToString(",") { "${it.first}x${it.second}" } + "|${c.mode}|${c.payment}"
                     val id = if (c.mode == "SHIP") {
                         val a = c.address
                         if (a == null) { failed++; toast("Add a delivery address for ${st.listing.title}'s order."); continue }
-                        Backend.placeShipOrder(st.listing.id, ls, a.json(), c.payment).also { shipped++ }
+                        val address = a.json()
+                        Backend.placeShipOrderOnce(orderRef(st.listing.id, "$what|$address"), st.listing.id, ls, address, c.payment).also { shipped++ }
                     } else {
                         val at = drop ?: if (c.mode == "PICKUP") social.here else null
                         if (at == null) { failed++; toast("Turn on location to get ${st.listing.title}'s order delivered, or choose pick-up."); continue }
-                        Backend.placeOrder(st.listing.id, ls, at, c.dropLabel.trim(), c.payment, c.mode)
+                        val label = c.dropLabel.trim()
+                        Backend.placeOrderOnce(orderRef(st.listing.id, "$what|$label"), st.listing.id, ls, at, label, c.payment, c.mode)
                     }
                     placed += id; clearStore(st.listing.id)
                 } catch (e: CancellationException) { throw e } catch (e: Exception) { failed++; toast("${st.listing.title}: ${friendlyError(e)}") }
