@@ -87,6 +87,8 @@ public final class AppSession: DispatchHost {
     @ObservationIgnored public private(set) lazy var jobs: JobsStore = JobsStore(session: self)
     /// Reporting posts, people and listings, and the staff moderation queue (reports.sql).
     @ObservationIgnored public private(set) lazy var reports: ReportsStore = ReportsStore(session: self)
+    /// Consent to the current privacy policy and terms (consent.sql).
+    @ObservationIgnored public private(set) lazy var legal: LegalStore = LegalStore(session: self)
     @ObservationIgnored public let location = LocationService()
     @ObservationIgnored public private(set) var auth: PhoneSignIn?
     @ObservationIgnored public var toastHandler: (String) -> Void = { _ in }
@@ -205,7 +207,7 @@ public final class AppSession: DispatchHost {
     }
     private func clearLocalState() {
         // Cart, orders, search results, listings, jobs, chats and the feed belong to the person who signed out, not the next account on this phone.
-        commerce.signedOut(); discover.signedOut(); listings.signedOut(); services.signedOut(); reports.signedOut(); jobs.signedOut(); social.signedOut(); chat.signedOut(); feed.clear()
+        commerce.signedOut(); discover.signedOut(); listings.signedOut(); services.signedOut(); reports.signedOut(); legal.signedOut(); jobs.signedOut(); social.signedOut(); chat.signedOut(); feed.clear()
         me = nil; user = nil; names = [:]; tempPhone = ""; otpStatus = ""; rideDest = nil; ridePickup = nil; pending = nil; earningsToday = 0
         defaults.removeObject(forKey: "storedUser")
     }

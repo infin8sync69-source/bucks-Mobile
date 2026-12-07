@@ -92,6 +92,8 @@ class BucksViewModel(val repo: BucksRepository) : ViewModel() {
     val services = Services(viewModelScope, social, ::toast)
     /** Reporting posts, people and listings, and the staff moderation queue (reports.sql). */
     val reports = Reports(viewModelScope, social, ::toast)
+    /** Consent to the current privacy policy and terms (consent.sql). */
+    val legal = Legal(viewModelScope, ::toast)
     /** One-tap updates for test builds from GitHub Releases (never in Play builds). */
     val updates = Updates(viewModelScope, ::toast)
     /** Sample Moments for the demo build (the online build reads real ones from the server). */
@@ -217,7 +219,7 @@ class BucksViewModel(val repo: BucksRepository) : ViewModel() {
         }
         repo.deleteAccount(); _s.value = freshState() }
     /** Cart, orders, search results, listing syncs and my listings/vehicles belong to the person who signed out, not the next account on this phone. */
-    private fun signedOutCloud() { commerce.signedOut(); discover.signedOut(); myListings.signedOut(); services.signedOut(); reports.signedOut() }
+    private fun signedOutCloud() { commerce.signedOut(); discover.signedOut(); myListings.signedOut(); services.signedOut(); reports.signedOut(); legal.signedOut() }
     fun switchRole(role: Role) = _s.update { it.copy(role = role, online = false) }
     /** [plate]: in cloud builds, which of my checked vehicles to go online with (null = the first ACTIVE one). */
     fun setOnline(v: Boolean, plate: String? = null) { if (v && s.mockLocation) { toast("Turn off the fake-location app to go online."); return }; _s.update { it.copy(online = v) }

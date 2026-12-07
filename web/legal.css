@@ -1,0 +1,14 @@
+/* The Bucks website: privacy policy and terms of use (linked from both apps). Plain, readable, works without JavaScript. */
+:root { color-scheme: light dark; --purple: #6A12D0; --ink: #1c1b1f; --muted: #5f5b66; --bg: #ffffff; }
+@media (prefers-color-scheme: dark) { :root { --purple: #CFB2F0; --ink: #ece6f0; --muted: #b7b0bf; --bg: #141218; } }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 17px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+main { max-width: 720px; margin: 0 auto; padding: 32px 20px 64px; }
+h1 { font-size: 30px; line-height: 1.2; margin: 8px 0 4px; }
+h2 { font-size: 21px; margin: 32px 0 8px; }
+h3 { font-size: 17px; margin: 20px 0 4px; }
+a { color: var(--purple); }
+.meta, .crumb { color: var(--muted); font-size: 15px; margin: 0; }
+.crumb a { text-decoration: none; font-weight: 600; }
+ul { padding-left: 22px; }
+li { margin: 4px 0; }
+mark { background: #ffe58a; color: #1c1b1f; padding: 0 3px; border-radius: 3px; }

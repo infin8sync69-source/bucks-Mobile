@@ -34,6 +34,8 @@ android {
         fun cfg(k: String) = props.getProperty(k) ?: System.getenv(k) ?: ""
         buildConfigField("String", "SUPABASE_URL", "\"${cfg("SUPABASE_URL")}\"")
         buildConfigField("String", "SUPABASE_ANON_KEY", "\"${cfg("SUPABASE_ANON_KEY")}\"")
+        // Where the privacy policy and terms live (web/, Firebase Hosting). Override with LEGAL_URL once a custom domain is set up.
+        buildConfigField("String", "LEGAL_URL", "\"${cfg("LEGAL_URL").ifBlank { "https://gen-lang-client-0213345088.web.app" }}\"")
         // Mapbox public token (pk.*, made to ship inside apps): map tiles, place search and routes. Override with MAPBOX_TOKEN in local.properties or CI; empty falls back to OpenStreetMap servers.
         buildConfigField("String", "MAPBOX_TOKEN", "\"${props.getProperty("MAPBOX_TOKEN") ?: System.getenv("MAPBOX_TOKEN") ?: ""}\"")
     }

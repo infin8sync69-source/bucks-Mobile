@@ -26,6 +26,7 @@ Status: **=** same on both, **A** Android only so far, **i** iOS only so far, **
 | Messages, chat, groups, Sync, contacts | `ui/screens/SocialScreens.kt`, `CloudSocialScreens.kt`, `ContactsScreen.kt` | `BucksUI/Screens/Chat/*` | = |
 | Bucks ID, settings (privacy, notifications, appearance, blocked, close friends) | `ui/screens/BucksIdScreen.kt`, `SettingsScreens.kt` | `BucksUI/Screens/Identity/*`, `Settings/*`, `Account/AppearanceScreen.swift` | = |
 | Reports and moderation: Report on posts, comments, Moments, messages, people, listings, reviews and jobs (with "Also block"), My reports, staff Review reports (dismiss, take down, ban), banned-account screen | `ui/Reports.kt`, `ui/screens/ReportScreens.kt`, `data/BackendReports.kt` | `BucksCore/ReportsStore.swift`, `BackendReports.swift`, `BucksUI/Screens/Settings/ReportScreens.swift` | = |
+| Privacy policy and terms: links on sign-in, Settings / Account rows (privacy, terms, Grievance Officer), "I agree" consent screen per version | `ui/Legal.kt`, `ui/screens/LegalScreens.kt` | `BucksCore/LegalStore.swift`, `BucksUI/Screens/Settings/ConsentScreen.swift` | = |
 | Assistant (typed and voice) and the confirmation gate | `ai/*`, `ui/BucksViewModel.kt` | `BucksUI/Assistant/*` | = |
 | Push: routes, kinds, quiet hours | `data/Push.kt`, `supabase/functions/notify` | `BucksCore/Push.swift`, `BucksUI/App/PushRouting.swift` | = (needs the APNs server change below) |
 

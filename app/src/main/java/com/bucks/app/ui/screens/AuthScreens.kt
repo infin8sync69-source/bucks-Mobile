@@ -96,7 +96,7 @@ fun LoginScreen(vm: BucksViewModel, onSent: () -> Unit, onSignedIn: () -> Unit, 
                 TextButton(onClick = { showToast("Reset link sent to $email") }, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Forgot password?") }
             }
             if (!vm.cloud) Row(Modifier.fillMaxWidth().padding(top = 20.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) { Muted("New to Bucks?"); TextButton(onClick = onSignUp) { Text("Create an account") } }
-            Muted("By continuing you agree to the community rules: review honestly, one account per person.", Modifier.padding(top = 8.dp).fillMaxWidth(), TextAlign.Center)
+            LegalLinks(Modifier.padding(top = 8.dp))
         }
     }
 }
