@@ -3,22 +3,27 @@ import BucksCore
 
 private struct OpenFile: Identifiable { let bucket: String, path: String, mime: String; var id: String { bucket + path } }
 
-/// The universal profile's Media tab body: photos and videos from posts, three to a row (tap for full size or to play), then files
-/// attached to posts as rows (spec: Files moves into Media). Works for my posts (PostRow) and anyone's (FeedRow).
+/// Which attachments a tab shows: photos and videos, files (documents), or both (a page's Media tab).
+enum MediaPart { case all, visual, files }
+
+/// The universal profile's Media and Files tab bodies: photos and videos from posts, three to a row (tap for full size or to play), and
+/// files attached to posts as rows. A person's profile shows them as two tabs (`part` .visual and .files); a page's Media tab shows both.
+/// Works for my posts (PostRow) and anyone's (FeedRow).
 struct AccountMediaTab: View {
     /// Every attachment of the posts, in order; nil while loading.
     let media: [JSONValue]?
     let failed: Bool
     var emptyText = "Photos, videos and files added to posts collect here."
+    var part: MediaPart = .all
     @State private var open: OpenFile?
     @State private var opening: AttachmentRef?
 
-    init(posts: [PostRow]?, failed: Bool, emptyText: String? = nil) {
-        media = posts.map { $0.flatMap(\.media) }; self.failed = failed
+    init(posts: [PostRow]?, failed: Bool, emptyText: String? = nil, part: MediaPart = .all) {
+        media = posts.map { $0.flatMap(\.media) }; self.failed = failed; self.part = part
         if let emptyText { self.emptyText = emptyText }
     }
-    init(feed: [FeedRow]?, failed: Bool, emptyText: String? = nil) {
-        media = feed.map { $0.flatMap(\.media) }; self.failed = failed
+    init(feed: [FeedRow]?, failed: Bool, emptyText: String? = nil, part: MediaPart = .all) {
+        media = feed.map { $0.flatMap(\.media) }; self.failed = failed; self.part = part
         if let emptyText { self.emptyText = emptyText }
     }
 
@@ -35,15 +40,15 @@ struct AccountMediaTab: View {
         let ext = path.split(separator: ".").last.map { $0.lowercased() } ?? ""
         return ["jpg", "jpeg", "png", "heic", "webp", "gif"].contains(ext)
     }
-    private var items: [(path: String, mime: String)] { all.filter { Self.isVideo($0.path, $0.mime) || Self.isImage($0.path, $0.mime) } }
-    private var files: [(path: String, mime: String)] { all.filter { !Self.isVideo($0.path, $0.mime) && !Self.isImage($0.path, $0.mime) } }
+    private var items: [(path: String, mime: String)] { part == .files ? [] : all.filter { Self.isVideo($0.path, $0.mime) || Self.isImage($0.path, $0.mime) } }
+    private var files: [(path: String, mime: String)] { part == .visual ? [] : all.filter { !Self.isVideo($0.path, $0.mime) && !Self.isImage($0.path, $0.mime) } }
 
     var body: some View {
         Group {
             if media == nil && !failed { BucksLoader().frame(maxWidth: .infinity).padding(.top, 40) }
             else if failed { LoadError("Check your connection and try again.", title: "Couldn't load media") {}.padding(Gutter) }
-            else if all.isEmpty {
-                StateView(icon: "photo.on.rectangle", title: "No media yet", message: emptyText).padding(Gutter)
+            else if items.isEmpty && files.isEmpty {
+                StateView(icon: part == .files ? "doc" : "photo.on.rectangle", title: part == .files ? "No files yet" : "No media yet", message: emptyText).padding(Gutter)
             } else {
                 VStack(alignment: .leading, spacing: 0) {
                     if !items.isEmpty {
@@ -58,7 +63,7 @@ struct AccountMediaTab: View {
                         }.padding(.horizontal, Gutter).padding(.vertical, 12)
                     }
                     if !files.isEmpty {
-                        GlassSectionLabel("Files").padding(.horizontal, Gutter)
+                        if part == .all { GlassSectionLabel("Files").padding(.horizontal, Gutter) } else { Spacer().frame(height: 8) }
                         ForEach(Array(files.enumerated()), id: \.offset) { _, f in
                             let name = String(f.path.split(separator: "/").last ?? Substring(f.path))
                             ListRow(name, subtitle: f.mime.isEmpty ? nil : f.mime, onTap: { opening = AttachmentRef(bucket: "posts", path: f.path, name: name, mime: f.mime) },

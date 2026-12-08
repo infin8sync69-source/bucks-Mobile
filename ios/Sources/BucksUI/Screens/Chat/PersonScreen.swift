@@ -47,7 +47,8 @@ struct PersonScreen: View {
             content: { key in
                 switch key {
                 case "about": PersonAboutTab(name: firstName ?? "", area: person?.area ?? "", bio: person?.bio ?? "", code: person?.shortCode)
-                case "media": AccountMediaTab(feed: posts, failed: false, emptyText: "Photos, videos and files \(firstName ?? "they") share in posts you can see collect here.")
+                case "media": AccountMediaTab(feed: posts, failed: false, emptyText: "Photos and videos \(firstName ?? "they") share in posts you can see collect here.", part: .visual)
+                case "files": AccountMediaTab(feed: posts, failed: false, emptyText: "Documents \(firstName ?? "they") share in posts you can see collect here.", part: .files)
                 case "recommendations": PersonRecommendationsTab(personId: id, firstName: firstName ?? "they")
                 default: feedTab
                 }

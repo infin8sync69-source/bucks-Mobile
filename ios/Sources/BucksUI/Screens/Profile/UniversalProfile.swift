@@ -5,7 +5,7 @@ import BucksCore
 // Shared header, top to bottom: cover, photo (round for people and skills, rounded square for businesses), name and one line, the
 // "% recommend" badge with ↑ n / ↓ n (pages only: no person % until person trust exists), stats (synced · posts · one type stat),
 // actions (Sync · Message · Share + one type action), then an extra slot (My pages on my own profile, notices on a page).
-// Tabs come from `ProfileTabs.of` (BucksCore): Feed · About · Media · [type tabs] · Recommendations.
+// Tabs come from `ProfileTabs.of` (BucksCore): Feed · About · [tabs for the kind of profile] · Recommendations.
 
 struct ProfileStat {
     var value: String
@@ -111,9 +111,11 @@ struct UniversalProfile<Extra: View, Content: View>: View {
             .frame(maxHeight: .infinity, alignment: .top)
             ZStack {
                 shape.fill(BucksColor.secondary)
-                if let photo { RemotePhoto(url: photo) { face }.clipShape(shape) } else { face }
+                // Sized before it is clipped: a photo filling its own (tall or wide) frame spilled over the name and the back button.
+                if let photo { RemotePhoto(url: photo) { face }.frame(width: 84, height: 84).clipShape(shape) } else { face }
             }
             .frame(width: 84, height: 84)
+            .clipShape(shape)
             .padding(4).background(shape.fill(BucksColor.surfaceVariant))
             .padding(.leading, Gutter)
             .accessibilityHidden(true)
