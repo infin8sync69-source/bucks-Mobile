@@ -80,6 +80,7 @@ files=(
   migrations/discovery_phase1b.sql
   migrations/fleet_phase2.sql
   migrations/global_countries.sql
+  migrations/intent_tier1.sql
 )
 
 case "${1:-}" in
