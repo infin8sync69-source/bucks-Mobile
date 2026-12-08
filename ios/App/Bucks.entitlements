@@ -6,5 +6,9 @@
     <string>development</string>
     <key>com.apple.developer.usernotifications.time-sensitive</key>
     <true/>
+    <!-- App Check (App Attest). "production" so TestFlight and App Store builds attest against Apple's production service, which
+         Firebase requires; needs App Attest turned on for the App ID (docs/IOS_RELEASE.md). -->
+    <key>com.apple.developer.devicecheck.appattest-environment</key>
+    <string>production</string>
 </dict>
 </plist>

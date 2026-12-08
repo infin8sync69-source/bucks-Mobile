@@ -36,6 +36,8 @@ targets:
         product: FirebaseAuth
       - package: Firebase
         product: FirebaseMessaging
+      - package: Firebase
+        product: FirebaseAppCheck
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.bucksios.app

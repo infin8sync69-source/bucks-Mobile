@@ -130,7 +130,7 @@ jobs:
             /usr/libexec/PlistBuddy -c "Print :$k" "$app/Info.plist" > /dev/null 2>&1 || { echo "::error::Info.plist has no $k (ios/project.yml)"; exit 1; }
           done
           ents="$(codesign -d --entitlements - --xml "$app" 2>/dev/null || true)"
-          for e in aps-environment com.apple.developer.usernotifications.time-sensitive; do
+          for e in aps-environment com.apple.developer.usernotifications.time-sensitive com.apple.developer.devicecheck.appattest-environment; do
             printf '%s' "$ents" | grep -q "$e" || { echo "::error::the archive lost the $e entitlement"; exit 1; }
           done
       - name: The App Store build can receive pushes
@@ -162,6 +162,8 @@ jobs:
           echo "aps-environment its profile allows: $(plutil -extract Entitlements.aps-environment raw "$RUNNER_TEMP/profile.plist" 2>/dev/null || echo none)"
           aps="$(plutil -extract aps-environment raw "$RUNNER_TEMP/ents.plist" 2>/dev/null || true)"
           [ "$aps" = "production" ] || { echo "::error::the App Store build has aps-environment '${aps:-missing}', not production: iOS gives it no push token, so phone sign-in shows the reCAPTCHA page and no notification arrives. Turn on Push Notifications for com.bucksios.app in the Apple Developer account (Identifiers)"; exit 1; }
+          attest="$(plutil -extract com.apple.developer.devicecheck.appattest-environment raw "$RUNNER_TEMP/ents.plist" 2>/dev/null || true)"
+          [ "$attest" = "production" ] || { echo "::error::the App Store build has appattest-environment '${attest:-missing}', not production: App Check can't attest it, and once enforced sign-in fails. Turn on App Attest for com.bucksios.app in the Apple Developer account (Identifiers)"; exit 1; }
           rm -rf "$RUNNER_TEMP/inspect" "$RUNNER_TEMP/ipa" "$RUNNER_TEMP/ents.plist" "$RUNNER_TEMP/profile.plist"
       - name: Upload to App Store Connect
         run: |

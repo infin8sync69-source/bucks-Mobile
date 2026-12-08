@@ -33,7 +33,7 @@ distribution certificate and profile through the API key, so nothing is exported
 
 One-time setup:
 1. **Apple Developer Program** membership (paid, yearly). Note the 10-character Team ID (developer.apple.com > Membership).
-2. **App ID** `com.bucksios.app` (Apple bundle ids are global and every `com.bucks.*` id is taken, so iOS differs from Android's `com.bucks.app`; it is registered, team `Z8SQVR6GUD`) (Certificates, Identifiers & Profiles > Identifiers) with Push Notifications and Time Sensitive Notifications.
+2. **App ID** `com.bucksios.app` (Apple bundle ids are global and every `com.bucks.*` id is taken, so iOS differs from Android's `com.bucks.app`; it is registered, team `Z8SQVR6GUD`) (Certificates, Identifiers & Profiles > Identifiers) with Push Notifications, Time Sensitive Notifications and **App Attest** (App Check; the release workflow stops if the exported build lacks it).
 3. **App record** in App Store Connect (My Apps > +) with bundle id `com.bucksios.app`.
 4. **App Store Connect API key** (Users and Access > Integrations > App Store Connect API), role **Admin** (cloud signing at upload refuses App Manager keys with "Cloud signing permission error"). Download the `.p8` once;
    note the Key ID and the Issuer ID.

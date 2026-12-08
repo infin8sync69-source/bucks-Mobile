@@ -12,7 +12,8 @@
 -- WHAT SQL CANNOT SEE: the Firebase console. Check these by hand before launch (Firebase console > Authentication and Project settings):
 --   1. Sign-in method > Phone > "Phone numbers for testing": delete every number. Test numbers skip SMS and use a fixed code, so anyone who knows one signs in as that person.
 --   2. Authentication > Settings > SMS region policy: allow only India (+91) (or the countries you launch in), so SMS-pumping fraud cannot run up the bill.
---   3. App Check (Project settings > App Check): register the Android app with Play Integrity and enforce it for Authentication, then for Cloud Messaging as available.
+--   3. App Check (Project settings > App Check): register the Android app with Play Integrity and the iOS app with App Attest, watch the metrics in monitor
+--      mode until nearly every request is verified, then enforce for Authentication. Not while pilot APKs or Xcode builds without a registered debug token are in use.
 --   4. API key restrictions (Google Cloud console > APIs and services > Credentials): the Android key restricted to package com.bucks.app and the pilot and Play
 --      SHA-1 fingerprints, and to the Identity Toolkit, Firebase Installations and FCM APIs only; no unrestricted key anywhere.
 --   5. Billing: the Blaze budget alert from FIREBASE_SETUP.md exists, and the FCM_SERVICE_ACCOUNT secret of the Edge Functions is the only copy of the service account key.
