@@ -143,7 +143,9 @@ fun ListingProfileScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onO
                 badges = {
                     Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         KindBadge(PageTypes.badge(l.kind, l.typeKey, ships), PageTypes.badgeIcon(l.kind, l.typeKey, ships))
-                        if (l.status == "LIVE") Icon(Icons.Rounded.Verified, stringResource(R.string.g3_cd_verified_locals), Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurface)
+                        // Verified by locals means locals vouched for it: live AND recommended in person at least once. During the pilot a
+                        // page can go live with none (pilot_skip_checks), and a brand-new page showed the tick (QA BUG-016).
+                        if (l.status == "LIVE" && p.recommendations > 0) Icon(Icons.Rounded.Verified, stringResource(R.string.g3_cd_verified_locals), Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurface)
                         if (l.category.isNotBlank()) Muted(l.category, maxLines = 1)
                         when (l.status) { "PENDING" -> PillWarn(stringResource(R.string.g3_lp_not_live)); "SUSPENDED" -> PillBad(stringResource(R.string.g3_listing_suspended)); else -> {} }
                     }

@@ -176,8 +176,15 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, onStartRouteHandl
         // The band only drives adult-only analytics now: onboarding records "I'm 18 or older" (confirm_adult) instead of a date of birth.
         val safety = vm.safety
         // Where I'm based comes from location on Home (onboarding no longer asks): the first fix names my area and sets my home point.
-        LaunchedEffect(s.hereLabel, s.user?.area) { val u = s.user ?: return@LaunchedEffect; val a = com.bucks.app.ui.screens.areaOf(s.hereLabel)
-            val at = s.me; if (u.area.isBlank() && a != null && at != null) vm.setHomeArea(a, at) }
+        // Only when the account has no area yet, on this phone AND on the server: a fresh install starts with a blank local area, and
+        // used to overwrite the real one (QA BUG-022). The name is the neighbourhood or town, never the street address the map's label
+        // can be (BUG-033: the Safety centre promises the exact location stays private).
+        val serverMe = vm.social.me
+        LaunchedEffect(s.me != null, s.user?.area, serverMe?.id, serverMe?.area) { val u = s.user ?: return@LaunchedEffect; val at = s.me ?: return@LaunchedEffect
+            if (u.area.isNotBlank()) return@LaunchedEffect
+            if (com.bucks.app.data.Backend.enabled && (serverMe == null || serverMe.area.isNotBlank())) return@LaunchedEffect
+            val a = com.bucks.app.data.MapServices.areaName(at) ?: return@LaunchedEffect
+            vm.setHomeArea(a.take(60), at) }
         LaunchedEffect(vm.social.me?.id) { if (vm.social.me != null) safety.refresh() }
         // The glass UI switch (settings.glass_ui_android); what it says now applies at the next start.
         LaunchedEffect(vm.social.me?.id) { GlassUi.refresh(vm.social.me?.id) }

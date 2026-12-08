@@ -240,9 +240,20 @@ fun NameScreen(vm: BucksViewModel, onDone: (band: String, created: Boolean) -> U
         scope.launch {
             // set_birth_date needs my profile row. Sign-in creates it in the background and may still be retrying, so make sure of it here
             // (ensure_profile only inserts when there is none; the name is saved by createProfile below).
-            val r = if (com.bucks.app.data.Backend.enabled) runCatching { if (vm.social.me == null) com.bucks.app.data.Backend.ensureProfile(name.trim(), null); com.bucks.app.data.BackendSafety.setBirthDate(d.toString()) } else Result.success("ADULT")
+            // An account that already has a date of birth (someone signing back in who landed here) carries on as a returning account:
+            // the date can't be changed here, and a new profile must not be written over their real name.
+            var returning = false
+            val r = if (com.bucks.app.data.Backend.enabled) runCatching {
+                if (vm.social.me == null) com.bucks.app.data.Backend.ensureProfile(name.trim(), null)
+                val known = runCatching { com.bucks.app.data.BackendSafety.mySafety() }.getOrNull()
+                if (known?.birthDateSet == true) { returning = true; known.ageBand }
+                else try { com.bucks.app.data.BackendSafety.setBirthDate(d.toString()) } catch (e: Exception) {
+                    if (e.message?.contains("already set", ignoreCase = true) != true) throw e
+                    returning = true; com.bucks.app.data.BackendSafety.mySafety()?.ageBand ?: "UNKNOWN"
+                }
+            } else Result.success("ADULT")
             busy = false
-            r.onSuccess { band -> vm.safety.refresh(); if (!existing) vm.createProfile(name.trim(), "", "", home = s.me); onDone(band, !existing) }
+            r.onSuccess { band -> vm.safety.refresh(); val fresh = !existing && !returning; if (fresh) vm.createProfile(name.trim(), "", "", home = s.me); onDone(band, fresh) }
                 .onFailure { e ->
                     // The sentence check is only for a database that doesn't send codes yet (before this version of set_birth_date is applied).
                     if (com.bucks.app.data.errorCode(e) == "BK_NOT_ELIGIBLE" || e.message?.contains("not eligible") == true) { Prefs.ageBlocked = true; onBlocked() } else error = com.bucks.app.data.friendlyError(e)

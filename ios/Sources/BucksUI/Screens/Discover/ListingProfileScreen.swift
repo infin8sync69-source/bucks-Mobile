@@ -54,7 +54,8 @@ struct ListingProfileScreen: View {
                 name: l.title,
                 line: [l.category.isEmpty ? kindLabel(l.kind) : l.category, l.area.isEmpty ? nil : l.area, onlineText(l.kind, l.online), distance.map { "\($0) away" }]
                     .compactMap { $0 }.joined(separator: " · "),
-                verified: l.status == "LIVE",
+                // Live AND recommended in person at least once: a page can go live during the pilot with none (QA BUG-016).
+                verified: l.status == "LIVE" && p.recommendations > 0,
                 trust: ProfileTrust(up: l.trustUp, down: l.trustDown, mine: myDirect?.vote, canVote: !p.mine, subject: l.title) { rateVote = $0 },
                 stats: stats(p),
                 actions: actions(p, synced: synced, cartCount: cartCount),

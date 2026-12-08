@@ -490,15 +490,28 @@ private fun ServiceTile(def: ServiceDef, st: ServiceState?, index: Int, modifier
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ServiceLockSheet(vm: BucksViewModel, def: ServiceDef, st: ServiceState?, onDismiss: () -> Unit, onList: () -> Unit, onRecommend: () -> Unit) {
+private fun ServiceLockSheet(vm: BucksViewModel, def: ServiceDef, st: ServiceState?, onDismiss: () -> Unit, onList: () -> Unit, onRecommend: () -> Unit, soon: Boolean = false) {
     val cloud = vm.social.enabled; val ctx = LocalContext.current; val scope = rememberCoroutineScope()
+    val s by vm.state.collectAsState()
     ModalBottomSheet(onDismissRequest = onDismiss, dragHandle = { SheetCloseHandle(onDismiss) }, containerColor = MaterialTheme.colorScheme.surface) {
+        // No location fix: nothing is known about what's open here, so the honest answer is "turn on location", not "isn't open near
+        // you yet" with Notify me (QA BUG-028). Once a fix arrives the states load and this sheet explains the real lock.
+        if (cloud && !soon && s.me == null && st == null) {
+            Column(Modifier.padding(horizontal = Gutter).padding(bottom = 28.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(48.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) { Icon(def.icon, null, tint = MaterialTheme.colorScheme.onPrimaryContainer) }
+                    Text(def.label, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 14.dp))
+                }
+                LocationNeeded(vm, stringResource(R.string.g3_services_need_location), Modifier.padding(top = 16.dp))
+            }
+            return@ModalBottomSheet
+        }
         Column(Modifier.padding(horizontal = Gutter).padding(bottom = 28.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(48.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) { Icon(def.icon, null, tint = MaterialTheme.colorScheme.onPrimaryContainer) }
-                Text(if (st?.state == "SOON" || !cloud) stringResource(R.string.g3_service_soon_title, def.label) else stringResource(R.string.g3_service_locked_title, def.label), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 14.dp))
+                Text(if (soon || st?.state == "SOON" || !cloud) stringResource(R.string.g3_service_soon_title, def.label) else stringResource(R.string.g3_service_locked_title, def.label), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 14.dp))
             }
-            if (st != null && st.state == "LOCKED") {
+            if (!soon && st != null && st.state == "LOCKED") {
                 Text(stringResource(R.string.g3_service_locked_body, st.supplyNoun, st.minSupply.toString(), st.radiusKm), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 16.dp))
                 val progress = if (st.minSupply == 0) 1f else (st.supply.toFloat() / st.minSupply).coerceIn(0f, 1f)
                 val shown by animateFloatAsState(progress, tween(Motion.LONG * 2, easing = Motion.Emphasized), label = "unlock")
@@ -533,6 +546,8 @@ fun ServicesScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Uni
     // Which services are open here: read when the screen opens and whenever I move a real distance (the counts are per place).
     LaunchedEffect(s.me?.let { (it.lat * 200).toInt() to (it.lng * 200).toInt() }) { if (s.me != null) vm.services.refresh() }
     var sheetFor by remember { mutableStateOf<String?>(null) }
+    /** The sheet is for Send a parcel while there is no parcel request yet: "coming soon", whatever the PARCEL tile's state. */
+    var parcelSoon by remember { mutableStateOf(false) }
     // Services (Services board): a large title, six tiles (Ride, Send, Shop, Skills, Jobs, Spaces) that switch the panel below, each panel
     // built from the existing services and their unlock state. Everything else the catalog offers stays reachable under "All services".
     var cat by rememberSaveable { mutableStateOf("ride") }
@@ -565,7 +580,8 @@ fun ServicesScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Uni
                 } } } } }
             if (vm.social.enabled) {
                 val openCount = SERVICE_CATALOG.count { vm.services.state(it.key)?.usable == true }
-                Muted(if (s.me == null) stringResource(R.string.g3_services_need_location) else stringResource(R.string.g3_services_open_count, openCount, SERVICE_CATALOG.size), Modifier.padding(top = 12.dp))
+                if (s.me == null) LocationNeeded(vm, stringResource(R.string.g3_services_need_location), Modifier.padding(top = 12.dp))
+                else Muted(stringResource(R.string.g3_services_open_count, openCount, SERVICE_CATALOG.size), Modifier.padding(top = 12.dp))
             }
             BucksCard(Modifier.padding(top = 14.dp), padding = 16) {
                 when (cat) {
@@ -581,10 +597,13 @@ fun ServicesScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Uni
                     }
                     "send" -> {
                         Text(stringResource(R.string.gl_svc_send), style = MaterialTheme.typography.headlineSmall); Muted(stringResource(R.string.gl_svc_send_body), Modifier.padding(top = 4.dp, bottom = 12.dp))
-                        tiles(listOf("PARCEL")); Spacer(Modifier.height(14.dp)); PrimaryButton(stringResource(R.string.gl_svc_send_cta)) { open("PARCEL") }
-                        // Phase 2 (switch app_bookings): any size, priced by owners.
-                        if (com.bucks.app.data.Features.has(com.bucks.app.data.Features.BOOKINGS)) { SecondaryButton(stringResource(R.string.gl_bk_entry_goods), Modifier.padding(top = 8.dp)) { vm.open(com.bucks.app.ui.nav.Routes.book("GOODS")) }
-                            SecondaryButton(stringResource(R.string.gl_bk_mine), Modifier.padding(top = 8.dp)) { vm.open(com.bucks.app.ui.nav.Routes.MY_BOOKINGS) } }
+                        // Send a parcel is a pickup → drop request, never a shop search (QA BUG-036: it opened a "Parcel" shop search that
+                        // said nothing was listed). With bookings on (Phase 2, switch app_bookings) it opens the goods booking: pickup, drop,
+                        // what it is, offers from owners. Until then nobody can take a parcel from one person to another, so it says so.
+                        val bookings = com.bucks.app.data.Features.has(com.bucks.app.data.Features.BOOKINGS)
+                        tiles(listOf("PARCEL")); Spacer(Modifier.height(14.dp))
+                        PrimaryButton(stringResource(R.string.gl_svc_send_cta)) { if (bookings) vm.open(com.bucks.app.ui.nav.Routes.book("GOODS")) else { parcelSoon = true; sheetFor = "PARCEL" } }
+                        if (bookings) SecondaryButton(stringResource(R.string.gl_bk_mine), Modifier.padding(top = 8.dp)) { vm.open(com.bucks.app.ui.nav.Routes.MY_BOOKINGS) }
                     }
                     "shop" -> {
                         Text(stringResource(R.string.gl_svc_shop), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(bottom = 12.dp))
@@ -604,5 +623,5 @@ fun ServicesScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Uni
             vm.services.error?.let { Muted(stringResource(R.string.g3_services_error, it), Modifier.padding(top = 8.dp)) }
         }
     }
-    sheetFor?.let { key -> serviceDef(key)?.let { def -> ServiceLockSheet(vm, def, vm.services.state(key), onDismiss = { sheetFor = null }, onList = { sheetFor = null; onListService(key) }, onRecommend = { sheetFor = null; onRecommend() }) } }
+    sheetFor?.let { key -> serviceDef(key)?.let { def -> ServiceLockSheet(vm, def, vm.services.state(key), onDismiss = { sheetFor = null; parcelSoon = false }, onList = { sheetFor = null; parcelSoon = false; onListService(key) }, onRecommend = { sheetFor = null; parcelSoon = false; onRecommend() }, soon = parcelSoon && key == "PARCEL") } }
 }

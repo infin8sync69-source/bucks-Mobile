@@ -72,6 +72,8 @@
     <string name="gl_search_skills">Skills</string>
     <string name="gl_rec_pct_votes">%1$d%% · %2$d</string>
     <!-- Cold start (Feed empty, Explore fallback) -->
+    <string name="gl_load_failed">Couldn\'t load. You may be offline. Check your connection and try again.</string>
+    <string name="gl_load_failed_kept">Couldn\'t refresh. You may be offline. What you saw before is below.</string>
     <string name="gl_feed_empty_title">Your Feed fills up as you sync</string>
     <string name="gl_feed_empty_body">Sync with people and pages, and their posts and moments show here.</string>
     <string name="gl_people_may_know">People you may know</string>

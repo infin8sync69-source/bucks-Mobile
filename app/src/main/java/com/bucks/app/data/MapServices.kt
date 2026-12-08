@@ -109,6 +109,18 @@ object MapServices {
         val area = h.detail.split(", ").firstOrNull { it.isNotBlank() }
         return listOfNotNull(h.name, area?.takeIf { it != h.name }).joinToString(", ")
     }
+    /** The neighbourhood, locality or town around [at] ("Jayanagar", "Ponnampet"): never a street or a house number. This is what a
+     *  profile may show as where someone is based (the Safety centre promises about 2 km, not an address). Null when offline or unnamed.
+     *  Like the rest of this file, the public OSM server is asked only when Mapbox can't be reached. */
+    suspend fun areaName(at: LatLng): String? {
+        if (token.isNotBlank()) {
+            val o = get("https://api.mapbox.com/search/geocode/v6/reverse?longitude=${at.lng}&latitude=${at.lat}&types=neighborhood,locality,place&limit=1&language=en&access_token=$token") as? JsonObject
+            if (o != null) return (o["features"] as? JsonArray)?.firstNotNullOfOrNull { (it as? JsonObject)?.get("properties")?.jsonObject?.s("name") }
+        }
+        val o = get("https://photon.komoot.io/reverse?lat=${at.lat}&lon=${at.lng}&limit=1&lang=en") as? JsonObject ?: return null
+        val p = (o["features"] as? JsonArray)?.firstOrNull()?.let { it as? JsonObject }?.get("properties")?.jsonObject ?: return null
+        return p.s("district") ?: p.s("locality") ?: p.s("city") ?: p.s("county")
+    }
     /** Mapbox's places at [at] (empty: nothing there); null only when Mapbox couldn't be reached. */
     private suspend fun mapboxPlaceAt(at: LatLng): List<PlaceHit>? {
         val o = get("https://api.mapbox.com/search/geocode/v6/reverse?longitude=${at.lng}&latitude=${at.lat}&types=address,street,neighborhood,locality,place&language=en&access_token=$token") as? JsonObject ?: return null

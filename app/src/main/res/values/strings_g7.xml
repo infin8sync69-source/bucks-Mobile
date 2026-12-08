@@ -349,6 +349,8 @@
     <string name="g7_cart_ship_to">Ship to</string>
     <string name="g7_cart_where_i_am">Where I am</string>
     <string name="g7_cart_deliver_to">Deliver to</string>
+    <string name="g7_cart_why_drop">Add where to deliver above (a house number or a landmark), then place the order.</string>
+    <string name="g7_cart_why_address">Add a shipping address above, then place the order.</string>
     <string name="g7_cart_deliver_to_hint">e.g. 4th block, near the park, 2nd floor</string>
     <string name="g7_cart_need_location">Turn on location for delivery. The driver needs your exact drop point, and the fee is based on it. You can still choose \"I\'ll pick up\".</string>
     <string name="g7_cart_drop_pinned">Drivers come to the spot pinned for %1$s. The label helps them find the door.</string>

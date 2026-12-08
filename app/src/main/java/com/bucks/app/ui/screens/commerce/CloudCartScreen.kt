@@ -157,10 +157,10 @@ fun CloudCartScreen(vm: BucksViewModel, onBack: () -> Unit, onPlaced: (List<Stri
                     }, Modifier.padding(top = 12.dp, bottom = 12.dp))
                     // The shop's own delivery-time promise, for the local delivery modes (shipping has its own "ships in").
                     if (mode in setOf("MARKETPLACE", "STORE_RIDER")) com.bucks.app.ui.DeliveryTimes.summary(shop.details)?.let { Muted(stringResource(R.string.g7_dtime_cart, shop.title, it), Modifier.padding(bottom = 10.dp)) }
-                    // Nobody online to carry it right now: say so before the order is placed, offer what works, and let them invite an agent.
+                    // Nobody online to carry it right now: say so before the order is placed and offer what works. Inviting delivery
+                    // agents is the shop's job, so the buyer isn't offered it here (QA BUG-027).
                     noRiderWarning(shop.title, mode, near(st), riderIds[shop.id], agents[shop.id], commerce.deliveryRadiusLabel)?.let { w ->
-                        Notice(w, Modifier.padding(bottom = 8.dp))
-                        SmallButton(stringResource(R.string.g7_rd_invite_agents), Modifier.padding(bottom = 12.dp), tonal = true) { com.bucks.app.ui.Invite.share(ctx, scope, com.bucks.app.data.Str.get(R.string.g7_rd_share_agent, shop.area.ifBlank { shop.title })) }
+                        Notice(w, Modifier.padding(bottom = 12.dp))
                     }
                     localFee(st)?.takeIf { it > 0 }?.let { f -> Row(Modifier.padding(top = 8.dp)) { Muted(stringResource(R.string.g7_cart_items_plus_delivery, rupees(st.amount), rupees(f)), Modifier.weight(1f)); Text(rupees(st.amount + f), style = MaterialTheme.typography.titleSmall) } }
                     if (mode == "SHIP") Row(Modifier.padding(top = 8.dp)) { Muted(if (shipFee(st) == 0) stringResource(R.string.g7_cart_items_free_shipping, rupees(st.amount)) else stringResource(R.string.g7_cart_items_plus_shipping, rupees(st.amount), rupees(shipFee(st))), Modifier.weight(1f)); Text(rupees(st.amount + shipFee(st)), style = MaterialTheme.typography.titleSmall) }
@@ -208,6 +208,15 @@ fun CloudCartScreen(vm: BucksViewModel, onBack: () -> Unit, onPlaced: (List<Stri
                 if (stores.size > 1) Muted(stores.count { modeOf(it) != "PICKUP" }.let { n -> if (n > 0) pluralStringResource(R.plurals.g7_cart_orders_deliveries, n, stores.size, n) else pluralStringResource(R.plurals.g7_cart_orders, stores.size, stores.size) }, Modifier.padding(bottom = 6.dp))
                 // The total includes delivery; "about" while the drop point or the fee rule isn't known yet.
                 val total = if (feeUnknown && needsDrop) stringResource(R.string.g7_cart_about, rupees(grand)) else rupees(grand)
+                // Why Place order can't be tapped yet, right above it (QA BUG-027: it was greyed out with no reason on screen).
+                val farShop = stores.firstOrNull { blocked(it) }
+                when {
+                    commerce.placing -> {}
+                    farShop != null -> Muted(stringResource(R.string.g7_cart_too_far, farShop.listing.title), Modifier.padding(bottom = 8.dp))
+                    needsDrop && here == null -> LocationNeeded(vm, stringResource(R.string.g7_cart_need_location), Modifier.padding(bottom = 10.dp))
+                    needsDrop && dropLabel.isBlank() -> Muted(stringResource(R.string.g7_cart_why_drop), Modifier.padding(bottom = 8.dp))
+                    needsAddress && address == null -> Muted(stringResource(R.string.g7_cart_why_address), Modifier.padding(bottom = 8.dp))
+                }
                 PrimaryButton(if (commerce.placing) stringResource(R.string.g7_cart_placing) else if (stores.size == 1) stringResource(R.string.g7_cart_place_one, total) else pluralStringResource(R.plurals.g7_cart_place_n, stores.size, stores.size, total),
                     enabled = !commerce.placing && stores.none { blocked(it) } && (!needsDrop || (dropLabel.isNotBlank() && here != null)) && (!needsAddress || address != null)) {
                     val choices = stores.associate { st -> st.listing.id to Commerce.Choice(modeOf(st), paymentOf(st), if (modeOf(st) == "PICKUP") st.listing.area else dropLabel, if (modeOf(st) == "SHIP") address else null) }
