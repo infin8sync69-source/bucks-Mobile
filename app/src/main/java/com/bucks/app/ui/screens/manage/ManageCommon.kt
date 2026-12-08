@@ -57,8 +57,14 @@ internal fun JsonObject.int(k: String): Int? = (this[k] as? JsonPrimitive)?.intO
 internal fun JsonObject.strings(k: String): List<String> = (this[k] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull } ?: emptyList()
 
 internal fun kindLabel(kind: String) = when (kind) { "BUSINESS" -> Str.get(R.string.g6_kind_business); "SKILL" -> Str.get(R.string.g6_kind_skill); "DRIVER" -> Str.get(R.string.g6_kind_driver); "ASSET" -> Str.get(R.string.g6_kind_asset); else -> Str.get(R.string.g6_kind_listing) }
-internal fun vehicleKindLabel(k: String) = when (k) { "AUTO" -> Str.get(R.string.g6_vk_auto); "CAB" -> Str.get(R.string.g6_vk_cab); "BIKE" -> Str.get(R.string.g6_vk_bike); else -> k }
-internal fun vehicleIcon(k: String): ImageVector = when (k) { "BIKE" -> Icons.Rounded.TwoWheeler; "AUTO" -> Icons.Rounded.ElectricRickshaw; else -> Icons.Rounded.LocalTaxi }
+internal fun vehicleKindLabel(k: String) = when (k) { "AUTO" -> Str.get(R.string.g6_vk_auto); "CAB" -> Str.get(R.string.g6_vk_cab); "BIKE" -> Str.get(R.string.g6_vk_bike)
+    // Phase 2 kinds (vehicle_kinds(), fleet_phase2.sql)
+    "CARGO_BIKE" -> Str.get(R.string.gl_vk_cargo_bike); "MINI_TRUCK" -> Str.get(R.string.gl_vk_mini_truck); "PICKUP" -> Str.get(R.string.gl_vk_pickup); "TRUCK" -> Str.get(R.string.gl_vk_truck)
+    "TRAILER" -> Str.get(R.string.gl_vk_trailer); "TRACTOR" -> Str.get(R.string.gl_vk_tractor); "TOW_TRUCK" -> Str.get(R.string.gl_vk_tow_truck); "CRANE" -> Str.get(R.string.gl_vk_crane)
+    "AMBULANCE" -> Str.get(R.string.gl_vk_ambulance); "BUS" -> Str.get(R.string.gl_vk_bus); "SUV_VAN" -> Str.get(R.string.gl_vk_suv_van); "OTHER" -> Str.get(R.string.gl_vk_other); else -> k }
+internal fun vehicleIcon(k: String): ImageVector = when (k) { "BIKE", "CARGO_BIKE" -> Icons.Rounded.TwoWheeler; "AUTO" -> Icons.Rounded.ElectricRickshaw
+    "MINI_TRUCK", "PICKUP", "TRUCK", "TRAILER", "TOW_TRUCK" -> Icons.Rounded.LocalShipping; "TRACTOR" -> Icons.Rounded.Agriculture; "CRANE" -> Icons.Rounded.Construction
+    "AMBULANCE" -> Icons.Rounded.LocalHospital; "BUS" -> Icons.Rounded.DirectionsBus; "SUV_VAN" -> Icons.Rounded.AirportShuttle; else -> Icons.Rounded.LocalTaxi }
 internal fun listingIcon(kind: String, category: String): ImageVector = when (kind) {
     "DRIVER" -> Icons.Rounded.LocalTaxi
     "BUSINESS" -> categoryIcon(category).let { if (it == Icons.Rounded.Handyman) Icons.Rounded.Storefront else it }

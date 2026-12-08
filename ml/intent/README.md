@@ -1,8 +1,8 @@
 # On-device intent model
 
 A fine-tuned **FunctionGemma 270M** that turns a typed or spoken command into one of the assistant's 13 actions on the phone,
-offline and free. It is Tier 1 of the Android `IntentRouter` (rules → this model → classic search) and replaced `GeminiIntentEngine`,
-whose key could not ship (launch blocker #12). Status: run 4 is wired into the Android app (`ai/FunctionGemmaIntentEngine.kt`), off
+offline and free. It is Tier 1 of the Android `IntentRouter` (rules → this model → Gemini via the `ai-assist` Edge Function → classic
+search): free, offline, and no command leaves the phone when it answers. Status: run 4 is wired into the Android app (`ai/FunctionGemmaIntentEngine.kt`), off
 until the file is hosted and the `intent_tier1_enabled` setting is 1 (see "Shipping" at the end). iOS stays on the rules.
 
 | File | What it is |
@@ -137,7 +137,7 @@ Notebook: `train_kaggle_run3.ipynb` (1 epoch, about 2 hours on a Kaggle T4).
   on a `clone()` of that conversation. The generic model type returns the call as text, which `parseCall` reads.
 - `ai/Intent.kt` `IntentRouter`: rules accepted at ≥ 0.9; otherwise the model, accepted only if the call parses, names one of the 13
   tools with its required arguments (enum values checked), isn't `help`, and the rules didn't say something else at ≥ 0.6 (the
-  rules' leftover-words search is 0.5, so it never vetoes); otherwise classic search. `KnownPlaces` accepts a ride destination only
+  rules' leftover-words search is 0.5, so it never vetoes); otherwise Gemini through `ai-assist` when signed in; otherwise classic search. `KnownPlaces` accepts a ride destination only
   if it matches a known place (exact, prefix or one or two typos); anything else gets "where to?". A "yes" from the model never
   confirms: the person still taps Confirm (and biometrics where needed).
 - `find_content` opens Explore with the filter and words filled in, or Discover for `PEOPLE`.

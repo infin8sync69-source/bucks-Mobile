@@ -55,7 +55,7 @@ object Seed {
     )
     val chats: List<Chat> = listOf(
         Chat("c1","Suresh M","Plumber", listOf(ChatMessage(false,"Hi, I can come tomorrow 10 am. Does that work?"),ChatMessage(true,"Yes, 10 am is fine.")),1,true),
-        Chat("c2","Hot Griddle","Restaurant", listOf(ChatMessage(false,"Your order is packed, rider on the way.")),0,true),
+        Chat("c2","Hot Griddle","Restaurant", listOf(ChatMessage(false,"Your order is packed, driver on the way.")),0,true),
         Chat("c3","Ananya S","Software developer", listOf(ChatMessage(true,"Can you help with an Android app?"),ChatMessage(false,"Sure, send me the brief.")),0,false),
     )
 }

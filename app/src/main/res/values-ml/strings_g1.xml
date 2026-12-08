@@ -451,4 +451,7 @@
         <item quantity="one">%d കമന്റ്</item>
         <item quantity="other">%d കമന്റുകൾ</item>
     </plurals>
+    <string name="g1_voice_cloud">ക്ലൗഡ് മനസ്സിലാക്കൽ</string>
+    <string name="g1_voice_cloud_on">സ്വതന്ത്രമായി പറയുന്ന കമാൻഡുകൾ Gemini മനസ്സിലാക്കും. കമാൻഡിന്റെ ടെക്സ്റ്റ് മാത്രമേ അയയ്ക്കൂ, PIN, പേയ്‌മെന്റുകൾ, ഡോക്യുമെന്റുകൾ ഒരിക്കലും അയയ്ക്കില്ല.</string>
+    <string name="g1_voice_cloud_off">ഓഫ്. ബിൽറ്റ്-ഇൻ നിയമങ്ങൾ ഓഫ്‌ലൈനിൽ പ്രവർത്തിക്കും.</string>
 </resources>

@@ -451,4 +451,7 @@
         <item quantity="one">%d comentário</item>
         <item quantity="other">%d comentários</item>
     </plurals>
+    <string name="g1_voice_cloud">Entendimento na nuvem</string>
+    <string name="g1_voice_cloud_on">O Gemini entende comandos livres. Só o texto do comando é enviado, nunca PINs, pagamentos ou documentos.</string>
+    <string name="g1_voice_cloud_off">Desligado. As regras internas funcionam offline.</string>
 </resources>

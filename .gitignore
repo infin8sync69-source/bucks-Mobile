@@ -12,6 +12,8 @@ build/
 .idea/
 *.jks
 /app/google-services.json
+/stitch_mobile_app_screen_redesign/
+/supabase/.temp/
 
 # On-device intent model (ml/intent/README.md): converted models, checkpoints and generated data stay out of git.
 ml/intent/out/

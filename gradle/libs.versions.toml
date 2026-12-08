@@ -41,6 +41,8 @@ play-services-code-scanner = { group = "com.google.android.gms", name = "play-se
 play-services-location = { group = "com.google.android.gms", name = "play-services-location", version = "21.3.0" }
 androidx-core-splashscreen = { group = "androidx.core", name = "core-splashscreen", version = "1.0.1" }
 osmdroid = { group = "org.osmdroid", name = "osmdroid-android", version = "6.1.20" }
+# Glass blur behind bars and sheets over the map, API 31+ only (ui/components/Glass.kt). 1.2.x: hazeSource/hazeEffect, built for Compose 1.7.
+haze = { group = "dev.chrisbanes.haze", name = "haze", version = "1.2.2" }
 firebase-bom = { group = "com.google.firebase", name = "firebase-bom", version.ref = "firebaseBom" }
 firebase-auth = { group = "com.google.firebase", name = "firebase-auth" }
 firebase-messaging = { group = "com.google.firebase", name = "firebase-messaging" }

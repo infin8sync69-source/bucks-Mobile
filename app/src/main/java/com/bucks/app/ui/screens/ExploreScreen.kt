@@ -22,6 +22,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -40,6 +44,7 @@ import com.bucks.app.data.Backend
 import com.bucks.app.data.ExploreBackend
 import com.bucks.app.data.FeedRow
 import com.bucks.app.data.ForYouItem
+import com.bucks.app.data.ListingSuggestion
 import com.bucks.app.data.Str
 import com.bucks.app.ui.BucksViewModel
 import com.bucks.app.ui.FileOpener
@@ -99,30 +104,49 @@ object ExploreHandoff {
 
 @Composable
 fun ExploreScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Unit, onListing: (String) -> Unit, onFindPeople: () -> Unit) {
+    if (!GlassUi.on) { ExploreScreenLegacy(vm = vm, onMenu = onMenu, onMessages = onMessages, onListing = onListing, onFindPeople = onFindPeople); return }
     val social = vm.social; val scope = rememberCoroutineScope(); val ctx = LocalContext.current; val focus = LocalFocusManager.current; val openPerson = LocalOpenPerson.current
     var kind by rememberSaveable { mutableStateOf("ALL") }; var q by rememberSaveable { mutableStateOf("") }
     var rows by remember { mutableStateOf<List<FeedRow>?>(null) }; var loading by remember { mutableStateOf(false) }
     var places by remember { mutableStateOf<List<ForYouItem>>(emptyList()) }
     var comments by remember { mutableStateOf<String?>(null) }; var viewing by remember { mutableStateOf<Int?>(null) }
     val postKind = if (kind == "VIDEO" || kind == "IMAGE" || kind == "FILE") kind else "ALL"
+    // Phase 1b (B3, switch app_explore_v2): explore_v2 with a Nearby tab (public and local posts near me, not from syncs) and
+    // "Popular near you" from the server (POPULAR posts, popular_pages_near). Off, or if explore_v2 fails, Explore is today's.
+    val v2On = com.bucks.app.data.Features.has(com.bucks.app.data.Features.EXPLORE_V2)
+    var v2Failed by remember { mutableStateOf(false) }
+    val v2 = v2On && !v2Failed
+    val scopeKey = if (kind == "NEARBY") "NEARBY" else "RECOMMENDED"
+    var popularPosts by remember { mutableStateOf<List<FeedRow>>(emptyList()) }
     LaunchedEffect(Unit) { ExploreHandoff.take(people = false)?.let { (k, w) -> kind = k; q = w.take(60) } }
     // Posts for the chosen pill and the typed words, after a short pause while typing. The old list stays up until the new one arrives.
-    LaunchedEffect(social.me?.id, postKind, q) {
+    LaunchedEffect(social.me?.id, postKind, q, scopeKey, v2) {
         if (social.me == null) return@LaunchedEffect
         if (q.isNotBlank()) delay(350)
         loading = true
-        val got = runCatching { ExploreBackend.posts(postKind, q, social.here, social.me?.id) }.getOrDefault(emptyList()).filter { it.matches(postKind) }
+        val viaV2 = if (v2) runCatching { com.bucks.app.data.Phase1b.exploreV2(scopeKey, postKind, q, social.here).map { it.toFeedRow() } }.onFailure { v2Failed = true }.getOrNull() else null
+        val got = (viaV2 ?: runCatching { ExploreBackend.posts(postKind, q, social.here, social.me?.id) }.getOrDefault(emptyList())).filter { it.matches(postKind) }
+        // Nothing from my syncs: the server's most-recommended posts nearby, labelled "Popular near you".
+        popularPosts = if (viaV2 != null && scopeKey == "RECOMMENDED" && got.none { it.recommenders > 0 })
+            runCatching { com.bucks.app.data.Phase1b.exploreV2("POPULAR", postKind, q, social.here).map { it.toFeedRow() } }.getOrDefault(emptyList()).filter { p -> got.none { it.id == p.id } } else emptyList()
         rows = got; loading = false; viewing = null
         runCatching { social.namesFor(got.map { it.authorId }) }
     }
     LaunchedEffect(social.me?.id) { if (social.me != null) places = runCatching { ExploreBackend.places() }.getOrDefault(emptyList()) }
+    // Cold start (spec v1.1 §6b): with no recommendation from my syncs, "Popular near you" shows pages near me ranked by the server
+    // (suggest_listings: ↑ − ↓, then distance), labelled as not coming from syncs. explore()'s other posts are public posts, newest first.
+    var popular by remember { mutableStateOf<List<ListingSuggestion>>(emptyList()) }
+    LaunchedEffect(social.me?.id, v2) { if (social.me != null) popular = ((if (v2) runCatching { com.bucks.app.data.Phase1b.popularPagesNear(social.here).map { ListingSuggestion(it.id, it.kind, it.title, it.category, it.area, 0, it.distanceM) } }.getOrNull() else null)
+        ?: runCatching { Backend.suggestListings(social.here) }.getOrDefault(emptyList())).filter { it.kind == "BUSINESS" || it.kind == "SKILL" || it.kind == "ASSET" } }
     fun vote(p: FeedRow, v: Int) { val me = social.me?.id ?: return
-        val cur = rows?.firstOrNull { it.id == p.id } ?: return; val prev = cur.myVote ?: 0; val next = if (prev == v) 0 else v
+        val cur = rows?.firstOrNull { it.id == p.id } ?: popularPosts.firstOrNull { it.id == p.id } ?: return; val prev = cur.myVote ?: 0; val next = if (prev == v) 0 else v
         // The arrow answers at once; the server call follows, and a failure puts the numbers back.
-        fun shift(from: Int, to: Int) { rows = rows?.map { if (it.id != p.id) it else it.copy(myVote = to.takeIf { n -> n != 0 }, up = it.up - (if (from == 1) 1 else 0) + (if (to == 1) 1 else 0), down = it.down - (if (from == -1) 1 else 0) + (if (to == -1) 1 else 0)) } }
+        fun shift(from: Int, to: Int) { rows = rows?.map { if (it.id != p.id) it else it.copy(myVote = to.takeIf { n -> n != 0 }, up = it.up - (if (from == 1) 1 else 0) + (if (to == 1) 1 else 0), down = it.down - (if (from == -1) 1 else 0) + (if (to == -1) 1 else 0)) }; popularPosts = popularPosts.map { if (it.id != p.id) it else it.copy(myVote = to.takeIf { n -> n != 0 }, up = it.up - (if (from == 1) 1 else 0) + (if (to == 1) 1 else 0), down = it.down - (if (from == -1) 1 else 0) + (if (to == -1) 1 else 0)) } }
         shift(prev, next)
         scope.launch { runCatching { Backend.vote(p.id, me, next) }.onFailure { shift(next, prev); vm.toast(Str.get(R.string.g5_something_wrong)) } } }
 
+    // Order is the server's: explore() puts what my synced people recommended first (most recommended), then other public posts.
+    // No client-side re-sort (spec v1.1 §6a: sorting one loaded page is not "most recommended").
     val list = rows.orEmpty()
     // Everything the viewer can step through on this page: the page's kind of media, in the order the page shows it.
     val flat = list.flatMap { p -> p.mediaItems().mapIndexed { i, m -> Flat(p, i, m) } }.filter { when (kind) { "VIDEO" -> it.item.isVideo; "IMAGE" -> it.item.isImage; else -> it.item.isVideo || it.item.isImage } }
@@ -131,14 +155,25 @@ fun ExploreScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Unit
     val shownPlaces = places.filter { (placeKind == null || it.kind == placeKind) && (q.isBlank() || it.title.contains(q.trim(), true) || it.subtitle.contains(q.trim(), true)) }
 
     ContentColumn(Modifier.fillMaxHeight()) {
-        BucksTopBar(stringResource(R.string.g3_foryou_title), onMenu = onMenu, unread = social.unread, onChat = onMessages)
-        OutlinedTextField(q, { q = it.take(60) }, Modifier.fillMaxWidth().padding(horizontal = Gutter).padding(bottom = 4.dp), placeholder = { Text(stringResource(R.string.r1_explore_search_hint)) },
-            leadingIcon = { Icon(Icons.Rounded.Search, null) }, trailingIcon = { if (q.isNotEmpty()) IconButton({ q = "" }) { Icon(Icons.Rounded.Close, stringResource(R.string.g3_cd_clear)) } },
-            singleLine = true, shape = MaterialTheme.shapes.extraLarge, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }))
+        // Explore board: large title, a soft search pill, then the kind pills (exclusive, filled ink when on).
+        GlassLargeTitle(stringResource(R.string.g3_foryou_title)) {
+            IconButton(onClick = onMessages) { BadgedIcon(androidx.compose.material.icons.Icons.Outlined.Inbox, stringResource(R.string.g4_cd_messages), social.unread, size = 24) }
+        }
+        Muted(stringResource(R.string.gl_explore_sub), Modifier.padding(horizontal = Gutter).padding(bottom = 8.dp))
+        val hint = stringResource(R.string.r1_explore_search_hint)
+        Row(Modifier.padding(horizontal = Gutter).padding(bottom = 10.dp).fillMaxWidth().heightIn(min = 46.dp).clip(CircleShape).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)).padding(start = 16.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.Search, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant); Spacer(Modifier.width(10.dp))
+            androidx.compose.foundation.text.BasicTextField(q, { q = it.take(60) }, Modifier.weight(1f).padding(vertical = 10.dp).semantics { contentDescription = hint }, singleLine = true,
+                textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface), cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.onSurface),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
+                decorationBox = { inner -> Box { if (q.isEmpty()) Text(hint, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1); inner() } })
+            if (q.isNotEmpty()) IconButton({ q = "" }) { Icon(Icons.Rounded.Close, stringResource(R.string.g3_cd_clear)) }
+        }
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Gutter), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(Triple("ALL", stringResource(R.string.g3_foryou_all), Icons.Rounded.AutoAwesome), Triple("VIDEO", stringResource(R.string.r1_explore_videos), Icons.Rounded.PlayCircleOutline),
+            (listOf(Triple("ALL", stringResource(R.string.g3_foryou_all), Icons.Rounded.AutoAwesome)) + (if (v2) listOf(Triple("NEARBY", stringResource(R.string.gl_nearby), Icons.Rounded.NearMe)) else emptyList()) + listOf(Triple("VIDEO", stringResource(R.string.r1_explore_videos), Icons.Rounded.PlayCircleOutline),
                 Triple("IMAGE", stringResource(R.string.r1_explore_images), Icons.Rounded.Image), Triple("FILE", stringResource(R.string.r1_explore_files), Icons.Rounded.Description),
-                Triple("PLACES", stringResource(R.string.g3_foryou_places), Icons.Rounded.Storefront), Triple("PRODUCTS", stringResource(R.string.g3_foryou_products), Icons.Rounded.ShoppingBag))
+                Triple("PLACES", stringResource(R.string.g3_foryou_places), Icons.Rounded.Storefront), Triple("PRODUCTS", stringResource(R.string.g3_foryou_products), Icons.Rounded.ShoppingBag)))
                 .forEach { (k, label, icon) -> Chip(label, selected = kind == k, icon = icon) { kind = k; com.bucks.app.data.Analytics.log(com.bucks.app.data.Analytics.EXPLORE_FILTER, "kind" to k) } }
         }
         if (loading && placeKind == null) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = Gutter).height(2.dp)) else Spacer(Modifier.height(2.dp))
@@ -169,7 +204,7 @@ fun ExploreScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Unit
                         trailing = { if (p.recommenders > 0) VoteMark(p.recommenders, 0) },
                         onClick = { scope.launch { vm.toast(opening); if (!FileOpener.open(ctx, social, "posts", m.path, name + (if (ext.isNotBlank()) ".${ext.lowercase()}" else ""), m.mime)) vm.toast(cantOpen) } })
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant) } } }
-            else -> if (list.isEmpty() && shownPlaces.isEmpty()) empty(stringResource(R.string.r1_explore_empty_body))
+            else -> if (list.isEmpty() && shownPlaces.isEmpty() && popular.isEmpty()) empty(stringResource(R.string.r1_explore_empty_body))
                 else LazyColumn(contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp)) {
                     // Shops, pros and products my people recommend: a row of cards above the posts.
                     if (shownPlaces.isNotEmpty()) {
@@ -178,7 +213,23 @@ fun ExploreScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Unit
                             items(shownPlaces, key = { it.kind + it.id }) { r -> PlaceCard(r) { r.listingId?.let(onListing) } } } }
                         item(key = "places-gap") { Spacer(Modifier.height(10.dp)) }
                     }
-                    items(list, key = { it.id }) { p ->
+                    val fromSyncs = list.filter { it.recommenders > 0 }; val others = list.filter { it.recommenders <= 0 }
+                    if (kind == "NEARBY") item(key = "nearby-note") { Muted(stringResource(R.string.gl_nearby_note), Modifier.padding(horizontal = Gutter, vertical = 4.dp)) }
+                    if (kind == "ALL" && fromSyncs.isEmpty() && popular.isNotEmpty() && q.isBlank()) {
+                        item(key = "popular-title") { Column(Modifier.padding(start = Gutter, end = Gutter, top = 6.dp, bottom = 4.dp)) {
+                            Text(stringResource(R.string.gl_popular_near), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold), modifier = Modifier.semantics { heading() })
+                            Muted(stringResource(R.string.gl_popular_near_note)) } }
+                        items(popular.take(8), key = { "pop-" + it.id }) { l -> PopularRow(l) { onListing(l.id) } }
+                        items(popularPosts, key = { "popp-" + it.id }) { p -> SocialPostCard(vm, p, onVote = { vote(p, it) }, onComments = { comments = p.id }, onDelete = {}, onOpenMedia = { i -> openMedia(p, i) }) }
+                        item(key = "popular-gap") { Spacer(Modifier.height(12.dp)) }
+                    }
+                    items(fromSyncs, key = { it.id }) { p ->
+                        SocialPostCard(vm, p, onVote = { vote(p, it) }, onComments = { comments = p.id }, onDelete = {}, onOpenMedia = { i -> openMedia(p, i) },
+                            header = { RecommendedBy(p.recommenderName, p.recommenders) })
+                    }
+                    if (others.isNotEmpty() && fromSyncs.isNotEmpty() || (others.isNotEmpty() && popular.isNotEmpty() && q.isBlank())) item(key = "public-title") {
+                        Text(stringResource(R.string.gl_public_posts), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold), modifier = Modifier.padding(start = Gutter, end = Gutter, top = 10.dp, bottom = 4.dp).semantics { heading() }) }
+                    items(others, key = { it.id }) { p ->
                         SocialPostCard(vm, p, onVote = { vote(p, it) }, onComments = { comments = p.id }, onDelete = {}, onOpenMedia = { i -> openMedia(p, i) },
                             header = if (p.recommenders > 0) ({ RecommendedBy(p.recommenderName, p.recommenders) }) else null)
                     }
@@ -194,11 +245,27 @@ fun ExploreScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Unit
     }
 }
 
+/** A page near me in "Popular near you": name, category, ↑ % from its votes is not in suggest_listings, so category and distance only. */
+@Composable
+private fun PopularRow(l: ListingSuggestion, onOpen: () -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onOpen).padding(horizontal = Gutter, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(44.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.onSurface), contentAlignment = Alignment.Center) {
+            Text(initials(l.title.ifBlank { "?" }), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.surface) }
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            Text(l.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Muted(listOfNotNull(l.category.ifBlank { null }, l.area.ifBlank { null }, l.distanceM?.let { com.bucks.app.ui.formatDistance(it) }).joinToString(" · "), maxLines = 1)
+        }
+        Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
 /** "Asha and 22 others recommended": one of the people I'm synced with, by name, and how many more of them. Without a name, the count alone. */
 @Composable
 fun RecommendedBy(name: String?, count: Int, modifier: Modifier = Modifier) {
     if (count <= 0) return
-    val first = name?.trim()?.substringBefore(' ')?.takeIf { it.isNotBlank() }
+    // Under-18 viewers see the count only, never who recommended (spec v1.2 strict rules). Leaving minors' own votes out of the
+    // count is the server's job (explore / for_you_named, backend 1b).
+    val first = (if (LocalViewerIsMinor.current) null else name)?.trim()?.substringBefore(' ')?.takeIf { it.isNotBlank() }
     val text = when { first == null -> pluralStringResource(R.plurals.g3_foryou_recommended_by, count, count); count == 1 -> stringResource(R.string.r1_rec_name, first)
         else -> pluralStringResource(R.plurals.r1_rec_name_others, count - 1, first, count - 1) }
     Row(modifier.clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)).padding(horizontal = 10.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {

@@ -451,4 +451,7 @@
         <item quantity="one">%d कमेंट</item>
         <item quantity="other">%d कमेंट</item>
     </plurals>
+    <string name="g1_voice_cloud">क्लाउडवर समजून घेणे</string>
+    <string name="g1_voice_cloud_on">Gemini तुमच्या मोकळ्या शब्दांतील कमांड समजते. फक्त कमांडचा मजकूर पाठवला जातो, PIN, पेमेंट किंवा डॉक्युमेंट कधीच नाही.</string>
+    <string name="g1_voice_cloud_off">बंद. ॲपमधील नियम ऑफलाइन चालतात.</string>
 </resources>

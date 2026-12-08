@@ -441,4 +441,7 @@
     <plurals name="g1_cd_comments">
         <item quantity="other">%d komentar</item>
     </plurals>
+    <string name="g1_voice_cloud">Pemahaman cloud</string>
+    <string name="g1_voice_cloud_on">Gemini memahami perintah bebas. Hanya teks perintah yang dikirim, tidak pernah PIN, pembayaran atau dokumen.</string>
+    <string name="g1_voice_cloud_off">Mati. Aturan bawaan bekerja offline.</string>
 </resources>

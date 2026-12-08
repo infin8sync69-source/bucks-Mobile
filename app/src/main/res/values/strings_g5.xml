@@ -17,7 +17,7 @@
     <string name="g5_trip_too_far">Too far for Bucks. Rides go up to %1$d km.</string>
     <string name="g5_ride_in_progress">You already have a ride in progress.</string>
     <string name="g5_drop_point">Drop point</string>
-    <string name="g5_your_rider">Your rider</string>
+    <string name="g5_your_rider">Your driver</string>
     <string name="g5_ride_cancelled">This ride was cancelled.</string>
     <string name="g5_cancel_started">Your trip has started, so it can\'t be cancelled here.</string>
     <string name="g5_cancel_finished">This trip is already finished.</string>
@@ -36,11 +36,11 @@
     <string name="g5_adopted">It\'s yours. Your accept went through.</string>
     <string name="g5_claim_won_delivery">It\'s yours. Head to the shop to collect the order.</string>
     <string name="g5_claim_won_ride">It\'s yours. Head to the pick-up.</string>
-    <string name="g5_claim_taken">Too late. Another rider took it, or it\'s no longer available.</string>
+    <string name="g5_claim_taken">Too late. Another driver took it, or it\'s no longer available.</string>
     <string name="g5_cant_reach">Couldn\'t reach Bucks. Try again.</string>
     <string name="g5_delivery_cancelled">This delivery was cancelled.</string>
     <string name="g5_customer_cancelled">The customer cancelled this ride.</string>
-    <string name="g5_trip_not_yours">This trip is no longer yours. It went back to other riders.</string>
+    <string name="g5_trip_not_yours">This trip is no longer yours. It went back to other drivers.</string>
     <string name="g5_customer_paid_cash">The customer says they paid by %1$s. Check you have the cash before you continue.</string>
     <string name="g5_customer_paid_upi">The customer says they paid by %1$s. Check your UPI app before you continue.</string>
     <string name="g5_trip_moved_on">This trip already moved on. Your screen now shows where it is.</string>
@@ -52,7 +52,7 @@
     <string name="g5_pin_matched">PIN matched. Start the trip.</string>
     <string name="g5_pin_wrong_none_left">Wrong PIN. No tries left. Hand this trip back.</string>
     <string name="g5_cant_hand_back">A trip that has started can\'t be handed back.</string>
-    <string name="g5_rider">Rider</string>
+    <string name="g5_rider">Driver</string>
     <string name="g5_qr_not_upi">That QR isn\'t a UPI payment code.</string>
     <string name="g5_upi_saved">Saved. Customers can pay you by UPI.</string>
     <string name="g5_upi_removed">Payment QR removed. Customers can\'t pay you by UPI until you add one again.</string>
@@ -585,4 +585,5 @@
         <item quantity="one">%d mo</item>
         <item quantity="other">%d mos</item>
     </plurals>
+    <string name="g5_cloud_ai_on">Cloud AI on</string>
 </resources>

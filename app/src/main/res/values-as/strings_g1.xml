@@ -451,4 +451,7 @@
         <item quantity="one">%dটা কমেণ্ট</item>
         <item quantity="other">%dটা কমেণ্ট</item>
     </plurals>
+    <string name="g1_voice_cloud">ক্লাউডত বুজা</string>
+    <string name="g1_voice_cloud_on">Geminiএ মুকলি কথাৰ নিৰ্দেশ বুজে। কেৱল নিৰ্দেশৰ লেখাখিনিহে পঠিওৱা হয়, PIN, পেমেণ্ট বা নথি কেতিয়াও নহয়।</string>
+    <string name="g1_voice_cloud_off">অফ। ভিতৰুৱা নিয়মবোৰ অফলাইনত চলে।</string>
 </resources>

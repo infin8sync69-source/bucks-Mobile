@@ -451,4 +451,7 @@
         <item quantity="one">%d کمنٹ</item>
         <item quantity="other">%d کمنٹس</item>
     </plurals>
+    <string name="g1_voice_cloud">کلاؤڈ سمجھ</string>
+    <string name="g1_voice_cloud_on">Gemini کھلے انداز میں دی گئی کمانڈ سمجھتا ہے۔ صرف کمانڈ کا ٹیکسٹ بھیجا جاتا ہے، PIN، پیمنٹ یا دستاویزات کبھی نہیں۔</string>
+    <string name="g1_voice_cloud_off">بند۔ اندرونی اصول آف لائن کام کرتے ہیں۔</string>
 </resources>

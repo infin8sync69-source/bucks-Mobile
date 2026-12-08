@@ -1,11 +1,13 @@
 import SwiftUI
 import UIKit
+import FirebaseAppCheck
 import FirebaseAuth
 import FirebaseCore
 import FirebaseMessaging
 import UserNotifications
 import BucksCore
 import BucksUI
+import BucksUILegacy
 
 @main
 struct BucksApp: App {
@@ -28,9 +30,26 @@ struct BucksApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView(session: session)
+            AppRoot(session: session)
                 // The reCAPTCHA fallback of phone sign-in comes back to the app through its URL scheme (REVERSED_CLIENT_ID).
                 .onOpenURL { url in if FirebaseApp.app() != nil { _ = Auth.auth().canHandle(url) } }
+        }
+    }
+}
+
+/// The glass redesign sits behind a remote switch (GlassSwitch, off by default); the old UI is the fallback for one release.
+/// The answer is fixed for this launch; the check after sign-in only takes effect the next time the app starts.
+private struct AppRoot: View {
+    let session: AppSession
+    var body: some View {
+        Group {
+            if GlassSwitch.isOn { BucksUI.RootView(session: session) } else { BucksUILegacy.RootView(session: session) }
+        }
+        .task(id: session.me?.id) {
+            guard let id = session.me?.id else { return }
+            await GlassSwitch.refresh(userId: id)
+            // Phase 1b / 2 / global calls: each behind its own server switch, off until the backend is live (Features).
+            await Features.shared.refresh()
         }
     }
 }
@@ -48,6 +67,14 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         // Firebase has to be configured here, not in the App's init: it hooks the app delegate to receive the verification push for phone
         // sign-in, and in a SwiftUI app the delegate only exists from this point (without it sign-in fails with "notification not forwarded").
         if Self.firebaseAvailable {
+            // App Check, set before configure(): release builds prove they are the genuine app on a real iPhone (App Attest), so Firebase
+            // can refuse scripted sign-ups and SMS pumping once enforcement is on in the console. Debug builds print a debug token to the
+            // Xcode console instead; add it under App Check > Apps > Manage debug tokens to sign in from them after enforcement.
+            #if DEBUG
+            AppCheck.setAppCheckProviderFactory(AppCheckDebugProviderFactory())
+            #else
+            AppCheck.setAppCheckProviderFactory(AppAttestFactory())
+            #endif
             FirebaseApp.configure()
             #if DEBUG && targetEnvironment(simulator)
             // The simulator can't get a real APNs token, so only the console's "Phone numbers for testing" work there.
@@ -114,4 +141,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         let end = Date().addingTimeInterval(3)
         while !flag.done && Date() < end { RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05)) }
     }
+}
+
+/// App Check provider for release builds. App Attest needs iOS 14 and a real device; where it is unavailable the provider is nil and
+/// requests carry no token (counted as unverified in the console, refused once enforcement is on).
+final class AppAttestFactory: NSObject, AppCheckProviderFactory {
+    func createProvider(with app: FirebaseApp) -> AppCheckProvider? { AppAttestProvider(app: app) }
 }

@@ -491,4 +491,7 @@
         <item quantity="many">%d تعليقًا</item>
         <item quantity="other">%d تعليق</item>
     </plurals>
+    <string name="g1_voice_cloud">الفهم عبر السحابة</string>
+    <string name="g1_voice_cloud_on">يفهم Gemini الأوامر الحرة. يُرسل نص الأمر فقط، ولا يُرسل أبدًا رمز PIN أو المدفوعات أو المستندات.</string>
+    <string name="g1_voice_cloud_off">متوقف. القواعد المدمجة تعمل بدون إنترنت.</string>
 </resources>

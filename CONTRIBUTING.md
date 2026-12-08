@@ -46,7 +46,8 @@ backward compatible:
 2. Add a migration in `supabase/migrations/<name>.sql` (idempotent, `set search_path = public, extensions`, RLS on every new table),
    register it in `supabase/apply_all.sh`, and add scenarios in `supabase/tests/<name>_scenarios.sql`. Run everything with
    `supabase/tests/run_all.sh` (database-ci does the same on every pull request).
-3. A function redefined by a later file (the `hardening_*.sql` files run last) must carry every earlier change to that function. The
+3. Every function is defined in exactly one file. Change it where it is defined (`grep -n "function public.<name>(" supabase/schema.sql
+   supabase/migrations/*.sql`); never redefine it in another file. Database CI fails if a function is defined twice. The
    e-commerce scenarios exist because this was missed once.
 4. Apply migrations to the live project before merging the app changes that need them.
 

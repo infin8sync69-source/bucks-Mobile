@@ -441,4 +441,7 @@
     <plurals name="g1_cd_comments">
         <item quantity="other">コメント %d 件</item>
     </plurals>
+    <string name="g1_voice_cloud">クラウドで理解</string>
+    <string name="g1_voice_cloud_on">Gemini が自由な言い方の指示を理解します。送信されるのは指示の文字だけで、PIN、支払い、書類は送信されません。</string>
+    <string name="g1_voice_cloud_off">オフ。内蔵ルールがオフラインで動作します。</string>
 </resources>

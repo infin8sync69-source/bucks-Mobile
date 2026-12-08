@@ -76,6 +76,8 @@ class BucksViewModel(val repo: BucksRepository) : ViewModel() {
     private val router = IntentRouter()
     /** True when free-form commands (any language) reach the on-device intent model (ai/IntentModel.kt). */
     val modelReady get() = com.bucks.app.ai.IntentModel.ready
+    /** True when free-form commands can also reach the cloud model (signed in: the ai-assist Edge Function; debug: a local key). */
+    val cloudEnabled get() = router.cloudEnabled
     private var ringJob: Job? = null; private var driveJob: Job? = null; private var drvRingJob: Job? = null; private var autoRingJob: Job? = null; private var drvDriveJob: Job? = null
     /** True when the app was built with google-services.json: real phone sign-in through Firebase. */
     val cloud get() = Cloud.enabled
@@ -300,6 +302,7 @@ class BucksViewModel(val repo: BucksRepository) : ViewModel() {
     fun setDestKm(km: Double) { if (km > 0) _s.update { u -> u.rideDest?.let { d -> if (d.km != km) u.copy(rideDest = d.copy(km = km)) else u } ?: u } }
     /** Whether a typed or spoken line goes to the assistant rather than straight to the results list ([AgentGate]). */
     fun isAgentQuery(q: String) = com.bucks.app.ai.AgentGate.isAgentQuery(q)
+    fun clearAgent() = _s.update { it.copy(agent = emptyList(), askMode = AskMode.RESULTS) }
 
     /** Every typed or spoken command enters here. */
     fun submitQuery(raw: String) {
@@ -323,7 +326,7 @@ class BucksViewModel(val repo: BucksRepository) : ViewModel() {
 
     private fun execute(i: ParsedIntent, raw: String): Pair<AgentMessage, (() -> Unit)?> {
         val onlineFor = { k: VehicleKind -> Geo.ring(mePos, repo.drivers.value, k).size }
-        val via = if (i.source == com.bucks.app.ai.FunctionGemmaIntentEngine.SOURCE) Str.get(R.string.g8_agent_via_model) else ""
+        val via = when (i.source) { com.bucks.app.ai.FunctionGemmaIntentEngine.SOURCE -> Str.get(R.string.g8_agent_via_model); "gemini" -> Str.get(R.string.g8_agent_via_cloud); else -> "" }
         return when (i.tool) {
             // A "yes" the model read (any language) never confirms by itself: it points at the confirm button, whose tap is the person's own.
             Tools.CONFIRM -> { val p = s.pending; when {
@@ -355,7 +358,7 @@ class BucksViewModel(val repo: BucksRepository) : ViewModel() {
                 if (res.isEmpty()) AgentMessage(false, Str.get(R.string.g8_agent_no_one_offers, q), actions = listOf("Post a request for $q")) to null
                 else AgentMessage(false, Str.get(R.string.g8_agent_recommended) + via, cards = res.take(3).map { p -> AgentCard(p.name, Str.plural(R.plurals.g8_agent_card_search, trustFor(p).total, (trustFor(p).pct ?: "—").toString(), trustFor(p).total, p.distanceKm.toString()), if (p.type == ProviderType.BUSINESS) Str.get(R.string.g8_order) else Str.get(R.string.g8_request), if (p.type == ProviderType.BUSINESS) AgentAction.OpenProvider(p.id, "items") else AgentAction.Request(p.id)) }) to null }
             Tools.FIND_CONTENT -> findContent(i.args["kind"] ?: "ALL", i.args["query"].orEmpty(), raw)
-            else -> AgentMessage(false, Str.get(R.string.g8_agent_not_understood), actions = listOf("Auto to MG Road", "Order sugar", "Find a doctor", "Compare biriyani", "Show my orders")) to null
+            else -> AgentMessage(false, i.args["reply"]?.takeIf { it.isNotBlank() } ?: Str.get(R.string.g8_agent_not_understood), actions = listOf("Auto to MG Road", "Order sugar", "Find a doctor", "Compare biriyani", "Show my orders")) to null
         }
     }
 

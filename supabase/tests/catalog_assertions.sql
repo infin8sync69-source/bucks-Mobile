@@ -45,9 +45,9 @@ select case when has_column_privilege('authenticated', 'public.profiles', 'home'
             else 'ok: authenticated cannot read profiles.home' end;
 select case when has_column_privilege('authenticated', 'public.tasks', 'pin', 'select') then 'FAIL: authenticated can read tasks.pin (the rider''s PIN reaches the driver)'
             else 'ok: authenticated cannot read tasks.pin' end;
-select case when count(*) = 0 then 'ok: authenticated cannot read the private tables (push_config, storage_cleanup, recommend_tokens, staff)'
+select case when count(*) = 0 then 'ok: authenticated cannot read the private tables (push_config, storage_cleanup, recommend_tokens, staff, content_screen_terms, content_screened)'
             else 'FAIL: authenticated can read: ' || string_agg(t, ', ') end
-from unnest(array['push_config', 'storage_cleanup', 'recommend_tokens', 'staff']) t
+from unnest(array['push_config', 'storage_cleanup', 'recommend_tokens', 'staff', 'content_screen_terms', 'content_screened']) t
 where to_regclass('public.' || t) is not null and has_table_privilege('authenticated', to_regclass('public.' || t), 'select');
 select case when count(*) = 0 then 'ok: authenticated cannot insert or update notifications (only Bucks'' triggers write them)'
             else 'FAIL: authenticated can write notifications' end
@@ -84,7 +84,14 @@ where proname in ('synced', 'settings_of', 'expire_orders', 'expire_moments', 'l
                   'note_recommendation', 'note_listing_status', 'note_document', 'note_review', 'note_comment', 'note_vote', 'note_reaction', 'contact_link_guard',
                   'guard_profile_insert', 'guard_insert_stamps', 'guard_profile_private', 'snap_location', 'guard_listing_reverify', 'prune_recommendations',
                   'vehicle_normalise', 'device_token_cap',
-                  'presence_clamp', 'vehicle_offline', 'tasks_hygiene', 'orders_hygiene', 'dispatch_cfg', 'new_pin', 'driver_near_check', 'expire_tasks')
+                  'presence_clamp', 'vehicle_offline', 'tasks_hygiene', 'orders_hygiene', 'dispatch_cfg', 'new_pin', 'driver_near_check', 'expire_tasks',
+                  'discovery_forget', 'discovery_settled', 'discovery_rollup', 'discovery_mine', 'discovery_purge', 'discovery_daily', 'discovery_safe_text',
+                  'wanted_match', 'wanted_forget', 'demand_area', 'search_screened',
+                  'screen_norm', 'screen_hit', 'screen_json', 'screen_listing_text', 'screen_item_text', 'rescreen_one', 'rescreen_all', 'screen_row',
+                  'screen_terms_changed', 'is_screened', 'screen_order',
+                  'personalised_for', 'listing_sync_gate', 'recount_votes_of', 'recount_on_band', 'recount_listing_trust', 'recount_profile_trust', 'guard_minor_settings',
+                  'vehicle_fill_uses', 'expire_bookings', 'fleet_jobs_all', 'rate_price',
+                  'country_enabled', 'order_currency', 'task_currency', 'guard_listing_currency', 'booking_country_gate', 'vehicle_area_country_gate', 'address_format_check')
   and has_function_privilege('authenticated', oid, 'execute');
 
 -- ---------- what the hardening migration guarantees ----------
@@ -126,3 +133,27 @@ select case when (select allowed_mime_types is null from storage.buckets where i
 select case when count(*) = 0 then 'ok: avatars and listing-media are the only public buckets'
             else 'FAIL: buckets with the wrong public flag: ' || string_agg(id || ' public=' || public, ', ') end
 from storage.buckets where id in ('avatars', 'listing-media', 'posts', 'moments', 'chat', 'docs') and ((id in ('avatars', 'listing-media')) <> public);
+
+-- ---------- function bodies ----------
+-- apply_all.sh creates functions with check_function_bodies off (a function is defined once, where it is first needed, and may read a column
+-- a later file adds). This checks every SQL-language body against the finished schema: each definition is re-run with the check on, inside
+-- a subtransaction that is always rolled back, so nothing is changed.
+do $$
+declare f record; bad text[] := '{}';
+begin
+  set local check_function_bodies = on;
+  for f in select p.oid, p.oid::regprocedure::text as sig from pg_proc p join pg_namespace n on n.oid = p.pronamespace join pg_language l on l.oid = p.prolang
+           where n.nspname = 'public' and l.lanname = 'sql' and not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype = 'e') loop
+    begin
+      execute pg_get_functiondef(f.oid);
+      raise exception using errcode = 'P0001', message = 'bucks:rollback';
+    exception when others then
+      if sqlerrm <> 'bucks:rollback' and sqlstate <> '42501' then bad := bad || (f.sig || ': ' || sqlerrm); end if;
+    end;
+  end loop;
+  create temp table if not exists bucks_body_check (msg text);
+  insert into bucks_body_check values (case when cardinality(bad) = 0 then 'ok: every SQL function body is valid against the finished schema'
+                                            else 'FAIL: SQL function bodies that no longer match the schema: ' || array_to_string(bad, '; ') end);
+end $$;
+select msg from bucks_body_check;
+drop table bucks_body_check;

@@ -5,7 +5,7 @@ private let etaFormatter: DateFormatter = {
     let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "h:mma"; return f
 }()
 
-/// Pick the vehicle type: fare range, the nearest rider's distance and ETA, and why a trip can't be booked.
+/// Pick the vehicle type: the platform fare, the nearest driver's distance and ETA, and why a trip can't be booked.
 struct ChooseRideScreen: View {
     @Environment(AppSession.self) private var session
     @Environment(Router.self) private var router
@@ -21,28 +21,47 @@ struct ChooseRideScreen: View {
     private func content(_ dest: Place) -> some View {
         let me = session.pickupAt
         let road = loader.route
-        var pins = [MapPin(id: "me", at: me, title: "You", tint: BucksColor.purple, isMe: true),
+        var pins = [MapPin(id: "me", at: me, title: "You", tint: BucksColor.accent, isMe: true),
                     MapPin(id: "dest", at: dest.at, title: dest.name, tint: BucksColor.primary)]
         pins += session.dispatch.drivers.filter(\.online).compactMap { d in d.at.map { MapPin(id: "d-\(d.id)", at: $0, tint: BucksColor.good) } }
         let problem = session.bookingProblem(dest)
-        return VStack(spacing: 0) {
+        // Glass "Book a ride" board: full-bleed map, a glass top row (back, the route, trip safety), the thick sheet with the vehicles.
+        return ZStack {
             BucksMap(pins: pins, route: MapServices.RoadRoute.line(road, me, dest.at))
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            Sheet {
-                ZStack {
-                    Text("Choose vehicle").bucks(.titleMedium).foregroundStyle(BucksColor.onSurface)
-                    HStack {
-                        Button { router.pop() } label: {
-                            Image(systemName: "chevron.left").font(.system(size: 17, weight: .semibold)).foregroundStyle(BucksColor.onSurface).frame(width: 44, height: 44).contentShape(Rectangle())
-                        }.buttonStyle(.plain).accessibilityLabel("Back")
-                        Spacer()
+                .ignoresSafeArea()
+            HStack(alignment: .top, spacing: 8) {
+                GlassIconButton("chevron.left", label: "Back") { router.pop() }
+                // The route: tap to change the destination (adding stops or swapping is not supported yet).
+                Button { router.pop() } label: {
+                    VStack(alignment: .leading, spacing: 0) {
+                        routeLine(Circle().fill(BucksColor.good), session.ridePickup?.name ?? "Current location")
+                        Rectangle().fill(BucksColor.onSurface.opacity(0.08)).frame(height: 1)
+                        routeLine(RoundedRectangle(cornerRadius: 2).fill(BucksColor.onSurface), dest.name)
                     }
+                    .padding(.leading, 14).padding(.trailing, 8).padding(.vertical, 2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .bucksGlass(.regular, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                    .contentShape(Rectangle())
                 }
-                VStack(spacing: 10) { ForEach(VehicleKind.passenger, id: \.self) { row($0, dest: dest, me: me) } }.padding(.top, 12)
-                // Fares are estimates until the server prices the trip; a trip the server would refuse is stopped here with the reason.
-                if let problem { Notice(problem).padding(.top, 12) }
-                else { Muted("Fares are estimates. Bucks sets the final fare from the distance when you book.").padding(.top, 10) }
-                DarkButton("Confirm", enabled: problem == nil && session.onlineCount(session.rideKind) > 0) { router.push(.confirmPickup) }.padding(.top, 14)
+                .buttonStyle(.plain).accessibilityLabel("Route from \(session.ridePickup?.name ?? "current location") to \(dest.name). Change destination")
+                GlassIconButton("checkmark.shield", label: "Trip safety") { router.push(.settingsSafety) }
+            }
+            .padding(.horizontal, BucksSpace.edge).padding(.top, 8)
+            .frame(maxHeight: .infinity, alignment: .top)
+            VStack(spacing: 0) {
+                Spacer(minLength: 0)
+                Sheet {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text("Choose a ride").glass(.section).foregroundStyle(BucksColor.onSurface).accessibilityAddTraits(.isHeader)
+                        Spacer(minLength: 8)
+                        Text(String(format: "%.1f km", dest.km)).bucks(.bodySmall).foregroundStyle(BucksColor.onSurfaceVariant)
+                    }
+                    VStack(spacing: 6) { ForEach(VehicleKind.passenger, id: \.self) { row($0, dest: dest, me: me) } }.padding(.top, 12)
+                    // Fares are estimates until the server prices the trip; a trip the server would refuse is stopped here with the reason.
+                    if let problem { Notice(problem).padding(.top, 12) }
+                    else { Muted("Bucks sets the fare from the distance; there's no bidding. Pay the driver after the trip.").padding(.top, 10) }
+                    DarkButton("Book \(session.rideKind.label.lowercased())", enabled: problem == nil && session.onlineCount(session.rideKind) > 0) { router.push(.confirmPickup) }.padding(.top, 14)
+                }
             }
         }
         // The road distance replaces the straight-line one for the fare once the route arrives.
@@ -60,22 +79,35 @@ struct ChooseRideScreen: View {
         let f = session.fare(k, km: dest.km)
         let away = nearest.map { max(1, Int($0.distanceKm * 2.5)) }
         let eta = away.map { etaFormatter.string(from: Date().addingTimeInterval(Double(($0 + Int(dest.km * 3)) * 60))).lowercased() }
-        let shape = RoundedRectangle(cornerRadius: BucksRadius.small, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
         return Button { session.setRideKind(k) } label: {
+            // Radio row: the chosen one gets a ring and a filled tick, not only a different colour. Outline icons: no vehicle photos yet.
             HStack(spacing: 12) {
-                Image(systemName: k.systemImage).font(.system(size: 28)).frame(width: 40, height: 40)
-                    .foregroundStyle(nearest != nil ? BucksColor.onSurface : BucksColor.outline)
+                VehicleArtwork(kind: k.rawValue, size: CGSize(width: 68, height: 48)).opacity(nearest != nil ? 1 : 0.45)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(k.label).bucks(.titleSmall).foregroundStyle(BucksColor.onSurface)
-                    Muted(away.map { "\($0) \($0 == 1 ? "min" : "mins") away · ETA \(eta ?? "")" } ?? "No riders online nearby")
-                    Muted("Max \(k.maxPassengers) · ₹\(k.farePerKm)/per km")
+                    Text(k.label).bucks(.titleLarge).foregroundStyle(BucksColor.onSurface)
+                    Muted(away.map { "\($0) \($0 == 1 ? "min" : "mins") away · Drop \(eta ?? "")" } ?? "No drivers online nearby", maxLines: 2)
+                    Muted("Up to \(k.maxPassengers) people", maxLines: 1)
                 }.frame(maxWidth: .infinity, alignment: .leading)
-                Text("₹\(f)–\(Int(Double(f) * 1.15))").bucks(.titleSmall).foregroundStyle(BucksColor.onSurface)
+                // Spec v1.2 (H5): Phase 1 fares are platform-set, so one exact fare, never "from" or a range.
+                Text("₹\(f)").bucks(.titleLarge).foregroundStyle(BucksColor.onSurface)
+                ZStack {
+                    Circle().strokeBorder(BucksColor.onSurface.opacity(on ? 0 : 0.25), lineWidth: 2)
+                    if on { Circle().fill(BucksColor.onSurface); Image(systemName: "checkmark").font(.system(size: 11, weight: .heavy)).foregroundStyle(BucksColor.surface) }
+                }.frame(width: 22, height: 22).accessibilityHidden(true)
             }
-            .padding(12)
-            .background(shape.fill(on ? BucksColor.primaryContainer : BucksColor.surfaceContainer))
-            .overlay(shape.stroke(on ? BucksColor.primary : .clear, lineWidth: on ? 2 : 0))
+            .padding(.vertical, 8).padding(.leading, 8).padding(.trailing, 14)
+            .background(shape.fill(on ? BucksColor.surfaceVariant : .clear))
+            .overlay(shape.strokeBorder(on ? BucksColor.onSurface : .clear, lineWidth: 2))
             .contentShape(shape)
         }.buttonStyle(.plain).disabled(nearest == nil)
+        .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
+    }
+
+    private func routeLine(_ mark: some View, _ text: String) -> some View {
+        HStack(spacing: 10) {
+            mark.frame(width: 10, height: 10)
+            Text(text).bucks(.titleSmall).fontWeight(.bold).foregroundStyle(BucksColor.onSurface).lineLimit(2)
+        }.frame(minHeight: 40)
     }
 }

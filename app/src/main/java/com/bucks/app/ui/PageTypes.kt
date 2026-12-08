@@ -78,7 +78,7 @@ object PageTypes {
             listOf("services", "about", "team", "reviews", "feed"), R.string.g5_kind_services, listOf("SERVICE"), "ENQUIRE", R.string.g5_cta_enquire, true, listOf("OWNER_ID", "GSTIN", "UDYAM")),
         PageType("MANUFACTURER", "COMPANIES", R.string.g5_pt_manufacturer_label, R.string.g5_pt_manufacturer_blurb, Icons.Rounded.Inventory2, "BIZ_PRO",
             listOf("services", "about", "jobs", "reviews", "feed"), R.string.g5_kind_catalogue, listOf("SERVICE"), "QUOTE", R.string.g5_cta_get_quote, true, listOf("OWNER_ID", "GSTIN", "UDYAM")),
-        PageType("NGO_CHARITY", "COMMUNITY", R.string.g5_pt_ngo_charity_label, R.string.g5_pt_ngo_charity_blurb, Icons.Rounded.Favorite, "COMMUNITY",
+        PageType("NGO_CHARITY", "COMMUNITY", R.string.g5_pt_ngo_charity_label, R.string.g5_pt_ngo_charity_blurb, Icons.Rounded.Handshake, "COMMUNITY",
             listOf("about", "programs", "jobs", "team", "feed", "reviews"), R.string.g5_kind_programs, listOf("PROGRAM"), "VOLUNTEER", R.string.g5_cta_volunteer, true, listOf("OWNER_ID", "NGO_REG")),
         PageType("COMMUNITY_GROUP", "COMMUNITY", R.string.g5_pt_community_group_label, R.string.g5_pt_community_group_blurb, Icons.Rounded.Groups, "COMMUNITY",
             listOf("about", "events", "feed", "team"), R.string.g5_kind_events, listOf("EVENT", "SERVICE"), "JOIN", R.string.g5_cta_join, false, listOf("OWNER_ID")),

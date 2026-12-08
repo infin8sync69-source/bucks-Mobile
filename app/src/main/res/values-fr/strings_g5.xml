@@ -600,4 +600,5 @@
         <item quantity="many">%d mois</item>
         <item quantity="other">%d mois</item>
     </plurals>
+    <string name="g5_cloud_ai_on">IA cloud activée</string>
 </resources>

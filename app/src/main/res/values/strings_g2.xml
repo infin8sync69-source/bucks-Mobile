@@ -227,7 +227,7 @@
     <string name="g2_pro">Pro</string>
     <string name="g2_open_now">Open now</string>
     <string name="g2_closed_now">Closed now</string>
-    <string name="g2_vehicle_rider">%1$s rider</string>
+    <string name="g2_vehicle_rider">%1$s driver</string>
     <string name="g2_driver_line">%1$s · %2$s · %3$s km</string>
     <string name="g2_for_you">For you</string>
     <string name="g2_people_near_you">People near you</string>
@@ -240,7 +240,7 @@
     <string name="g2_filter_all">All</string>
     <string name="g2_filter_food_shops">Food &amp; shops</string>
     <string name="g2_filter_skills">Skills</string>
-    <string name="g2_filter_riders">Riders</string>
+    <string name="g2_filter_riders">Drivers</string>
     <string name="g2_filter_posts">Posts</string>
     <string name="g2_top_rated_empty">No reviewed shops or pros near you yet. Search for what you need. Every order or booking you review helps your neighbours.</string>
     <string name="g2_nothing_here">Nothing here yet.</string>

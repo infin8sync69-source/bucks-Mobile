@@ -451,4 +451,7 @@
         <item quantity="one">%d कमेंट</item>
         <item quantity="other">%d कमेंट</item>
     </plurals>
+    <string name="g1_voice_cloud">क्लाउड से समझ</string>
+    <string name="g1_voice_cloud_on">Gemini खुलकर बोले गए कमांड समझता है। सिर्फ़ कमांड का टेक्स्ट भेजा जाता है, PIN, पेमेंट या डॉक्यूमेंट कभी नहीं।</string>
+    <string name="g1_voice_cloud_off">बंद। बिल्ट-इन नियम ऑफ़लाइन काम करते हैं।</string>
 </resources>

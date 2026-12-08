@@ -15,6 +15,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -60,7 +63,8 @@ import com.bucks.app.data.VehicleKind
 import com.bucks.app.ui.theme.*
 
 /** Screen gutter; card interiors use 12dp. */
-val Gutter = 20.dp
+/** The screen edge (Glass token: 16). */
+val Gutter: androidx.compose.ui.unit.Dp get() = if (GlassUi.on) 16.dp else 20.dp
 
 fun initials(n: String) = n.split(" ").filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() }
 
@@ -91,7 +95,7 @@ val LocalCartAction = androidx.compose.runtime.compositionLocalOf<CartAction?> {
 fun BucksTopBar(title: String? = null, onMenu: (() -> Unit)? = null, onBack: (() -> Unit)? = null, unread: Int = 0, onChat: (() -> Unit)? = null, actions: @Composable RowScope.() -> Unit = {}) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         when {
-            onBack != null -> IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.g4_cd_back)) }
+            onBack != null -> Box(Modifier.padding(start = 8.dp, end = 4.dp)) { GlassBackButton(onBack) }
             onMenu != null -> IconButton(onClick = onMenu) { Icon(Icons.Rounded.Menu, stringResource(R.string.g4_cd_menu), Modifier.size(28.dp)) }
             else -> Spacer(Modifier.width(48.dp))
         }
@@ -147,47 +151,61 @@ fun BadgedIcon(icon: ImageVector, description: String, count: Int, size: Int = 2
     CountBadge(count, Modifier.align(Alignment.TopEnd).offset(x = 8.dp, y = (-6).dp), ringed = true)
 }
 
+/** The five tabs (handoff 1.5): Home, Feed, Services, Explore, You. Outline icons, as for all navigation. */
 enum class BottomTab(@StringRes val labelRes: Int, val icon: ImageVector) {
-    HOME(R.string.g4_tab_home, Icons.Rounded.Home), FEED(R.string.g4_tab_feed, Icons.Rounded.VideoLibrary), SERVICES(R.string.g4_tab_services, Icons.Rounded.GridView), RECOMMENDED(R.string.g4_tab_for_you, Icons.Rounded.Explore), ACCOUNT(R.string.g4_tab_profile, Icons.Rounded.Person);
+    HOME(R.string.g4_tab_home, Icons.Outlined.Home), FEED(R.string.g4_tab_feed, Icons.Outlined.VideoLibrary), SERVICES(R.string.g4_tab_services, Icons.Outlined.GridView), RECOMMENDED(R.string.g4_tab_for_you, Icons.Outlined.Explore), ACCOUNT(R.string.g4_tab_profile, Icons.Outlined.Person);
     val label: String get() = Str.get(labelRes)
 }
+/**
+ * The floating glass tab bar (Android Home board): a Regular glass pill 16 from the edges. The selected tab is a raised pill with its label
+ * in the theme colour (one of the three places the theme colour appears); the others are icons with spoken labels. Selection is shape and
+ * label, not colour alone. [source]: the map, when the bar floats over it.
+ */
 @Composable
-fun BucksBottomBar(current: BottomTab, onSelect: (BottomTab) -> Unit) {
-    // Plain equal-width items: Material's NavigationBarItem padding clips "Recommended" on phones.
-    Column(Modifier.background(MaterialTheme.colorScheme.surface).navigationBarsPadding()) { HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-        Row(Modifier.fillMaxWidth().height(76.dp)) {
-            BottomTab.entries.forEach { t -> val sel = t == current
-                val c by animateColorAsState(if (sel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, tween(Motion.MEDIUM), label = "tabColor")
-                // The newly selected icon hops up and settles; the others stay still.
-                val lift by animateFloatAsState(if (sel) 1f else 0f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessLow), label = "tabLift")
-                val tl = stringResource(t.labelRes)
-                Column(Modifier.weight(1f).fillMaxHeight().clickable { onSelect(t) }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                    Icon(t.icon, tl, Modifier.size(28.dp).graphicsLayer { translationY = -3.dp.toPx() * lift; val sc = 1f + 0.08f * lift; scaleX = sc; scaleY = sc }, tint = c)
-                    Text(tl, style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, letterSpacing = 0.sp), color = c, maxLines = 1, softWrap = false, modifier = Modifier.padding(top = 4.dp))
-                } }
+private fun BucksBottomBarGlass(current: BottomTab, modifier: Modifier = Modifier, source: GlassSource? = null, onSelect: (BottomTab) -> Unit) {
+    val accent = MaterialTheme.accent.colour
+    val dark = MaterialTheme.colorScheme.background.let { (it.red + it.green + it.blue) / 3f < 0.5f }
+    val selBg = if (dark) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface
+    Box(modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp).padding(top = 6.dp, bottom = 12.dp), contentAlignment = Alignment.Center) {
+        GlassSurface(Modifier.widthIn(max = 520.dp).fillMaxWidth(), tier = GlassTier.REGULAR, shape = RoundedCornerShape(32.dp), source = source) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(6.dp).selectableGroup(), verticalAlignment = Alignment.CenterVertically) {
+                BottomTab.entries.forEach { t -> val sel = t == current; val tl = stringResource(t.labelRes)
+                    val w by animateFloatAsState(if (sel) 2f else 1f, spring(Spring.DampingRatioNoBouncy, Spring.StiffnessMediumLow), label = "tabWidth")
+                    Row(Modifier.weight(w).heightIn(min = 52.dp).clip(CircleShape)
+                        .then(if (sel) Modifier.background(selBg).border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f), CircleShape) else Modifier)
+                        .selectable(sel, role = androidx.compose.ui.semantics.Role.Tab) { onSelect(t) }.padding(horizontal = 6.dp),
+                        horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                        Icon(t.icon, if (sel) null else tl, Modifier.size(22.dp), tint = if (sel) accent else MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (sel) { Spacer(Modifier.width(6.dp)); Text(tl, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold), color = accent, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    }
+                }
+            }
         }
     }
 }
 @Composable
-fun BucksRail(current: BottomTab, onSelect: (BottomTab) -> Unit) {
-    NavigationRail(containerColor = MaterialTheme.colorScheme.surface, header = { Text("b", style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold), color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 12.dp)) }) {
+private fun BucksRailGlass(current: BottomTab, onSelect: (BottomTab) -> Unit) {
+    NavigationRail(containerColor = MaterialTheme.colorScheme.surface, header = { Text("b", style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold), color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(top = 12.dp)) }) {
         Spacer(Modifier.height(12.dp))
-        BottomTab.entries.forEach { t -> NavigationRailItem(selected = t == current, onClick = { onSelect(t) }, icon = { Icon(t.icon, stringResource(t.labelRes)) }, label = { Text(stringResource(t.labelRes), style = MaterialTheme.typography.labelSmall) }) }
+        BottomTab.entries.forEach { t -> NavigationRailItem(selected = t == current, onClick = { onSelect(t) }, icon = { Icon(t.icon, stringResource(t.labelRes)) }, label = { Text(stringResource(t.labelRes), style = MaterialTheme.typography.labelSmall) }, colors = NavigationRailItemDefaults.colors(selectedIconColor = MaterialTheme.accent.colour, selectedTextColor = MaterialTheme.accent.colour)) }
     }
 }
 
 /* ---------- buttons ---------- */
 /** A short tick on confirming actions; wraps a click so the feedback and the action always go together. */
 @Composable fun withHaptic(onClick: () -> Unit): () -> Unit { val h = LocalHapticFeedback.current; return { h.performHapticFeedback(HapticFeedbackType.LongPress); onClick() } }
-@Composable fun PrimaryButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) { val src = remember { MutableInteractionSource() }; Button(withHaptic(onClick), modifier.fillMaxWidth().height(52.dp).pressScale(src), interactionSource = src, enabled = enabled, shape = MaterialTheme.shapes.medium) { Text(text, style = MaterialTheme.typography.labelLarge) } }
-@Composable fun DarkButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) { val src = remember { MutableInteractionSource() }; Button(withHaptic(onClick), modifier.fillMaxWidth().height(52.dp).pressScale(src), interactionSource = src, enabled = enabled, shape = MaterialTheme.shapes.medium, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary, contentColor = MaterialTheme.colorScheme.onSecondary)) { Text(text, style = MaterialTheme.typography.labelLarge) } }
-@Composable fun GhostButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) { val src = remember { MutableInteractionSource() }; OutlinedButton(onClick, modifier.fillMaxWidth().height(52.dp).pressScale(src), interactionSource = src, enabled = enabled, shape = MaterialTheme.shapes.medium, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)) { Text(text, style = MaterialTheme.typography.labelLarge) } }
-@Composable fun TintButton(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) { val src = remember { MutableInteractionSource() }; Button(onClick, modifier.fillMaxWidth().height(52.dp).pressScale(src), interactionSource = src, shape = MaterialTheme.shapes.medium, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer)) { Text(text, style = MaterialTheme.typography.labelLarge) } }
-@Composable fun GoodButton(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) { val src = remember { MutableInteractionSource() }; Button(onClick, modifier.fillMaxWidth().height(52.dp).pressScale(src), interactionSource = src, shape = MaterialTheme.shapes.medium, colors = ButtonDefaults.buttonColors(containerColor = Good, contentColor = Color.White)) { Text(text, style = MaterialTheme.typography.labelLarge) } }
-@Composable fun BadButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) = TextButton(onClick, modifier.fillMaxWidth().height(48.dp), enabled = enabled, shape = MaterialTheme.shapes.medium, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text(text, style = MaterialTheme.typography.labelLarge) }
-@Composable fun SmallButton(text: String, modifier: Modifier = Modifier, tonal: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) =
-    if (tonal) FilledTonalButton(onClick, modifier.height(38.dp), enabled = enabled, shape = MaterialTheme.shapes.small, contentPadding = PaddingValues(horizontal = 14.dp)) { Text(text, style = MaterialTheme.typography.labelMedium) }
-    else Button(onClick, modifier.height(38.dp), enabled = enabled, shape = MaterialTheme.shapes.small, contentPadding = PaddingValues(horizontal = 14.dp)) { Text(text, style = MaterialTheme.typography.labelMedium) }
+/** The one commit button per screen (Book, Accept, Pay, Send): a pill in the theme colour, ink for Glass. */
+@Composable private fun PrimaryButtonGlass(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) { val src = remember { MutableInteractionSource() }; val a = MaterialTheme.accent
+    Button(withHaptic(onClick), modifier.fillMaxWidth().heightIn(min = 52.dp).pressScale(src), interactionSource = src, enabled = enabled, shape = CircleShape, colors = ButtonDefaults.buttonColors(containerColor = a.colour, contentColor = a.on)) { Text(text, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center) } }
+/** Ink fill: secondary actions that still need weight (Choose a ride, Call, Try again). */
+@Composable private fun DarkButtonGlass(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) { val src = remember { MutableInteractionSource() }; Button(withHaptic(onClick), modifier.fillMaxWidth().heightIn(min = 52.dp).pressScale(src), interactionSource = src, enabled = enabled, shape = CircleShape, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.onSurface, contentColor = MaterialTheme.colorScheme.surface)) { Text(text, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center) } }
+@Composable private fun GhostButtonGlass(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) { val src = remember { MutableInteractionSource() }; OutlinedButton(onClick, modifier.fillMaxWidth().heightIn(min = 52.dp).pressScale(src), interactionSource = src, enabled = enabled, shape = CircleShape, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline), colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface)) { Text(text, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center) } }
+@Composable private fun TintButtonGlass(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) { val src = remember { MutableInteractionSource() }; Button(onClick, modifier.fillMaxWidth().heightIn(min = 52.dp).pressScale(src), interactionSource = src, shape = CircleShape, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondaryContainer, contentColor = MaterialTheme.colorScheme.onSecondaryContainer)) { Text(text, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center) } }
+@Composable private fun GoodButtonGlass(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) { val src = remember { MutableInteractionSource() }; Button(onClick, modifier.fillMaxWidth().heightIn(min = 52.dp).pressScale(src), interactionSource = src, shape = CircleShape, colors = ButtonDefaults.buttonColors(containerColor = Good, contentColor = Color.White)) { Text(text, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center) } }
+@Composable private fun BadButtonGlass(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) = TextButton(onClick, modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = enabled, shape = CircleShape, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text(text, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center) }
+@Composable private fun SmallButtonGlass(text: String, modifier: Modifier = Modifier, tonal: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) =
+    if (tonal) FilledTonalButton(onClick, modifier.heightIn(min = 40.dp), enabled = enabled, shape = CircleShape, contentPadding = PaddingValues(horizontal = 14.dp), colors = ButtonDefaults.filledTonalButtonColors(containerColor = MaterialTheme.colorScheme.secondaryContainer, contentColor = MaterialTheme.colorScheme.onSecondaryContainer)) { Text(text, style = MaterialTheme.typography.labelMedium) }
+    else Button(onClick, modifier.heightIn(min = 40.dp), enabled = enabled, shape = CircleShape, contentPadding = PaddingValues(horizontal = 14.dp), colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.onSurface, contentColor = MaterialTheme.colorScheme.surface)) { Text(text, style = MaterialTheme.typography.labelMedium) }
 /** Add, then a -/qty/+ stepper once the item is in the cart; search results and provider products share it. */
 @Composable
 fun AddStepper(qty: Int, onAdd: (Int) -> Unit) =
@@ -220,11 +238,17 @@ fun BucksCard(modifier: Modifier = Modifier, tint: Boolean = false, onClick: (()
     if (onClick != null) m = m.clickable(onClick = onClick)
     Column(m.padding(padding.dp), content = content)
 }
-/** A bottom panel floating over a map. [scrollable]: give it a bounded height (weight or heightIn) and a panel taller than that scrolls instead of pushing off screen. */
+/**
+ * A bottom panel floating over a map: Thick glass (component 9). [scrollable]: give it a bounded height (weight or heightIn) and a panel
+ * taller than that scrolls instead of pushing off screen. [source]: the map, when this sheet is one of the screen's two blurred surfaces.
+ */
 @Composable
-fun Sheet(modifier: Modifier = Modifier, scrollable: Boolean = false, content: @Composable ColumnScope.() -> Unit) = Surface(modifier.fillMaxWidth(), shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp), color = MaterialTheme.colorScheme.surface, shadowElevation = 12.dp) {
-    Column(Modifier.then(if (scrollable) Modifier.verticalScroll(rememberScrollState()) else Modifier).padding(horizontal = 20.dp, vertical = 16.dp)) { Box(Modifier.align(Alignment.CenterHorizontally).width(36.dp).height(4.dp).clip(CircleShape).background(MaterialTheme.colorScheme.outline)); Spacer(Modifier.height(14.dp)); content() }
-}
+private fun SheetGlass(modifier: Modifier = Modifier, scrollable: Boolean = false, source: GlassSource? = null, content: @Composable ColumnScope.() -> Unit) =
+    GlassSurface(modifier.fillMaxWidth(), tier = GlassTier.THICK, shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp), source = source) {
+        Column(Modifier.then(if (scrollable) Modifier.verticalScroll(rememberScrollState()) else Modifier).padding(horizontal = Gutter, vertical = 12.dp)) {
+            Box(Modifier.fillMaxWidth().heightIn(min = 12.dp), contentAlignment = Alignment.Center) { Box(Modifier.width(32.dp).height(4.dp).clip(CircleShape).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.2f))) }
+            Spacer(Modifier.height(12.dp)); content() }
+    }
 @Composable fun Divider() = HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
 @Composable
@@ -239,9 +263,10 @@ fun Avatar(text: String? = null, icon: ImageVector? = null, size: Int = 44, tint
 
 /** The one trust number shown everywhere: a single pill coloured by the recommend rate. With [onClick] it opens the ranking explainer. */
 @Composable
-fun TrustBadge(t: Trust, compact: Boolean = false, onClick: (() -> Unit)? = null) {
+private fun TrustBadgeGlass(t: Trust, compact: Boolean = false, onClick: (() -> Unit)? = null) {
     val pct = t.pct; val st = MaterialTheme.status
-    val (fg, bg) = when { pct == null -> MaterialTheme.colorScheme.onSurfaceVariant to MaterialTheme.colorScheme.surfaceContainer; pct >= 85 -> st.good to st.goodTint; pct >= 60 -> st.warn to st.warnTint; else -> st.bad to st.badTint }
+    // Green is reserved for verified and protected (Glass rule), so a well-recommended pill is neutral ink; low rates still warn.
+    val (fg, bg) = when { pct == null -> MaterialTheme.colorScheme.onSurfaceVariant to MaterialTheme.colorScheme.surfaceContainer; pct >= 60 -> MaterialTheme.colorScheme.onSurface to MaterialTheme.colorScheme.surfaceContainerHigh; pct >= 40 -> st.warn to st.warnTint; else -> st.bad to st.badTint }
     // Recommendations read as votes everywhere: an up count and a down count, never stars or thumbs.
     Row((if (onClick != null) Modifier.minimumInteractiveComponentSize() else Modifier).clip(CircleShape).background(bg).then(if (onClick != null) Modifier.clickable(onClickLabel = stringResource(R.string.g4_trust_how_ranked), onClick = onClick) else Modifier).padding(horizontal = 10.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
         val side = shownVote(t.up, t.down)
@@ -259,11 +284,12 @@ fun Pill(text: String, bg: Color, fg: Color) = Box(Modifier.clip(CircleShape).ba
 @Composable fun PillWarn(text: String) = MaterialTheme.status.let { Pill(text, it.warnTint, it.warn) }
 
 @Composable
-fun Chip(text: String, selected: Boolean = false, icon: ImageVector? = null, onClick: () -> Unit) {
-    val bg = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer
-    val fg = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+private fun ChipGlass(text: String, selected: Boolean = false, icon: ImageVector? = null, onClick: () -> Unit) {
+    // Glass chip: an on chip is filled ink, an off chip is outlined, so the state is not colour alone.
+    val bg = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.surface
+    val fg = if (selected) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.onSurface
     // widthIn(48) on the visual so the 48dp touch slot never centres a short chip away from the row start (gutter).
-    Row(Modifier.minimumInteractiveComponentSize().widthIn(min = 48.dp).clip(CircleShape).background(bg).clickable(onClick = onClick).padding(horizontal = 13.dp, vertical = 8.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.minimumInteractiveComponentSize().widthIn(min = 48.dp).clip(CircleShape).background(bg).then(if (selected) Modifier else Modifier.border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)).clickable(onClick = onClick).padding(horizontal = 13.dp, vertical = 8.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
         if (icon != null) { Icon(icon, null, tint = fg, modifier = Modifier.size(15.dp)); Spacer(Modifier.width(6.dp)) }
         Text(text, style = MaterialTheme.typography.labelMedium, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
@@ -305,10 +331,11 @@ fun StatusLine(text: String, detail: String? = null, done: Boolean, now: Boolean
 }
 
 @Composable
-fun ListRow(title: String, subtitle: String? = null, leading: @Composable () -> Unit, trailing: @Composable (() -> Unit)? = null, onClick: (() -> Unit)? = null) {
-    Row(Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun ListRowGlass(title: String, subtitle: String? = null, leading: @Composable () -> Unit, trailing: @Composable (() -> Unit)? = null, onClick: (() -> Unit)? = null) {
+    // Glass list row (component 6): at least 56 high and grows with text size; title and subtitle wrap to two lines before they cut off.
+    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(horizontal = Gutter, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         leading()
-        Column(Modifier.weight(1f).padding(horizontal = 14.dp)) { Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis); if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        Column(Modifier.weight(1f).padding(horizontal = 14.dp)) { Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis); if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis) }
         trailing?.invoke()
     }
 }
@@ -473,3 +500,55 @@ fun ReasonChips(selected: String?, onPick: (String?) -> Unit) { val reasons = VO
         IconButton(onClose, Modifier.align(Alignment.CenterEnd).padding(end = 4.dp).size(48.dp)) { Icon(Icons.Rounded.Close, stringResource(R.string.g4_cd_close), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
 }
+
+/** Glass switch (GlassUi): the glass body when on, the pre-redesign one when off. */
+@Composable
+fun BucksBottomBar(current: BottomTab, modifier: Modifier = Modifier, source: GlassSource? = null, onSelect: (BottomTab) -> Unit) { if (GlassUi.on) BucksBottomBarGlass(current = current, modifier = modifier, source = source, onSelect = onSelect) else BucksBottomBarLegacy(current = current, onSelect = onSelect) }
+
+/** Glass switch (GlassUi): the glass body when on, the pre-redesign one when off. */
+@Composable
+fun BucksRail(current: BottomTab, onSelect: (BottomTab) -> Unit) { if (GlassUi.on) BucksRailGlass(current = current, onSelect = onSelect) else BucksRailLegacy(current = current, onSelect = onSelect) }
+
+/** Glass switch (GlassUi): the glass body when on, the pre-redesign one when off. */
+@Composable
+fun PrimaryButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) { if (GlassUi.on) PrimaryButtonGlass(text = text, modifier = modifier, enabled = enabled, onClick = onClick) else PrimaryButtonLegacy(text = text, modifier = modifier, enabled = enabled, onClick = onClick) }
+
+/** Glass switch (GlassUi): the glass body when on, the pre-redesign one when off. */
+@Composable
+fun DarkButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) { if (GlassUi.on) DarkButtonGlass(text = text, modifier = modifier, enabled = enabled, onClick = onClick) else DarkButtonLegacy(text = text, modifier = modifier, enabled = enabled, onClick = onClick) }
+
+/** Glass switch (GlassUi): the glass body when on, the pre-redesign one when off. */
+@Composable
+fun GhostButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) { if (GlassUi.on) GhostButtonGlass(text = text, modifier = modifier, enabled = enabled, onClick = onClick) else GhostButtonLegacy(text = text, modifier = modifier, enabled = enabled, onClick = onClick) }
+
+/** Glass switch (GlassUi): the glass body when on, the pre-redesign one when off. */
+@Composable
+fun TintButton(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) { if (GlassUi.on) TintButtonGlass(text = text, modifier = modifier, onClick = onClick) else TintButtonLegacy(text = text, modifier = modifier, onClick = onClick) }
+
+/** Glass switch (GlassUi): the glass body when on, the pre-redesign one when off. */
+@Composable
+fun GoodButton(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) { if (GlassUi.on) GoodButtonGlass(text = text, modifier = modifier, onClick = onClick) else GoodButtonLegacy(text = text, modifier = modifier, onClick = onClick) }
+
+/** Glass switch (GlassUi): the glass body when on, the pre-redesign one when off. */
+@Composable
+fun BadButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) { if (GlassUi.on) BadButtonGlass(text = text, modifier = modifier, enabled = enabled, onClick = onClick) else BadButtonLegacy(text = text, modifier = modifier, enabled = enabled, onClick = onClick) }
+
+/** Glass switch (GlassUi): the glass body when on, the pre-redesign one when off. */
+@Composable
+fun SmallButton(text: String, modifier: Modifier = Modifier, tonal: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) { if (GlassUi.on) SmallButtonGlass(text = text, modifier = modifier, tonal = tonal, enabled = enabled, onClick = onClick) else SmallButtonLegacy(text = text, modifier = modifier, tonal = tonal, enabled = enabled, onClick = onClick) }
+
+/** Glass switch (GlassUi): the glass body when on, the pre-redesign one when off. */
+@Composable
+fun Sheet(modifier: Modifier = Modifier, scrollable: Boolean = false, source: GlassSource? = null, content: @Composable ColumnScope.() -> Unit) { if (GlassUi.on) SheetGlass(modifier = modifier, scrollable = scrollable, source = source, content = content) else SheetLegacy(modifier = modifier, scrollable = scrollable, content = content) }
+
+/** Glass switch (GlassUi): the glass body when on, the pre-redesign one when off. */
+@Composable
+fun TrustBadge(t: Trust, compact: Boolean = false, onClick: (() -> Unit)? = null) { if (GlassUi.on) TrustBadgeGlass(t = t, compact = compact, onClick = onClick) else TrustBadgeLegacy(t = t, compact = compact, onClick = onClick) }
+
+/** Glass switch (GlassUi): the glass body when on, the pre-redesign one when off. */
+@Composable
+fun Chip(text: String, selected: Boolean = false, icon: ImageVector? = null, onClick: () -> Unit) { if (GlassUi.on) ChipGlass(text = text, selected = selected, icon = icon, onClick = onClick) else ChipLegacy(text = text, selected = selected, icon = icon, onClick = onClick) }
+
+/** Glass switch (GlassUi): the glass body when on, the pre-redesign one when off. */
+@Composable
+fun ListRow(title: String, subtitle: String? = null, leading: @Composable () -> Unit, trailing: @Composable (() -> Unit)? = null, onClick: (() -> Unit)? = null) { if (GlassUi.on) ListRowGlass(title = title, subtitle = subtitle, leading = leading, trailing = trailing, onClick = onClick) else ListRowLegacy(title = title, subtitle = subtitle, leading = leading, trailing = trailing, onClick = onClick) }

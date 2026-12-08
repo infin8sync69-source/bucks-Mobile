@@ -106,7 +106,7 @@ fun LanguageScreen(onContinue: () -> Unit) {
 @Composable
 fun PhoneScreen(vm: BucksViewModel, onSent: () -> Unit, onLanguage: () -> Unit, onUseEmail: (() -> Unit)?) {
     val ctx = LocalContext.current
-    var iso by rememberSaveable { mutableStateOf(Prefs.countryIso ?: Countries.detect(ctx).iso) }
+    var iso by rememberSaveable { mutableStateOf(Prefs.countryIso?.takeIf { it in Countries.SIGN_UP } ?: Countries.detect(ctx).iso) }
     val country = remember(iso) { Countries.of(iso) }
     var number by rememberSaveable { mutableStateOf("") }; var adult by rememberSaveable { mutableStateOf(false) }
     var picking by remember { mutableStateOf(false) }; var tried by remember { mutableStateOf(false) }
@@ -132,7 +132,8 @@ fun PhoneScreen(vm: BucksViewModel, onSent: () -> Unit, onLanguage: () -> Unit, 
         }) {
         Row(verticalAlignment = Alignment.Top) {
             val change = stringResource(R.string.onb_country_change, country.name())
-            Surface(onClick = { picking = true }, shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer,
+            // One country today (India): the picker opens only when more are switched on (Countries.SIGN_UP).
+            Surface(onClick = { if (Countries.SIGN_UP.size > 1) picking = true }, shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer,
                 modifier = Modifier.height(56.dp).semantics { contentDescription = change }) {
                 Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(country.flag, style = MaterialTheme.typography.titleLarge); Text(" +${country.dialCode}", style = MaterialTheme.typography.titleMedium)

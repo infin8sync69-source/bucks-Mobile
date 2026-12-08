@@ -1,7 +1,16 @@
 package com.bucks.app.ai
 
+import com.bucks.app.BuildConfig
+import com.bucks.app.data.Backend
 import com.bucks.app.data.Seed
 import com.bucks.app.data.VehicleKind
+import com.google.firebase.auth.FirebaseAuth
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
 
 /**
  * The single tool catalogue every intent engine must produce. An engine only proposes an action;
@@ -28,6 +37,21 @@ object Tools {
         SHOW_MAP to emptyMap(), HELP to emptyMap())
     /** Arguments that must also be non-blank (a search for nothing is no search). */
     val nonBlank = setOf("$SEARCH.query", "$COMPARE.query", "$POST_REQUEST.what")
+    /** JSON schema handed to the cloud model; keep in sync with the constants above. */
+    val schema: String = """
+        {"tools":[
+          {"name":"$RIDE","description":"Book a ride","args":{"vehicle":"BIKE|AUTO|CAB","destination":"place name or empty"}},
+          {"name":"$SEARCH","description":"Find providers, shops, food or skilled people","args":{"query":"free text, e.g. sugar, plumber, biriyani"}},
+          {"name":"$COMPARE","description":"Compare providers for something","args":{"query":"free text"}},
+          {"name":"$SORT","description":"Change result ordering","args":{"by":"TRUST|NEAR|PRICE"}},
+          {"name":"$ACTIVITY","description":"Show my rides, orders and requests","args":{}},
+          {"name":"$POST_REQUEST","description":"Ask the community for something not listed","args":{"what":"free text"}},
+          {"name":"$GO_ONLINE","description":"Driver goes online","args":{}},
+          {"name":"$BECOME_PRO","description":"Start provider onboarding","args":{}},
+          {"name":"$CONFIRM","description":"User confirms the pending action","args":{}},
+          {"name":"$CANCEL","description":"User cancels the pending action","args":{}},
+          {"name":"$HELP","description":"General question or anything else; include a short friendly answer in args.reply (<=160 chars)","args":{"reply":"short helpful guidance"}}
+        ]}""".trimIndent()
 }
 
 interface IntentEngine { suspend fun parse(text: String, context: String): ParsedIntent? }
@@ -64,15 +88,15 @@ object KnownPlaces {
 
 /**
  * Which typed or spoken lines go to the assistant ([IntentRouter]) rather than straight to the results list: the English command
- * words, any non-Latin script (Hindi, Kannada, Tamil, ... sentences), or 3+ words. Short product searches ("rice", "chicken biryani")
+ * words, a question ("…?"), any non-Latin script (Hindi, Kannada, Tamil, ... sentences), or 3+ words. Short product searches ("rice", "chicken biryani")
  * stay plain searches; lines the assistant can't place still end in the results list ([IntentRouter.isClassicSearch]).
  */
 object AgentGate {
-    private val WORDS = Regex("\\b(bike|scooter|taxi|cab|auto|ride|car|compare|cheapest|best|sort|my orders|my rides|history|post a request|go online|become|provider|pro profile|yes|confirm|cancel|show the map|book|take me|drop me)\\b")
+    private val WORDS = Regex("\\b(bike|scooter|taxi|cab|auto|ride|car|compare|cheapest|best|sort|my orders|my rides|history|post a request|go online|become|provider|pro profile|yes|confirm|cancel|show the map|book|take me|drop me|help me|how do|how does|where is|can you|i need a|i want to|deliver|parcel)\\b")
     fun hasCommandWord(q: String) = WORDS.containsMatchIn(q.lowercase())
     fun isAgentQuery(q: String): Boolean {
         val l = q.lowercase().trim()
-        if (WORDS.containsMatchIn(l)) return true
+        if (l.endsWith("?") || WORDS.containsMatchIn(l)) return true
         if (l.any { it.isLetter() && Character.UnicodeScript.of(it.code) != Character.UnicodeScript.LATIN }) return true
         return l.split(Regex("\\s+")).count { w -> w.any { it.isLetter() } } >= 3
     }
@@ -103,18 +127,88 @@ class RuleIntentEngine : IntentEngine {
 }
 
 /**
+ * Tier 2: Gemini (`gemini-flash-latest`) with a strict JSON contract. Uses the authenticated `ai-assist`
+ * Supabase Edge Function in live builds (keeping the API key server-side) and falls back to `GEMINI_API_KEY`
+ * in gitignored `local.properties` for local debug builds. Never sends PINs, payments or documents.
+ */
+class GeminiIntentEngine(
+    private val apiKey: String = BuildConfig.GEMINI_API_KEY,
+    private val model: String = "gemini-flash-latest",
+    private val proxyUrl: () -> String? = {
+        val url = BuildConfig.SUPABASE_URL.trimEnd('/')
+        if (Backend.enabled && url.isNotBlank() && FirebaseAuth.getInstance().currentUser != null) "$url/functions/v1/ai-assist" else null
+    },
+    private val proxyToken: suspend () -> String? = { Backend.currentAccessToken() },
+) : IntentEngine {
+    val enabled get() = apiKey.isNotBlank() || proxyUrl() != null
+
+    override suspend fun parse(text: String, context: String): ParsedIntent? {
+        val proxy = proxyUrl()
+        if (proxy != null) {
+            val token = proxyToken()
+            if (!token.isNullOrBlank()) {
+                val res = withContext(Dispatchers.IO) {
+                    val body = JSONObject().put("text", text).put("context", context).put("schema", Tools.schema)
+                        .put("places", JSONArray(Seed.PLACES))
+                    postJson(URL(proxy), mapOf("apikey" to BuildConfig.SUPABASE_ANON_KEY, "Authorization" to "Bearer $token"), body)
+                }
+                if (res != null && res.has("tool")) return intentFrom(res)
+            }
+        }
+        if (apiKey.isBlank()) return null
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                val prompt = "You convert a user command for a Bengaluru super app into one JSON tool call. Tools:\n${Tools.schema}\nContext: $context\nKnown places: ${Seed.PLACES.joinToString()}\nReply with JSON only: {\"tool\":..., \"args\":{...}, \"confidence\":0-1}. If tool is \"${Tools.HELP}\", include a concise helpful answer (<=160 chars) in args.reply. Command: \"$text\""
+                val body = JSONObject().put("contents", JSONArray().put(JSONObject().put("parts", JSONArray().put(JSONObject().put("text", prompt))))).put("generationConfig", JSONObject().put("responseMimeType", "application/json").put("temperature", 0))
+                val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent")
+                val res = postJson(url, mapOf("X-goog-api-key" to apiKey), body) ?: return@runCatching null
+                val txt = res.getJSONArray("candidates").getJSONObject(0).getJSONObject("content").getJSONArray("parts").getJSONObject(0).getString("text")
+                intentFrom(JSONObject(txt.trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim()))
+            }.getOrNull()
+        }
+    }
+
+    private fun postJson(url: URL, headers: Map<String, String>, body: JSONObject): JSONObject? = runCatching {
+        val c = (url.openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            setRequestProperty("Content-Type", "application/json")
+            headers.forEach { (k, v) -> setRequestProperty(k, v) }
+            connectTimeout = 8000; readTimeout = 12000; doOutput = true
+        }
+        try {
+            c.outputStream.use { it.write(body.toString().toByteArray()) }
+            if (c.responseCode !in 200..299) return@runCatching null
+            JSONObject(c.inputStream.bufferedReader().readText())
+        } finally { c.disconnect() }
+    }.getOrNull()
+
+    private fun intentFrom(j: JSONObject): ParsedIntent {
+        val args = j.optJSONObject("args")?.let { a -> a.keys().asSequence().associateWith { a.optString(it) } } ?: emptyMap()
+        return ParsedIntent(j.getString("tool"), args, j.optDouble("confidence", 0.8).toFloat(), source = "gemini")
+    }
+}
+
+/**
  * The intent cascade (docs/ai/reports "Swarm intelligence for Bucks": the intent cascade has three tiers):
  * Tier 0 rules, accepted at ≥ 0.9; Tier 1 the on-device model ([FunctionGemmaIntentEngine]) when it is downloaded and switched on;
- * then classic search ([isClassicSearch]: the caller shows the plain results list).
+ * then the cloud model ([GeminiIntentEngine] through the `ai-assist` Edge Function) when signed in; then classic search
+ * ([isClassicSearch]: the caller shows the plain results list).
  *
- * A model answer counts only if it parses, names one of the 13 tools with its required arguments (enum values checked), is not
- * `help`, and the rules did not say something else with confidence ≥ 0.6.
+ * An on-device answer counts only if it parses, names one of the 13 tools with its required arguments (enum values checked), is not
+ * `help`, and the rules did not say something else with confidence ≥ 0.6. Whatever the source, the screen still checks destinations
+ * ([KnownPlaces]) and routes bookings through the confirm sheet.
  */
-class IntentRouter(private val rules: IntentEngine = RuleIntentEngine(), private val model: () -> IntentEngine? = { IntentModel.engine() }) {
+class IntentRouter(
+    private val rules: IntentEngine = RuleIntentEngine(),
+    private val model: () -> IntentEngine? = { IntentModel.engine() },
+    private val cloud: GeminiIntentEngine? = GeminiIntentEngine(),
+) {
+    val cloudEnabled get() = cloud?.enabled == true
     suspend fun parse(text: String, context: String): ParsedIntent {
         val r = rules.parse(text, context)
         if (r != null && r.confidence >= 0.9f) return r
         model()?.parse(text, context)?.let { m -> if (accept(m, r)) return m.copy(args = m.args.mapValues { (k, v) -> if (Tools.required[m.tool]?.get(k) != null) v.trim().uppercase() else v.trim() }) }
+        if (cloudEnabled) cloud?.parse(text, context)?.let { if (it.tool != Tools.HELP || !it.args["reply"].isNullOrBlank()) return it }
         return r ?: ParsedIntent(Tools.HELP)
     }
 

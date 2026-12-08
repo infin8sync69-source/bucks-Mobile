@@ -9,36 +9,6 @@ set search_path = public, extensions;
 
 drop function if exists public.review(uuid, uuid, uuid, integer, text);
 
-create or replace function public.review(p_listing uuid, p_task uuid, p_order uuid, p_vote int, p_comment text, p_reason text default null) returns void
-language plpgsql security definer set search_path = public, extensions as $$
-declare l listings; ok boolean := false; t tasks; o orders; min_s double precision := public.dispatch_cfg('min_trip_seconds', 60)::double precision;
-begin
-  if p_vote not in (1, -1) then raise exception 'choose recommend or not recommend'; end if;
-  select * into l from listings where id = p_listing;
-  if p_task is not null then
-    select * into t from tasks x where x.id = p_task and x.requester_id = me() and x.status in ('COMPLETED', 'PAID') and l.kind = 'DRIVER' and l.owner_id = x.driver_id;
-    ok := found;
-  elsif p_order is not null then
-    select * into o from orders x where x.id = p_order and x.buyer_id = me() and x.status = 'DELIVERED' and x.listing_id = p_listing;
-    ok := found;
-  end if;
-  if not ok then raise exception 'you can review after a completed trip or order'; end if;
-  if l.owner_id = me() or listing_role(p_listing) is not null then raise exception 'you cannot review your own listing'; end if;
-  if p_vote < 0 and coalesce(p_reason, '') not in ('LATE', 'QUALITY', 'PRICE', 'BEHAVIOUR', 'SAFETY', 'OTHER') then raise exception 'pick what went wrong'; end if;
-  if p_task is not null and exists (select 1 from reviews r where r.author_id = me() and r.task_id = p_task) then raise exception 'you already reviewed this trip'; end if;
-  if p_task is null and exists (select 1 from reviews r where r.author_id = me() and r.order_id = p_order) then raise exception 'you already reviewed this order'; end if;
-  if p_task is not null then
-    if t.type = 'RIDE' and t.status <> 'PAID' then raise exception 'mark the trip as paid, then review it'; end if;
-    if t.started_at is not null and t.completed_at is not null and extract(epoch from t.completed_at - t.started_at) < min_s then raise exception 'that trip was too short to review'; end if;
-  else
-    if o.accepted_at is not null and o.delivered_at is not null and extract(epoch from o.delivered_at - o.accepted_at) < min_s then raise exception 'that order was too quick to review'; end if;
-  end if;
-  perform pg_advisory_xact_lock(hashtextextended('review:' || me()::text, 0));
-  if (select count(*) from reviews r where r.author_id = me() and r.created_at > now() - interval '24 hours') >= 3 then raise exception 'you can post 3 reviews a day; try again tomorrow'; end if;
-  -- trust_up / trust_down follow from recount_listing_trust (trust_phase0.sql); no hand-made increment here.
-  insert into reviews (listing_id, author_id, task_id, order_id, vote, comment, reason)
-  values (p_listing, me(), p_task, p_order, p_vote, left(btrim(coalesce(p_comment, '')), 500), case when p_vote < 0 then p_reason end);
-end $$;
 revoke execute on function public.review(uuid, uuid, uuid, int, text, text) from public, anon;
 grant execute on function public.review(uuid, uuid, uuid, int, text, text) to authenticated;
 

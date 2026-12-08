@@ -451,4 +451,7 @@
         <item quantity="one">%d ਕਮੈਂਟ</item>
         <item quantity="other">%d ਕਮੈਂਟ</item>
     </plurals>
+    <string name="g1_voice_cloud">ਕਲਾਊਡ ਸਮਝ</string>
+    <string name="g1_voice_cloud_on">Gemini ਖੁੱਲ੍ਹੇ ਸ਼ਬਦਾਂ ਵਾਲੀਆਂ ਕਮਾਂਡਾਂ ਸਮਝਦਾ ਹੈ। ਸਿਰਫ਼ ਕਮਾਂਡ ਦਾ ਟੈਕਸਟ ਭੇਜਿਆ ਜਾਂਦਾ ਹੈ, ਕਦੇ ਵੀ PIN, ਪੇਮੈਂਟ ਜਾਂ ਦਸਤਾਵੇਜ਼ ਨਹੀਂ।</string>
+    <string name="g1_voice_cloud_off">ਬੰਦ। ਬਿਲਟ-ਇਨ ਨਿਯਮ ਆਫ਼ਲਾਈਨ ਕੰਮ ਕਰਦੇ ਹਨ।</string>
 </resources>

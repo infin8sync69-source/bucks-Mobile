@@ -1,8 +1,10 @@
 import SwiftUI
 import BucksCore
 
-/// Someone else's profile (ui/social/Profile.kt PersonScreen): Sync (or Accept / Requested / Synced), Message, and ⋯ for Close friend,
-/// Unsync, Report and Block. Their posts show what I'm allowed to see; a private person I'm not synced with shows only name and Bucks ID.
+/// Someone else's profile on the universal profile (`UniversalProfile`): Sync (or Accept / Requested / Synced), Message and Share, with
+/// ⋯ for Close friend, Unsync, Report and Block; tabs Feed · About · Media · Recommendations. Their posts show what I'm allowed to see;
+/// a private person I'm not synced with shows only name and Bucks ID. Recommendations are the pages they recommended or not
+/// (their public reviews). No person "% recommend" (person trust is never computed), and no synced count (it isn't readable for others).
 struct PersonScreen: View {
     let id: String
     @Environment(AppSession.self) private var session
@@ -13,88 +15,86 @@ struct PersonScreen: View {
     @State private var requested = false
     @State private var confirmBlock = false
     @State private var commentsFor: String?
+    @State private var showMenu = false
+    @State private var tab = "feed"
+    /// Phase 1b (B5): their "% recommend", only when the server says `shown`.
+    @State private var trust: PersonTrust?
 
     private var social: SocialStore { session.social }
     private var synced: Bool { social.synced.contains { $0.id == id } }
     private var incoming: Bool { social.incoming.contains { $0.id == id } }
     private var close: Bool { social.closeFriends.contains(id) }
     private var firstName: String? { person?.name.split(separator: " ").first.map(String.init) }
+    private var name: String { person?.name ?? "" }
 
     var body: some View {
-        ContentColumn {
-            VStack(spacing: 0) {
-                BucksTopBar(title: person?.name ?? "", onBack: { router.pop() }) { menu }
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 0) {
-                        header
-                        if missing { Muted("This profile isn't available.").padding(Gutter) } else { buttons }
-                        if !synced && !missing {
-                            Muted(firstName.map { "Sync with \($0) to see what they share with people they know." } ?? "Sync to see what they share with people they know.")
-                                .padding(.horizontal, Gutter)
-                        }
-                        Text("Posts").bucks(.titleMedium).foregroundStyle(BucksColor.onSurface).accessibilityAddTraits(.isHeader)
-                            .padding(.horizontal, Gutter).padding(.top, 20).padding(.bottom, 4)
-                        if let posts {
-                            if posts.isEmpty { Muted("Nothing to show yet.").padding(Gutter) }
-                            ForEach(posts) { p in
-                                PostCard(post: p, onVote: { v in Task { await vote(p, v) } }, onComments: { commentsFor = p.id }, onDelete: {})
-                            }
-                        } else {
-                            ProgressView().frame(maxWidth: .infinity).padding(32)
-                        }
-                    }.padding(.bottom, 24)
+        UniversalProfile(
+            onBack: { router.pop() },
+            coverButtons: [ProfileCoverButton(systemImage: "ellipsis", label: "More options") { showMenu = true }],
+            initials: initials(name.isEmpty ? "?" : name), name: name,
+            line: [person.map { "Bucks ID \(BucksIdCode.pretty($0.shortCode))" }, person?.area.isEmpty == false ? person?.area : nil].compactMap { $0 }.joined(separator: " · "),
+            stats: (posts.map { [ProfileStat(value: "\($0.count)", label: $0.count == 1 ? "post" : "posts", go: { tab = "feed" })] } ?? [])
+                + (trust?.shown == true ? trust?.pct.map { [ProfileStat(value: "\($0)%", label: "recommend")] } ?? [] : []),
+            actions: missing ? [] : actions,
+            tabs: ProfileTabs.of(kind: "PERSON", hasProducts: false, hasServices: false, hasJobs: false), tab: $tab,
+            extra: {
+                VStack(alignment: .leading, spacing: BucksSpace.s) {
+                    if let bio = person?.bio, !bio.isEmpty { Text(bio).glass(.body).foregroundStyle(BucksColor.onSurface).fixedSize(horizontal: false, vertical: true) }
+                    if missing { Muted("This profile isn't available.") }
+                    else if !synced { Muted(firstName.map { "Sync with \($0) to see what they share with people they know." } ?? "Sync to see what they share with people they know.") }
                 }
-            }.frame(maxHeight: .infinity, alignment: .top)
-        }
+            },
+            content: { key in
+                switch key {
+                case "about": PersonAboutTab(name: firstName ?? "", area: person?.area ?? "", bio: person?.bio ?? "", code: person?.shortCode)
+                case "media": AccountMediaTab(feed: posts, failed: false, emptyText: "Photos, videos and files \(firstName ?? "they") share in posts you can see collect here.")
+                case "recommendations": PersonRecommendationsTab(personId: id, firstName: firstName ?? "they")
+                default: feedTab
+                }
+            })
         .bucksBackground().bucksHideNavigationBar()
         .task(id: id) { await load() }
         .sheet(item: Binding(get: { commentsFor.map(IdBox.init) }, set: { commentsFor = $0?.id })) { b in CommentsSheet(postId: b.id) }
+        .confirmationDialog(name, isPresented: $showMenu, titleVisibility: .visible) {
+            if synced {
+                Button(close ? "Remove from close friends" : "Add to close friends") { social.setClose(id, on: !close) }
+                Button("Unsync") { social.unsync(id) }
+            }
+            Button("Report", role: .destructive) { session.reportTarget = ReportTarget(kind: "PROFILE", targetId: id, ownerId: id, ownerName: name) }
+            Button("Block", role: .destructive) { confirmBlock = true }
+            Button("Close", role: .cancel) {}
+        }
         .bucksConfirm(isPresented: $confirmBlock, title: person.map { "Block \($0.name)?" } ?? "Block this person?",
                       message: "They won't be able to find you, message you or see your posts. They aren't told.", confirmTitle: "Block", destructive: true) {
             social.block(id); router.pop()
         }
     }
 
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Avatar(initials: initials(person?.name ?? "?"), size: 92)
-            Text(person?.name ?? " ").font(.bucks(.headlineSmall)).fontWeight(.bold).foregroundStyle(BucksColor.onSurface).padding(.top, 12)
-                .accessibilityAddTraits(.isHeader)
-            let meta = [person.map { "Bucks ID \(BucksIdCode.pretty($0.shortCode))" }, person?.area.isEmpty == false ? person?.area : nil].compactMap { $0 }.joined(separator: " · ")
-            if !meta.isEmpty { Muted(meta) }
-            if let bio = person?.bio, !bio.isEmpty { Text(bio).bucks(.bodyLarge).foregroundStyle(BucksColor.onSurface).padding(.top, 10) }
-            if let n = posts?.count { (Text("\(n)").fontWeight(.bold) + Text(n == 1 ? " post" : " posts").foregroundColor(BucksColor.onSurfaceVariant)).bucks(.bodyMedium).padding(.top, 12) }
-        }.padding(.horizontal, Gutter).padding(.top, 12)
+    /// Sync (or its state) · Message · Share. A person has no type action.
+    private var actions: [ProfileAction] {
+        let sync: ProfileAction
+        if synced { sync = ProfileAction(systemImage: "checkmark", label: "Synced", on: true) { showMenu = true } }
+        else if incoming { sync = ProfileAction(systemImage: "checkmark", label: "Accept sync") { social.acceptSync(id) } }
+        else if requested { sync = ProfileAction(systemImage: "clock", label: "Requested", on: true) }
+        else { sync = ProfileAction(systemImage: "arrow.triangle.2.circlepath", label: "Sync") { if person != nil { requested = true; social.syncWith(id, name: name) } } }
+        return [sync,
+                ProfileAction(systemImage: "message", label: "Message") { Task { if let c = await session.chat.openDirect(id) { router.push(.chat(c)) } } },
+                ProfileAction(systemImage: "square.and.arrow.up", label: "Share", share: "\(name) on Bucks" + (person.map { " · Bucks ID \($0.shortCode)" } ?? ""))]
     }
 
-    private var buttons: some View {
-        HStack(spacing: 10) {
-            Group {
-                if synced { SecondaryAction("Synced", "checkmark") {} }
-                else if incoming { PrimaryButton("Accept sync") { social.acceptSync(id) } }
-                else if requested { SecondaryAction("Requested", "clock", enabled: false) {} }
-                else { PrimaryButton("Sync", enabled: person != nil) { requested = true; social.syncWith(id, name: person?.name ?? "") } }
-            }.frame(maxWidth: .infinity)
-            SecondaryAction("Message", "bubble.left", enabled: person != nil) {
-                Task { if let c = await session.chat.openDirect(id) { router.push(.chat(c)) } }
-            }.frame(maxWidth: .infinity)
-        }.padding(.horizontal, Gutter).padding(.vertical, 12)
-    }
-
-    private var menu: some View {
-        Menu {
-            if synced {
-                Button(close ? "Remove from close friends" : "Add to close friends", systemImage: "heart") { social.setClose(id, on: !close) }
-                Button("Unsync", systemImage: "person.badge.minus") { social.unsync(id) }
+    @ViewBuilder private var feedTab: some View {
+        if let posts {
+            if posts.isEmpty { StateView(icon: "square.text.square", title: "Nothing to show yet", message: "Posts \(firstName ?? "they") share with you show here.").padding(Gutter) }
+            ForEach(posts) { p in
+                PostCard(post: p, onVote: { v in Task { await vote(p, v) } }, onComments: { commentsFor = p.id }, onDelete: {})
             }
-            Button("Report", systemImage: "flag") { session.reportTarget = ReportTarget(kind: "PROFILE", targetId: id, ownerId: id, ownerName: person?.name ?? "") }
-            Button("Block", systemImage: "nosign", role: .destructive) { confirmBlock = true }
-        } label: {
-            Image(systemName: "ellipsis").font(.system(size: 18)).foregroundStyle(BucksColor.onSurface).frame(width: 44, height: 44).contentShape(Rectangle())
-        }.accessibilityLabel("More options")
+        } else {
+            ProgressView().frame(maxWidth: .infinity).padding(32)
+        }
     }
 
     private func load() async {
+        trust = await loadPersonTrust(id)
         person = try? await Backend.shared.profiles([id]).first
         missing = person == nil
         social.refreshSyncs()
@@ -113,19 +113,6 @@ struct PersonScreen: View {
 }
 
 private struct IdBox: Identifiable { let id: String }
-
-/// An outlined full-width action with an icon (Synced, Requested, Message).
-private struct SecondaryAction: View {
-    let title: String, icon: String; var enabled = true; let action: () -> Void
-    init(_ title: String, _ icon: String, enabled: Bool = true, action: @escaping () -> Void) { self.title = title; self.icon = icon; self.enabled = enabled; self.action = action }
-    var body: some View {
-        Button(action: action) {
-            Label(title, systemImage: icon).font(.bucks(.labelLarge)).foregroundStyle(BucksColor.primary).frame(maxWidth: .infinity, minHeight: 48)
-                .background(RoundedRectangle(cornerRadius: BucksRadius.large, style: .continuous).stroke(BucksColor.outline, lineWidth: 1))
-                .contentShape(Rectangle())
-        }.buttonStyle(.plain).disabled(!enabled).opacity(enabled ? 1 : 0.5)
-    }
-}
 
 /// A typed Bucks ID with its spaces or dashes ("h6vf ywyf") goes as the bare code, which the server matches exactly; anything else as typed.
 func peopleQuery(_ typed: String) -> String {

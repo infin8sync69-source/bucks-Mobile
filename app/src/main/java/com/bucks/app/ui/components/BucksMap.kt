@@ -12,6 +12,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.height
 import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Remove
@@ -102,7 +104,7 @@ private fun pinIcon(ctx: android.content.Context, p: MapPin, density: Float, sur
 @Composable
 fun BucksMap(modifier: Modifier = Modifier, pins: List<MapPin>, zoom: Double = 13.0, route: List<LatLng> = emptyList(), circle: Pair<LatLng, Double>? = null, onCenter: ((LatLng) -> Unit)? = null,
     commands: MapCommands? = null, satellite: Boolean = false, onLongPress: ((LatLng) -> Unit)? = null, onUserMove: (() -> Unit)? = null, zoomButtons: Boolean = true,
-    recentre: Boolean = true, onPinTap: ((MapPin) -> Unit)? = null, onMyLocation: (() -> Unit)? = null, locating: Boolean = false) {
+    recentre: Boolean = true, onPinTap: ((MapPin) -> Unit)? = null, onMyLocation: (() -> Unit)? = null, locating: Boolean = false, glassSource: GlassSource? = null) {
     val brand = MaterialTheme.colorScheme.primary.toArgb(); val surface = MaterialTheme.colorScheme.surface.toArgb()
     val ctx = LocalContext.current; val density = LocalDensity.current.density
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
@@ -135,7 +137,8 @@ fun BucksMap(modifier: Modifier = Modifier, pins: List<MapPin>, zoom: Double = 1
     val drawKey = listOf(pins, route, circle, satellite, dark, onLongPress != null, onPinTap != null, brand, surface)
     // + and − buttons (48 dp) so zooming never needs a pinch: one hand, or a first-time smartphone user.
     androidx.compose.foundation.layout.Box(modifier) {
-    AndroidView(factory = { map }, modifier = Modifier.matchParentSize().clipToBounds(), update = { mv ->
+    // [glassSource]: the map is what the screen's glass blurs (Glass.kt). Only the map itself is the source, never the buttons over it.
+    AndroidView(factory = { map }, modifier = Modifier.matchParentSize().clipToBounds().glassSource(glassSource), update = { mv ->
         if (drawn[0] == drawKey) return@AndroidView
         drawn[0] = drawKey
         mv.overlayManager.tilesOverlay.setColorFilter(if (satellite) null else mutedTiles(dark))
@@ -157,21 +160,20 @@ fun BucksMap(modifier: Modifier = Modifier, pins: List<MapPin>, zoom: Double = 1
         }
         mv.invalidate()
     })
-    if (zoomButtons || onMyLocation != null) androidx.compose.foundation.layout.Column(Modifier.align(androidx.compose.ui.Alignment.CenterEnd).padding(end = 10.dp)) {
+    // Map buttons: one Clear glass column (no text on Clear), 52 wide, each button at least 48 high.
+    if (zoomButtons || onMyLocation != null) GlassSurface(Modifier.align(androidx.compose.ui.Alignment.CenterEnd).padding(end = 16.dp).width(52.dp),
+        tier = GlassTier.CLEAR, shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp)) { androidx.compose.foundation.layout.Column {
         @Composable fun round(label: String, busy: Boolean = false, onClick: () -> Unit, icon: androidx.compose.ui.graphics.vector.ImageVector) =
-            androidx.compose.material3.Surface(shape = androidx.compose.foundation.shape.CircleShape, shadowElevation = 4.dp, color = MaterialTheme.colorScheme.surface,
-                modifier = Modifier.padding(vertical = 4.dp).size(48.dp).clickable(enabled = !busy, onClickLabel = label, onClick = onClick)) {
-                androidx.compose.foundation.layout.Box(contentAlignment = androidx.compose.ui.Alignment.Center) {
-                    if (busy) androidx.compose.material3.CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
-                    else androidx.compose.material3.Icon(icon, label, tint = MaterialTheme.colorScheme.onSurface)
-                }
+            androidx.compose.foundation.layout.Box(Modifier.width(52.dp).height(50.dp).clickable(enabled = !busy, onClickLabel = label, role = androidx.compose.ui.semantics.Role.Button, onClick = onClick), contentAlignment = androidx.compose.ui.Alignment.Center) {
+                if (busy) androidx.compose.material3.CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onSurface)
+                else androidx.compose.material3.Icon(icon, label, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSurface)
             }
         onMyLocation?.let { round(stringResource(R.string.g8_cd_my_location), locating, it, androidx.compose.material.icons.Icons.Rounded.MyLocation) }
         if (zoomButtons) {
             round(stringResource(R.string.g3_cd_zoom_in), onClick = { map.controller.zoomIn() }, icon = androidx.compose.material.icons.Icons.Rounded.Add)
             round(stringResource(R.string.g3_cd_zoom_out), onClick = { map.controller.zoomOut() }, icon = androidx.compose.material.icons.Icons.Rounded.Remove)
         }
-    }
+    } }
     }
 }
 

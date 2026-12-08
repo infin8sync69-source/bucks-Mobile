@@ -451,4 +451,7 @@
         <item quantity="one">%d కామెంట్</item>
         <item quantity="other">%d కామెంట్లు</item>
     </plurals>
+    <string name="g1_voice_cloud">క్లౌడ్ అర్థం చేసుకోవడం</string>
+    <string name="g1_voice_cloud_on">Gemini మీరు మామూలుగా చెప్పే కమాండ్‌లను అర్థం చేసుకుంటుంది. కమాండ్ టెక్స్ట్ మాత్రమే పంపబడుతుంది, PINలు, పేమెంట్లు, డాక్యుమెంట్లు ఎప్పుడూ కాదు.</string>
+    <string name="g1_voice_cloud_off">ఆఫ్. యాప్‌లోని రూల్స్ ఆఫ్‌లైన్‌లో పనిచేస్తాయి.</string>
 </resources>

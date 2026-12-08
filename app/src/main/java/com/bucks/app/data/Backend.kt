@@ -108,6 +108,14 @@ object Backend {
         } finally { c.disconnect() }
     }
 
+    /** Signed-in Firebase ID token carrying `role=authenticated` for Edge Function calls (`ai-assist`). */
+    suspend fun currentAccessToken(): String? {
+        if (!enabled) return null
+        val user = FirebaseAuth.getInstance().currentUser ?: return null
+        val cached = runCatching { user.getIdToken(false).await() }.getOrNull() ?: return null
+        return if (cached.claims["role"] == null) roleToken(user, cached.token.orEmpty()) else cached.token
+    }
+
     /** Postgres geography input: PostGIS reads this text form directly. */
     fun point(p: LatLng) = "SRID=4326;POINT(${p.lng} ${p.lat})"
 
@@ -364,6 +372,8 @@ object Backend {
     val service: String? = null, @SerialName("compliance_hold") val complianceHold: Boolean = false,
     /** Page type of a business (ui/PageTypes.kt: RETAIL_SHOP, LOCAL_SERVICE, NGO_CHARITY...); null on older rows and on other kinds. */
     @SerialName("type_key") val typeKey: String? = null,
+    /** The page's currency (global_countries.sql: listings.currency, default INR); INR before that migration. Item prices are in it. */
+    val currency: String = "INR",
     /** Up to 20 photos: the shop, a worker's portfolio, the rooms of a flat. The cover stays in [photoUrl]. */
     val gallery: List<MediaPhoto> = emptyList(),
     /** The band behind the page (profile_media.sql), a public URL in listing-media/<id>/; [photoUrl] stays the round page picture. */

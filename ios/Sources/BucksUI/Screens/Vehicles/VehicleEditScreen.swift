@@ -5,9 +5,16 @@ import BucksCore
 
 private let vehicleKindChoices: [(key: String, label: String)] = [("AUTO", "Auto"), ("CAB", "Cab"), ("BIKE", "Bike (delivery only)")]
 
+/// Phase 2 (fleet switch): every vehicle kind (trucks, tractors, cranes…), checked by staff like a cab. Off: today's three.
+@MainActor private func currentKindChoices() -> [(key: String, label: String)] {
+    guard Features.shared.isOn(.fleet) else { return vehicleKindChoices }
+    return vehicleKindChoices + FleetKind.all.filter { !["AUTO", "CAB", "BIKE"].contains($0.key) }
+}
+
 /// Add or edit a vehicle; documents go to the private docs bucket under my folder. Only the owner can save.
 struct VehicleEditScreen: View {
     var id: String?
+
     @Environment(Router.self) private var router
     @State private var store = VehicleStore()
 
@@ -19,7 +26,7 @@ struct VehicleEditScreen: View {
             if let id, existing == nil || store.docs[id] == nil {
                 ContentColumn {
                     VStack(alignment: .leading, spacing: 0) {
-                        BucksTopBar(title: "Edit vehicle", onBack: { router.pop() })
+                        GlassHeader("Edit vehicle", onBack: { router.pop() })
                         if store.loaded && existing == nil {
                             VStack(alignment: .leading, spacing: 0) {
                                 Text("Vehicle not found").bucks(.titleMedium).foregroundStyle(BucksColor.onSurface)
@@ -62,6 +69,7 @@ private struct VehicleForm: View {
     @State private var showFiles = false
     @State private var photoItem: PhotosPickerItem?
     @State private var confirmDelete = false
+    @State private var step = 1
 
     init(store: VehicleStore, existing: VehicleRow?, before: [VehicleDoc]) {
         self.store = store; self.existing = existing
@@ -72,20 +80,39 @@ private struct VehicleForm: View {
 
     private var owner: Bool { existing == nil || existing?.ownerId == session.me?.id }
 
+    private var wizard: Bool { existing == nil }
+
     var body: some View {
         VStack(spacing: 0) {
             ContentColumn {
                 VStack(spacing: 0) {
-                    BucksTopBar(title: existing == nil ? "Add vehicle" : "Edit vehicle", onBack: { router.pop() })
+                    if wizard {
+                        GlassHeader(step: step, of: 2, onBack: { if step == 2 { step = 1 } else { router.pop() } })
+                    } else {
+                        GlassHeader("Edit vehicle", onBack: { router.pop() })
+                    }
                     if store.busy { ProgressView().progressViewStyle(.linear).tint(BucksColor.primary) }
                     ScrollView { fields.padding(.horizontal, Gutter).padding(.top, 8).padding(.bottom, 16) }.scrollDismissesKeyboard(.interactively)
                 }
             }
             if owner {
-                VStack(spacing: 4) {
-                    PrimaryButton(store.busy ? "Uploading…" : existing == nil ? "Add vehicle" : "Save changes", enabled: !store.busy) { save() }
-                    if existing != nil { BadButton("Remove this vehicle") { confirmDelete = true } }
-                }.padding(.horizontal, Gutter).padding(.vertical, 12)
+                if wizard {
+                    HStack(spacing: BucksSpace.s) {
+                        if step == 1 {
+                            PrimaryButton("Continue to documents") { nextStep() }
+                        } else {
+                            PrimaryButton(store.busy ? "Uploading…" : "Add vehicle", enabled: !store.busy) { save() }
+                        }
+                    }
+                    .padding(10)
+                    .bucksGlass(.regular, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                    .padding(.horizontal, BucksSpace.edge).padding(.bottom, BucksSpace.s)
+                } else {
+                    VStack(spacing: 4) {
+                        PrimaryButton(store.busy ? "Uploading…" : "Save changes", enabled: !store.busy) { save() }
+                        if existing != nil { BadButton("Remove this vehicle") { confirmDelete = true } }
+                    }.padding(.horizontal, Gutter).padding(.vertical, 12)
+                }
             }
         }
         .confirmationDialog("Add a document", isPresented: $chooser, titleVisibility: .visible) {
@@ -121,15 +148,43 @@ private struct VehicleForm: View {
 
     private var fields: some View {
         VStack(alignment: .leading, spacing: 0) {
+            if wizard && step == 1 {
+                Text("Add a vehicle").glass(.section).foregroundStyle(BucksColor.onSurface).padding(.bottom, 12)
+            }
             if !owner { Notice("You drive this vehicle but don't own it, so only the owner can change it.").padding(.bottom, 14) }
             else if existing?.status == "ACTIVE" { Notice("This vehicle is checked and active. Changing its type, number plate or documents puts it back under review; it can't go online until Bucks checks it again.").padding(.bottom, 14) }
-            FieldLabel("Vehicle type")
-            HStack(spacing: 8) {
-                ForEach(vehicleKindChoices, id: \.key) { c in BucksChip(c.label, selected: kind == c.key, systemImage: vehicleSymbol(c.key)) { if owner { kind = c.key } } }
-            }.padding(.bottom, 14)
-            BucksField(Binding(get: { model }, set: { if owner { model = String($0.prefix(60)) } }), label: "Model", placeholder: "Honda Activa, Bajaj RE, Maruti Dzire", readOnly: !owner)
-            BucksField(Binding(get: { plate }, set: { if owner { plate = String($0.uppercased().filter { $0.isLetter || $0.isNumber }.prefix(12)) } }), label: "Number plate", placeholder: "KA05AB1234", readOnly: !owner).bucksAutocapCharacters()
-            documents
+            if !wizard || step == 1 {
+                if owner {
+                    DropdownField(
+                        "Vehicle type",
+                        options: currentKindChoices().map { (value: $0.key, label: $0.label) },
+                        selection: Binding(
+                            get: { kind.isEmpty ? nil : kind },
+                            set: { if let v = $0 { kind = v } }
+                        ),
+                        placeholder: "Choose vehicle type"
+                    )
+                } else {
+                    FieldLabel("Vehicle type")
+                    PillGrey(vehicleKindLabel(kind)).padding(.bottom, 10)
+                }
+                if !kind.isEmpty {
+                    HStack(spacing: 12) {
+                        VehicleArtwork(kind: kind, size: CGSize(width: 80, height: 56))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(vehicleKindLabel(kind)).bucks(.titleSmall).foregroundStyle(BucksColor.onSurface)
+                            Muted(kind == "BIKE" ? "Eligible for parcel & local deliveries." : "Carries passengers, charters, or local trips once checked.")
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .padding(12)
+                    .background(RoundedRectangle(cornerRadius: BucksRadius.medium, style: .continuous).fill(BucksColor.surfaceContainer))
+                    .padding(.bottom, 14)
+                }
+                BucksField(Binding(get: { model }, set: { if owner { model = String($0.prefix(60)) } }), label: "Model", placeholder: "Honda Activa, Bajaj RE, Maruti Dzire", readOnly: !owner)
+                BucksField(Binding(get: { plate }, set: { if owner { plate = String($0.uppercased().filter { $0.isLetter || $0.isNumber }.prefix(12)) } }), label: "Number plate", placeholder: "KA05AB1234", readOnly: !owner).bucksAutocapCharacters()
+            }
+            if !wizard || step == 2 { documents }
         }
     }
 
@@ -184,6 +239,13 @@ private struct VehicleForm: View {
     private func accept(_ f: PickedDoc, for k: String) {
         if f.data.count > maxDocBytes { session.toast("Documents up to 10 MB. Take a smaller photo."); return }
         added[k] = f; kept.removeAll { $0.kind == k }
+    }
+
+    private func nextStep() {
+        let p = plate.trimmingCharacters(in: .whitespaces).uppercased().replacingOccurrences(of: " ", with: "")
+        if kind.isEmpty { session.toast("Pick the vehicle type."); return }
+        if p.count < 6 { session.toast("Enter the full number plate, like KA05AB1234."); return }
+        step = 2
     }
 
     private func save() {

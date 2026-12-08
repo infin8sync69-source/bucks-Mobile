@@ -29,6 +29,9 @@ android {
         buildConfigField("String", "UPDATE_REPO", "\"infin8sync69-source/bucks-Mobile\"")
         buildConfigField("String", "BUILD_BRANCH", "\"${System.getenv("BUILD_BRANCH") ?: ""}\"")
         val props = Properties().apply { val f = rootProject.file("local.properties"); if (f.exists()) f.inputStream().use { load(it) } }
+        // Local debug only: GEMINI_API_KEY=... in local.properties lets the cloud tier call Gemini directly. Signed-in builds use the
+        // ai-assist Edge Function (key on the server); release builds never carry a key.
+        buildConfigField("String", "GEMINI_API_KEY", "\"${props.getProperty("GEMINI_API_KEY", "")}\"")
         // Supabase project (see SUPABASE_SETUP.md): from local.properties, or environment variables on CI.
         fun cfg(k: String) = props.getProperty(k) ?: System.getenv(k) ?: ""
         buildConfigField("String", "SUPABASE_URL", "\"${cfg("SUPABASE_URL")}\"")
@@ -68,6 +71,8 @@ android {
         release {
             if (uploadKeystore != null) signingConfig = signingConfigs.getByName("upload")
             buildConfigField("boolean", "SELF_UPDATE", "false")
+            // Never ship a raw Gemini key in a Play build (it would be extractable); the cloud tier goes through ai-assist instead.
+            buildConfigField("String", "GEMINI_API_KEY", "\"\"")
             // R8 shrinks and optimises the release build; Compose is several times faster than in a debug build.
             isMinifyEnabled = true
             isShrinkResources = true
@@ -109,6 +114,7 @@ dependencies {
     implementation(libs.play.services.location)
     implementation(libs.play.services.code.scanner)
     implementation(libs.osmdroid)
+    implementation(libs.haze)
     implementation(libs.zxing.core)
     implementation(libs.androidx.media3.exoplayer)
     implementation(libs.androidx.media3.ui)

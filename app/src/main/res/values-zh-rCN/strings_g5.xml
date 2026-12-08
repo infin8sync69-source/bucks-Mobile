@@ -568,4 +568,5 @@
     <plurals name="g5_pro_mos">
         <item quantity="other">%d 个月</item>
     </plurals>
+    <string name="g5_cloud_ai_on">云端 AI 已开启</string>
 </resources>

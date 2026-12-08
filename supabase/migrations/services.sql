@@ -1,6 +1,6 @@
 -- Services: which services a customer can use where they stand, and the documents a listing needs to go live.
 -- Design and the reasoning behind every number: docs/SERVICES_UNLOCK.md. Safe to re-run; apply after the other migrations
--- (it redefines recommend() and search_listings()).
+-- (recommend() and search_listings() are defined here).
 --
 --   service_rules          one row per tile in the Services menu: what supply unlocks it, within what radius, how many
 --   services_near(lat,lng) each service's state for a customer at that point: SOON / LOCKED / QUIET / OPEN, with the counts
@@ -64,33 +64,15 @@ create index if not exists listings_service_live_idx on public.listings (service
 -- The shop's own category decides the service when the app does not say (older app versions, imports).
 create or replace function public.service_for_category(c text) returns text language sql immutable set search_path = public, extensions as $$
   select case
-    when lower(c) in ('restaurant', 'bakery', 'cafe', 'sweets', 'cloud kitchen', 'tiffin', 'food') then 'FOOD'
-    when lower(c) in ('grocery', 'supermarket', 'dairy', 'kirana') then 'GROCERY'
+    -- catering, juice bar, ice cream, street food, food truck and organic store were added on the live project first (found 2026-12-08).
+    when lower(c) in ('restaurant', 'bakery', 'cafe', 'sweets', 'cloud kitchen', 'tiffin', 'food', 'catering', 'juice bar', 'ice cream', 'street food', 'food truck') then 'FOOD'
+    when lower(c) in ('grocery', 'supermarket', 'dairy', 'kirana', 'organic store') then 'GROCERY'
     when lower(c) in ('vegetables', 'fruits', 'vegetables and fruits') then 'VEGETABLES'
     when lower(c) in ('meat', 'chicken', 'mutton', 'fish', 'eggs', 'meat and fish') then 'MEAT'
     when lower(c) in ('real estate agent', 'property owner', 'builder', 'properties') then 'PROPERTIES'
     else 'SHOPPING' end
 $$;
 
--- Skills are always Gigs and drivers have no service tile of their own. A business picks one of the business services.
--- A LIVE listing cannot move to another service from the app: the new service may need documents it never showed.
-create or replace function public.listing_service_rules() returns trigger language plpgsql set search_path = public, extensions as $$
-begin
-  if new.kind = 'SKILL' then new.service := 'GIGS';
-  elsif new.kind = 'DRIVER' then new.service := null;
-  elsif new.service is null or new.service not in (select key from public.service_rules where supply = 'LISTINGS' and listing_kind = 'BUSINESS') then
-    new.service := public.service_for_category(new.category);
-  end if;
-  if tg_op = 'UPDATE' and current_user = 'authenticated' then
-    if new.service is distinct from old.service and old.status <> 'PENDING' then
-      raise exception 'a live listing cannot move to another service; ask Bucks support to move it';
-    end if;
-    if new.compliance_hold <> old.compliance_hold then raise exception 'status, trust, owner and kind are managed by Bucks'; end if;
-  end if;
-  return new;
-end $$;
-drop trigger if exists listing_service on public.listings;
-create trigger listing_service before insert or update on public.listings for each row execute function public.listing_service_rules();
 update public.listings set service = case kind when 'SKILL' then 'GIGS' when 'DRIVER' then null else public.service_for_category(category) end where service is null and kind <> 'DRIVER';
 
 -- ---------- demand: "notify me when it opens here" ----------
@@ -127,24 +109,21 @@ end $$;
 -- QUIET:  unlocked, but fewer than min_online of them are online right now ("no autos online nearby right now").
 -- OPEN:   usable now.
 -- Supply only counts what already passed the community cap and document checks (LIVE listings, ACTIVE vehicles), so a
--- service does not flicker: it locks again only if providers are suspended or leave. Online counts change by the minute,
--- which is why they decide QUIET/OPEN and never LOCKED. delivery_now: a Bucks rider is online close enough to deliver.
+-- service does not flicker. Stores that ship count as supply everywhere, so Shopping opens for people with no shop nearby.
 create or replace function public.services_near(lat double precision, lng double precision)
-returns table (key text, label text, mode text, state text, supply int, min_supply int, online int, min_online int, supply_noun text,
-               radius_m int, delivery boolean, delivery_now boolean, interested int, mine boolean)
+returns table (key text, label text, mode text, state text, supply integer, min_supply integer, online integer, min_online integer, supply_noun text, radius_m integer, delivery boolean, delivery_now boolean, interested integer, mine boolean)
 language sql stable security definer set search_path = public, extensions as $$
   with here as (select public.geo(lat, lng) g),
   counted as (
     select r.*,
       (case r.supply
-        when 'LISTINGS' then (select count(*) from listings l, here where l.status = 'LIVE' and l.service = r.key and l.location is not null and st_dwithin(l.location, here.g, r.radius_m))
-        -- a vehicle "serves here" when it went online nearby in the last two weeks; vehicles have no home address
+        when 'LISTINGS' then (select count(*) from listings l, here where l.status = 'LIVE' and l.service = r.key and ((l.location is not null and st_dwithin(l.location, here.g, r.radius_m)) or lower(coalesce(l.details->>'ships_india', '')) = 'true'))
         when 'VEHICLES' then (select count(distinct p.vehicle_id) from driver_presence p join vehicles v on v.id = p.vehicle_id and v.status = 'ACTIVE', here
                                where p.kind = r.vehicle_kind and p.location is not null and p.updated_at > now() - interval '14 days' and st_dwithin(p.location, here.g, r.radius_m))
         else (select count(*) from jobs j join listings l on l.id = j.listing_id, here where j.open and l.status = 'LIVE' and l.location is not null and st_dwithin(l.location, here.g, r.radius_m))
       end)::int as supply_n,
       (case r.supply
-        when 'LISTINGS' then (select count(*) from listings l, here where l.status = 'LIVE' and l.online and l.service = r.key and l.location is not null and st_dwithin(l.location, here.g, r.radius_m))
+        when 'LISTINGS' then (select count(*) from listings l, here where l.status = 'LIVE' and l.online and l.service = r.key and ((l.location is not null and st_dwithin(l.location, here.g, r.radius_m)) or lower(coalesce(l.details->>'ships_india', '')) = 'true'))
         when 'VEHICLES' then (select count(*) from driver_presence p, here where p.online and p.kind = r.vehicle_kind and p.location is not null and p.updated_at > now() - interval '5 minutes' and st_dwithin(p.location, here.g, r.radius_m))
         else 0
       end)::int as online_n
@@ -287,6 +266,15 @@ declare l listings; recs int;
 begin
   select * into l from listings where id = p_listing for update;
   if not found then return null; end if;
+  if public.golive_open(l.kind) then
+    -- Open: a new page goes live; a page held only for a document comes back. A page suspended for any other reason
+    -- (compliance_hold false: staff or safety action) stays suspended.
+    if l.status = 'PENDING' or (l.status = 'SUSPENDED' and l.compliance_hold) then
+      update listings set status = 'LIVE', compliance_hold = false where id = l.id;
+      return 'LIVE';
+    end if;
+    return l.status;
+  end if;
   if l.status = 'PENDING' then
     select count(*) into recs from recommendations where listing_id = l.id;
     if recs >= setting('min_recommendations') and listing_compliant(l.id) then update listings set status = 'LIVE' where id = l.id; return 'LIVE'; end if;
@@ -296,21 +284,32 @@ begin
   return l.status;
 end $$;
 
--- recommend() from schema.sql; the last step now goes through try_go_live, so documents count too.
-create or replace function public.recommend(p_token text, lat double precision, lng double precision) returns int
+-- recommend(): an in-person recommendation from a scanned QR token; the last step goes through try_go_live, so documents count too.
+create or replace function public.recommend(p_token text, lat double precision, lng double precision) returns integer
 language plpgsql security definer set search_path = public, extensions as $$
-declare tok recommend_tokens; l listings; me_p profiles; here geography := geo(lat, lng); n int;
+declare tok recommend_tokens; l listings; me_p profiles; here geography := geo(lat, lng); n int; added int;
+  cooldown numeric := coalesce(setting('recommend_home_cooldown_days'), 7);
 begin
-  select * into tok from recommend_tokens where token = p_token and expires_at > now();
+  select * into tok from recommend_tokens where token = p_token and expires_at > now() for update;
   if not found then raise exception 'this code has expired, ask them to show a new one'; end if;
   select * into l from listings where id = tok.listing_id;
   select * into me_p from profiles where id = me();
   if me_p.id is null then raise exception 'not signed in'; end if;
   if listing_role(l.id) is not null then raise exception 'you cannot recommend your own listing'; end if;
   if me_p.created_at > now() - make_interval(days => setting('recommender_min_account_days')::int) then raise exception 'your account is too new to recommend'; end if;
+  if cooldown > 0 and me_p.home_changed_at > now() - make_interval(days => cooldown::int) then
+    raise exception 'you changed where you live recently; you can recommend again % days after the move', cooldown::int;
+  end if;
   if me_p.home is null or l.location is null or not st_dwithin(me_p.home, l.location, setting('recommend_radius_m')) then raise exception 'only people who live nearby can recommend'; end if;
   if not st_dwithin(here, l.location, setting('recommend_radius_m')) then raise exception 'recommend in person, near where they work'; end if;
+  if coalesce(setting('rate_limits_on'), 1) >= 1 and coalesce(setting('recommend_per_listing_per_hour'), 10) > 0
+     and (select count(*) from recommendations r where r.listing_id = l.id and r.created_at > now() - interval '1 hour') >= setting('recommend_per_listing_per_hour') then
+    raise exception 'this page got a lot of recommendations in the last hour; try again later';
+  end if;
   insert into recommendations values (l.id, me_p.id, here) on conflict do nothing;
+  get diagnostics added = row_count;
+  -- One recommender per code: a code shared in a group chat can't collect a crowd.
+  if added > 0 and coalesce(setting('recommend_token_single_use'), 1) >= 1 then delete from recommend_tokens where token = p_token; end if;
   select count(*) into n from recommendations where listing_id = l.id;
   perform try_go_live(l.id);
   return n;
@@ -413,7 +412,7 @@ create or replace function public.expire_documents() returns void language plpgs
 begin
   update listing_documents set status = 'EXPIRED', updated_at = now() where status in ('VERIFIED', 'PENDING') and expires_on < current_date;
   update listings l set status = 'SUSPENDED', compliance_hold = true, online = false
-  where l.status = 'LIVE' and exists (
+  where l.status = 'LIVE' and not public.golive_open(l.kind) and exists (
     select 1 from service_doc_rules r where r.service = l.service and r.required and not exists (
       select 1 from listing_documents d where d.listing_id = l.id and d.doc_type = r.doc_type
         and (d.expires_on is null or d.expires_on >= current_date - 7) and d.status <> 'REJECTED'));
@@ -439,40 +438,17 @@ drop trigger if exists profile_deleted_cleanup on public.profiles;
 create trigger profile_deleted_cleanup after update of status on public.profiles for each row execute function public.profile_deleted_cleanup();
 
 -- ---------- search by service ----------
--- search_listings from schema.sql plus a services filter (the Food / Grocery / ... tiles open search with it).
+-- The six-argument search_listings of older installs is replaced by this one, which adds a services filter (the Food / Grocery / ... tiles).
 drop function if exists public.search_listings(text, double precision, double precision, int, text[], int);
-create or replace function public.search_listings(q text, lat double precision, lng double precision, radius_m int default 10000, kinds text[] default null,
-                                                  lim int default 40, services text[] default null)
-returns table (id uuid, kind text, title text, category text, description text, photo_url text, area text, online boolean, trust_up int, trust_down int,
-               details jsonb, distance_m double precision, matched_item text, min_price int)
-language sql stable security definer set search_path = public, extensions as $$
-  with here as (select public.geo(lat, lng) g), term as (select nullif(trim(q), '') t)
-  select l.id, l.kind, l.title, l.category, l.description, l.photo_url, l.area, l.online, l.trust_up, l.trust_down, l.details,
-         st_distance(l.location, here.g) as distance_m,
-         (select i.name from items i where i.listing_id = l.id and term.t is not null and i.name ilike '%' || term.t || '%' order by i.price limit 1) as matched_item,
-         (select min(i.price) from items i where i.listing_id = l.id and i.in_stock) as min_price
-  from listings l, here, term
-  where l.status = 'LIVE'
-    and (kinds is null or l.kind = any(kinds))
-    and (services is null or l.service = any(services))
-    and l.location is not null and st_dwithin(l.location, here.g, radius_m)
-    and (term.t is null or l.search @@ websearch_to_tsquery('simple', term.t) or l.title % term.t or l.category ilike '%' || term.t || '%'
-         or exists (select 1 from items i where i.listing_id = l.id and i.name ilike '%' || term.t || '%'))
-  order by (l.online) desc,
-           (case when term.t is null then 0 else ts_rank(l.search, websearch_to_tsquery('simple', term.t)) + similarity(l.title, term.t) end) desc,
-           (l.trust_up - l.trust_down) desc, distance_m
-  limit lim
-$$;
-
 -- ---------- grants ----------
 revoke execute on function public.services_near(double precision, double precision), public.toggle_service_interest(text, double precision, double precision),
   public.submit_document(uuid, text, text, text, date), public.delete_document(uuid, text), public.review_document(uuid, boolean, text, date),
   public.listing_compliance(uuid), public.listing_badges(uuid), public.documents_to_review(int), public.is_staff(), public.listing_compliant(uuid),
-  public.search_listings(text, double precision, double precision, int, text[], int, text[]), public.recommend(text, double precision, double precision) from public, anon;
+  public.recommend(text, double precision, double precision) from public, anon;
 grant execute on function public.services_near(double precision, double precision), public.toggle_service_interest(text, double precision, double precision),
   public.submit_document(uuid, text, text, text, date), public.delete_document(uuid, text), public.review_document(uuid, boolean, text, date),
   public.listing_compliance(uuid), public.listing_badges(uuid), public.documents_to_review(int), public.is_staff(),
-  public.search_listings(text, double precision, double precision, int, text[], int, text[]), public.recommend(text, double precision, double precision) to authenticated;
+  public.recommend(text, double precision, double precision) to authenticated;
 -- Internal: only other functions, triggers and the scheduler call these.
-revoke execute on function public.try_go_live(uuid), public.expire_documents(), public.listing_service_rules(), public.profile_deleted_cleanup(),
+revoke execute on function public.try_go_live(uuid), public.expire_documents(), public.profile_deleted_cleanup(),
   public.listing_compliant(uuid) from public, anon, authenticated;

@@ -113,6 +113,9 @@ create or replace function public.post_on_map(p public.posts) returns boolean la
      and exists (select 1 from map_consent c where c.profile_id = p.author_id and c.allowed)
      and exists (select 1 from profiles a where a.id = p.author_id and a.status = 'ACTIVE')
      and not exists (select 1 from map_kill_zones k where k.district = p.map_district)
+     and not (is_screened('POST', p.id) or is_screened('LISTING', p.listing_id) or is_screened('LISTING', p.place_listing)
+              or is_screened('LISTING', case when p.map_place = 'LISTING' and p.map_place_id ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+                                             then p.map_place_id::uuid end))
 $$;
 revoke execute on function public.post_on_map(public.posts) from public, anon, authenticated;
 

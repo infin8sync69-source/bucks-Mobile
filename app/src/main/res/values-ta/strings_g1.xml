@@ -451,4 +451,7 @@
         <item quantity="one">%d கமெண்ட்</item>
         <item quantity="other">%d கமெண்ட்கள்</item>
     </plurals>
+    <string name="g1_voice_cloud">கிளவுட் புரிதல்</string>
+    <string name="g1_voice_cloud_on">Gemini உங்கள் இயல்பான பேச்சுக் கட்டளைகளைப் புரிந்துகொள்ளும். கட்டளையின் வார்த்தைகள் மட்டுமே அனுப்பப்படும்; PIN, பேமென்ட், ஆவணங்கள் ஒருபோதும் அனுப்பப்படாது.</string>
+    <string name="g1_voice_cloud_off">ஆஃப். உள்ளமைந்த விதிகள் ஆஃப்லைனில் வேலை செய்யும்.</string>
 </resources>

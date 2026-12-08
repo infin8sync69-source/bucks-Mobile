@@ -451,4 +451,7 @@
         <item quantity="one">%d କମେଣ୍ଟ</item>
         <item quantity="other">%d କମେଣ୍ଟ</item>
     </plurals>
+    <string name="g1_voice_cloud">ಕ್ಲೌಡ್ ಮೂಲಕ ಅರ್ಥಮಾಡಿಕೊಳ್ಳುವುದು</string>
+    <string name="g1_voice_cloud_on">Gemini ನಿಮ್ಮ ಸ್ವಂತ ಮಾತಿನ ಕಮಾಂಡ್‌ಗಳನ್ನು ಅರ್ಥಮಾಡಿಕೊಳ್ಳುತ್ತದೆ. ಕಮಾಂಡ್‌ನ ಪಠ್ಯ ಮಾತ್ರ ಕಳುಹಿಸಲಾಗುತ್ತದೆ, PIN, ಪೇಮೆಂಟ್ ಅಥವಾ ಡಾಕ್ಯುಮೆಂಟ್‌ಗಳು ಎಂದೂ ಅಲ್ಲ.</string>
+    <string name="g1_voice_cloud_off">ಆಫ್. ಒಳಗಿರುವ ನಿಯಮಗಳು ಆಫ್‌ಲೈನ್‌ನಲ್ಲಿ ಕೆಲಸ ಮಾಡುತ್ತವೆ.</string>
 </resources>

@@ -10,7 +10,7 @@ import org.junit.Test
 /** The Tier 1 plumbing that does not need a phone: the call parser, the router's checks, the place matcher and the assistant gate. */
 class IntentTest {
     private fun fake(answer: ParsedIntent?) = object : IntentEngine { override suspend fun parse(text: String, context: String) = answer }
-    private fun router(model: ParsedIntent?) = IntentRouter(RuleIntentEngine()) { fake(model) }
+    private fun router(model: ParsedIntent?) = IntentRouter(RuleIntentEngine(), model = { fake(model) }, cloud = null)
     private fun m(tool: String, vararg args: Pair<String, String>) = ParsedIntent(tool, mapOf(*args), 0.8f, FunctionGemmaIntentEngine.SOURCE)
 
     @Test fun parsesFunctionGemmaCalls() {
@@ -54,7 +54,7 @@ class IntentTest {
         val fallback = r.parse("ಸಕ್ಕರೆ ಬೇಕು", "")
         assertEquals(Tools.SEARCH, fallback.tool); assertTrue(r.isClassicSearch(fallback))
         // No model at all: exactly the old behaviour.
-        val off = IntentRouter(RuleIntentEngine()) { null }
+        val off = IntentRouter(RuleIntentEngine(), model = { null }, cloud = null)
         assertEquals(Tools.HELP, off.parse("hi", "").tool)
         assertEquals(Tools.SEARCH, off.parse("order sugar", "").tool)
     }

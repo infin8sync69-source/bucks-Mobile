@@ -49,6 +49,7 @@ that iOS doesn't and this table doesn't list. Port the feature, then delete its 
 | Cancellation history shown before cancelling | `data/BackendCancel.kt`, `ui/components/CancelSheet.kt` | `my_cancel_stats` | Small |
 | App language (20 languages on Android; iOS is English only) | `data/AppLanguages.kt`, `res/values-*/` | `set_my_locale` | Large: every iOS string is hard-coded in English |
 | Synced-only feed tab, Moments by author | `data/Backend.kt` | `feed_synced`, `moments_of` | Small (`moments_of` is unused on Android too) |
+| Rate preview and post-sign-in country phone check wrappers (unused in Android UI so far) | `data/BackendPhases.kt` | `preview_rate`, `sign_in_check` | Small (wrapped, not wired to UI yet) |
 | Pro profile (table access, no RPC) and analytics / Crashlytics | `ui/screens/pro/*`, `data/BackendPro.kt`, `data/Analytics.kt` | n/a | Large |
 
 ## Intentional differences
@@ -61,13 +62,13 @@ that iOS doesn't and this table doesn't list. Port the feature, then delete its 
 | Foreground service while a driver is online | Core Location background updates | platform model |
 | In-app APK updater | TestFlight / App Store | platform distribution |
 | Tablet navigation rail | iPhone layout only | iOS targets iPhone first |
-| Assistant Tier 1: FunctionGemma 270M on the phone (`ai/FunctionGemmaIntentEngine.kt`, LiteRT-LM), downloaded behind `intent_tier1_enabled`; understands Hindi, Kannada, Tamil, Telugu, Malayalam and their Latin-letter forms, and `find_content` (Explore / Discover); non-Latin or 3+ word lines reach the assistant | Rules only; the old English keyword gate | LiteRT-LM's Swift API is an early preview. Port when it is stable: same `.litertlm` file, same 13 tools (`ml/intent/tools.json`), same checks as `IntentRouter.accept` and `KnownPlaces` |
+| Assistant Tier 1: FunctionGemma 270M on the phone (`ai/FunctionGemmaIntentEngine.kt`, LiteRT-LM), downloaded behind `intent_tier1_enabled`; understands Hindi, Kannada, Tamil, Telugu, Malayalam and their Latin-letter forms, and `find_content` (Explore / Discover); non-Latin or 3+ word lines reach the assistant | Rules, then the cloud tier (`ai-assist`); the English keyword gate | LiteRT-LM's Swift API is an early preview. Port when it is stable: same `.litertlm` file, same 13 tools (`ml/intent/tools.json`), same checks as `IntentRouter.accept` and `KnownPlaces` |
 
 ## Open items
 
 - **iPhone push in the background**: the APNs block is in `supabase/functions/notify`. It works once that function is redeployed and an
   APNs key is in Firebase. Until then iPhones get pushes only while Bucks is open.
-- **Assistant Tier 1 on iOS**: see Intentional differences. Until then iOS has no free-form or Indian-language commands.
+- **Assistant Tier 1 on iOS**: see Intentional differences. Until then iOS understands free-form and Indian-language commands only through the cloud tier, when signed in.
 - **On-device checks** (camera, speech, Face ID, background location, push) are manual: CI builds and unit-tests the iOS app but does not
   run it on a device.
 

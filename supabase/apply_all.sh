@@ -12,11 +12,8 @@
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-# Order matters: services.sql before studio.sql (studio replaces listing_service_rules and place_order), ecommerce.sql after studio.sql
-# (it replaces place_order again), then the pilot files in the order they went live (catalogue_tab.sql replaces two guards from page_types.sql),
-# hardening_dispatch.sql, then review_fixes.sql (its advance_task builds on hardening_dispatch's and closes the cancel and hand-back routes;
-# its release_task takes over the hand-back cap), then hardening_platform.sql (it carries the latest version of every function it redefines,
-# including page_types' search_listings), then social_safety.sql (which carries the hardening versions of the two functions it redefines).
+# Order matters: each file uses tables, columns and functions from the files before it (services.sql before studio.sql, which adds assets
+# to the service rules; every function is defined in exactly one file, supabase/README.md).
 files=(
   schema.sql
   migrations/manage.sql
@@ -33,7 +30,6 @@ files=(
   migrations/notifications.sql
   migrations/interactions.sql
   migrations/ring_drivers.sql
-  migrations/aspire_media.sql
   migrations/product_feedback.sql
   migrations/ecommerce.sql
   migrations/trust_phase0.sql
@@ -73,6 +69,17 @@ files=(
   migrations/review_accounts.sql
   migrations/trip_safety.sql
   migrations/swarm_core.sql
+  migrations/content_screen.sql
+  migrations/swarm_phase1.sql
+  migrations/launch_open_listings.sql
+  migrations/search_quality2.sql
+  migrations/search_lexicon_learned.sql
+  migrations/discovery_log.sql
+  migrations/demand_loop.sql
+  migrations/social_phase1b.sql
+  migrations/discovery_phase1b.sql
+  migrations/fleet_phase2.sql
+  migrations/global_countries.sql
   migrations/intent_tier1.sql
 )
 
@@ -94,8 +101,10 @@ for f in "${files[@]}"; do [ -f "$here/$f" ] || { echo "missing supabase/$f" >&2
 : "${DATABASE_URL:?set DATABASE_URL to the direct or session-pooler connection string}"
 command -v psql >/dev/null || { echo "psql is not installed" >&2; exit 1; }
 
-# One transaction, stop at the first error, and lift schema.sql's re-run guard for this session only.
-args=(-X -q -v ON_ERROR_STOP=1 --single-transaction -c "set bucks.allow_schema_rerun = 'on'")
+# One transaction, stop at the first error, and lift schema.sql's re-run guard for this session only. Every function is defined once, where
+# something first needs it, so a SQL function can be created before a column or table it reads exists (a later file adds it): bodies are
+# checked when called, as pg_restore does, and tests/catalog_assertions.sql checks every SQL function body against the finished schema.
+args=(-X -q -v ON_ERROR_STOP=1 --single-transaction -c "set bucks.allow_schema_rerun = 'on'" -c "set check_function_bodies = off")
 for f in "${files[@]}"; do args+=(-f "$here/$f"); done
 echo "Applying ${#files[@]} files from $here ..."
 psql "$DATABASE_URL" "${args[@]}"

@@ -16,27 +16,30 @@ struct InRideScreen: View {
     private func content(_ r: Ride, _ d: Driver) -> some View {
         let car = r.driverPoint ?? session.mePos
         let left = String(format: "%.1f", (1 - r.progress) * r.dest.km)
-        return VStack(spacing: 0) {
-            BucksTopBar()
-            BucksMap(pins: [MapPin(id: "dest", at: r.dest.at, title: r.dest.name, tint: BucksColor.bad), MapPin(id: "car", at: car, title: "You", tint: BucksColor.good, isMe: true)],
+        // Glass trip: full-bleed map with SOS on glass; the thick sheet with the progress, "Are you OK?" and Share trip.
+        return ZStack {
+            BucksMap(pins: [MapPin(id: "dest", at: r.dest.at, title: r.dest.name, tint: BucksColor.onSurface), MapPin(id: "car", at: car, title: "You", tint: BucksColor.accent, isMe: true)],
                      route: MapServices.RoadRoute.line(loader.route, car, r.dest.at), zoomMeters: 1500)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            Sheet {
-                Text("On the way to \(r.dest.name)").bucks(.titleLarge).foregroundStyle(BucksColor.onSurface)
-                Muted("\(left) km left · \(d.name) · \(d.plate)")
-                GeometryReader { g in
-                    ZStack(alignment: .leading) {
-                        Capsule().fill(BucksColor.surfaceContainerHigh)
-                        Capsule().fill(BucksColor.primary).frame(width: g.size.width * min(1, max(0, r.progress)))
+                .ignoresSafeArea()
+            SosAction(taskId: r.id, here: { car }, pill: true)
+                .padding(.horizontal, BucksSpace.edge).padding(.top, 8)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+            VStack(spacing: 0) {
+                Spacer(minLength: 0)
+                Sheet {
+                    Text("On the way to \(r.dest.name)").glass(.section).foregroundStyle(BucksColor.onSurface).accessibilityAddTraits(.isHeader)
+                    Muted("\(left) km left · \(d.name) · \(d.plate)", maxLines: 2)
+                    GeometryReader { g in
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(BucksColor.outline)
+                            Capsule().fill(BucksColor.onSurface).frame(width: g.size.width * min(1, max(0, r.progress)))
+                        }
                     }
-                }.frame(height: 6).padding(.vertical, 14)
-                RideCheckCard(taskId: r.id) { car }
-                HStack {
-                    Spacer()
-                    SosAction(taskId: r.id) { car }
-                    Spacer()
-                    LiveShareAction(taskId: r.id, cloud: session.cloud, fallback: tripShareText(r, d)) { url in "I'm on a Bucks trip with \(d.name), \(d.model) \(d.plate). Follow it live: \(url)" }
-                    Spacer()
+                    .frame(height: 6).padding(.vertical, 14)
+                    .accessibilityElement().accessibilityLabel("Trip progress").accessibilityValue("\(Int(min(1, max(0, r.progress)) * 100)) percent")
+                    RideCheckCard(taskId: r.id) { car }
+                    LiveShareAction(taskId: r.id, cloud: session.cloud, fallback: tripShareText(r, d), text: { url in "I'm on a Bucks trip with \(d.name), \(d.model) \(d.plate). Follow it live: \(url)" }, wide: true)
+                        .padding(.top, 12)
                 }
             }
         }

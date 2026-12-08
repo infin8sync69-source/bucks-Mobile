@@ -441,4 +441,7 @@
     <plurals name="g1_cd_comments">
         <item quantity="other">%d 条评论</item>
     </plurals>
+    <string name="g1_voice_cloud">云端理解</string>
+    <string name="g1_voice_cloud_on">Gemini 能理解自由表达的指令。只发送指令文字，绝不发送 PIN、付款或证件信息。</string>
+    <string name="g1_voice_cloud_off">已关闭。内置规则可离线使用。</string>
 </resources>

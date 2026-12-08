@@ -128,7 +128,7 @@ struct VendorOrdersScreen: View {
             // What the customer pays the shop: a Bucks rider's fee goes to the rider, a store rider's fee comes to the shop.
             HStack(spacing: 0) {
                 Text(rupees(o.toShop)).bucks(.titleMedium).foregroundStyle(BucksColor.onSurface)
-                if o.deliveryMode != "PICKUP" && o.feePaidBy == "VENDOR" { Muted("  + \(rupees(o.deliveryFee)) rider fee paid by you") }
+                if o.deliveryMode != "PICKUP" && o.feePaidBy == "VENDOR" { Muted("  + \(rupees(o.deliveryFee)) driver fee paid by you") }
                 else if o.deliveryMode == "STORE_RIDER" && o.deliveryFee > 0 { Muted("  incl. \(rupees(o.deliveryFee)) delivery") }
                 Spacer(minLength: 8)
                 PillGrey(paymentLabel(o.payment))
@@ -140,10 +140,10 @@ struct VendorOrdersScreen: View {
                       + (o.shipped && !o.carrier.isEmpty ? " · \(o.carrier)" + (o.trackingNo.isEmpty ? "" : " \(o.trackingNo)") : ""), maxLines: 1)
             }.padding(.top, 6)
             actions(o, busy)
-            let payRider = o.deliveryMode == "MARKETPLACE" && o.feePaidBy == "VENDOR" ? " Free delivery: pay the rider \(rupees(o.deliveryFee)) when they collect it." : ""
+            let payRider = o.deliveryMode == "MARKETPLACE" && o.feePaidBy == "VENDOR" ? " Free delivery: pay the driver \(rupees(o.deliveryFee)) when they collect it." : ""
             if o.shipped && o.status == "ACCEPTED" { Muted("Pack it, then tap Mark shipped with the carrier and tracking number.").padding(.top, 8) }
-            if o.status == "ACCEPTED" && !["PICKUP", "SHIP"].contains(o.deliveryMode) { Muted("A rider is being rung. Mark it packed when it's ready to hand over.\(payRider)").padding(.top, 8) }
-            if o.status == "READY" && !["PICKUP", "SHIP"].contains(o.deliveryMode) { Muted("Hand it to the rider. They enter the customer's PIN when collecting.\(payRider)").padding(.top, 8) }
+            if o.status == "ACCEPTED" && !["PICKUP", "SHIP"].contains(o.deliveryMode) { Muted("A driver is being rung. Mark it packed when it's ready to hand over.\(payRider)").padding(.top, 8) }
+            if o.status == "READY" && !["PICKUP", "SHIP"].contains(o.deliveryMode) { Muted("Hand it to the driver. They enter the customer's PIN when collecting.\(payRider)").padding(.top, 8) }
         }
     }
 

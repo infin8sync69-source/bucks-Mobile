@@ -9,6 +9,8 @@ on:
     paths:
       - 'ios/**'
       - '.github/workflows/ios-ci.yml'
+      - 'store/APP_STORE_CONNECT.md'
+      - 'scripts/check_privacy.py'
   workflow_dispatch:
 
 concurrency:
@@ -20,7 +22,7 @@ permissions:
 
 jobs:
   package:
-    runs-on: macos-15
+    runs-on: xcode-27
     timeout-minutes: 40
     defaults:
       run:
@@ -39,7 +41,7 @@ jobs:
         run: swift test --no-parallel
 
   app:
-    runs-on: macos-15
+    runs-on: xcode-27
     timeout-minutes: 50
     defaults:
       run:
@@ -88,3 +90,5 @@ jobs:
             got="$(/usr/libexec/PlistBuddy -c "Print :$key" "$app/Info.plist" 2>/dev/null)" || { echo "::error::Info.plist has no $key (ios/project.yml)"; exit 1; }
             [ "$(trim "$got")" = "$(trim "${!var}")" ] || { echo "::error::$key in the app differs from the $var secret (check the escaping in Config/Secrets.xcconfig)"; exit 1; }
           done
+      - name: Privacy manifest matches the App Privacy answers
+        run: python3 ../scripts/check_privacy.py
