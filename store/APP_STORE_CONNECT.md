@@ -13,7 +13,7 @@ are in `store/PLAY_CONSOLE.md`; both stores use the same name and description. B
 | SKU | `bucks-ios` (any unique text) |
 | Primary category | Social Networking. Secondary: Shopping |
 | Content rights | Contains third-party content (people's posts, map data): Yes, and you have the rights to it |
-| Age rating | User-generated content: yes. Messaging and chat: yes. Advertising, gambling, contests, unrestricted web access: no. Every content descriptor (violence, sexual content, profanity, drugs, horror, medical): none. Aim for 13+; the app itself refuses under-13s and asks a guardian's consent for 13 to 17 |
+| Age rating | User-generated content: yes. Messaging and chat: yes. Advertising, gambling, contests, unrestricted web access: no. Every content descriptor (violence, sexual content, profanity, drugs, horror, medical): none. Aim for 13+; the app itself refuses under-13s and asks a guardian's consent for 13 to 17. In-App Controls: Parental Controls **None**, Age Assurance **None**. The typed date of birth and the guardian consent step are sign-up checks, not age assurance or parental controls (1.0.9 was rejected under 2.3.6 on 6 December 2026 for claiming them) |
 | Encryption | Nothing to answer: `ITSAppUsesNonExemptEncryption` is false in the app |
 
 ## Pricing and availability
