@@ -21,7 +21,7 @@ public enum Route: Hashable {
     // Social
     case messages, notifications, person(String), chat(String), newGroup, sync, moments(String), momentNew, post(String), createPost, contacts, bucksId
     // Settings
-    case settingsPrivacy, settingsNotifications, settingsAppearance, settingsBlocked, settingsCloseFriends, help, feedback, settingsSafety, staffSos
+    case cloudAi, settingsPrivacy, settingsNotifications, settingsAppearance, settingsBlocked, settingsCloseFriends, help, feedback, settingsSafety, staffSos
     // Maps
     case maps
     // Phase 2 (bookings / fleet switches): book with owners' offers, the owner's jobs, prices and areas, the fleet dashboard.

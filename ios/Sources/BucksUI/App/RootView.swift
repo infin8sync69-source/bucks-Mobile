@@ -261,6 +261,7 @@ struct MainStack: View {
         case .createPost: CreatePostScreen()
         case .contacts: ContactsScreen()
         case .bucksId: BucksIdScreen()
+        case .cloudAi: CloudAiConsentView()
         case .settingsPrivacy: PrivacyScreen()
         case .settingsSafety: SafetyScreen()
         case .staffSos: StaffSosScreen()

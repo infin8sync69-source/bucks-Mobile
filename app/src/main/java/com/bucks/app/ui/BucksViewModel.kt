@@ -48,6 +48,12 @@ data class UiState(
     val query: String = "", val sort: SortMode = SortMode.TRUST, val scope: ScopeFilter = ScopeFilter.ALL, val askMode: AskMode = AskMode.RESULTS, val lens: Lens = Lens.ALL,
     val agent: List<AgentMessage> = listOf(AgentMessage(false, Str.get(R.string.g8_agent_intro))),
     val thinking: Boolean = false, val voiceLang: String = "en-IN",
+    /** The cloud assistant's switch, consent and today's quota (ai/CloudAssistant.kt); null until read or when offline. */
+    val cloud: com.bucks.app.ai.CloudQuota? = null,
+    /** A reply to read aloud: set after a spoken question, cleared once the screen has spoken it ([spoken]). */
+    val speak: String? = null,
+    /** The cloud reply arriving word by word (streamed); replaced by the finished message. */
+    val streaming: String? = null,
     val myVotes: Map<String, Int> = emptyMap(), val postVotes: Map<String, Int> = emptyMap(),
     val incoming: List<Incoming> = emptyList(), val followedProviders: Set<String> = emptySet(), val savedPlaces: Set<String> = emptySet(),
     val proKind: ProKind? = null, val proStep: Int = 1, val proMessage: String = "",
@@ -68,13 +74,14 @@ data class UiState(
 }
 
 class BucksViewModel(val repo: BucksRepository) : ViewModel() {
-    private val _s = MutableStateFlow(UiState())
+    private val _s = MutableStateFlow(UiState(voiceLang = voiceLangForApp()))
     val state: StateFlow<UiState> = _s.asStateFlow()
     // Channels, not SharedFlows: events sent while the activity is being recreated wait for the next collector.
     private val _toasts = Channel<String>(Channel.BUFFERED); val toasts = _toasts.receiveAsFlow()
     private val _nav = Channel<String>(Channel.BUFFERED); val nav = _nav.receiveAsFlow()
     private val router = IntentRouter()
-    val cloudEnabled get() = router.cloudEnabled
+    /** True when free-form commands (any language) reach the on-device intent model (ai/IntentModel.kt). */
+    val modelReady get() = com.bucks.app.ai.IntentModel.ready
     private var ringJob: Job? = null; private var driveJob: Job? = null; private var drvRingJob: Job? = null; private var autoRingJob: Job? = null; private var drvDriveJob: Job? = null
     /** True when the app was built with google-services.json: real phone sign-in through Firebase. */
     val cloud get() = Cloud.enabled
@@ -297,34 +304,112 @@ class BucksViewModel(val repo: BucksRepository) : ViewModel() {
     fun chooseDestPlace(name: String, p: LatLng) { val (x, y) = Geo.toPercent(p); _s.update { it.copy(rideDest = Place(name, x, y, (Geo.distanceKm(mePos, p) * 10).roundToInt() / 10.0, at = p)) } }
     /** The road distance for the chosen destination, so the fare follows the roads rather than a straight line. */
     fun setDestKm(km: Double) { if (km > 0) _s.update { u -> u.rideDest?.let { d -> if (d.km != km) u.copy(rideDest = d.copy(km = km)) else u } ?: u } }
-    fun isAgentQuery(q: String): Boolean { val l = q.lowercase().trim(); return l.endsWith("?") || Regex("\\b(bike|scooter|taxi|cab|auto|ride|car|compare|cheapest|best|sort|my orders|my rides|history|post a request|go online|become|provider|pro profile|yes|confirm|cancel|show the map|book|take me|drop me|help me|how do|how does|where is|can you|i need a|i want to|deliver|parcel)\\b").containsMatchIn(l) }
+    /** Whether a typed or spoken line goes to the assistant rather than straight to the results list ([AgentGate]). */
+    fun isAgentQuery(q: String) = com.bucks.app.ai.AgentGate.isAgentQuery(q)
     fun clearAgent() = _s.update { it.copy(agent = emptyList(), askMode = AskMode.RESULTS) }
 
-    /** Every typed or spoken command enters here. */
-    fun submitQuery(raw: String) {
+    /** Every typed or spoken command enters here. [spoken]: it came from the mic, so the reply is read aloud in the voice language. */
+    fun submitQuery(raw: String, spoken: Boolean = false, panel: Boolean = false) {
         val q = raw.trim(); if (q.isEmpty()) return
-        if (!isAgentQuery(q) && s.pending == null) { _s.update { it.copy(query = q, askMode = AskMode.RESULTS) }; return }
+        if (!panel && !isAgentQuery(q) && s.pending == null) { _s.update { it.copy(query = q, askMode = AskMode.RESULTS) }; return }
         _s.update { it.copy(query = "", askMode = AskMode.CHAT, thinking = true, agent = (it.agent + AgentMessage(true, q)).takeLast(14)) }
         viewModelScope.launch {
             val ctx = "user area=${s.user?.area}; pending=${s.pending?.title ?: "none"}; online riders=${repo.drivers.value.count { it.online }}"
             val intent = router.parse(q, ctx)
-            val reply = execute(intent, q)
-            _s.update { it.copy(thinking = false, agent = (it.agent + reply.first).takeLast(14)) }
+            // Tier 2, the cloud: Claude for questions, several steps, price or time limits; Gemini for lines the phone couldn't place
+            // (Indian-language lines first). Offline, switched off or out of questions: the phone's own answer below.
+            val cloudRoute = if (s.pending == null) com.bucks.app.ai.CloudGate.route(q, intent, router.isClassicSearch(intent), s.voiceLang) else null
+            val shown = s.agent.size
+            if (cloudRoute != null) {
+                val r = askCloud(q, cloudRoute, spoken); if (r != null) {
+                    _s.update { it.copy(thinking = false, agent = (it.agent + r.first).takeLast(14), speak = if (spoken) r.first.text else it.speak) }
+                    r.second?.let { then -> delay(700); then() }; return@launch }
+            }
+            // Classic search: neither the rules nor the model placed a line that only reached the assistant because of its
+            // script or length, so it gets the plain results list as before (no chat bubble left behind).
+            // (Not when the cloud step just added a note, e.g. the consent card: the chat stays open for it.)
+            if (!panel && router.isClassicSearch(intent) && !com.bucks.app.ai.AgentGate.hasCommandWord(q) && s.pending == null && s.agent.size == shown) {
+                _s.update { it.copy(thinking = false, query = q, askMode = AskMode.RESULTS, agent = it.agent.dropLast(1)) }; return@launch
+            }
+            val reply = execute(intent, q).let { (m, then) -> m.copy(tier = "phone") to then }
+            _s.update { it.copy(thinking = false, agent = (it.agent + reply.first).takeLast(14), speak = if (spoken) reply.first.text else it.speak) }
             reply.second?.let { then -> delay(700); then() }
         }
     }
+
+    // ---------- the cloud tier (Claude through supabase/functions/assistant) ----------
+    /** Switched on, consented, adult: Settings shows "on" and the assistant may ask the cloud. */
+    val cloudEnabled get() = s.cloud?.usable == true
+    fun refreshCloud() { if (!com.bucks.app.ai.CloudAssistant.available) return
+        viewModelScope.launch { com.bucks.app.ai.CloudAssistant.quota()?.let { q -> _s.update { it.copy(cloud = q) } } } }
+    /** The consent screen's "I agree" (adults only; the server checks the age band too). */
+    fun giveCloudConsent(onDone: (Boolean) -> Unit = {}) = viewModelScope.launch {
+        val q = com.bucks.app.ai.CloudAssistant.giveConsent(s.cloud?.consentVersion ?: 1)
+        if (q != null) _s.update { it.copy(cloud = q) } else toast(Str.get(R.string.ai_consent_failed)); onDone(q?.consented == true) }
+    fun withdrawCloudConsent() = viewModelScope.launch {
+        com.bucks.app.ai.CloudAssistant.withdrawConsent()?.let { q -> _s.update { it.copy(cloud = q) }; toast(Str.get(R.string.ai_consent_withdrawn)) } }
+    /** Where "Upgrade to Pro" goes: the provider entry (a vehicle, skill or business page carries the licence that lifts the cap). */
+    private val upgradeRoute = Routes.PRO_CREATE
+
+    /**
+     * Asks the cloud. Null means "carry on with the local tiers": offline, switched off, not signed in, or the server failed. When consent
+     * is missing or today's questions are used up it adds a note (with the consent or upgrade card) and still returns null, so the
+     * phone's own answer follows. A proposed action is checked like any model answer and goes through [execute], i.e. the confirm sheet.
+     */
+    private suspend fun askCloud(q: String, route: com.bucks.app.ai.CloudRoute, spoken: Boolean): Pair<AgentMessage, (() -> Unit)?>? {
+        val cloud = com.bucks.app.ai.CloudAssistant
+        if (!cloud.available) return null
+        val quota = s.cloud ?: cloud.quota()?.also { qq -> _s.update { it.copy(cloud = qq) } } ?: return null
+        if (!quota.enabled || !quota.adult) return null
+        fun note(m: AgentMessage) = _s.update { it.copy(agent = (it.agent + m).takeLast(14)) }
+        if (!quota.consented) { note(AgentMessage(false, Str.get(R.string.ai_needs_consent), cards = listOf(AgentCard(Str.get(R.string.ai_cloud_title), Str.get(R.string.ai_needs_consent_detail), Str.get(R.string.ai_turn_on), AgentAction.Open(Routes.AI_CONSENT))))); return null }
+        if (!quota.canAsk(route)) { if (route == com.bucks.app.ai.CloudRoute.REASON) note(quotaOut(quota)); return null }
+        val here = mePos
+        // The reply streams into the panel ([UiState.streaming]) and is replaced by the finished message below.
+        val answer = try { cloud.ask(q, route, spoken, s.user?.area, here.lat, here.lng, s.pending?.title, s.voiceLang) { t -> _s.update { it.copy(streaming = t) } } }
+                     finally { _s.update { it.copy(streaming = null) } }
+        val r = answer ?: return null
+        val tier = if (r.route == "lite") "gemini" else "claude"
+        if (r.remaining != null) _s.update { u -> u.copy(cloud = (u.cloud ?: quota).copy(remaining = r.remaining, limit = r.limit ?: quota.limit, pro = r.pro ?: quota.pro)) }
+        // Claude's questions are used up and Gemini answered instead: say so once, with the upgrade card.
+        if (r.quotaOut && route == com.bucks.app.ai.CloudRoute.REASON && (quota.remaining > 0 || s.agent.none { it.text == Str.get(R.string.ai_quota_out_gemini, quota.limit) }))
+            note(quotaOut(quota.copy(remaining = 0), gemini = true))
+        return when (r.status) {
+            "ok" -> {
+                val a = r.action?.takeIf { it.tool != Tools.CONFIRM && IntentRouter.accept(it, null) }
+                    ?.let { it.copy(args = it.args.mapValues { (k, v) -> if (Tools.required[it.tool]?.get(k) != null) v.trim().uppercase() else v.trim() }) }
+                if (a != null) { val (m, then) = execute(a, q); (if (r.text.isNotBlank()) m.copy(text = r.text + "\n\n" + m.text) else m).copy(tier = tier) to then }
+                else AgentMessage(false, r.text.ifBlank { Str.get(R.string.g8_agent_not_understood) }, tier = tier, cards = r.cards.map { c ->
+                    AgentCard(c.title, c.detail, Str.get(R.string.g8_open), if (social.enabled) AgentAction.Open(Routes.listing(c.id)) else AgentAction.OpenProvider(c.id)) }) to null
+            }
+            "blocked" -> AgentMessage(false, r.text.ifBlank { Str.get(R.string.ai_cant_help) }, tier = tier) to null
+            "quota" -> { s.cloud?.let { note(quotaOut(it.copy(remaining = 0))) }; null }
+            "consent" -> { _s.update { u -> u.copy(cloud = u.cloud?.copy(consented = false)) }; null }
+            else -> null
+        }
+    }
+    private fun quotaOut(q: com.bucks.app.ai.CloudQuota, gemini: Boolean = false) = AgentMessage(false, if (gemini) Str.get(R.string.ai_quota_out_gemini, q.limit) else Str.get(R.string.ai_quota_out, q.limit),
+        cards = if (q.pro) emptyList() else listOf(AgentCard(Str.get(R.string.ai_upgrade_title), Str.get(R.string.ai_upgrade_detail, 50), Str.get(R.string.ai_upgrade_cta), AgentAction.Open(upgradeRoute))))
     fun agentSend(text: String) = submitQuery(text)
+    /** From the Home search bar: ask the assistant and open its panel, where the reply arrives (read aloud when [spoken]). */
+    fun askAssistant(q: String, spoken: Boolean = false) { navTo(Routes.ASSISTANT); submitQuery(q, spoken = spoken, panel = true) }
+    /** The screen read [UiState.speak] aloud. */
+    fun spoken() = _s.update { it.copy(speak = null) }
 
     private fun execute(i: ParsedIntent, raw: String): Pair<AgentMessage, (() -> Unit)?> {
         val onlineFor = { k: VehicleKind -> Geo.ring(mePos, repo.drivers.value, k).size }
-        val via = if (i.source == "gemini") Str.get(R.string.g8_agent_via_cloud) else ""
+        val via = if (i.source == com.bucks.app.ai.FunctionGemmaIntentEngine.SOURCE) Str.get(R.string.g8_agent_via_model) else ""
         return when (i.tool) {
-            Tools.CONFIRM -> { val p = s.pending; when { p == null -> AgentMessage(false, Str.get(R.string.g8_agent_nothing_pending)) to null; p.needsBiometric -> AgentMessage(false, Str.get(R.string.g8_agent_needs_biometric)) to null; else -> AgentMessage(false, Str.get(R.string.g8_agent_confirmed, p.title)) to { confirmPending(p) } } }
+            // A "yes" the model read (any language) never confirms by itself: it points at the confirm button, whose tap is the person's own.
+            Tools.CONFIRM -> { val p = s.pending; when {
+                p != null && i.source != "rules" -> AgentMessage(false, Str.get(R.string.g8_agent_tap_confirm, p.title), actions = listOf("Yes, ring them", "Cancel")) to null
+                p == null -> AgentMessage(false, Str.get(R.string.g8_agent_nothing_pending)) to null; p.needsBiometric -> AgentMessage(false, Str.get(R.string.g8_agent_needs_biometric)) to null; else -> AgentMessage(false, Str.get(R.string.g8_agent_confirmed, p.title)) to { confirmPending(p) } } }
             Tools.CANCEL -> { cancelPending(); AgentMessage(false, Str.get(R.string.g8_agent_cancelled)) to null }
             Tools.SHOW_MAP -> { s.pendingDest?.let { d -> _s.update { it.copy(pendingDest = null, rideDest = randomPlace(d)) } }; AgentMessage(false, Str.get(R.string.g8_agent_opening_ride)) to { navTo(Routes.CHOOSE_RIDE) } }
             Tools.RIDE -> {
                 val k = runCatching { VehicleKind.valueOf(i.args["vehicle"] ?: "AUTO") }.getOrDefault(VehicleKind.AUTO).takeIf { it.carriesPassengers } ?: VehicleKind.AUTO
-                val dest = i.args["destination"]?.takeIf { it.isNotBlank() }?.let { d -> Seed.PLACES.firstOrNull { it.equals(d, true) || it.lowercase().contains(d.lowercase().substringBefore(' ')) } }
+                // Only a place the app knows; an unknown (possibly invented) name gets "where to?" instead of a ride offer.
+                val dest = com.bucks.app.ai.KnownPlaces.match(i.args["destination"])
                 _s.update { it.copy(rideKind = k) }
                 if (s.mockLocation) return AgentMessage(false, Str.get(R.string.g8_agent_mock_on)) to null
                 val n = onlineFor(k)
@@ -332,8 +417,6 @@ class BucksViewModel(val repo: BucksRepository) : ViewModel() {
                     AgentMessage(false, Str.plural(R.plurals.g8_agent_ride_offer, n, n, k.label.lowercase(), k.label, dest, Money.format(fare(k, place.km))) + via, actions = listOf("Yes, ring them", "Show the map first", "Cancel")) to null }
                 else AgentMessage(false, Str.plural(R.plurals.g8_agent_where_to, n, n, k.label.lowercase()), actions = Seed.PLACES.take(3).map { "${k.label} to ${it.substringBefore(',')}" }) to null
             }
-            Tools.COMPARE -> { val res = sorted(repo.search(i.args["query"] ?: raw)); if (res.isEmpty()) return AgentMessage(false, Str.get(R.string.g8_agent_none_found)) to null
-                AgentMessage(false, Str.get(R.string.g8_agent_ranked, s.lens.label.lowercase()) + via, cards = res.take(4).map { p -> AgentCard(p.name, Str.get(R.string.g8_agent_card_compare, (trustFor(p).pct ?: "—").toString(), p.distanceKm.toString(), if (p.items.isNotEmpty()) Str.get(R.string.g8_from_price, Money.format(p.minPrice)) else p.rate.orEmpty()), Str.get(R.string.g8_open), AgentAction.OpenProvider(p.id)) }) to null }
             Tools.SORT -> { val m = runCatching { SortMode.valueOf(i.args["by"] ?: "TRUST") }.getOrDefault(SortMode.TRUST); _s.update { it.copy(sort = m) }; AgentMessage(false, Str.get(R.string.g8_agent_sorted, m.label.lowercase())) to null }
             Tools.ACTIVITY -> AgentMessage(false, Str.get(R.string.g8_agent_activity, s.orders.size, s.requests.size, s.rides.size)) to { navTo(Routes.ACTIVITY) }
             Tools.POST_REQUEST -> { val what = i.args["what"]?.ifBlank { null } ?: raw; repo.addPost(Post("f${System.currentTimeMillis()}", s.user?.name ?: "You", "now", Str.get(R.string.g8_agent_post_looking, what, s.user?.area.orEmpty()), up = 0, down = 0)); AgentMessage(false, Str.get(R.string.g8_agent_posted)) to { navTo(Routes.FEED) } }
@@ -341,11 +424,33 @@ class BucksViewModel(val repo: BucksRepository) : ViewModel() {
             Tools.GO_ONLINE -> if (dispatch.enabled) { _s.update { it.copy(role = Role.PROVIDER) }; setOnline(true); AgentMessage(false, Str.get(R.string.g8_agent_going_online)) to { navTo(Routes.HOME) } }
                 else if (s.pro?.vehicle != null) { _s.update { it.copy(role = Role.PROVIDER) }; setOnline(true); AgentMessage(false, Str.get(R.string.g8_agent_online)) to { navTo(Routes.HOME) } } else AgentMessage(false, Str.get(R.string.g8_agent_need_vehicle)) to { navTo(Routes.PRO_CREATE) }
             Tools.BECOME_PRO -> AgentMessage(false, Str.get(R.string.g8_agent_become_pro)) to { navTo(Routes.PRO_CREATE) }
-            Tools.SEARCH -> { val q = i.args["query"]?.ifBlank { null } ?: raw; val res = sorted(repo.search(q))
+            // Signed in: the live search screen (CloudSearchScreen) with the words filled in; the demo build searches its own list.
+            Tools.SEARCH, Tools.COMPARE -> if (social.enabled) { val q = i.args["query"]?.ifBlank { null } ?: raw
+                AgentMessage(false, Str.get(R.string.ai_searching_for, q) + via) to { discover.useService(null); setQuery(q); navTo(Routes.SEARCH) } }
+                else executeDemoSearch(i, raw, via)
+            Tools.FIND_CONTENT -> findContent(i.args["kind"] ?: "ALL", i.args["query"].orEmpty(), raw)
+            else -> AgentMessage(false, i.args["reply"]?.takeIf { it.isNotBlank() } ?: Str.get(R.string.g8_agent_not_understood), actions = listOf("Auto to MG Road", "Order sugar", "Find a doctor", "Compare biriyani", "Show my orders")) to null
+        }
+    }
+
+    /** The demo build's own search over its seeded providers (signed in, [execute] opens the live search screen instead). */
+    private fun executeDemoSearch(i: ParsedIntent, raw: String, via: String): Pair<AgentMessage, (() -> Unit)?> = when (i.tool) {
+            Tools.COMPARE -> { val res = sorted(repo.search(i.args["query"] ?: raw)); if (res.isEmpty()) AgentMessage(false, Str.get(R.string.g8_agent_none_found)) to null
+                else AgentMessage(false, Str.get(R.string.g8_agent_ranked, s.lens.label.lowercase()) + via, cards = res.take(4).map { p -> AgentCard(p.name, Str.get(R.string.g8_agent_card_compare, (trustFor(p).pct ?: "—").toString(), p.distanceKm.toString(), if (p.items.isNotEmpty()) Str.get(R.string.g8_from_price, Money.format(p.minPrice)) else p.rate.orEmpty()), Str.get(R.string.g8_open), AgentAction.OpenProvider(p.id)) }) to null }
+            else -> { val q = i.args["query"]?.ifBlank { null } ?: raw; val res = sorted(repo.search(q))
                 if (res.isEmpty()) AgentMessage(false, Str.get(R.string.g8_agent_no_one_offers, q), actions = listOf("Post a request for $q")) to null
                 else AgentMessage(false, Str.get(R.string.g8_agent_recommended) + via, cards = res.take(3).map { p -> AgentCard(p.name, Str.plural(R.plurals.g8_agent_card_search, trustFor(p).total, (trustFor(p).pct ?: "—").toString(), trustFor(p).total, p.distanceKm.toString()), if (p.type == ProviderType.BUSINESS) Str.get(R.string.g8_order) else Str.get(R.string.g8_request), if (p.type == ProviderType.BUSINESS) AgentAction.OpenProvider(p.id, "items") else AgentAction.Request(p.id)) }) to null }
-            else -> AgentMessage(false, i.args["reply"]?.takeIf { it.isNotBlank() } ?: if (cloudEnabled) Str.get(R.string.g8_agent_not_understood) else Str.get(R.string.g8_agent_not_understood_demo), actions = listOf("Auto to MG Road", "Order sugar", "Find a doctor", "Compare biriyani", "Show my orders")) to null
-        }
+    }
+
+    /**
+     * find_content: posts, videos, photos and files open Explore with that filter and the words filled in; PEOPLE opens Discover
+     * searching the name. Both need the signed-in social app; the demo build searches the marketplace instead.
+     */
+    private fun findContent(kind: String, query: String, raw: String): Pair<AgentMessage, (() -> Unit)?> {
+        if (!social.enabled) return execute(ParsedIntent(Tools.SEARCH, mapOf("query" to query.ifBlank { raw })), raw)
+        com.bucks.app.ui.screens.ExploreHandoff.set(kind, query)
+        return if (kind == "PEOPLE") AgentMessage(false, if (query.isBlank()) Str.get(R.string.g8_agent_finding_people) else Str.get(R.string.g8_agent_finding_person, query)) to { navTo(Routes.DISCOVER) }
+        else AgentMessage(false, if (query.isBlank()) Str.get(R.string.g8_agent_opening_explore) else Str.get(R.string.g8_agent_searching_explore, query)) to { navTo(Routes.RECOMMENDED) }
     }
 
     // ---------- confirmation gate (every money-moving action passes here) ----------
