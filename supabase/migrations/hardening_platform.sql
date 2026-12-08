@@ -3,9 +3,6 @@
 -- and policies are dropped and re-created, constraints are dropped and re-added NOT VALID (new and edited rows are checked at once, old
 -- rows are only reported: the WARNING lines this file prints are the clean-up list), and one-time clean-ups only touch rows that still need them.
 -- Tests: supabase/tests/hardening_platform_scenarios.sql (each item starts as an exploit) and supabase/tests/catalog_assertions.sql.
--- Every function is defined in exactly one file (supabase/README.md). The functions these items changed carry the fixes where they are
--- defined: blocked_between and can_see_post in schema.sql; delete_my_account in dispatch.sql; jobs_near, job_page, check_application and
--- start_applicant_chat in jobs.sql; note_comment, note_vote and note_reaction in interactions.sql; search_listings in services.sql.
 --
 --   P1   suggest_people is no longer a location oracle (both homes are snapped to a ~2 km grid before measuring)
 --   P2   server-managed fields on insert (profiles, messages, posts, moments), verified phone, UPI link shape
@@ -41,35 +38,8 @@ create or replace function public.try_uuid(t text) returns uuid language sql imm
   select case when t ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then t::uuid end
 $$;
 
+-- ---------- P5: blocked_between only answers for the caller ----------
 -- ---------- P1: suggest_people ----------
--- Before: st_distance(p.home, geo(lat, lng)) for a point the caller chose, no cap on lim. Three calls from three known points with a large
--- lim gave every discoverable person's hidden home to a few metres. Then the reference became the caller's own stored home, rounded to 2 km
--- steps, but the caller owns that home (profiles_update lets anyone set it, and there is no rate limit): moving it along a line and watching
--- where the step flips finds the points exactly 3, 5, 7 ... km from the victim, and three such flips trilaterate the victim to about 13 m.
--- Now both homes are snapped to a 0.02 degree grid (about 2.2 km) before anything is measured, so the answer depends only on which grid
--- cell the other person's home is in, however the caller moves theirs: it shows which ~2 km cell someone lives in and nothing finer.
--- lat and lng stay in the signature so the app keeps working, and are ignored; distance_m is null when either side has no home; lim is
--- 1..50; equal candidates are ordered by mutual count, then distance step, then a hash of (me, candidate), never by exact distance.
-create or replace function public.suggest_people(lat double precision, lng double precision, lim int default 20)
-returns table (id uuid, name text, short_code text, area text, mutual int, distance_m double precision)
-language sql stable security definer set search_path = public, extensions as $$
-  with mine as (select case when requester_id = me() then addressee_id else requester_id end f from syncs where status = 'ACCEPTED' and me() in (requester_id, addressee_id)),
-       here as (select st_snaptogrid(home::geometry, 0.02)::geography as g from profiles where id = me()),
-       cand as (
-         select p.id, p.name, p.short_code, p.area,
-                (select count(*)::int from syncs s where s.status = 'ACCEPTED' and ((s.requester_id = p.id and s.addressee_id in (select f from mine)) or (s.addressee_id = p.id and s.requester_id in (select f from mine)))) as mutual,
-                case when (select g from here) is null or p.home is null then null
-                     else round(st_distance(st_snaptogrid(p.home::geometry, 0.02)::geography, (select g from here)) / 2000.0::double precision) * 2000.0::double precision end as step
-         from profiles p
-         where p.id <> me() and p.status = 'ACTIVE' and (select discoverable from settings_of(p.id))
-           and p.id not in (select f from mine) and not blocked_between(me(), p.id)
-           and not exists (select 1 from syncs s where s.requester_id = me() and s.addressee_id = p.id))
-  select c.id, c.name, c.short_code, c.area, c.mutual, c.step
-  from cand c
-  order by c.mutual desc, c.step nulls last, md5(me()::text || c.id::text)
-  limit greatest(1, least(coalesce(lim, 20), 50))
-$$;
-
 -- ---------- P2: server-managed fields on insert ----------
 -- profiles: profile_guard only covers UPDATE, so a self-inserted row could carry a backdated created_at (defeating the 14-day rule for
 -- recommenders), forged trust, a chosen Bucks ID or an old ID-card date. ensure_profile (security definer, not "authenticated") is unaffected.
@@ -102,25 +72,6 @@ create trigger post_stamp before insert on public.posts for each row execute fun
 drop trigger if exists moment_stamp on public.moments;
 create trigger moment_stamp before insert on public.moments for each row execute function public.guard_insert_stamps();
 
--- ensure_profile from schema.sql: the phone comes from the verified sign-in token (Firebase puts phone_number in it) and the typed one is ignored
--- then; only when the token has no phone claim does the app's value stand. Name and phone are bounded.
-create or replace function public.ensure_profile(p_name text, p_phone text default null) returns public.profiles
-language plpgsql security definer set search_path = public, extensions as $$
-declare p public.profiles; uid text := auth.jwt()->>'sub';
-        ph text := coalesce(nullif(auth.jwt()->>'phone_number', ''), nullif(left(btrim(p_phone), 20), ''));
-begin
-  if uid is null then raise exception 'not signed in'; end if;
-  select * into p from profiles where auth_uid = uid;
-  if not found then
-    loop
-      begin insert into profiles (auth_uid, name) values (uid, left(coalesce(p_name, ''), 80)) returning * into p; exit;
-      exception when unique_violation then if exists (select 1 from profiles where auth_uid = uid) then select * into p from profiles where auth_uid = uid; exit; end if; end;  -- short_code clash: retry
-    end loop;
-  end if;
-  insert into profile_private (profile_id, phone) values (p.id, ph) on conflict (profile_id) do update set phone = coalesce(excluded.phone, profile_private.phone);
-  return p;
-end $$;
-
 -- profile_private: the owner may not rewrite the verified phone, and the payment link has to look like a UPI payment link. Legacy junk in
 -- upi_uri that the owner did not touch is cleared the next time the row is written (so the check below can never block a sign-in).
 create or replace function public.guard_profile_private() returns trigger language plpgsql set search_path = public, extensions as $$
@@ -152,7 +103,6 @@ update public.posts set location = public.snap_grid(location) where location is 
 update public.moments set location = public.snap_grid(location) where location is not null and not st_equals(location::geometry, public.snap_grid(location)::geometry);
 
 -- ---------- P4: moments, interaction notifications, invites ----------
--- The notification triggers (note_comment, note_vote, note_reaction) carry their fix in interactions.sql.
 -- view_moment: "not found or not can_see_moment(..) and audience <> 'LOCAL'" let every LOCAL moment through (expired, blocked, never shown).
 -- A viewer now always has to be able to see the moment (open_moments records nearby LOCAL moments, so the normal flow is unchanged).
 create or replace function public.view_moment(p_moment uuid, p_reaction text default null) returns void language plpgsql security definer set search_path = public, extensions as $$
@@ -166,7 +116,7 @@ begin
     on conflict (moment_id, viewer_id) do update set reaction = coalesce(excluded.reaction, moment_views.reaction);
 end $$;
 
--- invite: the owner or an admin invites someone to a listing or vehicle; not across a block, and one pending invite per person per listing or vehicle (each one is a notification).
+-- invite from schema.sql, plus: not across a block, and one pending invite per person per listing or vehicle (each one is a notification).
 -- Pending duplicates that exist today keep the newest and revoke the rest, so the unique index can be built.
 update public.invites i set status = 'REVOKED'
   from (select id, row_number() over (partition by coalesce(listing_id, vehicle_id), invitee_id order by created_at desc, id desc) as n
@@ -296,8 +246,6 @@ $$;
 
 -- ---------- P8: a listing that is not LIVE publishes, hires and posts nothing ----------
 -- jobs_read / apps_apply / job_page / start_applicant_chat / the feed all let a PENDING, SUSPENDED or deleted-owner listing act in public.
--- The policies are here; the functions carry the rule where they are defined (job_page, check_application and start_applicant_chat in
--- jobs.sql, can_see_post in schema.sql).
 drop policy if exists jobs_read on public.jobs;
 create policy jobs_read on public.jobs for select to authenticated
   using ((open and exists (select 1 from public.listings l where l.id = listing_id and l.status = 'LIVE')) or public.listing_role(listing_id) is not null);
@@ -306,7 +254,6 @@ create policy apps_apply on public.applications for insert to authenticated
   with check (applicant_id = public.me() and status = 'APPLIED'
               and exists (select 1 from public.jobs j join public.listings l on l.id = j.listing_id where j.id = job_id and j.open and l.status = 'LIVE'));
 
--- A listing that is not LIVE cannot post as itself.
 drop policy if exists posts_write on public.posts;
 create policy posts_write on public.posts for insert to authenticated
   with check (author_id = public.me() and up = 0 and down = 0 and comments = 0
@@ -377,7 +324,7 @@ end $$;
 drop trigger if exists device_token_cap on public.device_tokens;
 create trigger device_token_cap after insert or update of profile_id on public.device_tokens for each row execute function public.device_token_cap();
 
--- ---------- P11: delete_my_account (defined in dispatch.sql) ----------
+-- ---------- P11: delete_my_account ----------
 -- Files cannot be removed from SQL, so the names of everything a person owns in storage are queued here and something with the service role
 -- (an Edge Function on a schedule, or the app before it calls delete_my_account) has to delete them and then the queue rows. See supabase/README.md.
 create table if not exists public.storage_cleanup (
@@ -390,25 +337,7 @@ alter table public.storage_cleanup enable row level security;
 revoke all on public.storage_cleanup from public, anon, authenticated;
 
 -- ---------- P14: search radius and limit ----------
--- feed() with the radius capped at 50 km and the limit at 100, since an unbounded radius returns every LOCAL post that exists.
--- search_listings (services.sql) and jobs_near (jobs.sql) carry the same caps.
-
-create or replace function public.feed(lat double precision, lng double precision, radius_m int default 5000, before timestamptz default now(), lim int default 30)
-returns table (id uuid, author_id uuid, author_name text, author_code text, listing_id uuid, listing_title text, body text, media jsonb, visibility text, area text,
-               up int, down int, comments int, my_vote smallint, created_at timestamptz, synced boolean)
-language sql stable security definer set search_path = public, extensions as $$
-  select p.id, p.author_id, a.name, a.short_code, p.listing_id, l.title, p.body, p.media, p.visibility, p.area, p.up, p.down, p.comments,
-         (select v.vote from post_votes v where v.post_id = p.id and v.profile_id = me()), p.created_at, synced(me(), p.author_id)
-  from posts p join profiles a on a.id = p.author_id left join listings l on l.id = p.listing_id
-  where p.created_at < before and can_see_post(p)
-    and (p.author_id = me() or synced(me(), p.author_id)
-         or (p.listing_id is not null and exists (select 1 from listing_syncs s where s.profile_id = me() and s.listing_id = p.listing_id))
-         or p.visibility = 'PUBLIC'
-         or (p.visibility = 'LOCAL' and p.location is not null and st_dwithin(p.location, geo(lat, lng), least(greatest(coalesce(radius_m, 5000), 0), 50000))))
-  order by p.created_at desc
-  limit greatest(1, least(coalesce(lim, 30), 100))
-$$;
-
+-- search_listings lives in search_quality2.sql; jobs_near and feed carry the 50 km / 100 caps where they are defined.
 -- ---------- constraints (NOT VALID: every new and edited row is checked, existing rows are only reported) ----------
 -- Dropped and re-added on each run, so this file is the single source of the limits. After cleaning any rows the warnings name, make one
 -- permanent with:  alter table public.<table> validate constraint <name>;
@@ -449,15 +378,15 @@ end $$;
 -- Everything below that the app calls, or that a policy, constraint or trigger runs as the signed-in person, is executable by "authenticated"
 -- only. Trigger bodies and internal helpers are executable by nobody through the API.
 revoke execute on function public.snap_grid(geography), public.try_uuid(text), public.attachment_ok(jsonb), public.post_media_ok(jsonb), public.norm_plate(text),
-  public.doc_path_locked(text), public.blocked_between(uuid, uuid), public.suggest_people(double precision, double precision, int), public.ensure_profile(text, text),
+  public.doc_path_locked(text), public.blocked_between(uuid, uuid),
   public.view_moment(uuid, text), public.invite(uuid, uuid, text, text), public.job_page(uuid), public.start_applicant_chat(uuid), public.can_see_post(public.posts),
-  public.delete_my_account(), public.search_listings(text, double precision, double precision, int, text[], int, text[]),
-  public.jobs_near(double precision, double precision, int), public.feed(double precision, double precision, int, timestamptz, int) from public, anon;
+  public.delete_my_account(),
+  public.jobs_near(double precision, double precision, int) from public, anon;
 grant execute on function public.snap_grid(geography), public.try_uuid(text), public.attachment_ok(jsonb), public.post_media_ok(jsonb), public.norm_plate(text),
-  public.doc_path_locked(text), public.blocked_between(uuid, uuid), public.suggest_people(double precision, double precision, int), public.ensure_profile(text, text),
+  public.doc_path_locked(text), public.blocked_between(uuid, uuid),
   public.view_moment(uuid, text), public.invite(uuid, uuid, text, text), public.job_page(uuid), public.start_applicant_chat(uuid), public.can_see_post(public.posts),
-  public.delete_my_account(), public.search_listings(text, double precision, double precision, int, text[], int, text[]),
-  public.jobs_near(double precision, double precision, int), public.feed(double precision, double precision, int, timestamptz, int) to authenticated;
+  public.delete_my_account(),
+  public.jobs_near(double precision, double precision, int) to authenticated;
 revoke execute on function public.guard_profile_insert(), public.guard_insert_stamps(), public.guard_profile_private(), public.snap_location(),
   public.note_comment(), public.note_vote(), public.note_reaction(), public.check_application(), public.guard_listing_reverify(), public.prune_recommendations(),
   public.vehicle_normalise(), public.device_token_cap() from public, anon, authenticated;

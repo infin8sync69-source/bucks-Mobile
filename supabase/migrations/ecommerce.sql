@@ -140,40 +140,16 @@ alter table public.reviews drop constraint if exists reviews_comment_len;
 alter table public.reviews add constraint reviews_comment_len check (length(comment) <= 500);
 create unique index if not exists reviews_direct_once on public.reviews (listing_id, author_id) where task_id is null and order_id is null;
 
-create or replace function public.rate_listing(p_listing uuid, p_vote int, p_comment text default '') returns void
-language plpgsql security definer set search_path = public, extensions as $$
-declare c text := btrim(coalesce(p_comment, '')); n int; old reviews;
-begin
-  if me() is null then raise exception 'sign in first'; end if;
-  if p_vote not in (1, -1) then raise exception 'choose recommend or not recommend'; end if;
-  if length(c) > 500 then raise exception 'keep the comment under 500 characters'; end if;
-  if not exists (select 1 from listings l where l.id = p_listing and l.status = 'LIVE') then raise exception 'this profile is not live'; end if;
-  if listing_role(p_listing) is not null then raise exception 'you cannot rate your own profile'; end if;
-  select count(*) into n from reviews where author_id = me() and created_at > now() - interval '1 hour';
-  if n >= 30 then raise exception 'too many ratings this hour, try again later'; end if;
-  select * into old from reviews where listing_id = p_listing and author_id = me() and task_id is null and order_id is null for update;
-  if found then
-    update reviews set vote = p_vote::smallint, comment = c, created_at = now() where id = old.id;
-    update listings set trust_up = trust_up - (old.vote > 0)::int + (p_vote > 0)::int, trust_down = trust_down - (old.vote < 0)::int + (p_vote < 0)::int where id = p_listing;
-  else
-    insert into reviews (listing_id, author_id, vote, comment) values (p_listing, me(), p_vote::smallint, c);
-    update listings set trust_up = trust_up + (p_vote > 0)::int, trust_down = trust_down + (p_vote < 0)::int where id = p_listing;
-  end if;
-end $$;
-
 create or replace function public.clear_listing_rating(p_listing uuid) returns void
 language plpgsql security definer set search_path = public, extensions as $$
-declare old reviews;
 begin
-  select * into old from reviews where listing_id = p_listing and author_id = me() and task_id is null and order_id is null for update;
-  if not found then return; end if;
-  delete from reviews where id = old.id;
-  update listings set trust_up = greatest(0, trust_up - (old.vote > 0)::int), trust_down = greatest(0, trust_down - (old.vote < 0)::int) where id = p_listing;
+  -- the recount trigger takes the vote back off the listing
+  delete from reviews where listing_id = p_listing and author_id = me() and task_id is null and order_id is null;
 end $$;
 
 -- ---------- grants ----------
 revoke execute on function public.place_order_ship(uuid, jsonb, jsonb, text), public.ship_order(uuid, text, text, text), public.mark_delivered(uuid),
-  public.rate_listing(uuid, int, text), public.clear_listing_rating(uuid) from public, anon;
+  public.clear_listing_rating(uuid) from public, anon;
 grant execute on function public.place_order_ship(uuid, jsonb, jsonb, text), public.ship_order(uuid, text, text, text), public.mark_delivered(uuid),
-  public.rate_listing(uuid, int, text), public.clear_listing_rating(uuid) to authenticated;
+  public.clear_listing_rating(uuid) to authenticated;
 

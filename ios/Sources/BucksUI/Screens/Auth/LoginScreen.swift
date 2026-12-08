@@ -18,13 +18,16 @@ struct LoginScreen: View {
                         Muted("We'll text a one-time code to your mobile number.").padding(.top, 8).padding(.bottom, 20)
                         FieldLabel("Mobile number")
                         HStack(spacing: 10) {
-                            Text("+91").bucks(.bodyLarge).foregroundStyle(BucksColor.onSurface)
+                            // Global: the sign-in countries are bundled (the server can't be asked before sign-in). Only India is on, so
+                            // only India is offered; no screen promises another country until it is switched on.
+                            Text(CountryInfo.india.dialCode).bucks(.bodyLarge).foregroundStyle(BucksColor.onSurface)
+                                .accessibilityLabel("\(CountryInfo.india.name), \(CountryInfo.india.dialCode)")
                                 .frame(width: 80, height: 56)
                                 .overlay(RoundedRectangle(cornerRadius: BucksRadius.medium, style: .continuous).strokeBorder(BucksColor.outline, lineWidth: 1))
                             BucksField($phone, placeholder: "98765 43210", keyboard: .phone).padding(.bottom, -14)
                         }
                         PrimaryButton("Send code") { send() }.padding(.top, 20)
-                        LegalLinks()
+                        Muted("Next you'll be asked to agree to the Terms and Privacy Policy.", align: .center)
                             .padding(.top, 8)
                     }.padding(20)
                 }.scrollDismissesKeyboard(.interactively)

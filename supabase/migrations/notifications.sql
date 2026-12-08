@@ -73,25 +73,6 @@ end $$;
 drop trigger if exists note_invite on public.invites;
 create trigger note_invite after insert on public.invites for each row execute function public.note_invite();
 
--- ---------- the buyer and the shop hear about each step ----------
-create or replace function public.note_order() returns trigger language plpgsql security definer set search_path = public, extensions as $$
-declare shop text; verb text;
-begin
-  select title into shop from listings where id = new.listing_id;
-  if tg_op = 'INSERT' then
-    perform push_note_team(new.listing_id, 'ORDER_NEW', 'New order · ₹' || new.subtotal, pname(new.buyer_id) || ' ordered from ' || coalesce(shop, 'your shop') || case when new.delivery_mode = 'SHIP' then '. Accept it and ship it.' else '. Accept it in time.' end, 'orders-for/' || new.listing_id);
-  elsif new.status is distinct from old.status then
-    verb := case new.status when 'ACCEPTED' then 'was accepted' when 'REJECTED' then 'was declined' when 'READY' then 'is ready' when 'PICKED_UP' then 'is on its way'
-                            when 'SHIPPED' then 'has shipped' when 'DELIVERED' then 'was delivered' when 'CANCELLED' then case when new.cancelled_by = 'BUYER' then null else 'was cancelled by the shop' end end;
-    if verb is not null then perform push_note(new.buyer_id, 'ORDER_UPDATE', 'Your order from ' || coalesce(shop, 'the shop') || ' ' || verb,
-        case when new.status = 'SHIPPED' then trim(new.carrier || ' ' || new.tracking_no) else 'Tap to see the details.' end, 'cloud-order/' || new.id); end if;
-    if new.status = 'DELIVERED' and new.delivery_mode = 'SHIP' then perform push_note_team(new.listing_id, 'ORDER_UPDATE', 'Delivered', pname(new.buyer_id) || ' received their order.', 'orders-for/' || new.listing_id); end if;
-  end if;
-  return null;
-end $$;
-drop trigger if exists note_order on public.orders;
-create trigger note_order after insert or update of status on public.orders for each row execute function public.note_order();
-
 -- ---------- recommendations and going live ----------
 create or replace function public.note_recommendation() returns trigger language plpgsql security definer set search_path = public, extensions as $$
 declare l listings; n int;
@@ -103,18 +84,6 @@ begin
 end $$;
 drop trigger if exists note_recommendation on public.recommendations;
 create trigger note_recommendation after insert on public.recommendations for each row execute function public.note_recommendation();
-
-create or replace function public.note_listing_status() returns trigger language plpgsql security definer set search_path = public, extensions as $$
-begin
-  if new.status = 'LIVE' and old.status <> 'LIVE' then
-    perform push_note_team(new.id, 'LISTING_LIVE', new.title || ' is live', 'People nearby can find it now. Switch it on when you''re ready for work.', 'studio/' || new.id);
-  elsif new.status = 'SUSPENDED' and old.status = 'LIVE' then
-    perform push_note_team(new.id, 'LISTING_PAUSED', new.title || ' was paused', case when new.compliance_hold then 'A document expired or is missing. Upload it and it comes back on its own.' else 'Contact Bucks support to sort it out.' end, 'studio/' || new.id);
-  end if;
-  return null;
-end $$;
-drop trigger if exists note_listing_status on public.listings;
-create trigger note_listing_status after update of status on public.listings for each row execute function public.note_listing_status();
 
 -- ---------- documents and reviews ----------
 create or replace function public.note_document() returns trigger language plpgsql security definer set search_path = public, extensions as $$
@@ -160,7 +129,7 @@ end $$;
 
 -- ---------- grants ----------
 revoke execute on function public.push_note(uuid, text, text, text, text), public.push_note_team(uuid, text, text, text, text), public.pname(uuid),
-  public.note_sync(), public.note_invite(), public.note_order(), public.note_recommendation(), public.note_listing_status(), public.note_document(), public.note_review()
+  public.note_sync(), public.note_invite(), public.note_recommendation(), public.note_document(), public.note_review()
   from authenticated, anon, public;
 revoke execute on function public.mark_notifications_read(uuid[]) from anon, public;
 grant execute on function public.mark_notifications_read(uuid[]) to authenticated;

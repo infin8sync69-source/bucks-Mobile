@@ -19,9 +19,9 @@ struct SplashButton: View {
     let title: String; let enabled: Bool; let action: () -> Void
     var body: some View {
         Button(action: action) {
-            Text(title).bucks(.labelLarge).foregroundStyle(BucksColor.purpleDeep)
+            Text(title).bucks(.labelLarge).foregroundStyle(BucksColor.ink)
                 .frame(maxWidth: .infinity, minHeight: 52)
-                .background(RoundedRectangle(cornerRadius: BucksRadius.medium, style: .continuous).fill(Color.white))
+                .background(Capsule(style: .continuous).fill(Color.white))
                 .contentShape(Rectangle())
         }.buttonStyle(.plain).disabled(!enabled)
     }

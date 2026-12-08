@@ -151,6 +151,8 @@ private struct OverviewTab: View {
     let manage: Bool, owner: Bool
     let goTo: (String) -> Void
     @Environment(AppSession.self) private var session
+    /// The shop's store riders for the reminder; nil while loading, when it can't be read, or when this isn't the owner's shop.
+    @State private var storeRiders: [StoreRiderRow]?
 
     var body: some View {
         let recs = m.recommendations[l.id] ?? 0, c = m.counts[l.id]
@@ -175,6 +177,7 @@ private struct OverviewTab: View {
                         SmallButton("Add payment QR") { goTo("PAYMENT") }
                     }
                 }
+                if manage && l.kind == "BUSINESS" && owner, let r = storeRiders, !r.contains(where: \.hasBike) { StoreRidersReminder(l: l, riders: r) { goTo("MEMBERS") } }
                 HStack(spacing: 10) {
                     StatTile(value: "\(recs)", label: "Recommended")
                     StatTile(value: c.map { "\($0.syncs)" } ?? "–", label: "Synced")
@@ -182,10 +185,16 @@ private struct OverviewTab: View {
                     if l.kind != "DRIVER" { StatTile(value: c.map { "\($0.members)" } ?? "–", label: "Team") }
                 }
                 AboutCard(l: l, manage: manage) { goTo("EDIT") }
-                if manage { manageTiles } else { Notice("You're a store rider here: you deliver its orders. Only the owner and admins change the listing.") }
+                if manage && l.kind != "DRIVER" && Features.shared.isOn(.syncV2) { PageSyncApprovalCard(listingId: l.id) }
+                if manage { manageTiles } else { Notice("You're a store driver here: you deliver its orders. Only the owner and admins change the listing.") }
             }.padding(Gutter)
         }
         .task { let d: Dispatch = session.dispatch; if session.cloud && !d.paymentLinkLoaded { d.refreshPaymentLink() } }
+        .task(id: l.id) {
+            guard manage && l.kind == "BUSINESS" && owner else { return }
+            await session.commerce.loadDeliveryRadius()
+            storeRiders = try? await Backend.shared.storeRiders(l.id)
+        }
     }
 
     private func goLiveCard(_ steps: [GoLiveStep]) -> some View {
@@ -267,7 +276,7 @@ private struct AboutCard: View {
             if !d.sStr("hours").isEmpty { out.append(("Hours", d.sStr("hours"))) }
             if let r = d.sInt("delivery_radius_km") { out.append(("Delivers within", "\(r) km")) }
             out.append(("Delivery", d.sBool("free_delivery") ? "Free for customers" : "Customer pays"))
-            if d.sBool("cod") { out.append(("Cash on delivery", "With your own riders")) }
+            if d.sBool("cod") { out.append(("Cash on delivery", "With your own drivers")) }
         case "SKILL":
             if !d.sStr("rate").isEmpty { out.append(("Rate", d.sStr("rate"))) }
             if !d.sStr("level").isEmpty { out.append(("Experience", d.sStr("level"))) }
@@ -289,5 +298,30 @@ private struct AboutCard: View {
         default: break
         }
         return out
+    }
+}
+
+/// Until the shop has a store rider who can actually be rung (accepted the invite and has a checked bike), its deliveries depend on Bucks
+/// delivery agents being online nearby, and there may be none (ListingDashboardScreen.kt's StoreRidersReminder). Shown by OverviewTab
+/// only once the riders are read and none of them has a checked bike.
+private struct StoreRidersReminder: View {
+    let l: ListingRow
+    let riders: [StoreRiderRow]
+    let onTeam: () -> Void
+    @Environment(AppSession.self) private var session
+
+    var body: some View {
+        let none = riders.isEmpty, radius = session.commerce.deliveryRadiusLabel
+        BucksCard {
+            Text("Add your own delivery drivers").bucks(.titleMedium).foregroundStyle(BucksColor.onSurface)
+            Muted(none
+                  ? "You have no store drivers yet. When no Bucks delivery agent is online within \(radius) of the shop, a delivery order finds nobody, and all you can do is ring again or cancel it. With your own drivers you can send one yourself, and offer cash on delivery."
+                  : "None of your store drivers has a checked bike yet, so they can't be rung for deliveries. Each one adds a bike under My listings > Vehicles and waits for Bucks to check it.").padding(.top, 4)
+            if none { Muted(storeRiderNeeds(radius)).padding(.top, 6) }
+            HStack(spacing: 8) {
+                if none { SmallButton("Invite a store driver", action: onTeam).fixedSize() }
+                ShareSmallButton(title: "Send them the Bucks app", text: Invite.shareText(Invite.storeRider(shop: l.title)), tonal: true).fixedSize()
+            }.padding(.top, 10)
+        }
     }
 }

@@ -13,7 +13,7 @@ set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 # Order matters: each file uses tables, columns and functions from the files before it (services.sql before studio.sql, which adds assets
-# to the service rules; the hardening files last). Every function is defined in exactly one file (supabase/README.md).
+# to the service rules; every function is defined in exactly one file, supabase/README.md).
 files=(
   schema.sql
   migrations/manage.sql
@@ -32,11 +32,54 @@ files=(
   migrations/ring_drivers.sql
   migrations/product_feedback.sql
   migrations/ecommerce.sql
+  migrations/trust_phase0.sql
+  migrations/page_types.sql
+  migrations/catalogue_tab.sql
+  migrations/showcase_docs.sql
+  migrations/cancellation.sql
   migrations/hardening_dispatch.sql
+  migrations/review_fixes.sql
+  migrations/pilot_grants.sql
+  migrations/review_merge.sql
   migrations/hardening_platform.sql
-  migrations/order_idempotency.sql
-  migrations/reports.sql
-  migrations/consent.sql
+  migrations/social_safety.sql
+  migrations/feedback_board.sql
+  migrations/profile_media.sql
+  migrations/own_post_votes.sql
+  migrations/pro_profile.sql
+  migrations/delivery_assignment.sql
+  migrations/search_quality.sql
+  migrations/address_pin.sql
+  migrations/places.sql
+  migrations/map_guardrails.sql
+  migrations/social_lenses.sql
+  migrations/explore.sql
+  migrations/profile_details.sql
+  migrations/report_more_kinds.sql
+  migrations/search_path_fixes.sql
+  migrations/onboarding_v2.sql
+  migrations/security_hardening.sql
+  migrations/job_notifications.sql
+  migrations/checkout_safety.sql
+  migrations/guardian_gate.sql
+  migrations/map_recommended.sql
+  migrations/billing.sql
+  migrations/risk_hardening.sql
+  migrations/legal_hold.sql
+  migrations/review_accounts.sql
+  migrations/trip_safety.sql
+  migrations/swarm_core.sql
+  migrations/content_screen.sql
+  migrations/swarm_phase1.sql
+  migrations/launch_open_listings.sql
+  migrations/search_quality2.sql
+  migrations/search_lexicon_learned.sql
+  migrations/discovery_log.sql
+  migrations/demand_loop.sql
+  migrations/social_phase1b.sql
+  migrations/discovery_phase1b.sql
+  migrations/fleet_phase2.sql
+  migrations/global_countries.sql
 )
 
 case "${1:-}" in

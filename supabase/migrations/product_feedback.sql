@@ -32,7 +32,7 @@ $$;
 
 create or replace function public.rate_product(p_listing uuid, p_key text, p_vote int, p_comment text default '') returns void
 language plpgsql security definer set search_path = public, extensions as $$
-declare c text := btrim(coalesce(p_comment, '')); n int; old_comment text; who text;
+declare c text := btrim(coalesce(p_comment, '')); n int; old public.product_ratings; who text;
 begin
   if public.me() is null then raise exception 'sign in first'; end if;
   if p_vote not in (1, -1) then raise exception 'choose recommend or not recommend'; end if;
@@ -40,12 +40,14 @@ begin
   if not exists (select 1 from public.listings l where l.id = p_listing and l.status = 'LIVE') then raise exception 'this store is not open for feedback'; end if;
   if public.can_manage_listing(p_listing) then raise exception 'you cannot rate your own product'; end if;
   if not exists (select 1 from public.items i where i.listing_id = p_listing and public.item_product_key(i.details, i.id) = p_key) then raise exception 'that product is not in this store'; end if;
+  if not public.vote_age_ok() then raise exception 'new accounts can recommend after a few days on Bucks'; end if;
   select count(*) into n from public.product_ratings where profile_id = public.me() and updated_at > now() - interval '1 hour';
   if n >= 30 then raise exception 'too many ratings this hour, try again later'; end if;
-  select comment into old_comment from public.product_ratings where listing_id = p_listing and product_key = p_key and profile_id = public.me();
+  select * into old from public.product_ratings where listing_id = p_listing and product_key = p_key and profile_id = public.me();
+  if found and old.vote <> p_vote and old.updated_at > now() - interval '24 hours' then raise exception 'you can change your vote again tomorrow'; end if;
   insert into public.product_ratings (listing_id, product_key, profile_id, vote, comment) values (p_listing, p_key, public.me(), p_vote::smallint, c)
   on conflict (listing_id, product_key, profile_id) do update set vote = excluded.vote, comment = excluded.comment, updated_at = now();
-  if c <> '' and c is distinct from old_comment then
+  if c <> '' and c is distinct from old.comment then
     select name into who from public.profiles where id = public.me();
     perform public.push_note_team(p_listing, 'PRODUCT_FEEDBACK', coalesce(who, 'Someone') || ' ' || case when p_vote = 1 then 'recommends' else 'does not recommend' end || ' a product', left(c, 140), 'studio/' || p_listing);
   end if;
@@ -59,7 +61,8 @@ $$;
 -- One call for the whole store: per product, recommends, not-recommends, comments, and my own vote.
 create or replace function public.product_ratings_summary(p_listing uuid) returns table (product_key text, up int, down int, comments int, mine int)
 language sql stable security definer set search_path = public, extensions as $$
-  select r.product_key, (count(*) filter (where r.vote = 1))::int, (count(*) filter (where r.vote = -1))::int,
+  select r.product_key, (count(*) filter (where r.vote = 1 and not public.is_minor(r.profile_id)))::int,
+         (count(*) filter (where r.vote = -1 and not public.is_minor(r.profile_id)))::int,
          (count(*) filter (where r.comment <> ''))::int, (max(r.vote) filter (where r.profile_id = public.me()))::int
   from public.product_ratings r
   where r.listing_id = p_listing and not public.blocked_between(public.me(), r.profile_id)

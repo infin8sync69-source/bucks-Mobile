@@ -90,13 +90,22 @@ public struct OrderContactRow: Codable, Hashable, Sendable {
 /// Commerce calls of Backend.kt / BackendCommerce.kt: place_order, the buyer's and the shop's order lists, order detail with its lines,
 /// and the functions from supabase/migrations/commerce.sql (contact_for_order, cancel_order, update_order_status).
 extension Backend {
-    /// The server prices the lines and adds the delivery fee; returns the new order's id.
-    public func placeOrder(listingId: String, lines: [(itemId: String, qty: Int)], drop: LatLng, dropLabel: String, payment: String, mode: String) async throws -> String {
-        try await rpc("place_order", [
+    /// The server prices the lines and adds the delivery fee; returns the new order's id. `ref` is this checkout attempt's own id
+    /// (checkout_safety.sql): sending the same one again answers the same order instead of placing a second.
+    public func placeOrder(ref: String, listingId: String, lines: [(itemId: String, qty: Int)], drop: LatLng, dropLabel: String, payment: String, mode: String) async throws -> String {
+        let params: [String: Any?] = [
             "p_listing": listingId,
             "p_lines": lines.map { ["item_id": $0.itemId, "qty": $0.qty] as [String: Any] },
             "p_lat": drop.lat, "p_lng": drop.lng, "p_drop_label": dropLabel, "p_payment": payment, "p_mode": mode,
-        ])
+        ]
+        return try await once("place_order", ref: ref, params)
+    }
+
+    /// Calls `<name>_once` with the request id; a database that doesn't have it yet (404) gets the plain call, as before.
+    private func once(_ name: String, ref: String, _ params: [String: Any?]) async throws -> String {
+        var withRef = params; withRef["p_ref"] = ref
+        do { return try await rpc(name + "_once", withRef) }
+        catch BackendError.http(status: 404, body: _) { return try await rpc(name, params) }
     }
     public func myOrders(me: String) async throws -> [OrderRow] {
         try await select("orders", filters: [.eq("buyer_id", me)], order: "created_at", ascending: false)
@@ -112,6 +121,8 @@ extension Backend {
     }
     /// listing_members of a shop (readable by everyone): STORE_RIDER rows are its own delivery riders.
     public func shopMembers(_ listingId: String) async throws -> [MemberRow] { try await select("listing_members", filters: [.eq("listing_id", listingId)]) }
+    /// The shop's store riders with who is online now and who has a checked bike (`store_riders`, owners and admins only).
+    public func storeRiders(_ listingId: String) async throws -> [StoreRiderRow] { try await rpcList("store_riders", ["p_listing": listingId]) }
 
     /// The delivery task an accepted delivery order created; readable by the buyer (requester) and the rider who took it.
     /// Read through `tasks_geo`: the API may not read `tasks.pin` directly (dispatch.sql), the view gives it to the buyer only.
@@ -191,43 +202,13 @@ extension Backend {
     public func deleteAddress(_ id: String) async throws { try await delete("addresses", filters: [.eq("id", id)]) }
 
     /// Orders from a shop that ships: the address is checked on the server, the shipping fee comes from the shop's own rule.
-    public func placeShipOrder(listingId: String, lines: [(itemId: String, qty: Int)], address: [String: Any], payment: String) async throws -> String {
-        try await rpc("place_order_ship", [
+    public func placeShipOrder(ref: String, listingId: String, lines: [(itemId: String, qty: Int)], address: [String: Any], payment: String) async throws -> String {
+        let params: [String: Any?] = [
             "p_listing": listingId,
             "p_lines": lines.map { ["item_id": $0.itemId, "qty": $0.qty] as [String: Any] },
             "p_address": address, "p_payment": payment,
-        ])
-    }
-
-    /// `placeOrder` with a reference: sending the same `ref` again returns the order it already made instead of placing a second one
-    /// (order_idempotency.sql), so a retry after a lost answer is safe. On a server without that migration it places the order the old way.
-    public func placeOrderOnce(ref: String, listingId: String, lines: [(itemId: String, qty: Int)], drop: LatLng, dropLabel: String, payment: String, mode: String) async throws -> String {
-        do {
-            return try await rpc("place_order_once", [
-                "p_ref": ref, "p_listing": listingId,
-                "p_lines": lines.map { ["item_id": $0.itemId, "qty": $0.qty] as [String: Any] },
-                "p_lat": drop.lat, "p_lng": drop.lng, "p_drop_label": dropLabel, "p_payment": payment, "p_mode": mode,
-            ])
-        } catch where Self.isMissingFunction(error) {
-            return try await placeOrder(listingId: listingId, lines: lines, drop: drop, dropLabel: dropLabel, payment: payment, mode: mode)
-        }
-    }
-    /// `placeShipOrder` with a reference; see `placeOrderOnce`.
-    public func placeShipOrderOnce(ref: String, listingId: String, lines: [(itemId: String, qty: Int)], address: [String: Any], payment: String) async throws -> String {
-        do {
-            return try await rpc("place_order_ship_once", [
-                "p_ref": ref, "p_listing": listingId,
-                "p_lines": lines.map { ["item_id": $0.itemId, "qty": $0.qty] as [String: Any] },
-                "p_address": address, "p_payment": payment,
-            ])
-        } catch where Self.isMissingFunction(error) {
-            return try await placeShipOrder(listingId: listingId, lines: lines, address: address, payment: payment)
-        }
-    }
-    /// PostgREST's "no such function" (PGRST202): the server doesn't have order_idempotency.sql yet.
-    static func isMissingFunction(_ error: Error) -> Bool {
-        guard case let BackendError.http(_, body) = error else { return false }
-        return body.contains("PGRST202") || body.contains("Could not find the function")
+        ]
+        return try await once("place_order_ship", ref: ref, params)
     }
     /// The shop hands an accepted shipped order to a carrier ("Self delivery" is fine) with an optional tracking number and link.
     public func shipOrder(_ orderId: String, carrier: String, tracking: String, url: String) async throws {

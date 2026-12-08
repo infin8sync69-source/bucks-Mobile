@@ -1,7 +1,8 @@
 import Foundation
 
-// Port of ai/Intent.kt: the three-tier intent engine. Rules run first (free, offline); when they are unsure and a Gemini key is
-// configured, `gemini-2.5-flash-lite` maps the command to one tool from a fixed catalogue. The model only proposes; the app validates.
+// Port of ai/Intent.kt: the three-tier intent engine. Rules run first (free, offline); when they are unsure and Cloud AI
+// is available (either via the `ai-assist` Supabase Edge Function or a local `GeminiAPIKey`), `gemini-flash-latest` maps the
+// command to one tool from a fixed catalogue. The model only proposes; the app validates.
 
 /// One tool call the assistant wants to make. `confidence` below 0.9 lets the cloud tier have a go.
 public struct ParsedIntent: Equatable, Sendable {
@@ -33,7 +34,7 @@ public enum Tools {
       {"name":"\(becomePro)","description":"Start provider onboarding","args":{}},
       {"name":"\(confirm)","description":"User confirms the pending action","args":{}},
       {"name":"\(cancel)","description":"User cancels the pending action","args":{}},
-      {"name":"\(help)","description":"Anything else","args":{}}
+      {"name":"\(help)","description":"General question or anything else; include a short friendly answer in args.reply (<=160 chars)","args":{"reply":"short helpful guidance"}}
     ]}
     """
 }
@@ -115,45 +116,71 @@ public struct RuleIntentEngine: IntentEngine {
     }
 }
 
-/// Tier 2: Gemini via REST with a strict JSON contract. Enabled only when a key is configured (Info.plist `GeminiAPIKey`).
+/// Tier 2: Gemini (`gemini-flash-latest`) with a strict JSON contract. Prefers the authenticated `ai-assist` Supabase Edge
+/// Function in production (keeping the API key server-side) and falls back to Info.plist `GeminiAPIKey` for local debug builds.
 /// It never receives PINs, payment details or documents: only the command text and a short context line.
 public struct GeminiIntentEngine: IntentEngine {
+    public typealias ProxyConfig = @Sendable () async -> (url: URL, anonKey: String, token: String)?
     public let apiKey: String
     public let model: String
     private let http: URLSession
+    private let proxy: ProxyConfig?
 
-    public init(apiKey: String = GeminiIntentEngine.configuredKey, model: String = "gemini-2.5-flash-lite", http: URLSession? = nil) {
-        self.apiKey = apiKey; self.model = model
+    public init(apiKey: String = GeminiIntentEngine.configuredKey, model: String = "gemini-flash-latest", http: URLSession? = nil, proxy: ProxyConfig? = nil) {
+        self.apiKey = apiKey; self.model = model; self.proxy = proxy
         if let http { self.http = http } else {
             let c = URLSessionConfiguration.ephemeral; c.timeoutIntervalForRequest = 12; c.timeoutIntervalForResource = 20
             self.http = URLSession(configuration: c)
         }
     }
 
-    /// `GeminiAPIKey` from Info.plist; empty means rules only.
+    /// Production configuration: uses the server-side `ai-assist` proxy when signed in, plus any local `GeminiAPIKey`.
+    public static var live: GeminiIntentEngine {
+        GeminiIntentEngine(proxy: {
+            guard Backend.shared.enabled, let base = Backend.shared.config?.url,
+                  let anon = Backend.shared.config?.anonKey,
+                  let url = URL(string: "\(base)/functions/v1/ai-assist"),
+                  let token = await Backend.shared.accessToken(), !token.isEmpty else { return nil }
+            return (url, anon, token)
+        })
+    }
+
+    /// `GeminiAPIKey` from Info.plist; empty means rules-only unless signed in to Supabase `ai-assist`.
     public static var configuredKey: String {
         (Bundle.main.object(forInfoDictionaryKey: "GeminiAPIKey") as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     }
-    public var enabled: Bool { !apiKey.isEmpty }
+    public var enabled: Bool { !apiKey.isEmpty || (proxy != nil && Backend.shared.enabled && Backend.shared.uid != nil) }
 
     func prompt(_ text: String, context: String) -> String {
-        "You convert a user command for a Bengaluru super app into exactly one tool call. Tools:\n\(Tools.schema)\nContext: \(context)\nKnown places: \(IntentPlaces.all.joined(separator: ", "))\nReply with JSON only: {\"tool\":..., \"args\":{...}, \"confidence\":0-1}. Command: \"\(text)\""
+        "You convert a user command for a Bengaluru super app into exactly one tool call. Tools:\n\(Tools.schema)\nContext: \(context)\nKnown places: \(IntentPlaces.all.joined(separator: ", "))\nReply with JSON only: {\"tool\":..., \"args\":{...}, \"confidence\":0-1}. If tool is \"\(Tools.help)\", include a concise helpful answer (<=160 chars) in args.reply. Command: \"\(text)\""
     }
 
     public func parse(_ text: String, context: String) async -> ParsedIntent? {
-        guard enabled, let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models/\(model):generateContent") else { return nil }
+        if let p = await proxy?() {
+            let payload: [String: Any] = ["text": text, "context": context, "schema": Tools.schema, "places": IntentPlaces.all]
+            if let res = await postJSON(url: p.url, headers: ["apikey": p.anonKey, "Authorization": "Bearer \(p.token)"], body: payload),
+               let parsed = Self.parseToolJSON(res) {
+                return parsed
+            }
+        }
+        guard !apiKey.isEmpty, let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models/\(model):generateContent") else { return nil }
         let body: [String: Any] = [
             "contents": [["parts": [["text": prompt(text, context: context)]]]],
             "generationConfig": ["responseMimeType": "application/json", "temperature": 0],
         ]
+        guard let res = await postJSON(url: url, headers: ["X-goog-api-key": apiKey], body: body) else { return nil }
+        return Self.parseReply(res)
+    }
+
+    private func postJSON(url: URL, headers: [String: String], body: [String: Any]) async -> Data? {
         var req = URLRequest(url: url)
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.setValue(apiKey, forHTTPHeaderField: "x-goog-api-key")
+        for (k, v) in headers { req.setValue(v, forHTTPHeaderField: k) }
         guard let data = try? JSONSerialization.data(withJSONObject: body) else { return nil }
         req.httpBody = data
         guard let (res, resp) = try? await http.data(for: req), (resp as? HTTPURLResponse).map({ (200..<300).contains($0.statusCode) }) ?? true else { return nil }
-        return Self.parseReply(res)
+        return res
     }
 
     /// Reads Gemini's `generateContent` reply into a validated intent (nil when it is malformed or names an unknown tool).
@@ -165,7 +192,11 @@ public struct GeminiIntentEngine: IntentEngine {
         txt = txt.trimmingCharacters(in: .whitespacesAndNewlines)
         for p in ["```json", "```"] where txt.hasPrefix(p) { txt.removeFirst(p.count) }
         if txt.hasSuffix("```") { txt.removeLast(3) }
-        guard let j = (try? JSONSerialization.jsonObject(with: Data(txt.utf8))) as? [String: Any],
+        return parseToolJSON(Data(txt.utf8))
+    }
+
+    static func parseToolJSON(_ data: Data) -> ParsedIntent? {
+        guard let j = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
               let tool = j["tool"] as? String, Tools.all.contains(tool) else { return nil }
         var args: [String: String] = [:]
         for (k, v) in (j["args"] as? [String: Any]) ?? [:] {
@@ -180,20 +211,21 @@ public struct GeminiIntentEngine: IntentEngine {
 public struct IntentRouter: Sendable {
     private let rules: any IntentEngine
     private let cloud: GeminiIntentEngine
-    public init(rules: any IntentEngine = RuleIntentEngine(), cloud: GeminiIntentEngine = GeminiIntentEngine()) { self.rules = rules; self.cloud = cloud }
+    public init(rules: any IntentEngine = RuleIntentEngine(), cloud: GeminiIntentEngine = .live) { self.rules = rules; self.cloud = cloud }
     public var cloudEnabled: Bool { cloud.enabled }
     public func parse(_ text: String, context: String) async -> ParsedIntent {
         let r = await rules.parse(text, context: context)
         if let r, r.confidence >= 0.9 { return r }
-        if cloud.enabled, let c = await cloud.parse(text, context: context), c.tool != Tools.help { return c }
+        if cloud.enabled, let c = await cloud.parse(text, context: context), c.tool != Tools.help || !(c.args["reply"] ?? "").isEmpty { return c }
         return r ?? ParsedIntent(tool: Tools.help)
     }
 }
 
 /// Typed or spoken text that should go to the assistant rather than straight to search (BucksViewModel.isAgentQuery).
 public func isAgentQuery(_ q: String) -> Bool {
-    let l = q.lowercased()
-    let r = rx("\\b(bike|scooter|taxi|cab|auto|ride|car|compare|cheapest|best|sort|my orders|my rides|history|post a request|go online|become|provider|pro profile|yes|confirm|cancel|show the map|book|take me|drop me)\\b")
+    let l = q.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+    if l.hasSuffix("?") { return true }
+    let r = rx("\\b(bike|scooter|taxi|cab|auto|ride|car|compare|cheapest|best|sort|my orders|my rides|history|post a request|go online|become|provider|pro profile|yes|confirm|cancel|show the map|book|take me|drop me|help me|how do|how does|where is|can you|i need a|i want to|deliver|parcel)\\b")
     return r.matches(l)
 }
 

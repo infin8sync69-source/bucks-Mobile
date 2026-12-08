@@ -408,7 +408,6 @@ create policy items_insert on public.items for insert to authenticated with chec
 create policy items_update on public.items for update to authenticated using (public.can_manage_listing(listing_id)) with check (public.can_manage_listing(listing_id));
 create policy items_delete on public.items for delete to authenticated using (public.can_manage_listing(listing_id));
 
-
 create policy lsync_read on public.listing_syncs for select to authenticated using (true);
 create policy lsync_self on public.listing_syncs for insert to authenticated with check (profile_id = public.me());
 create policy lsync_delete on public.listing_syncs for delete to authenticated using (profile_id = public.me());
@@ -559,30 +558,6 @@ begin
 end $$;
 
 -- ---------- vendor: accept or reject ----------
--- The owner or an admin answers within the accept window. Accepting a delivery order creates a bike delivery task (marketplace orders ring
--- online bikes nearby, store-rider orders only that store's riders); shipped and pick-up orders get no rider. A store-rider order whose shop
--- has no STORE_RIDER left cannot be accepted (it is never turned into a marketplace task); the shop can reject it instead.
-create or replace function public.respond_order(p_order uuid, p_accept boolean) returns void
-language plpgsql security definer set search_path = public, extensions as $$
-declare o orders; l listings; riders uuid[];
-begin
-  select * into o from orders where id = p_order for update;
-  if not found or not can_manage_listing(o.listing_id) then raise exception 'order not found'; end if;
-  if o.status <> 'PLACED' then raise exception 'this order is already %', lower(o.status); end if;
-  if o.accept_by < now() then update orders set status = 'REJECTED' where id = p_order; raise exception 'too late: the order timed out'; end if;
-  if not p_accept then update orders set status = 'REJECTED' where id = p_order; return; end if;
-  update orders set status = 'ACCEPTED' where id = p_order;
-  if o.delivery_mode in ('PICKUP', 'SHIP') then return; end if;
-  select * into l from listings where id = o.listing_id;
-  if o.delivery_mode = 'STORE_RIDER' then
-    select array_agg(profile_id) into riders from listing_members where listing_id = l.id and role = 'STORE_RIDER';
-    if riders is null then raise exception 'you have no store riders left to deliver this; add one under Members or reject the order'; end if;
-  end if;
-  insert into tasks (type, requester_id, order_id, vehicle_kind, pickup, pickup_label, drop_at, drop_label, km, fare, only_riders)
-  values ('DELIVERY', o.buyer_id, o.id, 'BIKE', l.location, l.title, o.drop_location, o.drop_label,
-          round((st_distance(l.location, o.drop_location) / 1000.0 * 1.3)::numeric, 1), o.delivery_fee, riders);
-end $$;
-
 -- Orders nobody accepted in time are rejected (schedule with pg_cron, see SUPABASE_SETUP.md).
 create or replace function public.expire_orders() returns int language sql security definer set search_path = public, extensions as $$
   with x as (update orders set status = 'REJECTED' where status = 'PLACED' and accept_by < now() returning 1) select count(*)::int from x
@@ -646,7 +621,7 @@ end $$;
 -- Completing a delivery marks its order delivered. A hand-back rings again for the full window, and the row returned to a driver never carries the PIN.
 create or replace function public.advance_task(p_task uuid, p_status text, p_pin text default null, p_paid_with text default null) returns public.tasks
 language plpgsql security definer set search_path = public, extensions as $$
-declare t tasks; my uuid := public.me(); k int;
+declare t tasks; my uuid := public.me();
 begin
   select * into t from tasks where id = p_task for update;
   if not found then raise exception 'task not found'; end if;
@@ -654,7 +629,7 @@ begin
     if p_status = 'ARRIVED' and t.status = 'MATCHED' then
       perform public.driver_near_check(t.pickup, 'arrive_radius_m', 800, 'the pick-up');
     elsif p_status = 'IN_PROGRESS' and t.status = 'ARRIVED' then
-      if t.pin_attempts >= 5 then raise exception 'too many wrong PIN attempts; hand the trip back'; end if;
+      if t.pin_attempts >= 5 then raise exception 'too many wrong PIN attempts; hand the trip back' using detail = 'BK_PIN_LOCKED'; end if;
       if p_pin is distinct from t.pin then
         update tasks set pin_attempts = pin_attempts + 1 where id = t.id returning * into t;
         t.pin := '';
@@ -664,35 +639,26 @@ begin
       if t.status_at > now() - make_interval(secs => public.dispatch_cfg('min_trip_seconds', 60)::double precision) then
         raise exception 'the trip has only just started; you can complete it after % seconds', public.dispatch_cfg('min_trip_seconds', 60)::int;
       end if;
-      -- The geofence guards against closing a trip you did not drive. A trip whose destination changed (or whose GPS is kilometres out)
-      -- would otherwise never close, and its driver could not take another, so once the trip has run for max(30 min, 6 min per km)
-      -- the driver may complete it from anywhere.
       if t.status_at > now() - make_interval(mins => greatest(30, ceil(t.km * 6)::int)) then
         perform public.driver_near_check(t.drop_at, 'complete_radius_m', 2000, 'the drop');
       end if;
       insert into task_events (task_id, driver_id, vehicle_id, event, km, fare) values (t.id, my, t.vehicle_id, 'COMPLETED', t.km, t.fare);
       if t.order_id is not null then update orders set status = 'DELIVERED' where id = t.order_id; end if;
-    elsif p_status = 'SEARCHING' and t.status in ('MATCHED', 'ARRIVED') then
-      select count(*) into k from task_events where driver_id = my and event = 'CANCELLED' and at > now() - interval '1 hour';
-      if k >= 3 then raise exception 'you have handed back % trips in the last hour; keep the next one or try again later', k; end if;
-      insert into task_events (task_id, driver_id, vehicle_id, event) values (t.id, my, t.vehicle_id, 'CANCELLED');
-    else raise exception 'cannot go from % to %', t.status, p_status; end if;
+    elsif p_status = 'SEARCHING' then raise exception 'hand it back from the trip screen so a reason is recorded';
+    else raise exception 'cannot go from % to %', t.status, p_status using detail = 'BK_BAD_TRANSITION'; end if;
     if p_status = 'IN_PROGRESS' and t.order_id is not null then update orders set status = 'PICKED_UP' where id = t.order_id; end if;
   elsif t.requester_id = my then
-    if p_status = 'CANCELLED' and t.status in ('SEARCHING', 'MATCHED', 'ARRIVED', 'NO_DRIVER') then null;
-    elsif p_status = 'CANCELLED' and t.status = 'IN_PROGRESS'
+    if p_status = 'CANCELLED' and t.status = 'IN_PROGRESS'
           and not exists (select 1 from driver_presence p where p.profile_id = t.driver_id and p.updated_at > now() - interval '10 minutes') then
       insert into task_events (task_id, driver_id, vehicle_id, event) values (t.id, t.driver_id, t.vehicle_id, 'MISSED');
       if t.order_id is not null then update orders set status = 'CANCELLED', cancelled_by = 'BUYER' where id = t.order_id and status = 'PICKED_UP'; end if;
+    elsif p_status = 'CANCELLED' and t.status in ('SEARCHING', 'MATCHED', 'ARRIVED', 'NO_DRIVER') then
+      raise exception 'cancel it from the ride or order screen so a reason is recorded';
     elsif p_status = 'NO_DRIVER' and t.status = 'SEARCHING' then null;
     elsif p_status = 'PAID' and t.status = 'COMPLETED' then null;
-    else raise exception 'cannot go from % to %', t.status, p_status; end if;
+    else raise exception 'cannot go from % to %', t.status, p_status using detail = 'BK_BAD_TRANSITION'; end if;
   else raise exception 'not your task'; end if;
-  if p_status = 'SEARCHING' then
-    update tasks set status = 'SEARCHING', driver_id = null, vehicle_id = null, driver_location = null, pin = public.new_pin(), pin_attempts = 0 where id = p_task returning * into t;
-  else
-    update tasks set status = p_status, paid_with = case when p_status = 'PAID' then coalesce(p_paid_with, paid_with) else paid_with end where id = p_task returning * into t;
-  end if;
+  update tasks set status = p_status, paid_with = case when p_status = 'PAID' then coalesce(p_paid_with, paid_with) else paid_with end where id = p_task returning * into t;
   if t.requester_id is distinct from my then t.pin := ''; end if;
   return t;
 end $$;
@@ -713,10 +679,11 @@ $$;
 -- A ride is reviewed once it is PAID (a delivery task never is: its order is DELIVERED) and ran at least min_trip_seconds
 -- (IN_PROGRESS to COMPLETED); an order once it is DELIVERED and ran at least that long (ACCEPTED to DELIVERED). Rows from before
 -- hardening_dispatch.sql carry no timestamps and are not held to the minimum. At most 3 reviews per reviewer per 24 hours.
-create or replace function public.review(p_listing uuid, p_task uuid, p_order uuid, p_vote int, p_comment text) returns void
+create or replace function public.review(p_listing uuid, p_task uuid, p_order uuid, p_vote int, p_comment text, p_reason text default null) returns void
 language plpgsql security definer set search_path = public, extensions as $$
 declare l listings; ok boolean := false; t tasks; o orders; min_s double precision := public.dispatch_cfg('min_trip_seconds', 60)::double precision;
 begin
+  if p_vote not in (1, -1) then raise exception 'choose recommend or not recommend'; end if;
   select * into l from listings where id = p_listing;
   if p_task is not null then
     select * into t from tasks x where x.id = p_task and x.requester_id = me() and x.status in ('COMPLETED', 'PAID') and l.kind = 'DRIVER' and l.owner_id = x.driver_id;
@@ -727,6 +694,7 @@ begin
   end if;
   if not ok then raise exception 'you can review after a completed trip or order'; end if;
   if l.owner_id = me() or listing_role(p_listing) is not null then raise exception 'you cannot review your own listing'; end if;
+  if p_vote < 0 and coalesce(p_reason, '') not in ('LATE', 'QUALITY', 'PRICE', 'BEHAVIOUR', 'SAFETY', 'OTHER') then raise exception 'pick what went wrong'; end if;
   if p_task is not null and exists (select 1 from reviews r where r.author_id = me() and r.task_id = p_task) then raise exception 'you already reviewed this trip'; end if;
   if p_task is null and exists (select 1 from reviews r where r.author_id = me() and r.order_id = p_order) then raise exception 'you already reviewed this order'; end if;
   if p_task is not null then
@@ -737,8 +705,9 @@ begin
   end if;
   perform pg_advisory_xact_lock(hashtextextended('review:' || me()::text, 0));
   if (select count(*) from reviews r where r.author_id = me() and r.created_at > now() - interval '24 hours') >= 3 then raise exception 'you can post 3 reviews a day; try again tomorrow'; end if;
-  insert into reviews (listing_id, author_id, task_id, order_id, vote, comment) values (p_listing, me(), p_task, p_order, p_vote, left(trim(p_comment), 1000));
-  update listings set trust_up = trust_up + (p_vote > 0)::int, trust_down = trust_down + (p_vote < 0)::int where id = p_listing;
+  -- trust_up / trust_down follow from recount_listing_trust (trust_phase0.sql); no hand-made increment here.
+  insert into reviews (listing_id, author_id, task_id, order_id, vote, comment, reason)
+  values (p_listing, me(), p_task, p_order, p_vote, left(btrim(coalesce(p_comment, '')), 500), case when p_vote < 0 then p_reason end);
 end $$;
 
 -- Vehicle owner's dashboard: per vehicle, last 30 days.
@@ -771,7 +740,11 @@ create table if not exists public.user_settings (
   updated_at        timestamptz not null default now()
 );
 create or replace function public.settings_of(p uuid) returns public.user_settings language sql stable security definer set search_path = public, extensions as $$
-  select coalesce((select s from user_settings s where s.profile_id = p), row(p, 'SYNCED', 'EVERYONE', 'SYNCED', true, true, true, '{}'::jsonb, null, '{}'::jsonb, now())::user_settings)
+  select coalesce((select s from user_settings s where s.profile_id = p),
+                  jsonb_populate_record(null::user_settings, jsonb_build_object(
+                    'profile_id', p, 'who_can_message', 'SYNCED', 'who_can_sync', 'EVERYONE', 'moments_audience', 'SYNCED',
+                    'read_receipts', true, 'show_online', true, 'discoverable', true, 'notify', '{}'::jsonb, 'quiet_hours', null,
+                    'app', '{}'::jsonb, 'updated_at', now(), 'sync_auto_accept', false, 'personalise', true)))
 $$;
 
 -- Close friends list for moments shared with "CLOSE".
@@ -796,21 +769,6 @@ $$;
 create or replace function public.synced(a uuid, b uuid) returns boolean language sql stable security definer set search_path = public, extensions as $$
   select exists (select 1 from syncs where status = 'ACCEPTED' and ((requester_id = a and addressee_id = b) or (requester_id = b and addressee_id = a)))
 $$;
-
--- Sync requests respect the addressee's setting and blocks.
-create or replace function public.request_sync(p_other uuid) returns text language plpgsql security definer set search_path = public, extensions as $$
-declare other_setting text;
-begin
-  if p_other = me() then raise exception 'that is you'; end if;
-  if blocked_between(me(), p_other) then raise exception 'you cannot sync with this person'; end if;
-  if exists (select 1 from syncs where requester_id = p_other and addressee_id = me() and status = 'PENDING') then
-    update syncs set status = 'ACCEPTED' where requester_id = p_other and addressee_id = me(); return 'ACCEPTED';   -- they asked first
-  end if;
-  select who_can_sync into other_setting from settings_of(p_other);
-  if other_setting = 'NOBODY' then raise exception 'this person is not accepting sync requests'; end if;
-  insert into syncs (requester_id, addressee_id) values (me(), p_other) on conflict do nothing;
-  return 'PENDING';
-end $$;
 
 -- ---------- messaging ----------
 
@@ -852,26 +810,6 @@ create index if not exists messages_conv_idx on public.messages (conversation_id
 create or replace function public.is_member(c uuid) returns boolean language sql stable security definer set search_path = public, extensions as $$
   select exists (select 1 from conversation_members where conversation_id = c and profile_id = public.me())
 $$;
-
--- Open (or reuse) a one-to-one chat, following the other person's "who can message me" setting:
--- EVERYONE = anyone; SYNCED = people they're synced with; NOBODY = no new chats.
--- A driver and rider on an active trip can always message each other. Blocks always win.
-create or replace function public.start_direct(p_other uuid) returns uuid language plpgsql security definer set search_path = public, extensions as $$
-declare k text; c uuid; allowed boolean;
-begin
-  if p_other = me() then raise exception 'that is you'; end if;
-  if blocked_between(me(), p_other) then raise exception 'you cannot message this person'; end if;
-  k := least(me()::text, p_other::text) || ':' || greatest(me()::text, p_other::text);
-  select id into c from conversations where direct_key = k;
-  if c is not null then return c; end if;
-  allowed := case (select who_can_message from settings_of(p_other)) when 'EVERYONE' then true when 'SYNCED' then synced(me(), p_other) else false end
-          or exists (select 1 from tasks t where t.status in ('MATCHED', 'ARRIVED', 'IN_PROGRESS', 'COMPLETED') and
-                     ((t.requester_id = me() and t.driver_id = p_other) or (t.requester_id = p_other and t.driver_id = me())));
-  if not allowed then raise exception 'this person only takes messages from people they have synced with'; end if;
-  insert into conversations (kind, direct_key, created_by) values ('DIRECT', k, me()) returning id into c;
-  insert into conversation_members (conversation_id, profile_id) values (c, me()), (c, p_other);
-  return c;
-end $$;
 
 create or replace function public.create_group(p_title text, p_members uuid[]) returns uuid language plpgsql security definer set search_path = public, extensions as $$
 declare c uuid; m uuid;
@@ -948,20 +886,22 @@ create table if not exists public.post_comments (
   created_at timestamptz not null default now()
 );
 -- Who may see a post: what feed() and the posts and storage policies all ask. A post made as a listing is only seen while that listing
--- is LIVE, or by its team. hidden_for_me (migrations/reports.sql): a banned author's posts, posts on hold, posts the caller reported.
+-- is LIVE, or by its team.
 create or replace function public.can_see_post(p public.posts) returns boolean language sql stable security definer set search_path = public, extensions as $$
-  select p.deleted_at is null and not blocked_between(me(), p.author_id) and not hidden_for_me('POST', p.id, p.author_id)
+  select p.deleted_at is null and not blocked_between(me(), p.author_id)
          and (p.listing_id is null or exists (select 1 from listings l where l.id = p.listing_id and (l.status = 'LIVE' or listing_role(l.id) is not null)))
          and (p.author_id = me() or p.visibility in ('PUBLIC', 'LOCAL') or (p.visibility = 'SYNCED' and synced(me(), p.author_id))
               -- a store's posts reach the people who synced with the store (product_feedback.sql)
               or (p.listing_id is not null and exists (select 1 from listing_syncs s where s.profile_id = me() and s.listing_id = p.listing_id)))
+         and (p.author_id = me() or (p.listing_id is not null and listing_role(p.listing_id) is not null)
+              or not (is_screened('POST', p.id) or is_screened('LISTING', p.listing_id) or is_screened('LISTING', p.place_listing)))
 $$;
 -- Counters kept by the database, so they can't be forged.
 create or replace function public.post_counts() returns trigger language plpgsql security definer set search_path = public, extensions as $$
 declare pid uuid := coalesce(new.post_id, old.post_id);
 begin
-  update posts set up = (select count(*) from post_votes where post_id = pid and vote = 1),
-                   down = (select count(*) from post_votes where post_id = pid and vote = -1),
+  update posts set up = (select count(*) from post_votes where post_id = pid and vote = 1 and not is_minor(profile_id)),
+                   down = (select count(*) from post_votes where post_id = pid and vote = -1 and not is_minor(profile_id)),
                    comments = (select count(*) from post_comments where post_id = pid) where id = pid;
   return null;
 end $$;
@@ -1000,13 +940,14 @@ create table if not exists public.moment_mutes (
 );
 create or replace function public.can_see_moment(m public.moments, lat double precision default null, lng double precision default null) returns boolean
 language sql stable security definer set search_path = public, extensions as $$
-  select m.expires_at > now() and not blocked_between(me(), m.author_id) and not hidden_for_me('MOMENT', m.id, m.author_id) and (
+  select m.expires_at > now() and not blocked_between(me(), m.author_id) and (
     m.author_id = me()
     or (m.audience = 'SYNCED' and synced(me(), m.author_id))
     or (m.audience = 'CLOSE' and exists (select 1 from close_friends c where c.profile_id = m.author_id and c.friend_id = me()))
     or (m.audience = 'LOCAL' and (synced(me(), m.author_id)
         or (lat is not null and m.location is not null and st_dwithin(m.location, geo(lat, lng), 5000))
         or exists (select 1 from moment_access a where a.viewer_id = me() and a.moment_id = m.id))))
+    and (m.author_id = me() or not (is_screened('MOMENT', m.id) or is_screened('LISTING', m.listing_id)))
 $$;
 
 -- The row of circles at the top of the feed: me first, then people with unseen moments, newest first.
@@ -1047,21 +988,6 @@ create or replace function public.expire_moments() returns int language sql secu
 $$;
 
 -- ---------- suggestions ("For you") ----------
-
--- Listings recommended or reviewed well by people I'm synced with, near me.
-create or replace function public.suggest_listings(lat double precision, lng double precision, lim int default 20)
-returns table (id uuid, kind text, title text, category text, area text, synced_recommenders int, distance_m double precision)
-language sql stable security definer set search_path = public, extensions as $$
-  with mine as (select case when requester_id = me() then addressee_id else requester_id end f from syncs where status = 'ACCEPTED' and me() in (requester_id, addressee_id))
-  select l.id, l.kind, l.title, l.category, l.area,
-         ((select count(*) from recommendations r where r.listing_id = l.id and r.recommender_id in (select f from mine))
-          + (select count(*) from reviews v where v.listing_id = l.id and v.vote = 1 and v.author_id in (select f from mine)))::int as n,
-         st_distance(l.location, geo(lat, lng))
-  from listings l
-  where l.status = 'LIVE' and l.location is not null and st_dwithin(l.location, geo(lat, lng), 15000)
-  order by n desc, (l.trust_up - l.trust_down) desc, st_distance(l.location, geo(lat, lng))
-  limit lim
-$$;
 
 -- ---------- row-level security for the social tables ----------
 

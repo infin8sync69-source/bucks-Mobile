@@ -98,7 +98,9 @@ import Testing
         let p = GeminiIntentEngine(apiKey: "k").prompt("auto to mg road", context: "user area=X")
         #expect(p.contains("request_ride")); #expect(p.contains("Context: user area=X")); #expect(p.contains("Known places: Koramangala, Bengaluru, Nexus Mall, Koramangala"))
         #expect(p.hasSuffix("Command: \"auto to mg road\""))
-        #expect(GeminiIntentEngine(apiKey: "k").model == "gemini-2.5-flash-lite")
+        #expect(GeminiIntentEngine(apiKey: "k").model == "gemini-flash-latest")
+        let proxied = GeminiIntentEngine.parseToolJSON(Data(#"{"tool":"help","args":{"reply":"Ask me to book a ride or search shops."},"confidence":0.9}"#.utf8))
+        #expect(proxied?.tool == Tools.help && proxied?.args["reply"] == "Ask me to book a ride or search shops.")
     }
 }
 

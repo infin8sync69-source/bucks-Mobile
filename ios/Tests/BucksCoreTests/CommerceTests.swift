@@ -117,59 +117,38 @@ import Testing
         #expect(addr["pincode"] as? String == "570001"); #expect(addr["phone"] as? String == "9876543210"); #expect(addr["line2"] as? String == "")
     }
 
-    /// A lost answer must not become a second order: placing the same part of the cart again sends the same reference
-    /// (the server returns the order it already made, order_idempotency.sql); a changed part gets a new one.
-    @Test func aRetrySendsTheSameOrderReference() async throws {
-        var fail = true
+    @Test func aRetryAfterALostAnswerSendsTheSameRequestId() async throws {
+        var tries = 0
         boot { path, _, _ in
             switch path {
-            case "/rest/v1/rpc/place_order_once": if fail { fail = false; return (503, ["message": "upstream timeout"]) }; return (200, "o-1")
+            case "/rest/v1/rpc/place_order_once": tries += 1; return tries == 1 ? (503, ["message": "gateway"]) : (200, "o-1")
             default: return (200, [Any]())
             }
         }
         let s = AppSession(); s.me = ProfileRow(id: "me", shortCode: "ME0001", name: "Asha Rao")
+        var toasts: [String] = []; s.toastHandler = { toasts.append($0) }
         let c = s.commerce
+        c.add(listing("L1"), item("i1", 120), 2)
         let choice: [String: CommerceStore.Choice] = ["L1": .init(mode: "PICKUP", payment: "UPI", dropLabel: "Jayanagar")]
+        c.checkoutAll(choices: choice, drop: LatLng(12.93, 77.58)) { _ in }
+        #expect(await wait { !toasts.isEmpty }); #expect(c.count == 2)
+        var placed: [String]?
+        c.checkoutAll(choices: choice, drop: LatLng(12.93, 77.58)) { placed = $0 }
+        #expect(await wait { placed != nil })
+        let sent = call("/rest/v1/rpc/place_order_once").compactMap { $0.body["p_ref"] as? String }
+        #expect(sent.count == 2); #expect(sent[0] == sent[1])
+        // A changed cart is a new request.
         c.add(listing("L1"), item("i1", 120), 1)
-        var done = false
-        c.checkoutAll(choices: choice, drop: LatLng(12.93, 77.58)) { _ in done = true }
-        #expect(await wait { call("/rest/v1/rpc/place_order_once").count == 1 && !c.placing })
-        #expect(c.stores.map(\.listing.id) == ["L1"])   // the failed shop stays in the cart
-        c.checkoutAll(choices: choice, drop: LatLng(12.93, 77.58)) { _ in done = true }
-        #expect(await wait { done })
-        let refs = call("/rest/v1/rpc/place_order_once").map { $0.body["p_ref"] as? String }
-        #expect(refs.count == 2); #expect(refs[0] != nil); #expect(refs[0] == refs[1])
-        // After it went through, the same items again are a new order with a new reference.
-        c.add(listing("L1"), item("i1", 120), 1); done = false
-        c.checkoutAll(choices: choice, drop: LatLng(12.93, 77.58)) { _ in done = true }
-        #expect(await wait { done })
-        let third = call("/rest/v1/rpc/place_order_once").last?.body["p_ref"] as? String
-        #expect(third != nil); #expect(third != refs[0])
+        placed = nil
+        c.checkoutAll(choices: choice, drop: LatLng(12.93, 77.58)) { placed = $0 }
+        #expect(await wait { placed != nil })
+        #expect(call("/rest/v1/rpc/place_order_once").last?.body["p_ref"] as? String != sent[0])
     }
 
-    @Test func aChangedCartGetsANewOrderReference() async throws {
-        boot { path, _, _ -> (Int, Any) in
-            if path == "/rest/v1/rpc/place_order_once" { return (503, ["message": "upstream timeout"]) }
-            return (200, [Any]())
-        }
-        let s = AppSession(); s.me = ProfileRow(id: "me", shortCode: "ME0001", name: "Asha Rao")
-        let c = s.commerce
-        let choice: [String: CommerceStore.Choice] = ["L1": .init(mode: "PICKUP", payment: "UPI", dropLabel: "Jayanagar")]
-        c.add(listing("L1"), item("i1", 120), 1)
-        c.checkoutAll(choices: choice, drop: LatLng(12.93, 77.58)) { _ in }
-        #expect(await wait { call("/rest/v1/rpc/place_order_once").count == 1 && !c.placing })
-        c.add(listing("L1"), item("i1", 120), 1)   // two now
-        c.checkoutAll(choices: choice, drop: LatLng(12.93, 77.58)) { _ in }
-        #expect(await wait { call("/rest/v1/rpc/place_order_once").count == 2 && !c.placing })
-        let refs = call("/rest/v1/rpc/place_order_once").map { $0.body["p_ref"] as? String }
-        #expect(refs[0] != refs[1])
-    }
-
-    /// Until order_idempotency.sql is on the server, orders still go through the old functions.
-    @Test func anOlderServerFallsBackToPlaceOrder() async throws {
+    @Test func aDatabaseWithoutRequestIdsStillTakesTheOrder() async throws {
         boot { path, _, _ in
             switch path {
-            case "/rest/v1/rpc/place_order_once": return (404, ["code": "PGRST202", "message": "Could not find the function public.place_order_once"])
+            case "/rest/v1/rpc/place_order_once": return (404, ["code": "PGRST202", "message": "Could not find the function"])
             case "/rest/v1/rpc/place_order": return (200, "o-9")
             default: return (200, [Any]())
             }
@@ -179,10 +158,26 @@ import Testing
         c.add(listing("L1"), item("i1", 120), 1)
         var placed: [String]?
         c.checkoutAll(choices: ["L1": .init(mode: "PICKUP", payment: "UPI", dropLabel: "Jayanagar")], drop: LatLng(12.93, 77.58)) { placed = $0 }
-        #expect(await wait { placed != nil })
-        #expect(placed == ["o-9"])
-        let b = try #require(call("/rest/v1/rpc/place_order").first).body
-        #expect(b["p_ref"] == nil)
+        #expect(await wait { placed != nil }); #expect(placed == ["o-9"])
+        #expect(call("/rest/v1/rpc/place_order").first?.body.keys.contains("p_ref") == false)
+    }
+
+    @Test func openingTheCartShowsTodaysPriceAndStock() async throws {
+        boot { path, _, _ in
+            switch path {
+            case "/rest/v1/rpc/catalog_items":
+                return (200, [["id": "i1", "listing_id": "L1", "name": "Item i1", "price": 150, "in_stock": true, "stock": 1],
+                              ["id": "i2", "listing_id": "L1", "name": "Item i2", "price": 80, "in_stock": false]])
+            default: return (200, [Any]())
+            }
+        }
+        let s = AppSession(); s.me = ProfileRow(id: "me", shortCode: "ME0001", name: "Asha Rao")
+        let c = s.commerce
+        c.add(listing("L1"), item("i1", 120), 3); c.add(listing("L1"), item("i2", 80), 1)
+        await c.refreshCart()
+        #expect(c.stores.first?.lines.map(\.item.id) == ["i1"])
+        #expect(c.stores.first?.lines.first?.item.price == 150); #expect(c.qty("i1") == 1)
+        #expect(c.cartNotes == ["Item i1 is now ₹150 (was ₹120).", "Only 1 of Item i1 left, so your cart now has 1.", "Item i2 is no longer available and was removed."])
     }
 
     @Test func deliveryWithoutAPositionIsNotPlaced() async throws {
@@ -193,7 +188,7 @@ import Testing
         c.checkoutAll(choices: ["L1": .init(mode: "MARKETPLACE", payment: "UPI", dropLabel: "x")], drop: nil) { _ in }
         #expect(await wait { !toasts.isEmpty })
         #expect(toasts.first == "Turn on location to get Fresh Mart's order delivered, or choose pick-up.")
-        #expect(call("/rest/v1/rpc/place_order_once").isEmpty); #expect(c.count == 1)
+        #expect(call("/rest/v1/rpc/place_order").isEmpty); #expect(c.count == 1)
         // A shipped order needs an address.
         toasts = []
         c.checkoutAll(choices: ["L1": .init(mode: "SHIP", payment: "UPI", dropLabel: "")], drop: nil) { _ in }

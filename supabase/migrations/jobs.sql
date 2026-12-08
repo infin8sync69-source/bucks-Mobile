@@ -12,12 +12,13 @@ set search_path = public, extensions;
 
 -- ---------- reading ----------
 
-create or replace function public.jobs_near(lat double precision, lng double precision, radius_m int default 15000)
+create or replace function public.jobs_near(lat double precision, lng double precision, radius_m integer default 15000)
 returns table (id uuid, listing_id uuid, listing_title text, area text, title text, pay text, job_type text, created_at timestamptz, distance_m double precision)
 language sql stable security definer set search_path = public, extensions as $$
   select j.id, j.listing_id, l.title, l.area, j.title, j.pay, j.job_type, j.created_at, st_distance(l.location, public.geo(lat, lng)) as distance_m
   from public.jobs j join public.listings l on l.id = j.listing_id
   where j.open and l.status = 'LIVE' and l.location is not null and st_dwithin(l.location, public.geo(lat, lng), least(greatest(coalesce(radius_m, 15000), 0), 50000))
+    and not exists (select 1 from public.content_screened s where (s.kind = 'LISTING' and s.ref = l.id) or (s.kind = 'JOB' and s.ref = j.id))
   order by distance_m, j.created_at desc
   limit 100
 $$;
@@ -40,6 +41,8 @@ language sql stable security definer set search_path = public, extensions as $$
   from public.jobs j join public.listings l on l.id = j.listing_id
   where j.id = p_job and public.me() is not null
     and ((j.open and l.status = 'LIVE') or public.can_manage_listing(j.listing_id) or exists (select 1 from public.applications a where a.job_id = j.id and a.applicant_id = public.me()))
+    and (public.can_manage_listing(j.listing_id) or public.listing_role(j.listing_id) is not null
+         or not exists (select 1 from public.content_screened s where (s.kind = 'LISTING' and s.ref = l.id) or (s.kind = 'JOB' and s.ref = j.id)))
 $$;
 
 -- My applications with the job and business names, newest first. Closed jobs are hidden from the jobs table by

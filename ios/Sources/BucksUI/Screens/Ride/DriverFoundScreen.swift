@@ -1,7 +1,7 @@
 import SwiftUI
 import BucksCore
 
-/// A rider accepted: where they are, the PIN to share, contact, and the cancel option until the trip starts.
+/// A driver accepted: where they are, the PIN to share, contact, and the cancel option until the trip starts.
 struct DriverFoundScreen: View {
     @Environment(AppSession.self) private var session
     @Environment(Router.self) private var router
@@ -21,58 +21,105 @@ struct DriverFoundScreen: View {
         let car = r.driverPoint ?? me
         let first = d.name.components(separatedBy: " ")[0]
         let cancelling = session.dispatch.cancelling
-        let headline = arrived ? "Your rider is here" : (etaText(r.etaMin).map { "Pick-up in \($0)" } ?? "Your rider is on the way")
-        return VStack(spacing: 0) {
-            BucksMap(pins: [MapPin(id: "me", at: me, title: "You", tint: BucksColor.primary, isMe: true), MapPin(id: "car", at: car, title: first, tint: BucksColor.good)],
+        let headline = arrived ? "Your driver is here" : (etaText(r.etaMin).map { "Pick-up in \($0)" } ?? "Your driver is on the way")
+        // Glass "Driver on the way" board: full-bleed map, back and SOS on glass, the ink status banner, then the trip card.
+        return ZStack {
+            BucksMap(pins: [MapPin(id: "me", at: me, title: "You", tint: BucksColor.accent, isMe: true), MapPin(id: "car", at: car, title: first, tint: BucksColor.onSurface)],
                      route: MapServices.RoadRoute.line(loader.route, car, me), zoomMeters: 1500)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            Sheet(scrollable: true) {
-                // The headline slides to the new status so "your rider is here" can't be missed.
-                Text(headline).bucks(.titleMedium).foregroundStyle(arrived ? BucksColor.good : BucksColor.onSurface)
-                    .frame(maxWidth: .infinity).id(headline)
-                    .transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity), removal: .move(edge: .top).combined(with: .opacity)))
-                    .animation(.easeOut(duration: Motion.medium), value: headline)
-                BucksDivider().padding(.vertical, 12)
-                HStack(alignment: .center) {
-                    VStack(spacing: 4) { Avatar(initials: initials(d.name), size: 44); TrustBadge(up: d.up, down: d.down, compact: true) }
-                    Image(systemName: d.vehicle.systemImage).font(.system(size: 34)).frame(width: 44, height: 44).foregroundStyle(BucksColor.onSurface).padding(.leading, 12)
-                    Spacer(minLength: 8)
-                    VStack(alignment: .trailing, spacing: 0) {
-                        HStack(spacing: 6) {
-                            ForEach(Array(r.pin.enumerated()), id: \.offset) { i, c in
-                                Text(String(c)).bucks(.titleSmall).foregroundStyle(BucksColor.onPrimary)
-                                    .frame(minWidth: 26, minHeight: 26).padding(.horizontal, 3)
-                                    .background(RoundedRectangle(cornerRadius: BucksRadius.small, style: .continuous).fill(BucksColor.primary))
-                                    .popIn(index: i)
+                .ignoresSafeArea()
+            HStack {
+                // Back to Home: the ride stays open there ("Ride in progress").
+                GlassIconButton("chevron.left", label: "Back to Home") { router.popToRoot() }
+                Spacer()
+                SosAction(taskId: r.id, here: { session.mePos }, pill: true)
+            }
+            .padding(.horizontal, BucksSpace.edge).padding(.top, 8)
+            .frame(maxHeight: .infinity, alignment: .top)
+            VStack(spacing: 0) {
+                Spacer(minLength: 0)
+                // The banner slides to the new status so "your driver is here" can't be missed.
+                HStack(spacing: 10) {
+                    Image(systemName: arrived ? "mappin.and.ellipse" : "timer").font(.system(size: 18, weight: .medium)).accessibilityHidden(true)
+                    Text(headline).bucks(.titleMedium).fontWeight(.bold).frame(maxWidth: .infinity, alignment: .leading)
+                        .id(headline)
+                        .transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity), removal: .move(edge: .top).combined(with: .opacity)))
+                        .animation(.easeOut(duration: Motion.medium), value: headline)
+                }
+                .foregroundStyle(BucksColor.onSecondary)
+                .padding(.horizontal, 20).padding(.top, 16).padding(.bottom, 16 + 22)
+                .background(UnevenRoundedRectangle(topLeadingRadius: BucksRadius.sheet, topTrailingRadius: BucksRadius.sheet, style: .continuous).fill(BucksColor.secondary))
+                .padding(.bottom, -22)
+                .accessibilityElement(children: .combine).accessibilityAddTraits(.updatesFrequently)
+                Sheet(scrollable: true) {
+                    // Plate first: it's what you look for at the kerb. The PIN is neutral: green is kept for verified and protected.
+                    HStack(spacing: 8) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(d.plate).glass(.section).foregroundStyle(BucksColor.onSurface)
+                            Muted([d.model, d.vehicle.label].filter { !$0.isEmpty }.joined(separator: " · "), maxLines: 2)
+                            HStack(spacing: 6) {
+                                Text("Share PIN").bucks(.labelMedium).foregroundStyle(BucksColor.onSurfaceVariant)
+                                ForEach(Array(r.pin.enumerated()), id: \.offset) { i, c in
+                                    Text(String(c)).bucks(.titleSmall).fontWeight(.heavy).foregroundStyle(BucksColor.onSurface)
+                                        .frame(minWidth: 24, minHeight: 28).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BucksColor.surfaceVariant))
+                                        .popIn(index: i)
+                                }
                             }
-                        }
-                        Text(d.plate).bucks(.titleSmall).foregroundStyle(BucksColor.onSurface).padding(.top, 6)
-                        Muted(d.model, align: .trailing); Muted(d.name, align: .trailing)
+                            .padding(.top, 4)
+                            .accessibilityElement(children: .ignore).accessibilityLabel("PIN \(r.pin.map(String.init).joined(separator: " "))")
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                        VehicleArtwork(kind: d.vehicle.rawValue, size: CGSize(width: 72, height: 52))
+                    }
+                    .padding(14)
+                    .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(BucksColor.outlineVariant, lineWidth: 1))
+                    HStack(spacing: 12) {
+                        Text(initials(d.name).isEmpty ? "?" : initials(d.name)).bucks(.titleMedium).fontWeight(.heavy).foregroundStyle(BucksColor.onSurface)
+                            .frame(width: 48, height: 48).background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(BucksColor.surfaceVariant)).accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(d.name).bucks(.titleLarge).foregroundStyle(BucksColor.onSurface).lineLimit(2)
+                            TrustBadge(up: d.up, down: d.down, compact: true)
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                        roundInk("phone", "Call \(first)") { reach(d, first) { dial($0) } }
+                        roundInk("message", "Message \(first)") { reach(d, first) { sms($0) } }
+                    }.padding(.top, 14)
+                    BucksDivider().padding(.vertical, 14)
+                    RoutePoints(pickup: r.pickupLabel.isEmpty ? "Pick-up point" : r.pickupLabel, drop: r.dest.name)
+                    HStack(alignment: .firstTextBaseline, spacing: 0) {
+                        Text("Total fare").bucks(.titleMedium).foregroundStyle(BucksColor.onSurface)
+                        Spacer(minLength: 8)
+                        Text("₹\(r.fare)").bucks(.titleLarge).foregroundStyle(BucksColor.onSurface)
+                    }.padding(.vertical, 14)
+                    // The driver starts the trip once they've entered your PIN.
+                    HStack(spacing: 10) {
+                        LiveShareAction(taskId: r.id, cloud: session.cloud, fallback: tripShareText(r, d), text: { url in "I'm on a Bucks trip with \(d.name), \(d.model) \(d.plate). Follow it live: \(url)" }, wide: true)
+                        Button { cancel = true } label: {
+                            Text(cancelling ? "Cancelling…" : "Cancel ride").font(.bucks(.labelLarge)).foregroundStyle(BucksColor.bad)
+                                .frame(maxWidth: .infinity, minHeight: 48).background(Capsule().fill(BucksColor.surface))
+                                .overlay(Capsule().strokeBorder(BucksColor.outline, lineWidth: 1)).contentShape(Capsule())
+                        }.buttonStyle(.plain).disabled(cancelling)
                     }
                 }
-                Muted("Share this PIN with your rider when they arrive.").padding(.top, 6)
-                MessageBar(hint: "Message your driver", onCall: { reach(d, first) { dial($0) } }, onMessage: { reach(d, first) { sms($0) } }).padding(.vertical, 14)
-                RoutePoints(pickup: r.pickupLabel.isEmpty ? "Pick-up point" : r.pickupLabel, drop: r.dest.name) {
-                    ShareLink(item: tripShareText(r, d)) {
-                        Image(systemName: "square.and.arrow.up").font(.system(size: 17)).foregroundStyle(BucksColor.onSurface).frame(width: 44, height: 44)
-                    }.accessibilityLabel("Share trip")
-                }
-                HStack(alignment: .firstTextBaseline, spacing: 0) {
-                    Text("Total fare").bucks(.titleMedium).foregroundStyle(BucksColor.onSurface)
-                    Text("  ₹\(r.fare)").bucks(.titleLarge).foregroundStyle(BucksColor.onSurface)
-                }.padding(.vertical, 16)
-                // The driver starts the trip once they've entered your PIN.
-                GhostButton(cancelling ? "Cancelling…" : "Cancel ride", enabled: !cancelling) { cancel = true }
+                .frame(maxHeight: 520)
             }
-            .frame(maxHeight: 520)
         }
-        .bucksConfirm(isPresented: $cancel, title: "Cancel ride", message: "\(first) is already on the way. Cancel anyway?",
-                      confirmTitle: "Cancel ride", cancelTitle: "Keep ride", destructive: true) {
-            Task { if await session.cancelRide() { router.popToRoot() } }
+        // A driver has accepted, so the server needs a reason (cancel_task); the driver is told why.
+        .confirmationDialog("Why are you cancelling?", isPresented: $cancel, titleVisibility: .visible) {
+            ForEach(CancelReasons.rider) { why in
+                Button(why.label) { Task { if await session.cancelRide(reason: why.code) { router.popToRoot() } } }
+            }
+            Button("Keep ride", role: .cancel) {}
+        } message: {
+            Text(r.status == .arrived ? "\(first) is waiting at your pickup. Cancelling wastes their trip." : "\(first) is already on the way to you.")
         }
         .task(id: RouteKey(car, me)) { await loader.load(from: car, to: me) }
         .onAppear { session.dispatch.mapShown() }
         .onDisappear { session.dispatch.mapHidden() }
+    }
+
+    private func roundInk(_ icon: String, _ label: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon).font(.system(size: 18, weight: .medium)).foregroundStyle(BucksColor.onSecondary)
+                .frame(width: 48, height: 48).background(Circle().fill(BucksColor.secondary)).contentShape(Circle())
+        }.buttonStyle(.plain).accessibilityLabel(label)
     }
 
     private func reach(_ d: Driver, _ first: String, _ open: (String) -> Void) {

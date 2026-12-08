@@ -78,6 +78,8 @@ language sql stable security definer set search_path = public, extensions as $$
   where mine.profile_id = me()
   order by c.last_message_at desc
 $$;
+revoke execute on function public.inbox() from public, anon;
+grant execute on function public.inbox() to authenticated;
 
 -- ---------- nearby moments that can be opened ----------
 -- moments_tray / moments_of admit LOCAL moments within 5 km of the viewer's current position, but the moments table

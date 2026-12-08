@@ -113,22 +113,33 @@ create policy presence_read on public.driver_presence for select to authenticate
 -- ---------- online drivers around a point, for the map and "n riders nearby" ----------
 -- At most 30 drivers within 10 km, verified vehicles with a presence fresher than claim_fresh_seconds. Trust comes from the driver's DRIVER
 -- listing when they have one; the plate is shown by its last 4 characters (the matched rider gets it whole from task_driver).
-create or replace function public.online_drivers_near(p_lat double precision, p_lng double precision, radius_m int default 5000)
-returns table (profile_id uuid, kind text, lat double precision, lng double precision, name text, model text, plate text, up int, down int)
-language sql stable security definer set search_path = public, extensions as $$
-  select p.profile_id, p.kind, st_y(p.location::geometry), st_x(p.location::geometry), pr.name, v.model, '••' || right(v.plate, 4),
+create or replace function public.online_drivers_near(p_lat double precision, p_lng double precision, radius_m integer default 5000)
+returns table (profile_id uuid, kind text, lat double precision, lng double precision, name text, model text, plate text, up integer, down integer)
+language plpgsql volatile security definer set search_path = public, extensions as $$
+#variable_conflict use_column
+declare blur double precision := coalesce(setting('drivers_map_blur_m'), 300) / 111320.0; my uuid := me();
+begin
+  perform rate_hit('drivers_map');
+  return query
+  select case when blur > 0 then md5(p.profile_id::text || coalesce(my::text, '') || to_char(date_trunc('hour', now()), 'YYYYMMDDHH24'))::uuid else p.profile_id end,
+         p.kind,
+         case when blur > 0 then st_y(st_snaptogrid(p.location::geometry, blur)) else st_y(p.location::geometry) end,
+         case when blur > 0 then st_x(st_snaptogrid(p.location::geometry, blur)) else st_x(p.location::geometry) end,
+         case when blur > 0 then '' else pr.name end,
+         v.model,
+         case when blur > 0 then '' else '••' || right(v.plate, 4) end,
          coalesce(l.trust_up, 0), coalesce(l.trust_down, 0)
-  from public.driver_presence p
-  join public.profiles pr on pr.id = p.profile_id and pr.status = 'ACTIVE'
-  join public.vehicles v on v.id = p.vehicle_id and v.status = 'ACTIVE'
-  left join public.listings l on l.owner_id = p.profile_id and l.kind = 'DRIVER'
+  from driver_presence p
+  join profiles pr on pr.id = p.profile_id and pr.status = 'ACTIVE'
+  join vehicles v on v.id = p.vehicle_id and v.status = 'ACTIVE'
+  left join listings l on l.owner_id = p.profile_id and l.kind = 'DRIVER'
   where p.online and p.location is not null
-    and p.updated_at > now() - make_interval(secs => public.dispatch_cfg('claim_fresh_seconds', 180)::double precision)
-    and p.profile_id is distinct from public.me()
-    and st_dwithin(p.location, public.geo(p_lat, p_lng), least(greatest(coalesce(radius_m, 5000), 0), 10000))
-  order by st_distance(p.location, public.geo(p_lat, p_lng))
-  limit 30
-$$;
+    and p.updated_at > now() - make_interval(secs => dispatch_cfg('claim_fresh_seconds', 180)::double precision)
+    and p.profile_id is distinct from my
+    and st_dwithin(p.location, geo(p_lat, p_lng), least(greatest(coalesce(radius_m, 5000), 0), 10000))
+  order by st_distance(p.location, geo(p_lat, p_lng))
+  limit 30;
+end $$;
 
 -- ---------- the driver of a task, for the requester's screen (name, vehicle, trust, listing to review) ----------
 create or replace function public.task_driver(p_task uuid)
@@ -178,6 +189,7 @@ language plpgsql security definer set search_path = public, extensions as $$
 declare my uuid := me(); uid text; mine text[];
 begin
   if my is null then raise exception 'not signed in'; end if;
+  perform legal_hold_snapshot(my, 'ACCOUNT_DELETED');
   select auth_uid into uid from profiles where id = my;
   select coalesce(array_agg(id::text), '{}') into mine from listings where owner_id = my;
   if to_regclass('storage.objects') is not null then
@@ -198,8 +210,6 @@ begin
                       details = case when kind = 'ASSET' then details else '{}'::jsonb end,
                       title = case when kind = 'BUSINESS' then title else 'Deleted listing' end
    where owner_id = my;
-  -- What I said and shared goes too: posts (their votes and comments cascade), moments, my comments and votes elsewhere,
-  -- my messages (blanked like "delete message", so the other side sees "Message deleted") and my place in every chat.
   delete from posts where author_id = my;
   delete from moments where author_id = my;
   delete from post_comments where author_id = my;
@@ -214,7 +224,6 @@ begin
   delete from moment_views where viewer_id = my;
   delete from moment_mutes where my in (profile_id, muted_id);
   delete from moment_access where viewer_id = my;
-  update reports set reporter_id = null where reporter_id = my;   -- the reports stay for staff, no longer tied to me
   delete from device_tokens where profile_id = my;
   delete from applications where applicant_id = my;
   delete from invites where my in (inviter_id, invitee_id);
@@ -223,11 +232,16 @@ begin
   delete from notifications where profile_id = my;
   delete from recommendations where recommender_id = my;
   delete from staff where profile_id = my;
-  -- Saved delivery addresses (name, mobile, house address) and product recommendations with their comments. Both reference the profile
-  -- with on delete cascade, but the profile row is kept (anonymised below), so the cascade never fires: delete them here.
-  -- Placed orders keep their ship-to snapshot: the shop needs it for its records.
   if to_regclass('public.addresses') is not null then delete from addresses where profile_id = my; end if;
   if to_regclass('public.product_ratings') is not null then delete from product_ratings where profile_id = my; end if;
+  if to_regclass('public.profile_votes') is not null then delete from profile_votes where my in (voter_id, subject_id); end if;
+  if to_regclass('public.doc_access_requests') is not null then delete from doc_access_requests where requester_id = my; end if;
+  if to_regclass('public.doc_views') is not null then delete from doc_views where viewer_id = my; end if;
+  if to_regclass('public.doc_checks') is not null then delete from doc_checks where profile_id = my; end if;
+  delete from reports where reporter_id = my;
+  delete from guardian_consents where profile_id = my;
+  delete from profile_safety where profile_id = my;
+  if to_regclass('public.feedback_posts') is not null then delete from feedback_votes where profile_id = my; delete from feedback_posts where author_id = my; end if;
   update profiles set name = '', bio = '', area = '', photo_url = null, home = null, status = 'DELETED', auth_uid = 'deleted:' || id::text where id = my;
 end $$;
 
@@ -235,9 +249,9 @@ end $$;
 -- them too (one returns a count, the other only the caller's own PIN).
 revoke execute on function public.order_item_count(uuid), public.order_collect(uuid), public.task_pin(uuid), public.online_drivers_near(double precision, double precision, int),
   public.task_driver(uuid), public.my_open_task(), public.open_tasks_near(double precision, double precision), public.claim_task(uuid),
-  public.advance_task(uuid, text, text, text), public.contact_for_task(uuid), public.review(uuid, uuid, uuid, int, text), public.delete_my_account() from public, anon;
+  public.advance_task(uuid, text, text, text), public.contact_for_task(uuid), public.review(uuid, uuid, uuid, int, text, text), public.delete_my_account() from public, anon;
 grant execute on function public.order_item_count(uuid), public.order_collect(uuid), public.task_pin(uuid), public.online_drivers_near(double precision, double precision, int),
   public.task_driver(uuid), public.my_open_task(), public.open_tasks_near(double precision, double precision), public.claim_task(uuid),
-  public.advance_task(uuid, text, text, text), public.contact_for_task(uuid), public.review(uuid, uuid, uuid, int, text), public.delete_my_account() to authenticated;
+  public.advance_task(uuid, text, text, text), public.contact_for_task(uuid), public.review(uuid, uuid, uuid, int, text, text), public.delete_my_account() to authenticated;
 -- Trigger bodies run only as triggers.
 revoke execute on function public.task_status_at(), public.presence_touch() from public, anon, authenticated;

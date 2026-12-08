@@ -1,11 +1,12 @@
 import SwiftUI
 import BucksCore
 
-/// The Feed tab: the Moments row, a "Share with your neighbours" bar, then the posts nearby (CloudFeedScreen).
+/// The Feed tab (glass board "Feed"): large title with New post on glass, the Moments row, then the posts. With the feed_v2 switch on
+/// (Phase 1b, B1–B2) the Feed is synced-only, with the sort (Newest, Most recommended) and kind (Videos, Images, Files) chips; the
+/// server does the sorting and filtering. With it off, or when feed_v2 fails, today's Feed shows without chips.
 struct FeedScreen: View {
     @Environment(AppSession.self) private var session
     @Environment(Router.self) private var router
-    @Environment(\.openBucksMenu) private var openMenu
     @State private var compose = false
     @State private var commentsFor: String?
     @State private var muteFor: TrayRow?
@@ -15,14 +16,23 @@ struct FeedScreen: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            BucksTopBar(title: "Feed", onMenu: openMenu, unread: session.chat.unread, onChat: { router.push(.messages) })
+            GlassHeader(large: "Feed") {
+                GlassIconButton("plus", label: "New post") { compose = true }
+            }
+            if feed.syncedOnly { filters }
             ScrollView {
                 LazyVStack(spacing: 0) {
                     MomentsTray(tray: feed.tray, myName: session.me?.name ?? "You",
                                 onOpen: { router.push(.moments($0)) }, onNew: { router.push(.momentNew) }, onMute: { muteFor = $0 }, onMore: { showMuted = true })
-                    composeBar
-                    if feed.feed.isEmpty { Muted("Nothing here yet. Sync with people nearby, or be the first to post.").padding(Gutter) }
-                    ForEach(feed.feed.filter { !session.reports.hidden.contains($0.id) }) { p in
+                    if feed.feed.isEmpty {
+                        if feed.syncedOnly && feed.kind != .all {
+                            StateView(icon: "line.3.horizontal.decrease.circle", title: "No \(feed.kind.label.lowercased()) yet",
+                                      message: "Nobody you sync with has posted \(feed.kind.label.lowercased()) yet.",
+                                      primary: (title: "Show everything", action: { feed.kind = .all; Task { await feed.refreshFeed() } }))
+                                .padding(Gutter)
+                        } else { FeedColdStart() }
+                    }
+                    ForEach(feed.feed) { p in
                         PostCard(post: p, onVote: { v in Task { await feed.vote(p.id, v) } }, onComments: { commentsFor = p.id }, onDelete: { Task { await feed.deletePost(p.id) } })
                     }
                     if !feed.feed.isEmpty && !feed.feedEnd {
@@ -47,19 +57,29 @@ struct FeedScreen: View {
             if let t = muteFor { Task { await feed.muteMoments(t.authorId, on: true) } }
         }
     }
+}
 
-    private var composeBar: some View {
-        Button { compose = true } label: {
-            HStack(spacing: 16) {
-                Image(systemName: "square.and.pencil").font(.system(size: 20)).foregroundStyle(BucksColor.onSurface).frame(width: 24)
-                Text("Share with your neighbours").bucks(.bodyLarge).foregroundStyle(BucksColor.onSurface)
-                Spacer(minLength: 0)
+extension FeedScreen {
+    /// Phase 1b chips: one sort and one kind at a time, each answered by feed_v2 on the server (never a client-side stand-in).
+    fileprivate var filters: some View {
+        VStack(alignment: .leading, spacing: BucksSpace.s) {
+            Text("From people and pages you sync with").glass(.caption).foregroundStyle(BucksColor.onSurfaceVariant).padding(.horizontal, Gutter)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: BucksSpace.s) {
+                    ForEach(FeedSort.allCases, id: \.self) { o in
+                        BucksChip(o.label, selected: feed.sort == o) { feed.sort = o; Task { await feed.refreshFeed() } }
+                            .accessibilityAddTraits(feed.sort == o ? .isSelected : [])
+                    }
+                    ForEach(FeedKind.allCases.filter { $0 != .all }, id: \.self) { k in
+                        BucksChip(k.label, selected: feed.kind == k) { feed.kind = feed.kind == k ? .all : k; Task { await feed.refreshFeed() } }
+                            .accessibilityAddTraits(feed.kind == k ? .isSelected : [])
+                    }
+                }
+                .padding(.horizontal, Gutter)
             }
-            .padding(.horizontal, 20).frame(height: 56)
-            .background(RoundedRectangle(cornerRadius: BucksRadius.medium, style: .continuous).fill(BucksColor.surfaceContainer))
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain).padding(.horizontal, Gutter).padding(.vertical, 8)
+        .padding(.bottom, BucksSpace.xs)
+        .accessibilityElement(children: .contain).accessibilityLabel("Filter feed")
     }
 }
 
@@ -176,12 +196,6 @@ struct PostCard: View {
 
     private var mine: Bool { post.authorId == session.me?.id }
 
-    /// Mine: delete. Someone else's: report (reports.sql).
-    @ViewBuilder private var menuItems: some View {
-        if mine { Button("Delete post", role: .destructive, action: onDelete) }
-        else { Button("Report post", role: .destructive) { session.reports.ask(ReportTarget(type: "POST", id: post.id, what: "post", authorId: post.authorId, authorName: post.authorName)) } }
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 0) {
@@ -191,36 +205,44 @@ struct PostCard: View {
                 }
                 PostMediaView(media: post.media)
                 actions
+                InlineCommentBox { t in Task { await session.feed.comment(post.id, t) } }.padding(.top, 2)
             }
             .padding(.horizontal, Gutter).padding(.vertical, 14)
-            .contextMenu { menuItems }
+            .contextMenu { if mine { Button("Delete post", role: .destructive, action: onDelete) } else { Button("Report post", role: .destructive, action: report) } }
             BucksDivider()
         }
     }
 
     private var header: some View {
         HStack(spacing: 10) {
+            // Picture and name open the author's profile (Android's SocialPostCard header).
+            HStack(spacing: 10) {
             Avatar(initials: initials(post.authorName), size: 40)
             VStack(alignment: .leading, spacing: 0) {
                 (Text(post.listingTitle ?? post.authorName).font(.bucks(.titleMedium)).foregroundColor(BucksColor.onSurface)
                  + Text(mine ? "  ·  You" : (post.synced ? "  ·  Synced" : "")).font(.bucks(.bodySmall)).foregroundColor(BucksColor.onSurfaceVariant)).lineLimit(1)
                 Muted([feedAgo(post.createdAt), post.area.isEmpty ? nil : post.area, post.visibility == "SYNCED" ? "Synced only" : (post.visibility == "PUBLIC" ? "Public" : nil)].compactMap { $0 }.joined(separator: " · "))
             }.frame(maxWidth: .infinity, alignment: .leading)
-            Menu { menuItems } label: {
-                Image(systemName: "ellipsis").font(.system(size: 18)).foregroundStyle(BucksColor.onSurface).frame(width: 44, height: 44).contentShape(Rectangle())
-            }.accessibilityLabel("More")
+            }.opensProfile(post.authorId, name: post.authorName)
+            if mine {
+                Menu { Button("Delete post", role: .destructive, action: onDelete) } label: {
+                    Image(systemName: "ellipsis").font(.system(size: 18)).foregroundStyle(BucksColor.onSurface).frame(width: 44, height: 44).contentShape(Rectangle())
+                }.accessibilityLabel("More")
+            } else {
+                Menu { Button("Report post", role: .destructive, action: report) } label: {
+                    Image(systemName: "ellipsis").font(.system(size: 18)).foregroundStyle(BucksColor.onSurface).frame(width: 44, height: 44).contentShape(Rectangle())
+                }.accessibilityLabel("More")
+            }
         }
     }
 
+    private func report() { session.reportTarget = ReportTarget(kind: "POST", targetId: post.id, ownerId: post.authorId, ownerName: post.authorName) }
+
     private var actions: some View {
-        let my = post.myVote ?? 0
-        let upColor = my == 1 ? BucksColor.good : BucksColor.onSurfaceVariant
-        let downColor = my == -1 ? BucksColor.bad : BucksColor.onSurfaceVariant
-        return HStack(spacing: 0) {
-            actionButton("arrow.up", "Recommend", " \(post.up)", upColor, icon: 20) { onVote(1) }
-            actionButton("arrow.down", "Not recommended", " \(post.down)", downColor, icon: 20) { onVote(-1) }
+        HStack(spacing: 0) {
+            VotePill(my: post.myVote ?? 0, up: post.up, down: post.down, onVote: onVote)
+            actionButton("bubble.left", "Comments", post.comments > 0 ? " \(post.comments)" : "", BucksColor.onSurfaceVariant, icon: 18, action: onComments).padding(.leading, 6)
             Spacer(minLength: 0)
-            actionButton("bubble.left", "Comments", " \(post.comments)", BucksColor.onSurfaceVariant, icon: 18, action: onComments)
             ShareLink(item: "\(post.authorName) on Bucks: \(post.body)") {
                 Image(systemName: "square.and.arrow.up").font(.system(size: 18)).foregroundStyle(BucksColor.onSurfaceVariant).frame(width: 48, height: 48).contentShape(Rectangle())
             }.accessibilityLabel("Share")
@@ -241,10 +263,17 @@ struct PostCard: View {
 
 struct CommentsSheet: View {
     @Environment(AppSession.self) private var session
+    @Environment(\.openPerson) private var openPerson
+    @Environment(\.dismiss) private var dismissSheet
+    /// Closes the comments, then opens the commenter's profile underneath.
+    private func openFromSheet(_ id: String) {
+        guard let openPerson else { return }
+        dismissSheet()
+        Task { @MainActor in try? await Task.sleep(nanoseconds: 350_000_000); openPerson(id) }
+    }
+    @State private var reporting: ReportTarget?
     let postId: String
     @State private var rows: [CommentRow] = []
-    /// Reported from inside this sheet: a sheet can't open the main stack's report sheet over itself.
-    @State private var reporting: ReportTarget?
     @State private var reply = ""
     @State private var tick = 0
     @State private var sending = false
@@ -255,15 +284,21 @@ struct CommentsSheet: View {
             ScrollView {
                 SheetBody {
                     Text("Comments").bucks(.titleLarge).foregroundStyle(BucksColor.onSurface)
+                        .sheet(item: $reporting) { ReportSheet(target: $0) }
                     if rows.isEmpty { Muted("Be the first to reply.").padding(.vertical, 12) }
-                    ForEach(rows.filter { !session.reports.hidden.contains($0.id) }) { c in
+                    ForEach(rows) { c in
                         VStack(alignment: .leading, spacing: 0) {
-                            (Text(feed.nameOf(c.authorId)).font(.bucks(.titleSmall)).foregroundColor(BucksColor.onSurface) + Text("  \(feedAgo(c.createdAt))").font(.bucks(.bodySmall)).foregroundColor(BucksColor.onSurfaceVariant))
+                            Button { openFromSheet(c.authorId) } label: {
+                                (Text(feed.nameOf(c.authorId)).font(.bucks(.titleSmall)).foregroundColor(BucksColor.onSurface) + Text("  \(feedAgo(c.createdAt))").font(.bucks(.bodySmall)).foregroundColor(BucksColor.onSurfaceVariant))
+                            }.buttonStyle(.plain).accessibilityHint("Opens \(feed.nameOf(c.authorId))'s profile")
                             Text(c.body).bucks(.bodyMedium).foregroundStyle(BucksColor.onSurface)
-                        }.padding(.vertical, 10).frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(Rectangle())
-                        // Someone else's comment: press and hold to report it.
-                        .contextMenu { if c.authorId != session.me?.id { Button("Report comment", role: .destructive) { reporting = ReportTarget(type: "COMMENT", id: c.id, what: "comment", authorId: c.authorId, authorName: feed.nameOf(c.authorId)) } } }
+                        }.padding(.vertical, 10).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                        // This sheet is already on screen, so the report opens from here rather than from the app's root.
+                        .contextMenu {
+                            if c.authorId != session.me?.id {
+                                Button("Report comment", role: .destructive) { reporting = ReportTarget(kind: "COMMENT", targetId: c.id, ownerId: c.authorId, ownerName: feed.nameOf(c.authorId)) }
+                            }
+                        }
                         BucksDivider()
                     }
                 }
@@ -282,7 +317,6 @@ struct CommentsSheet: View {
         }
         .background(BucksColor.surface.ignoresSafeArea())
         .task(id: tick) { rows = (try? await feed.comments(postId)) ?? [] }
-        .sheet(item: $reporting) { ReportSheet(target: $0) }
     }
 
     private func send() {

@@ -14,7 +14,7 @@ struct CreateOption: Identifiable {
     var id: String { kind }
 }
 let createOptions: [CreateOption] = [
-    CreateOption(kind: "BUSINESS", title: "Business", detail: "Shop, restaurant, store. Products with prices, orders, delivery.", systemImage: "storefront.fill"),
+    CreateOption(kind: "BUSINESS", title: "Business or organization", detail: "Shop, local service, IT or non-IT company, school, institution, NGO.", systemImage: "storefront.fill"),
     CreateOption(kind: "SKILL", title: "Skill profile", detail: "Plumber, tutor, designer. Your services, prices and portfolio.", systemImage: "wrench.and.screwdriver.fill"),
     CreateOption(kind: "ASSET", title: "Asset to sell, rent or lease", detail: "House, flat, plot, shop, office, vehicle, equipment.", systemImage: "building.2.fill"),
     CreateOption(kind: "VEHICLE", title: "Vehicle", detail: "Bike, auto or cab for rides and deliveries, with its documents.", systemImage: "bicycle"),
@@ -28,6 +28,7 @@ struct StudioScreen: View {
     @Environment(Router.self) private var router
     @State private var filter: StudioFilter = .all
     @State private var creating = false
+    @State private var pickingType = false
 
     var body: some View {
         let m = session.listings
@@ -37,7 +38,7 @@ struct StudioScreen: View {
         let vehicles = (filter == .all || filter == .driving) ? m.vehicles : []
         ZStack(alignment: .bottomTrailing) {
             VStack(spacing: 0) {
-                BucksTopBar(title: "Bucks Pro", onBack: { router.pop() }) {
+                GlassHeader("Bucks Pro", onBack: { router.pop() }) {
                     StudioBarIcon(systemImage: "qrcode.viewfinder", label: "Recommend someone", badge: 0) { router.push(.recommendScan) }
                     StudioBarIcon(systemImage: "envelope", label: "Invites", badge: m.pendingCount) { router.push(.invites) }
                 }
@@ -77,10 +78,27 @@ struct StudioScreen: View {
             CreateSheet(hasDriver: m.driverProfile() != nil) { kind in creating = false; create(kind) }
                 .presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
         }
+        .sheet(isPresented: $pickingType) {
+            PageTypePickerSheet(
+                selected: nil,
+                onPick: { t in
+                    pickingType = false
+                    router.push(.listingEdit(id: nil, kind: "BUSINESS", service: t.service, type: t.key))
+                },
+                onPickSkill: {
+                    pickingType = false
+                    router.push(.listingEdit(id: nil, kind: "SKILL", service: nil))
+                },
+                onDismiss: { pickingType = false }
+            )
+            .presentationDetents([.large]).presentationDragIndicator(.visible)
+        }
     }
 
     private func create(_ kind: String) {
-        if kind == "VEHICLE" { router.push(.vehicleEdit(nil)) } else { router.push(.listingEdit(id: nil, kind: kind, service: nil)) }
+        if kind == "BUSINESS" { pickingType = true }
+        else if kind == "VEHICLE" { router.push(.vehicleEdit(nil)) }
+        else { router.push(.listingEdit(id: nil, kind: kind, service: nil)) }
     }
 
     private func header(_ m: ListingsStore) -> some View {
@@ -257,7 +275,7 @@ private struct VehicleStreamCard: View {
         let have = kinds.filter { k in k.required && docs.contains { $0.kind == k.key } }.count
         BucksCard(onTap: onTap) {
             HStack(spacing: 12) {
-                Avatar(systemImage: Studio.vehicleIcon(v.kind), size: 48)
+                VehicleArtwork(kind: v.kind, size: CGSize(width: 58, height: 42))
                 VStack(alignment: .leading, spacing: 0) {
                     Text(v.model.isEmpty ? vehicleKindLabel(v.kind) : v.model).bucks(.titleMedium).foregroundStyle(BucksColor.onSurface).lineLimit(1)
                     Muted("\(vehicleKindLabel(v.kind)) · \(v.plate)")

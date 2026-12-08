@@ -2,7 +2,7 @@ import SwiftUI
 import BucksCore
 
 /// Welcome screen for people who are not signed in. The wordmark's letters spring up one after another in the middle of the
-/// purple field, glide up into place, then the promise and the button rise in. With reduced motion everything is simply there.
+/// ink field, glide up into place, then the promise and the button rise in. With reduced motion everything is simply there.
 struct SplashScreen: View {
     var onStart: () -> Void
     @State private var letters = [Bool](repeating: false, count: 5)
@@ -12,7 +12,7 @@ struct SplashScreen: View {
     var body: some View {
         GeometryReader { geo in
             ZStack {
-                BucksColor.purple.ignoresSafeArea()
+                BucksColor.ink.ignoresSafeArea()
                 wordmark
                     .offset(y: -geo.size.height * 0.16 * settle)
                     .scaleEffect(1 - 0.12 * settle)

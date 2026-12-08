@@ -1,9 +1,6 @@
 -- Hardening for dispatch, rides, delivery, orders and reviews (audit items D1-D9).
--- Apply after the other migrations (supabase/apply_all.sh does). Safe to re-run. Tests: supabase/tests/hardening_dispatch_scenarios.sql.
--- Every function is defined in exactly one file (supabase/README.md). The functions these audit items changed carry the fixes where they
--- are defined: open_tasks_near, claim_task, advance_task, contact_for_task, place_order and review in schema.sql; contact_for_order in
--- commerce.sql; online_drivers_near and presence_touch in dispatch.sql; place_order_ship in ecommerce.sql. This file holds the rest:
--- settings, columns, triggers, policies, request_ride, update_location, the timeouts and the new helpers.
+-- Apply LAST for this area: after schema.sql, dispatch.sql, commerce.sql, studio.sql, services.sql and the rest, because it
+-- redefines their latest versions of the functions below. Safe to re-run. Tests: supabase/tests/hardening_dispatch_scenarios.sql.
 --
 -- What changes for a phone that has not updated yet (nothing here changes an RPC signature or a returned column):
 --  * a wrong PIN no longer raises: advance_task returns the task unchanged and counts the attempt (the old app then shows
@@ -79,8 +76,8 @@ create policy orders_read on public.orders for select to authenticated using (
   buyer_id = public.me() or coalesce(public.listing_role(listing_id), '') in ('OWNER', 'ADMIN')
   or (public.listing_role(listing_id) = 'STORE_RIDER' and exists (select 1 from public.tasks t where t.order_id = orders.id and t.driver_id = public.me())));
 
+-- ---------- ringing: the request list of an online driver, nearest first ----------
 -- ---------- claiming ----------
-
 -- The driver's own position must be fresh and inside the radius (a setting; 0 = no check) for ARRIVED and COMPLETED.
 create or replace function public.driver_near_check(p_point geography, p_key text, p_default numeric, p_what text) returns void
 language plpgsql security definer set search_path = public, extensions as $$
@@ -98,78 +95,17 @@ begin
   end if;
 end $$;
 
+-- ---------- moving a task along ----------
 -- ---------- request_ride: the server decides km and fare ----------
-create or replace function public.request_ride(p_kind text, p_lat double precision, p_lng double precision, p_pickup_label text,
-                                               d_lat double precision, d_lng double precision, p_drop_label text, p_km numeric, p_fare int)
-returns public.tasks language plpgsql security definer set search_path = public, extensions as $$
-declare t tasks; my uuid := public.me(); straight numeric; km numeric; fare int;
-begin
-  if my is null then raise exception 'not signed in'; end if;
-  if p_kind = 'BIKE' then raise exception 'bikes carry goods only'; end if;
-  if p_kind is null or p_kind not in ('AUTO', 'CAB') then raise exception 'choose an auto or a cab'; end if;
-  if p_lat is null or p_lng is null or d_lat is null or d_lng is null
-     or not (p_lat between -90 and 90 and d_lat between -90 and 90 and p_lng between -180 and 180 and d_lng between -180 and 180) then
-    raise exception 'that location is not valid';
-  end if;
-  perform pg_advisory_xact_lock(hashtextextended('ride:' || my::text, 0));
-  update tasks set status = 'NO_DRIVER' where requester_id = my and type = 'RIDE' and order_id is null and status = 'SEARCHING'
-    and status_at < now() - make_interval(secs => public.dispatch_cfg('ring_window_seconds', 180)::double precision);
-  if exists (select 1 from tasks x where x.requester_id = my and x.type = 'RIDE' and x.order_id is null and x.status in ('SEARCHING', 'MATCHED', 'ARRIVED', 'IN_PROGRESS')) then
-    raise exception 'you already have a ride in progress';
-  end if;
-  straight := (st_distance(geo(p_lat, p_lng), geo(d_lat, d_lng)) / 1000.0)::numeric;
-  km := case when p_km is not null and p_km >= 0.8 * straight and p_km <= 4 * straight then round(p_km, 1) else round(1.3 * straight, 1) end;
-  if km < 0.2 then raise exception 'that trip is too short'; end if;
-  if km > 150 then raise exception 'that trip is too far for Bucks'; end if;
-  fare := round(public.dispatch_cfg('fare_base', 20) + public.dispatch_cfg('fare_' || lower(p_kind) || '_per_km', case p_kind when 'AUTO' then 12 else 18 end) * km)::int;
-  begin
-    insert into tasks (type, requester_id, vehicle_kind, pickup, pickup_label, drop_at, drop_label, km, fare)
-    values ('RIDE', my, p_kind, geo(p_lat, p_lng), left(coalesce(p_pickup_label, ''), 120), geo(d_lat, d_lng), left(coalesce(p_drop_label, ''), 120), km, fare) returning * into t;
-  exception when unique_violation then raise exception 'you already have a ride in progress';
-  end;
-  return t;
-end $$;
-
 -- ---------- the driver's position ----------
--- Online drivers only (or a driver with a trip under way, whom a suspension may have taken offline); real coordinates only;
--- an update within 2 seconds of the last one is ignored. Every check on this page (claim, list, ARRIVED, COMPLETED) measures from this
--- position, so a driver who could write any position at any time would defeat them all. Each presence row therefore has a movement
--- allowance in metres (move_credit_m): it starts at presence_slack_m (300), grows by presence_max_speed_mps (40, i.e. 144 km/h) for every
--- second since the last accepted position change, and a change of D metres costs D. A position the allowance cannot pay for is ignored
--- and the old one stays (silently, so an app with a glitching fix is shown no error). A vehicle never runs out (it earns as fast as it
--- can spend); a script that writes 250 m hops in a loop, or one 31 km jump, is paid for by the allowance or refused. Waiting D / 40 seconds
--- buys a jump of D metres, so this is a speed bump, not proof of where anyone is: the claim cap in claim_task bounds the damage.
--- 0 for presence_max_speed_mps switches it off. presence_clamp below applies the same rule to direct writes to the row.
-create or replace function public.update_location(lat double precision, lng double precision) returns void
-language plpgsql security definer set search_path = public, extensions as $$
-declare my uuid := public.me(); p driver_presence; has_row boolean; v double precision := public.dispatch_cfg('presence_max_speed_mps', 40)::double precision;
-        s double precision := public.dispatch_cfg('presence_slack_m', 300)::double precision; credit double precision;
-begin
-  if lat is null or lng is null or not (lat between -90 and 90 and lng between -180 and 180) then raise exception 'that location is not valid'; end if;
-  select * into p from driver_presence where profile_id = my for update;
-  has_row := found;
-  if (not has_row or not p.online) and not exists (select 1 from tasks where driver_id = my and status in ('MATCHED', 'ARRIVED', 'IN_PROGRESS')) then
-    raise exception 'go online first';
-  end if;
-  if not has_row then return; end if;
-  if p.located_at is not null and p.located_at > now() - interval '2 seconds' then return; end if;
-  credit := coalesce(p.move_credit_m, s);
-  if v > 0 and p.location is not null then
-    credit := credit + v * greatest(extract(epoch from now() - coalesce(p.located_at, p.updated_at)), 0) - st_distance(p.location, geo(lat, lng));
-    if credit < 0 then return; end if;
-  end if;
-  update driver_presence set location = geo(lat, lng), located_at = now(), move_credit_m = credit where profile_id = my;
-  update tasks set driver_location = geo(lat, lng) where driver_id = my and status in ('MATCHED', 'ARRIVED', 'IN_PROGRESS');
-end $$;
-
 -- ---------- presence: stamped by the server ----------
-
 -- Direct writes to the presence row (the app's setPresence upsert, or anything a signed-in driver sends to PostgREST) are held to the same
 -- movement allowance update_location keeps. A position the allowance cannot pay for is dropped and the old one stays, the position can never
 -- be cleared (a "first fix" would be free), and located_at and move_credit_m are the server's alone. A first position is taken as it comes.
 -- Runs as the caller (not security definer), so the definer functions of this file, and the database owner in tests and maintenance, are
 -- not held to it (update_location applies the rule itself). Keep the two in step.
-create or replace function public.presence_clamp() returns trigger language plpgsql set search_path = public, extensions as $$
+create or replace function public.presence_clamp() returns trigger
+language plpgsql set search_path = public, extensions as $$
 declare v double precision := coalesce(public.setting('presence_max_speed_mps'), 40)::double precision;
         s double precision := coalesce(public.setting('presence_slack_m'), 300)::double precision; credit double precision; d double precision;
 begin
@@ -188,7 +124,7 @@ begin
   if v > 0 then
     credit := coalesce(old.move_credit_m, s) + v * greatest(extract(epoch from now() - new.located_at), 0) - d;
     if credit < 0 then new.location := old.location; return new; end if;
-    new.move_credit_m := credit;
+    new.move_credit_m := least(credit, s);   -- time spent still lets you move that far once; it is not saved up for later jumps
   end if;
   new.located_at := now();
   return new;
@@ -211,6 +147,11 @@ drop trigger if exists vehicle_offline on public.vehicles;
 create trigger vehicle_offline after update on public.vehicles for each row
   when (new.status is distinct from old.status or new.kind is distinct from old.kind) execute function public.vehicle_offline();
 
+-- ---------- online drivers around a point, for the map ----------
+-- ---------- contact ----------
+-- ---------- place_order: ecommerce.sql's (local delivery only inside the shop's radius; SHIP goes to place_order_ship), plus limits ----------
+-- ---------- place_order_ship: ecommerce.sql's, plus the same limits as place_order ----------
+-- ---------- reviews: dispatch.sql's, plus friction ----------
 -- ---------- input hygiene ----------
 -- Never fails an old app: labels are cut to 120 characters, the payment method is normalised (anything with "cash" in it is CASH,
 -- any other text is UPI, empty stays empty), and the moments a trip or order reached are stamped for the review checks.
@@ -260,6 +201,10 @@ create or replace function public.expire_tasks() returns int
 language plpgsql security definer set search_path = public, extensions as $$
 declare n int := 0; k int;
 begin
+  update tasks x set only_riders = public.delivery_pool(o), exclusive_until = null, status_at = now()
+    from orders o
+   where o.id = x.order_id and x.status = 'SEARCHING' and x.exclusive_until is not null and x.exclusive_until < now();
+  get diagnostics k = row_count; n := n + k;
   update tasks set status = 'NO_DRIVER' where status = 'SEARCHING'
     and status_at < now() - make_interval(secs => public.dispatch_cfg('ring_window_seconds', 180)::double precision);
   get diagnostics k = row_count; n := n + k;
@@ -341,15 +286,13 @@ end $$;
 -- ---------- grants ----------
 revoke execute on function public.can_claim(text, text, geography, uuid, uuid[], timestamptz), public.claim_task(uuid), public.open_tasks_near(double precision, double precision),
   public.advance_task(uuid, text, text, text), public.staff_close_task(uuid, text),
-  public.request_ride(text, double precision, double precision, text, double precision, double precision, text, numeric, integer),
-  public.update_location(double precision, double precision), public.online_drivers_near(double precision, double precision, integer),
-  public.contact_for_task(uuid), public.contact_for_order(uuid), public.review(uuid, uuid, uuid, integer, text),
+  public.online_drivers_near(double precision, double precision, integer),
+  public.contact_for_task(uuid), public.contact_for_order(uuid), public.review(uuid, uuid, uuid, integer, text, text),
   public.place_order(uuid, jsonb, double precision, double precision, text, text, text), public.place_order_ship(uuid, jsonb, jsonb, text) from public, anon;
 grant execute on function public.can_claim(text, text, geography, uuid, uuid[], timestamptz), public.claim_task(uuid), public.open_tasks_near(double precision, double precision),
   public.advance_task(uuid, text, text, text), public.staff_close_task(uuid, text),
-  public.request_ride(text, double precision, double precision, text, double precision, double precision, text, numeric, integer),
-  public.update_location(double precision, double precision), public.online_drivers_near(double precision, double precision, integer),
-  public.contact_for_task(uuid), public.contact_for_order(uuid), public.review(uuid, uuid, uuid, integer, text),
+  public.online_drivers_near(double precision, double precision, integer),
+  public.contact_for_task(uuid), public.contact_for_order(uuid), public.review(uuid, uuid, uuid, integer, text, text),
   public.place_order(uuid, jsonb, double precision, double precision, text, text, text), public.place_order_ship(uuid, jsonb, jsonb, text) to authenticated;
 -- Helpers, trigger bodies and the cron job run only from inside other functions, as triggers, or as the database owner.
 revoke execute on function public.dispatch_cfg(text, numeric), public.new_pin(), public.driver_near_check(geography, text, numeric, text), public.expire_tasks(),

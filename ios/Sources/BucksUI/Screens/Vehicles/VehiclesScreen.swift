@@ -19,7 +19,7 @@ struct VehiclesScreen: View {
         VStack(spacing: 0) {
             ContentColumn {
                 VStack(spacing: 0) {
-                    BucksTopBar(title: "Vehicles", onBack: { router.pop() }) {
+                    GlassHeader("Vehicles", onBack: { router.pop() }) {
                         IconAction("chart.bar.fill", "Earnings and trips") { router.push(.vehicleStats) }
                     }
                     if store.loading && !store.loaded { ProgressView().progressViewStyle(.linear).tint(BucksColor.primary) }
@@ -50,7 +50,7 @@ struct VehiclesScreen: View {
         let docs = store.docs[v.id] ?? []
         return BucksCard {
             HStack(alignment: .top, spacing: 14) {
-                Avatar(systemImage: vehicleSymbol(v.kind), size: 56)
+                VehicleArtwork(kind: v.kind, size: CGSize(width: 64, height: 46))
                 VStack(alignment: .leading, spacing: 0) {
                     Text(v.model.isEmpty ? vehicleKindLabel(v.kind) : v.model).bucks(.titleMedium).foregroundStyle(BucksColor.onSurface).lineLimit(1)
                     Muted("\(vehicleKindLabel(v.kind)) · \(v.plate)")
@@ -68,7 +68,7 @@ struct VehiclesScreen: View {
 
     private func guidance(_ v: VehicleRow, owner: Bool, docs: [VehicleDoc]) -> String {
         switch v.status {
-        case "ACTIVE": return "Ready. Go online from Home to take " + (v.kind == "BIKE" ? "deliveries." : "rides and deliveries.")
+        case "ACTIVE": return "Ready. Go online from Home to take " + (v.kind == "BIKE" ? "deliveries." : "rides.")
         case "SUSPENDED": return "Suspended: it can't go online. Contact Bucks support."
         default:
             let missing = vehicleDocKinds(v.kind).filter { dk in dk.required && !docs.contains { $0.kind == dk.key } }
@@ -90,7 +90,7 @@ struct VehicleStatsScreen: View {
     var body: some View {
         ContentColumn {
             VStack(spacing: 0) {
-                BucksTopBar(title: "Earnings and trips", onBack: { router.pop() })
+                GlassHeader("Earnings and trips", onBack: { router.pop() })
                 ScrollView {
                     LazyVStack(spacing: 12) {
                         let rows = store.stats
@@ -119,7 +119,7 @@ struct VehicleStatsScreen: View {
     private func statCard(_ s: VehicleStat) -> some View {
         BucksCard {
             HStack(spacing: 12) {
-                Avatar(systemImage: vehicleSymbol(s.kind), size: 44)
+                VehicleArtwork(kind: s.kind, size: CGSize(width: 56, height: 40))
                 VStack(alignment: .leading, spacing: 0) {
                     Text(s.model.isEmpty ? vehicleKindLabel(s.kind) : s.model).bucks(.titleMedium).foregroundStyle(BucksColor.onSurface)
                     Muted(s.plate)

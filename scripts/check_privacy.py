@@ -1,4 +1,4 @@
-"""Fails when ios/App/PrivacyInfo.xcprivacy and the Apple table in docs/STORE_PRIVACY.md (the App Privacy answers given in App Store
+"""Fails when ios/App/PrivacyInfo.xcprivacy and the App Privacy table in store/APP_STORE_CONNECT.md (the answers given in App Store
 Connect) list different data types. App Review compares the manifest with those answers, and the two drifted apart once already."""
 import pathlib, plistlib, re, sys
 root = pathlib.Path(__file__).resolve().parent.parent
@@ -16,14 +16,14 @@ NAMES = {  # Apple's manifest keys -> the names App Store Connect (and the doc) 
 manifest = plistlib.loads((root / "ios/App/PrivacyInfo.xcprivacy").read_bytes())
 declared = {NAMES.get(d["NSPrivacyCollectedDataType"].removeprefix("NSPrivacyCollectedDataType"), d["NSPrivacyCollectedDataType"])
             for d in manifest.get("NSPrivacyCollectedDataTypes", [])}
-doc = (root / "docs/STORE_PRIVACY.md").read_text()
-apple = doc.split("## Apple: App Privacy", 1)[1].split("**Not collected:**", 1)[0]
+doc = (root / "store/APP_STORE_CONNECT.md").read_text()
+apple = doc.split("## App Privacy", 1)[1].split("\n## ", 1)[0]
 documented = set()
 for row in re.findall(r"^\|([^|\n]+)\|([^|\n]+)\|", apple, re.M):
-    if row[0].strip() in ("Apple category", "---"): continue
+    if row[0].strip() in ("Category", "Apple category") or set(row[0].strip()) <= {"-"}: continue
     documented |= {t.strip() for t in row[1].split(",") if t.strip()}
-problems = [f"in the manifest, not in docs/STORE_PRIVACY.md: {t}" for t in sorted(declared - documented)] + \
-           [f"in docs/STORE_PRIVACY.md, not in the manifest: {t}" for t in sorted(documented - declared)]
+problems = [f"in the manifest, not in store/APP_STORE_CONNECT.md: {t}" for t in sorted(declared - documented)] + \
+           [f"in store/APP_STORE_CONNECT.md, not in the manifest: {t}" for t in sorted(documented - declared)]
 for p in problems: print(p)
 if problems: sys.exit(1)
-print(f"ok: the manifest and STORE_PRIVACY.md list the same {len(declared)} data types")
+print(f"ok: the manifest and APP_STORE_CONNECT.md list the same {len(declared)} data types")

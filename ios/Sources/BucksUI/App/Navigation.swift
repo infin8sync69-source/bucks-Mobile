@@ -9,21 +9,23 @@ public enum Route: Hashable {
     case vehicles, vehicleEdit(String?), vehicleStats, paymentQr, editProfile, invites, account
     // Discover
     case search, listing(String)
+    /// Property listings (ASSET) for a deal (RENT, LEASE, SELL) and an optional property type.
+    case spaces(deal: String, type: String?)
     // Commerce
     case cart, order(String), myOrders, vendorOrders(String), deliveryTrack(String)
     // Studio (my listings)
-    case myListings, studio(String), listingEdit(id: String?, kind: String, service: String?), listingDocs(String), staffReview, staffReports, itemEdit(listing: String, item: String?)
+    case myListings, studio(String), listingEdit(id: String?, kind: String, service: String?, type: String? = nil), listingDocs(String), staffReview, itemEdit(listing: String, item: String?)
     case members(String), recommendShow(String), recommendScan
     // Jobs
     case listingJobs(String), job(String), jobNew(String), myApplications, jobsNear
     // Social
-    case messages, chat(String), newGroup, sync, moments(String), momentNew, post(String), createPost, contacts, bucksId
-    // Reports (reports.sql)
-    case myReports
+    case messages, notifications, person(String), chat(String), newGroup, sync, moments(String), momentNew, post(String), createPost, contacts, bucksId
     // Settings
-    case settingsPrivacy, settingsNotifications, settingsAppearance, settingsBlocked, settingsCloseFriends
+    case settingsPrivacy, settingsNotifications, settingsAppearance, settingsBlocked, settingsCloseFriends, help, feedback, settingsSafety, staffSos
     // Maps
     case maps
+    // Phase 2 (bookings / fleet switches): book with owners' offers, the owner's jobs, prices and areas, the fleet dashboard.
+    case send(String), bookingOffers(String), booking(String), myBookings, vehicleJobs, vehicleRates(String), fleet
 
     /// Routes that belong to a ride in progress (they are replaced together as the ride moves on).
     var isRide: Bool {
@@ -50,7 +52,7 @@ public final class Router {
     public var tab: BottomTab = .home
     /// The "Bucks Pro" side menu.
     public var menuOpen = false
-    /// Which part of Account opens: "profile", "activity" or "settings" (Android's account?tab=…).
+    /// Which part of the You tab opens: "profile" (my personal profile from bottom nav) or "hub" (You Pro hub from top profile icon), "activity" or "settings".
     public var accountTab = "profile"
     public init() {}
     public func push(_ r: Route) { path.append(r) }

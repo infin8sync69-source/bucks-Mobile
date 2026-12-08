@@ -72,6 +72,9 @@ public final class Push {
     public static let shared = Push()
     /// Set by the app at launch; nil in builds without Firebase (registration then does nothing).
     public var provider: PushTokenProvider?
+    /// What iOS answered when the app registered for push, shown in Help: phone sign-in's silent check and every notification need
+    /// it, and when it fails iOS says why (for example a build signed without the push entitlement).
+    public var apnsStatus = "Not registered yet"
     private var registered: String?
     /// Set while (and after) signing out, so a token FCM hands out in the meantime is not stored against the leaving person.
     private var signingOut = false
@@ -113,8 +116,8 @@ public final class Push {
         if exactRoutes.contains(r) { return r }
         return routePrefixes.contains { r.hasPrefix($0) && r.count > $0.count } ? r : nil
     }
-    public nonisolated static let exactRoutes: Set<String> = ["home", "feed", "sync", "messages", "invites", "my/orders", "my/applications", "my/listings", "jobs-near", "bucks-id", "my/reports"]
-    public nonisolated static let routePrefixes = ["chat/", "cloud-order/", "orders-for/", "delivery/", "moments/", "l/", "job/", "jobs-of/", "members/", "studio/", "listing-docs/", "post/"]
+    public nonisolated static let exactRoutes: Set<String> = ["home", "feed", "sync", "messages", "invites", "my/orders", "my/applications", "my/listings", "jobs-near", "bucks-id"]
+    public nonisolated static let routePrefixes = ["chat/", "cloud-order/", "orders-for/", "delivery/", "moments/", "l/", "listing/", "job/", "jobs-of/", "members/", "studio/", "listing-docs/", "post/", "page_sync/", "booking/"]
 }
 
 /// A tapped notification's route, waiting for the person to be signed in. The app delegate fills it; the shell opens it once and clears it.

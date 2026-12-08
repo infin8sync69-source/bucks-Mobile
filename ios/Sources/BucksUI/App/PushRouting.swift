@@ -9,19 +9,20 @@ public enum PushRouting {
         switch r {
         case "sync": return .sync
         case "messages": return .messages
+        case "notifications": return .notifications
         case "invites": return .invites
         case "my/orders": return .myOrders
         case "my/applications": return .myApplications
         case "my/listings": return .myListings
         case "jobs-near": return .jobsNear
         case "bucks-id": return .bucksId
-        case "my/reports": return .myReports
         default: break
         }
         let table: [(String, (String) -> Route)] = [
             ("chat/", { .chat($0) }), ("cloud-order/", { .order($0) }), ("orders-for/", { .vendorOrders($0) }), ("delivery/", { .deliveryTrack($0) }),
-            ("moments/", { .moments($0) }), ("l/", { .listing($0) }), ("job/", { .job($0) }), ("jobs-of/", { .listingJobs($0) }),
+            ("moments/", { .moments($0) }), ("l/", { .listing($0) }), ("listing/", { .listing($0) }), ("job/", { .job($0) }), ("jobs-of/", { .listingJobs($0) }),
             ("members/", { .members($0) }), ("studio/", { .studio($0) }), ("listing-docs/", { .listingDocs($0) }), ("post/", { .post($0) }),
+            ("page_sync/", { .studio($0) }), ("booking/", { .booking($0) }),
         ]
         for (prefix, make) in table where r.hasPrefix(prefix) { return make(String(r.dropFirst(prefix.count))) }
         return nil

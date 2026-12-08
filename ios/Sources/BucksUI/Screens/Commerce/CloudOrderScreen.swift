@@ -95,7 +95,7 @@ struct CloudOrderScreen: View {
         let refund = s.payment == "UPI" ? " If they already paid you by UPI, refund them." : ""
         if s.shipped { return "Use this when you can't fulfil the order. The customer is told it was cancelled and the stock goes back." + refund }
         if s.deliveryMode == "PICKUP" { return "Use this when the customer isn't coming to collect it. They'll be told it was cancelled." + refund }
-        return "Use this when no rider has taken the delivery; once a rider has it, it can't be cancelled." + (s.payment == "UPI" ? " If the customer already paid you by UPI, refund them." : "")
+        return "Use this when no driver has taken the delivery; once a driver has it, it can't be cancelled." + (s.payment == "UPI" ? " If the customer already paid you by UPI, refund them." : "")
     }
 
     private func content(_ o: CloudOrderRow) -> some View {
@@ -142,6 +142,7 @@ struct CloudOrderScreen: View {
                 OrderTimeline(status: o.status, mode: o.deliveryMode, task: task, forShop: vendor, cancelledBy: o.cancelledBy, carrier: o.carrier, ringWindowS: session.dispatch.ringWindowS)
 
                 if !vendor { buyerActions(o, title) } else { vendorActions(o, acting) }
+                if vendor && o.status == "DELIVERED" && Features.shared.isOn(.personTrust) { BuyerVoteCard(orderId: o.id).padding(.top, 14) }
                 if hasContact(o) { callButton(vendor: vendor, title: title, customer: customer) }
                 // Buyer: only before the shop answers. Shop: an accepted order no rider has taken (the server refuses once one has).
                 if (!vendor && o.status == "PLACED") || (vendor && ["ACCEPTED", "READY"].contains(o.status)) {
@@ -155,7 +156,7 @@ struct CloudOrderScreen: View {
     @ViewBuilder private func buyerActions(_ o: CloudOrderRow, _ title: String) -> some View {
         // The shop is paid for what it sells (and its own rider's fee); a Bucks rider's fee goes to the rider at the door.
         let payable = o.payment == "UPI" && ["ACCEPTED", "READY", "PICKED_UP", "SHIPPED", "DELIVERED"].contains(o.status)
-        let riderNote = o.feeAtDoor > 0 ? " The rider's \(rupees(o.feeAtDoor)) fee is paid to the rider at the door, not here." : ""
+        let riderNote = o.feeAtDoor > 0 ? " The driver's \(rupees(o.feeAtDoor)) fee is paid to the driver at the door, not here." : ""
         if payable {
             let upi = contact?.upiUri
             PrimaryButton("Pay \(rupees(o.toShop)) by UPI", enabled: upi != nil) {
@@ -171,7 +172,7 @@ struct CloudOrderScreen: View {
         } else if o.payment == "UPI" && o.status == "PLACED" {
             Muted("You can pay by UPI once \(title) accepts.\(riderNote)", align: .center).frame(maxWidth: .infinity).padding(.top, 18)
         } else if o.payment == "COD" && orderLive(o.status) {
-            Notice("Keep \(rupees(o.total)) in cash ready for the store's rider.").padding(.top, 18)
+            Notice("Keep \(rupees(o.total)) in cash ready for the store's driver.").padding(.top, 18)
         }
         if o.shipped && o.status == "SHIPPED" { PrimaryButton("I received it") { commerce.markDelivered(o.id) }.padding(.top, 10) }
         if let t = task, t.status != "COMPLETED", t.status != "PAID", t.status != "CANCELLED" {
@@ -207,5 +208,59 @@ struct CloudOrderScreen: View {
         let who: String
         if vendor { who = (phone != nil ? customer : nil) ?? "customer" } else { who = phone != nil ? title : "shop" }
         return GhostButton("Call \(who)", enabled: phone != nil) { if let phone { dial(phone) } }.padding(.top, 10)
+    }
+}
+
+private let buyerVoteReasons: [(code: String, label: String)] = [
+    ("LATE", "Late"), ("QUALITY", "Quality"), ("PRICE", "Price"), ("BEHAVIOUR", "Behaviour"), ("SAFETY", "Safety"), ("OTHER", "Other")
+]
+
+/// Phase 1b (B5): the shop's ↑/↓ on a customer after a delivered order (rate_buyer). A ↓ requires a reason.
+private struct BuyerVoteCard: View {
+    let orderId: String
+    @Environment(AppSession.self) private var session
+    @State private var vote = 0
+    @State private var reason: String?
+    @State private var comment = ""
+    @State private var busy = false
+    @State private var done = false
+
+    var body: some View {
+        BucksCard {
+            Text("How was this customer?").bucks(.titleMedium).foregroundStyle(BucksColor.onSurface)
+            if done {
+                Muted("Thanks. Your vote is saved.").padding(.top, 6)
+            } else {
+                Muted("Recommend or not. It counts toward their profile once enough people have voted; they don't see who voted.").padding(.top, 4)
+                HStack(spacing: 8) {
+                    RateButton(up: true, mine: vote == 1) { vote = vote == 1 ? 0 : 1 }
+                    RateButton(up: false, mine: vote == -1) { vote = vote == -1 ? 0 : -1 }
+                }.padding(.top, 10)
+                if vote == -1 {
+                    FlowLayout(spacing: 6) {
+                        ForEach(buyerVoteReasons, id: \.code) { r in
+                            BucksChip(r.label, selected: reason == r.code) { reason = reason == r.code ? nil : r.code }
+                        }
+                    }.padding(.top, 10)
+                }
+                if vote != 0 {
+                    BucksField(Binding(get: { comment }, set: { comment = String($0.prefix(300)) }),
+                               label: "Comment (optional)", placeholder: "Add a short note", singleLine: false, minLines: 2)
+                        .padding(.top, 10)
+                    PrimaryButton(busy ? "Saving…" : "Submit", enabled: !busy && (vote == 1 || reason != nil)) { submit() }
+                        .padding(.top, 8)
+                }
+            }
+        }
+    }
+
+    private func submit() {
+        busy = true
+        let text = comment.trimmingCharacters(in: .whitespacesAndNewlines)
+        Task {
+            defer { busy = false }
+            do { try await Backend.shared.rateBuyer(orderId, vote: vote, comment: text, reason: vote == -1 ? reason : nil); done = true }
+            catch { session.toast(friendlyError(error)) }
+        }
     }
 }

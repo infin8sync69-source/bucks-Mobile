@@ -74,8 +74,8 @@ private struct PhoneNotificationStatus: View {
     var body: some View {
         BucksCard(tint: !enabled) {
             Text(enabled ? "This phone shows Bucks notifications" : "Notifications are off for Bucks on this phone").bucks(.titleSmall).foregroundStyle(BucksColor.onSurface)
-            Muted(enabled ? "If a comment, like or message still doesn't appear, tap Send a test. Also check that the phone isn't in Do Not Disturb or Low Power Mode."
-                          : "Comments, likes, messages and orders reach this phone but iOS hides them. Turn notifications on for Bucks.").padding(.top, 4)
+            Muted(enabled ? "If a comment, vote or message still doesn't appear, tap Send a test. Also check that the phone isn't in Do Not Disturb or Low Power Mode."
+                          : "Comments, votes, messages and orders reach this phone but iOS hides them. Turn notifications on for Bucks.").padding(.top, 4)
             HStack(spacing: 8) {
                 if !enabled { SmallButton("Turn on") { turnOn() } }
                 SmallButton("Open phone settings", tonal: true) { openSettings() }
