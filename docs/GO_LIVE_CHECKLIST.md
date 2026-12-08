@@ -50,7 +50,7 @@ secrets, B4 (2 staff reviewers), D3, A1 and A3 (as `guardian_gate.sql`) on live.
 |---|---|---|
 | G14 | ✅ 14 Nov. `checkout_safety.sql` applied: a retried checkout returns the first order | — |
 | G15 | ✅ 14 Nov. Signed-out users hold no table privileges in `public` | — |
-| G16 | iOS: Crashlytics and App Check (App Attest). App Check can't be enforced for sign-in until iOS has it | Code |
+| G16 | iOS: Crashlytics. App Check (App Attest) is in the app now (A2) | Code |
 | G17 | iOS: the 20 languages Android has (iOS is English only), profile photos, Feedback board, Pro profile (`docs/PARITY.md`) | Code |
 | G18 | Supabase plan with backups and point-in-time recovery, and a load test (LAUNCH_READINESS 15). Check the plan | You |
 
@@ -115,7 +115,7 @@ secrets, B4 (2 staff reviewers), D3, A1 and A3 (as `guardian_gate.sql`) on live.
 | # | Item | Owner |
 |---|---|---|
 | A1 | 🔧 Report on business pages, recommendations and reviews, jobs and feedback posts; staff takedowns suspend the page, delete the review or feedback, or close the job (`report_more_kinds.sql`). Product ratings stay out (no row id) | Code: apply to live after CI passes |
-| A2 | 🔧 App Check (Play Integrity) installed in Play builds. **You:** Firebase console → App Check → register `com.bucks.app` with Play Integrity (needs the Play app-signing SHA-256); watch the metrics in *monitor* mode, and **enforce only after the pilot APKs are retired** (they can't pass Play Integrity) | Code ✅ + You |
+| A2 | 🔧 App Check installed: Play Integrity in Play builds, App Attest in iOS release builds (debug builds print a debug token). **You:** (1) Apple Developer → Identifiers → `com.bucksios.app` → turn on **App Attest** before the next iOS release (the release workflow stops without it); (2) Firebase console → App Check → register `com.bucks.app` with Play Integrity (needs the Play app-signing SHA-256) and `com.bucksios.app` with App Attest; (3) ship, watch the metrics in *monitor* mode, and **enforce for Authentication only after the pilot APKs are retired** (they can't pass Play Integrity) and the iOS build with App Check is the one people have | Code ✅ + You |
 | A3 | 🔧 The database refuses posts, comments, Moments, messages, reviews, feedback, orders, bookings, pages, vehicles, jobs and applications until the date of birth (and, for under-18s, guardian consent) is set (`age_enforcement.sql`). Kill switch: `settings.enforce_age = 0` | Code: apply to live after CI passes |
 | A4 | 🔧 Deletion checks the sign-in is recent first; if not, nothing is deleted and the person signs in again, so they're never half-deleted | Code ✅ |
 | A5 | 🔧 Teens can't add vehicles, go online, book rides, create pages or post jobs (database triggers). They can order from shops and apply to jobs: **check both with a lawyer** (child labour rules for job applications) | Code ✅ + Legal |
