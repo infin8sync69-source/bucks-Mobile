@@ -234,7 +234,7 @@ private fun ListingForm(vm: BucksViewModel, kind: String, existing: ListingRow?,
                             BucksField(area, { area = it.take(60) }, stringResource(R.string.g4_le_area), "Jayanagar")
                         }
                         if (!wizard || step == 2) {
-                            if (wizard && fix == null) Notice(if (st.locationGranted) stringResource(R.string.g4_le_waiting_location) else stringResource(R.string.g4_le_turn_on_location), Modifier.padding(bottom = 10.dp))
+                            if (wizard && fix == null) LocationNeeded(vm, if (st.locationGranted) stringResource(R.string.g4_le_waiting_location) else stringResource(R.string.g4_le_turn_on_location), Modifier.padding(bottom = 10.dp))
                             CatalogueTabEditor(kind, catType, catLabel, catEffective, onLabel = { catLabel = it }, onKinds = { catKinds = it })
                             if (orgPage) {
                                 SectionTitle(stringResource(R.string.g4_le_contact_registration), Modifier.padding(top = 6.dp, bottom = 4.dp))
@@ -347,7 +347,7 @@ private fun ListingForm(vm: BucksViewModel, kind: String, existing: ListingRow?,
                     Label(stringResource(R.string.g4_prov_location))
                     when {
                         existing == null && fix != null -> Muted(if (kind == "ASSET") stringResource(R.string.g4_le_saved_here_asset, areaOf(st.hereLabel) ?: stringResource(R.string.g4_le_your_current_location)) else stringResource(R.string.g4_le_saved_here, areaOf(st.hereLabel) ?: stringResource(R.string.g4_le_your_current_location)))
-                        existing == null -> Notice(if (st.locationGranted) stringResource(R.string.g4_le_waiting_location)
+                        existing == null -> LocationNeeded(vm, if (st.locationGranted) stringResource(R.string.g4_le_waiting_location)
                                                    else stringResource(R.string.g4_le_turn_on_location))
                         fix != null -> SwitchRow(stringResource(R.string.g4_le_move_here), stringResource(R.string.g4_le_move_here_note, areaOf(st.hereLabel) ?: stringResource(R.string.g4_le_your_current_location)), moveHere) { moveHere = it }
                         else -> Muted(if (st.locationGranted) stringResource(R.string.g4_le_stays_waiting) else stringResource(R.string.g4_le_stays_turn_on))
@@ -355,9 +355,12 @@ private fun ListingForm(vm: BucksViewModel, kind: String, existing: ListingRow?,
                 }
             }
         }
+        // Without a location fix a new page can't be saved: the bar offers to turn location on instead of a greyed-out Save (QA BUG-014).
+        val locFixer = rememberLocationFixer(vm)
         if (wizard) PinnedActionBar {
             if (step == 1) PrimaryButton(stringResource(R.string.gl_step_continue)) { nextStep() }
-            else PrimaryButton(if (m.busy) stringResource(R.string.g4_saving) else stringResource(R.string.g4_fb_save), enabled = !m.busy && fix != null) { save() }
+            else if (fix == null) PrimaryButton(stringResource(R.string.g4_ride_turn_on_location), enabled = !locFixer.busy) { locFixer.turnOn() }
+            else PrimaryButton(if (m.busy) stringResource(R.string.g4_saving) else stringResource(R.string.g4_fb_save), enabled = !m.busy) { save() }
         } else Column(Modifier.padding(horizontal = Gutter, vertical = 12.dp)) {
             PrimaryButton(if (m.busy) stringResource(R.string.g4_saving) else if (existing == null) stringResource(R.string.g4_fb_save) else stringResource(R.string.g4_le_save_changes), enabled = !m.busy && (existing != null || fix != null)) { save() }
             if (existing != null && kind != "DRIVER" && m.canManage(existing.id)) SmallButton(stringResource(R.string.g4_le_documents), Modifier.padding(bottom = 6.dp), tonal = true) { onDocs(existing.id) }

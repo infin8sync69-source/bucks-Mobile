@@ -120,12 +120,16 @@ fun ExploreScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Unit
     val scopeKey = if (kind == "NEARBY") "NEARBY" else "RECOMMENDED"
     var popularPosts by remember { mutableStateOf<List<FeedRow>>(emptyList()) }
     // Posts for the chosen pill and the typed words, after a short pause while typing. The old list stays up until the new one arrives.
-    LaunchedEffect(social.me?.id, postKind, q, scopeKey, v2) {
+    // The last load failed (offline): Explore says so with Try again and keeps what it showed (QA BUG-029).
+    var failed by remember { mutableStateOf(false) }; var retry by remember { mutableIntStateOf(0) }
+    LaunchedEffect(social.me?.id, postKind, q, scopeKey, v2, retry) {
         if (social.me == null) return@LaunchedEffect
         if (q.isNotBlank()) delay(350)
         loading = true
         val viaV2 = if (v2) runCatching { com.bucks.app.data.Phase1b.exploreV2(scopeKey, postKind, q, social.here).map { it.toFeedRow() } }.onFailure { v2Failed = true }.getOrNull() else null
-        val got = (viaV2 ?: runCatching { ExploreBackend.posts(postKind, q, social.here, social.me?.id) }.getOrDefault(emptyList())).filter { it.matches(postKind) }
+        val loaded = viaV2 ?: runCatching { ExploreBackend.posts(postKind, q, social.here, social.me?.id) }.getOrElse { failed = true; loading = false; return@LaunchedEffect }
+        failed = false
+        val got = loaded.filter { it.matches(postKind) }
         // Nothing from my syncs: the server's most-recommended posts nearby, labelled "Popular near you".
         popularPosts = if (viaV2 != null && scopeKey == "RECOMMENDED" && got.none { it.recommenders > 0 })
             runCatching { com.bucks.app.data.Phase1b.exploreV2("POPULAR", postKind, q, social.here).map { it.toFeedRow() } }.getOrDefault(emptyList()).filter { p -> got.none { it.id == p.id } } else emptyList()
@@ -178,7 +182,9 @@ fun ExploreScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Unit
         }
         if (loading && placeKind == null) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = Gutter).height(2.dp)) else Spacer(Modifier.height(2.dp))
         val empty: @Composable (String) -> Unit = { what -> ExploreEmpty(if (q.isNotBlank()) stringResource(R.string.r1_explore_no_results, q.trim()) else what, searching = q.isNotBlank(), onFindPeople = onFindPeople) }
+        if (failed && placeKind == null) LoadFailedBar(kept = !rows.isNullOrEmpty(), Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 6.dp)) { retry++ }
         when {
+            failed && placeKind == null && rows.isNullOrEmpty() -> Spacer(Modifier.height(1.dp))
             placeKind != null -> if (shownPlaces.isEmpty()) empty(stringResource(if (kind == "PLACES") R.string.r1_explore_no_places else R.string.r1_explore_no_products))
                 else LazyColumn(contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp)) { items(shownPlaces, key = { it.kind + it.id }) { r -> PlaceRow(r) { r.listingId?.let(onListing) } } }
             rows == null -> Spacer(Modifier.height(1.dp))

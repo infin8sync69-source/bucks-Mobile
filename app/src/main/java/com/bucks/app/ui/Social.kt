@@ -188,7 +188,13 @@ class Social(private val scope: CoroutineScope, private val repo: BucksRepositor
     fun leaveConversation(conv: String, then: () -> Unit = {}) = go { val p = me ?: return@go; Backend.leaveConversation(conv, p.id); inbox = inbox.filterNot { it.conversationId == conv }; toast(Str.get(R.string.g5_left_group)); then() }
 
     // ---------- feed ----------
-    fun refreshFeed() = go { feed = Backend.feedSynced(here, me?.id); feedEnd = feed.size < 30; refreshTray(); runCatching { namesFor(feed.map { it.authorId }) } }
+    /** The last Feed load failed (offline): the screen says so with Try again and keeps the posts it had (QA BUG-029). */
+    var feedFailed by mutableStateOf(false); private set
+    /** The Feed's feed_v2 pages by sort and kind, kept while the app runs so leaving the tab offline doesn't empty it. */
+    val feedV2Cache = androidx.compose.runtime.mutableStateMapOf<String, List<FeedRow>>()
+    fun refreshFeed() = go {
+        val got = runCatching { Backend.feedSynced(here, me?.id) }.getOrElse { feedFailed = true; return@go }
+        feed = got; feedFailed = false; feedEnd = feed.size < 30; refreshTray(); runCatching { namesFor(feed.map { it.authorId }) } }
     fun loadMoreFeed() = go { val last = feed.lastOrNull() ?: return@go; val more = Backend.feedSynced(here, me?.id, last.createdAt); feed = feed + more; feedEnd = more.size < 30; runCatching { namesFor(more.map { it.authorId }) } }
     fun post(body: String, media: List<Picked>, visibility: String, area: String) = go { val p = me ?: return@go; busy = true
         try { val paths = media.map { f -> "${p.id}/${f.objectName()}".also { Backend.upload("posts", it, f.bytes) } to f.mime }

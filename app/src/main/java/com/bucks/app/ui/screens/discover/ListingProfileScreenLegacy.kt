@@ -125,7 +125,7 @@ fun ListingProfileScreenLegacy(vm: BucksViewModel, id: String, onBack: () -> Uni
             Column(Modifier.padding(horizontal = Gutter, vertical = 8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(l.title, style = MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                    if (l.status == "LIVE") { Spacer(Modifier.width(6.dp)); Icon(Icons.Rounded.Verified, stringResource(R.string.g3_cd_verified_locals), Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary) }
+                    if (l.status == "LIVE" && p.recommendations > 0) { Spacer(Modifier.width(6.dp)); Icon(Icons.Rounded.Verified, stringResource(R.string.g3_cd_verified_locals), Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary) }
                 }
                 Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     KindBadge(PageTypes.badge(l.kind, l.typeKey, ships), PageTypes.badgeIcon(l.kind, l.typeKey, ships))
