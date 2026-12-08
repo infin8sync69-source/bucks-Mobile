@@ -124,6 +124,7 @@ update billing_licences set held = false, valid_till = now() - interval '1 day' 
 select pg_temp.as_user('pro'); set role authenticated; select pg_temp.check('lapsed licence -> 5', (public.ai_quota()->>'limit')::int = 5); reset role;
 
 \echo '== 6. Questions in flight hold a place'
+update settings set value = 0 where key = 'ai_gemini_enabled';   -- with Gemini on, a question past the quota moves to it (3b)
 update ai_usage set count = 4 where profile_id = pg_temp.pid('free') and day = ai_today();
 select pg_temp.as_user('free'); set role authenticated;
 select pg_temp.check('last place taken', public.ai_begin()->>'status' = 'ok');
