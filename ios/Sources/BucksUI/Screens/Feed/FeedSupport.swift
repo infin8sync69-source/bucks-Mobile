@@ -1,12 +1,13 @@
 import SwiftUI
 import BucksCore
+import AVKit
 #if canImport(UIKit)
 import UIKit
 #elseif canImport(AppKit)
 import AppKit
 #endif
 
-/// A post's photos and video: one fills the width, several scroll sideways. A video shows a play button and streams when tapped.
+/// A post's photos and video: one fills the width, several scroll sideways. A video shows a frame of itself and plays in place when tapped.
 struct PostMediaView: View {
     let media: [JSONValue]
     var body: some View {
@@ -29,26 +30,83 @@ struct PostMediaView: View {
     }
 }
 
-private struct PostVideo: View {
+/// A post's video. Before it plays: a frame from the clip as its thumbnail, a play button and the length. Tapped: it plays in place with
+/// the system controls (play and pause, the scrubber, mute and full screen).
+struct PostVideo: View {
     let path: String
-    @State private var playing = false
-    @State private var url: URL?
+    @State private var poster: CGImage?
+    @State private var duration: String?
+    @State private var player: AVPlayer?
+    @State private var starting = false
+
     var body: some View {
         ZStack {
             Color.black
-            if playing, let url { MomentVideo(url: url, paused: false, loop: true) }
-            else if playing { BucksLoader(color: .white) }
-            else {
-                VStack(spacing: 4) {
-                    Image(systemName: "play.fill").font(.system(size: 26)).foregroundStyle(.white)
-                        .frame(width: 64, height: 64).background(Circle().fill(.white.opacity(0.25)))
-                    Text("Video").bucks(.labelMedium).foregroundStyle(.white.opacity(0.8))
-                }.accessibilityLabel("Play video")
+            if let player {
+                VideoPlayer(player: player)
+            } else {
+                if let poster { Image(decorative: poster, scale: 1).resizable().scaledToFill() }
+                Button(action: start) {
+                    ZStack {
+                        Color.clear
+                        if starting { BucksLoader(color: .white) }
+                        else {
+                            Image(systemName: "play.fill").font(.system(size: 24)).foregroundStyle(.white)
+                                .frame(width: 60, height: 60).background(Circle().fill(.black.opacity(0.45)))
+                        }
+                    }
+                    .overlay(alignment: .bottomTrailing) {
+                        if let duration {
+                            Text(duration).bucks(.labelMedium).monospacedDigit().foregroundStyle(.white)
+                                .padding(.horizontal, 8).padding(.vertical, 3).background(Capsule().fill(.black.opacity(0.55))).padding(10)
+                        }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(duration.map { "Play video, \($0)" } ?? "Play video")
             }
         }
-        .contentShape(Rectangle())
-        .onTapGesture { playing.toggle() }
-        .task(id: playing) { if playing { url = try? await Backend.shared.signedURL(bucket: "posts", path: path) } }
+        .clipped()
+        .task(id: path) { await loadPoster() }
+        .onDisappear { player?.pause() }
+    }
+
+    private func start() {
+        guard !starting else { return }
+        starting = true
+        Task {
+            if let url = try? await Backend.shared.signedURL(bucket: "posts", path: path) {
+                let p = AVPlayer(url: url); player = p; p.play()
+            }
+            starting = false
+        }
+    }
+
+    private func loadPoster() async {
+        if let hit = VideoPosters.cache[path] { poster = hit.image; duration = hit.duration; return }
+        guard let url = try? await Backend.shared.signedURL(bucket: "posts", path: path) else { return }
+        let asset = AVURLAsset(url: url)
+        let gen = AVAssetImageGenerator(asset: asset)
+        gen.appliesPreferredTrackTransform = true
+        gen.maximumSize = CGSize(width: 720, height: 720)
+        let seconds = (try? await asset.load(.duration)).map(CMTimeGetSeconds) ?? 0
+        let at = CMTime(seconds: seconds > 1 ? 0.5 : 0, preferredTimescale: 600)
+        let frame = try? await gen.image(at: at).image
+        let length = seconds.isFinite && seconds > 0 ? VideoPosters.clock(seconds) : nil
+        if Task.isCancelled { return }
+        if let frame { VideoPosters.cache[path] = (frame, length) }
+        poster = frame; duration = length
+    }
+}
+
+/// Thumbnails already taken from post videos, so scrolling back doesn't fetch the clip again.
+@MainActor enum VideoPosters {
+    static var cache: [String: (image: CGImage, duration: String?)] = [:]
+    /// "0:07", "1:23", "1:02:03".
+    nonisolated static func clock(_ seconds: Double) -> String {
+        let t = Int(seconds.rounded()), h = t / 3600, m = (t % 3600) / 60, s = t % 60
+        return h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%d:%02d", m, s)
     }
 }
 

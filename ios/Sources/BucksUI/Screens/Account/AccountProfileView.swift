@@ -2,9 +2,9 @@ import SwiftUI
 import BucksCore
 
 /// The You tab: my own profile on the universal profile (`UniversalProfile`). Settings and the Bucks Pro menu on glass over the cover;
-/// name with area and Bucks ID; stats (synced · posts · locals I recommended); Edit profile, Create a post and Share; then bio, the
-/// synced and contacts links and "My pages"; tabs Feed · About · Media · Recommendations. Media also holds the files from my chats
-/// (only I see this view). No person "% recommend": person trust is never computed (handoff §6a, B5).
+/// name with area and Bucks ID; stats (Syncs · Contacts: each opens its list, Contacts being the phonebook on this phone); Edit
+/// profile, Create a post and Share; then bio and "My pages"; tabs Feed · About · Media · Files · Recommendations. Files also holds the files from my
+/// chats (only I see this view). No person "% recommend": person trust is never computed (handoff §6a, B5).
 struct AccountProfileView: View {
     @Environment(AppSession.self) private var session
     @Environment(Router.self) private var router
@@ -18,7 +18,8 @@ struct AccountProfileView: View {
     @State private var failed = false
     @State private var votes: [String: Int] = [:]
     @State private var deleting: PostRow?
-    @State private var recommended: Int?
+    /// How many people are in the phonebook (read on this phone, never uploaded); nil until it's read or when contacts aren't allowed.
+    @State private var contactCount: Int?
     /// Phase 1b (B5): my own "% recommend", only when the server says `shown`.
     @State private var trust: PersonTrust?
     @State private var pickingType = false
@@ -40,9 +41,8 @@ struct AccountProfileView: View {
                 + (onHub.map { [ProfileCoverButton(systemImage: "square.grid.2x2", label: "Bucks Pro hub", action: $0)] } ?? []),
             initials: initials(name), name: name,
             line: [area.isEmpty ? nil : area, session.me.map { "Bucks ID \(BucksIdCode.pretty($0.shortCode))" }].compactMap { $0 }.joined(separator: " · "),
-            stats: [ProfileStat(value: "\(model.syncedCount)", label: "synced", go: { router.push(.sync) }),
-                    ProfileStat(value: posts.map { "\($0.count)" } ?? "–", label: posts?.count == 1 ? "post" : "posts", go: { tab = "feed" }),
-                    ProfileStat(value: recommended.map { "\($0)" } ?? "–", label: "locals I recommended", go: { tab = "recommendations" })]
+            stats: [ProfileStat(value: "\(model.syncedCount)", label: model.syncedCount == 1 ? "Sync" : "Syncs", go: { router.push(.sync) }),
+                    ProfileStat(value: contactCount.map { "\($0)" } ?? "Add", label: "Contacts", go: { router.push(.contacts) })]
                 + (trust?.shown == true ? trust?.pct.map { [ProfileStat(value: "\($0)%", label: "recommend")] } ?? [] : []),
             actions: [ProfileAction(systemImage: "square.and.pencil", label: "Edit profile") { router.push(.editProfile) },
                       ProfileAction(systemImage: "plus", label: "Create a post") { router.push(.createPost) },
@@ -51,10 +51,6 @@ struct AccountProfileView: View {
             extra: {
                 VStack(alignment: .leading, spacing: BucksSpace.s) {
                     if !bio.isEmpty { Text(bio).glass(.body).foregroundStyle(BucksColor.onSurface).fixedSize(horizontal: false, vertical: true) }
-                    Button { router.push(.contacts) } label: {
-                        HStack(spacing: 4) { Image(systemName: "person.2").font(.system(size: 14)).accessibilityHidden(true); Text("Contacts").bucks(.labelLarge) }
-                            .foregroundStyle(BucksColor.onSurfaceVariant).frame(minHeight: 44)
-                    }.buttonStyle(.plain)
                     myPages.padding(.horizontal, -Gutter)
                 }
             },
@@ -62,7 +58,9 @@ struct AccountProfileView: View {
                 switch key {
                 case "about": PersonAboutTab(name: name, area: area, bio: bio, code: session.me?.shortCode)
                 case "media":
-                    AccountMediaTab(posts: posts, failed: failed, emptyText: "Photos, videos and files you add to posts collect here.")
+                    AccountMediaTab(posts: posts, failed: failed, emptyText: "Photos and videos you add to posts collect here.", part: .visual)
+                case "files":
+                    AccountMediaTab(posts: posts, failed: failed, emptyText: "Documents you attach to posts collect here.", part: .files)
                     GlassSectionLabel("Files from your chats").padding(.horizontal, Gutter)
                     AccountFilesTab()
                 case "recommendations": AccountRecommendationsTab()
@@ -174,7 +172,7 @@ struct AccountProfileView: View {
             posts = rows; failed = false
             votes = (try? await Backend.shared.accountMyVotes(me: me, postIds: rows.map(\.id))) ?? [:]
         } catch { if posts == nil { failed = true } }
-        if let given = try? await Backend.shared.accountRecommendationsIGave(me: me) { recommended = given.count }
+        if PhoneContacts.access == .granted { contactCount = await PhoneContacts.load().count }
     }
 
     private func vote(_ p: PostRow, _ v: Int) async {
@@ -194,7 +192,7 @@ struct AccountProfileView: View {
     }
 }
 
-/// One of my posts: time, text, photos, votes, comments, share and (long-press or menu) delete.
+/// One of my posts: time, text, photos and videos (full width, as in the Feed), votes, comments, share and (long-press or menu) delete.
 private struct AccountPostCard: View {
     let post: PostRow, name: String, myVote: Int
     let onVote: (Int) -> Void, onComments: () -> Void, onDelete: () -> Void
@@ -215,22 +213,8 @@ private struct AccountPostCard: View {
                     }.accessibilityLabel("More")
                 }
                 if !post.body.isEmpty { Text(post.body).bucks(.bodyMedium).foregroundStyle(BucksColor.onSurface).padding(.top, 10) }
-                let paths = post.media.compactMap { $0["path"]?.string }.filter { !$0.isEmpty }
-                if !paths.isEmpty {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 6) {
-                            ForEach(paths, id: \.self) { path in
-                                let mime = post.media.first { $0["path"]?.string == path }?["mime"]?.string ?? ""
-                                if mime.hasPrefix("video/") || path.lowercased().hasSuffix(".mp4") {
-                                    ZStack { Color.black; Image(systemName: "play.fill").foregroundStyle(.white) }
-                                        .frame(width: 140, height: 140).clipShape(RoundedRectangle(cornerRadius: BucksRadius.small, style: .continuous))
-                                } else {
-                                    SignedImage(bucket: "posts", path: path).frame(width: 140, height: 140).clipShape(RoundedRectangle(cornerRadius: BucksRadius.small, style: .continuous))
-                                }
-                            }
-                        }
-                    }.padding(.top, 8)
-                }
+                // The same media as in the Feed: one photo or video fills the card's width, several scroll sideways.
+                PostMediaView(media: post.media)
                 HStack(spacing: 0) {
                     VotePill(my: myVote, up: post.up, down: post.down, onVote: onVote)
                     Spacer()
