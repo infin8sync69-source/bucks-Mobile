@@ -1,7 +1,8 @@
 import SwiftUI
 import BucksCore
 
-/// Interactive Bucks AI sheet powered by `AssistantRouter` (on-device rules + authenticated `ai-assist` / `gemini-flash-latest`).
+/// Interactive Bucks AI sheet powered by `AssistantRouter`: rules on the phone, then Cloud AI (Gemini or Claude through the
+/// `assistant` function) with consent and a daily quota. Spoken questions get spoken answers in the voice language.
 /// Proposes rides or marketplace searches and lets the person confirm money-moving steps safely via `session.pendingAction`.
 struct AskAiSheet: View {
     var initialQuery: String = ""
@@ -45,6 +46,10 @@ struct AskAiSheet: View {
             composer
         }
         .bucksBackground()
+        .task { await assistant?.refreshCloud() }
+        .onChange(of: assistant?.speak) { _, text in
+            if let text, let assistant { Speaker.shared.say(text, lang: VoiceSettings.shared.lang); assistant.spoken() }
+        }
         .onAppear {
             if assistant == nil {
                 assistant = AssistantRouter(session: session, router: router) { q in
@@ -69,11 +74,17 @@ struct AskAiSheet: View {
             Image(systemName: "sparkles").font(.system(size: 16, weight: .bold)).foregroundStyle(BucksColor.primary)
             Text("Ask Bucks AI").glass(.section).foregroundStyle(BucksColor.onSurface)
             if let assistant {
-                Text(assistant.cloudEnabled ? "Gemini" : "Offline rules")
-                    .font(.bucks(.labelSmall)).fontWeight(.bold)
-                    .foregroundStyle(assistant.cloudEnabled ? BucksColor.good : BucksColor.onSurfaceVariant)
-                    .padding(.horizontal, 10).padding(.vertical, 4)
-                    .background(Capsule().fill(assistant.cloudEnabled ? BucksColor.goodTint : BucksColor.glassWash))
+                // "N of 5 left today" for Cloud AI; tap for the consent and quota screen.
+                let q = assistant.cloud
+                let label = q.map { !$0.enabled ? "On this phone" : !$0.consented ? "Cloud AI: off" : "Cloud AI: \($0.remaining) of \($0.limit) left today" } ?? "On this phone"
+                let on = (q?.usable ?? false) && (q?.remaining ?? 0) > 0
+                Button { if q?.enabled == true { dismiss(); router.push(.cloudAi) } } label: {
+                    Text(label)
+                        .font(.bucks(.labelSmall)).fontWeight(.bold)
+                        .foregroundStyle(on ? BucksColor.good : BucksColor.onSurfaceVariant)
+                        .padding(.horizontal, 10).padding(.vertical, 4)
+                        .background(Capsule().fill(on ? BucksColor.goodTint : BucksColor.glassWash))
+                }.buttonStyle(.plain)
             }
             Spacer(minLength: 0)
             if !(assistant?.messages ?? []).isEmpty {
@@ -117,6 +128,18 @@ struct AskAiSheet: View {
                         }
                     }
                 }
+                ForEach(m.links) { l in
+                    BucksCard(tint: true, onTap: { dismiss(); router.push(l.route) }, padding: 12) {
+                        HStack(spacing: 8) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(l.title).font(.bucks(.titleSmall)).fontWeight(.bold).foregroundStyle(BucksColor.onSurface)
+                                if !l.detail.isEmpty { Muted(l.detail) }
+                            }
+                            Spacer(minLength: 0)
+                            Text(l.cta).font(.bucks(.labelMedium)).fontWeight(.semibold).foregroundStyle(BucksColor.primary)
+                        }
+                    }
+                }
             }
             .padding(12)
             .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(m.mine ? BucksColor.primary : BucksColor.surface))
@@ -150,6 +173,7 @@ struct AskAiSheet: View {
                 .padding(.horizontal, 14).frame(minHeight: 46)
                 .background(Capsule().fill(BucksColor.surface))
                 .overlay(Capsule().strokeBorder(BucksColor.outlineVariant, lineWidth: 1))
+            VoiceInputButton { heard in send(heard, spoken: true) }
             Button { send(input) } label: {
                 Image(systemName: "arrow.up")
                     .font(.system(size: 16, weight: .bold))
@@ -165,10 +189,10 @@ struct AskAiSheet: View {
         .background(BucksColor.background)
     }
 
-    private func send(_ raw: String) {
+    private func send(_ raw: String, spoken: Bool = false) {
         let q = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty, let assistant else { return }
         input = ""
-        Task { await assistant.submit(q) }
+        Task { await assistant.submit(q, spoken: spoken) }
     }
 }

@@ -47,12 +47,12 @@ public protocol IntentEngine: Sendable {
     func parse(_ text: String, context: String) async -> ParsedIntent?
 }
 
-private func rx(_ pattern: String) -> NSRegularExpression {
+func rx(_ pattern: String) -> NSRegularExpression {
     // Patterns below are constants, so a failure here is a programming error caught by the tests.
     // swiftlint:disable:next force_try
     try! NSRegularExpression(pattern: pattern)
 }
-private extension NSRegularExpression {
+extension NSRegularExpression {
     func matches(_ s: String) -> Bool { firstMatch(in: s, range: NSRange(s.startIndex..., in: s)) != nil }
     func removing(from s: String) -> String { stringByReplacingMatches(in: s, range: NSRange(s.startIndex..., in: s), withTemplate: "") }
 }
@@ -119,16 +119,22 @@ public struct RuleIntentEngine: IntentEngine {
 public struct IntentRouter: Sendable {
     private let rules: any IntentEngine
     public init(rules: any IntentEngine = RuleIntentEngine()) { self.rules = rules }
+    /// Cloud AI is switched on and agreed to (CloudAssistant): Settings and the legacy screens show it.
+    public var cloudEnabled: Bool { CloudAssistant.lastQuota?.usable ?? false }
     public func parse(_ text: String, context: String) async -> ParsedIntent {
         await rules.parse(text, context: context) ?? ParsedIntent(tool: Tools.help)
     }
 }
 
 /// Typed or spoken text that should go to the assistant rather than straight to search (BucksViewModel.isAgentQuery).
+/// Same as Android's AgentGate: the command words, a line ending in "?", any non-Latin script (Hindi, Kannada, Tamil... sentences),
+/// or 3+ words. Short product searches ("rice", "chicken biryani") stay plain searches.
 public func isAgentQuery(_ q: String) -> Bool {
-    let l = q.lowercased()
+    let l = q.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
     let r = rx("\\b(bike|scooter|taxi|cab|auto|ride|car|compare|cheapest|best|sort|my orders|my rides|history|post a request|go online|become|provider|pro profile|yes|confirm|cancel|show the map|book|take me|drop me)\\b")
-    return r.matches(l)
+    if r.matches(l) || l.hasSuffix("?") { return true }
+    if l.unicodeScalars.contains(where: { $0.properties.isAlphabetic && $0.value > 0x024F }) { return true }
+    return l.split(whereSeparator: { $0.isWhitespace }).filter { $0.contains(where: \.isLetter) }.count >= 3
 }
 
 /// A money-moving step the person confirms before it runs (PendingAction in Models.kt). The assistant can only propose one of these.

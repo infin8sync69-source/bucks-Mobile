@@ -67,7 +67,7 @@ public final class Backend: @unchecked Sendable {
         return await roleClaim.token(identity: identity, cached: cached, config: c, session: session)
     }
 
-    private func request(_ method: String, _ path: String, query: [URLQueryItem] = [], body: Data? = nil, headers: [String: String] = [:]) async throws -> Data {
+    private func request(_ method: String, _ path: String, query: [URLQueryItem] = [], body: Data? = nil, headers: [String: String] = [:], timeout: TimeInterval? = nil) async throws -> Data {
         let c = try cfg()
         var comps = URLComponents(string: c.url + path)!
         if !query.isEmpty {
@@ -77,6 +77,7 @@ public final class Backend: @unchecked Sendable {
         }
         var req = URLRequest(url: comps.url!)
         req.httpMethod = method
+        if let timeout { req.timeoutInterval = timeout }
         req.setValue(c.anonKey, forHTTPHeaderField: "apikey")
         req.setValue("Bearer " + ((await accessToken()) ?? c.anonKey), forHTTPHeaderField: "Authorization")
         if let body { req.httpBody = body; req.setValue("application/json", forHTTPHeaderField: "Content-Type") }
@@ -149,6 +150,10 @@ public final class Backend: @unchecked Sendable {
     }
     public func rpcVoid(_ name: String, _ params: [String: Any?] = [:]) async throws {
         _ = try await request("POST", "/rest/v1/rpc/\(name)", body: Self.json(params))
+    }
+    /// A Supabase Edge Function with the signed-in person's token (the assistant gateway); the raw response body.
+    public func invoke(_ function: String, _ params: [String: Any?], timeout: TimeInterval = 30) async throws -> Data {
+        try await request("POST", "/functions/v1/\(function)", body: Self.json(params), timeout: timeout)
     }
 
     // MARK: - Storage

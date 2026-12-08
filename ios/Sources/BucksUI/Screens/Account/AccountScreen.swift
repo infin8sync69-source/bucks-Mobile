@@ -122,6 +122,7 @@ private struct AccountSettingsHub: View {
             AccountSettingRow(icon: "arrow.triangle.2.circlepath", label: "Synced people and requests") { router.push(.sync) }
             SectionTitle("Privacy and safety").padding(.top, 22).padding(.bottom, 6)
             AccountSettingRow(icon: "lock.fill", label: "Privacy", detail: "Who can message you, sync with you and see your Moments") { router.push(.settingsPrivacy) }
+            AccountSettingRow(icon: "sparkles", label: "Cloud AI", detail: IntentRouter().cloudEnabled ? "On: questions and lines the phone can't work out go to Claude or Gemini" : "Off: the assistant works on your phone. Tap to read what turning it on means") { router.push(.cloudAi) }
             AccountSettingRow(icon: "shield.lefthalf.filled", label: "Safety", detail: "Trusted contacts for SOS and trip sharing") { router.push(.settingsSafety) }
             AccountSettingRow(icon: "nosign", label: "Blocked people") { router.push(.settingsBlocked) }
             AccountSettingRow(icon: "person.2", label: "Close friends", detail: "Who sees Moments you share with close friends") { router.push(.settingsCloseFriends) }

@@ -7,7 +7,18 @@ public struct AgentMessage: Identifiable, Equatable {
     public var mine: Bool
     public var text: String
     public var actions: [String] = []
-    public init(mine: Bool, text: String, actions: [String] = []) { self.mine = mine; self.text = text; self.actions = actions }
+    /// Cards that open a screen (AgentCard on Android): the Cloud AI consent, the Pro entry, a listing the cloud found.
+    public var links: [AgentLink] = []
+    public init(mine: Bool, text: String, actions: [String] = [], links: [AgentLink] = []) { self.mine = mine; self.text = text; self.actions = actions; self.links = links }
+}
+
+/// A card under an assistant reply (AgentCard + AgentAction.Open on Android).
+public struct AgentLink: Identifiable, Equatable {
+    public var id: String { "\(title)|\(cta)" }
+    public var title: String
+    public var detail: String
+    public var cta: String
+    public var route: Route
 }
 
 /// How the assistant ordered results the last time it was asked to (SortMode on Android).
@@ -29,6 +40,14 @@ public enum AssistantOutcome: Equatable {
 @MainActor @Observable
 public final class AssistantRouter {
     public private(set) var thinking = false
+    /// The cloud's switch, consent and today's quota; nil until read or offline.
+    public private(set) var cloud: CloudQuota?
+    /// A reply to read aloud after a spoken question; the sheet speaks it and calls `spoken()`.
+    public private(set) var speak: String?
+    public func spoken() { speak = nil }
+    /// Cloud AI is on and agreed to.
+    public var cloudEnabled: Bool { cloud?.usable ?? false }
+    public func refreshCloud() async { if CloudAssistant.available, let q = await CloudAssistant.quota() { cloud = q } }
     /// The conversation, newest last, capped at 14 lines like Android.
     public private(set) var messages: [AgentMessage] = []
     public var sort: AssistantSort = .trust
@@ -49,7 +68,8 @@ public final class AssistantRouter {
 
     /// Every typed or spoken command enters here. Plain words that aren't a command are handed back as `.search`.
     @discardableResult
-    public func submit(_ raw: String) async -> AssistantOutcome {
+    /// `spoken`: it came from the mic, so the reply is read aloud in the voice language.
+    public func submit(_ raw: String, spoken: Bool = false) async -> AssistantOutcome {
         let q = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return .search("") }
         if !isAgentQuery(q) && session.pendingAction == nil { openSearch(q); return .search(q) }
@@ -57,15 +77,69 @@ public final class AssistantRouter {
         thinking = true
         let ctx = "user area=\(session.me?.area ?? ""); pending=\(session.pendingAction?.title ?? "none"); online riders=\(session.dispatch.drivers.filter(\.online).count)"
         let intent = await intents.parse(q, context: ctx)
+        // The cloud: Claude for questions, several steps, price or time limits; Gemini for lines the phone couldn't place (Indian
+        // languages first). Offline, switched off or out of questions: the phone's own answer below.
+        let lang = VoiceSettings.shared.lang
+        let shown = messages.count
+        if session.pendingAction == nil, let route = CloudGate.route(q, local: intent, lang: lang),
+           let answer = await askCloud(q, route: route, spoken: spoken, lang: lang) {
+            let (reply, then) = answer
+            thinking = false; append(reply); if spoken { speak = reply.text }
+            if let then { try? await Task.sleep(nanoseconds: 700_000_000); then() }
+            return .replied(reply)
+        }
+        // Nothing understood a line that only reached the assistant by its length or script: the plain search, as before.
+        if CloudGate.isClassicSearch(intent) && session.pendingAction == nil && messages.count == shown {
+            thinking = false; messages.removeLast(); openSearch(q); return .search(q)
+        }
         let (reply, then) = execute(intent, raw: q)
         thinking = false
-        append(reply)
+        append(reply); if spoken { speak = reply.text }
         if let then { try? await Task.sleep(nanoseconds: 700_000_000); then() }
         return .replied(reply)
     }
 
+    /// Asks the cloud (BucksViewModel.askCloud). Nil: carry on with the phone's answer. Missing consent or a used-up quota adds a
+    /// note with the consent or upgrade card first. A proposal is checked (CloudAssistant.accept) and runs through `execute`, so money
+    /// still moves only through the confirmation step.
+    private func askCloud(_ q: String, route: CloudRoute, spoken: Bool, lang: String) async -> (AgentMessage, (() -> Void)?)? {
+        guard CloudAssistant.available else { return nil }
+        if cloud == nil { await refreshCloud() }
+        guard let quota = cloud, quota.enabled, quota.adult else { return nil }
+        if !quota.consented {
+            append(AgentMessage(mine: false, text: "I can answer this better with Cloud AI. Meanwhile, here is what I can do on your phone.",
+                                links: [AgentLink(title: "Cloud AI", detail: "Read what is sent and turn it on", cta: "Turn on", route: .cloudAi)]))
+            return nil
+        }
+        guard quota.canAsk(route) else { if route == .reason { append(quotaOut(quota, gemini: false)) }; return nil }
+        guard let r = await CloudAssistant.ask(q, route: route, voice: spoken, area: session.me?.area, at: session.hereKnown ? session.here : nil,
+                                               pending: session.pendingAction?.title, lang: lang) else { return nil }
+        if let left = r.remaining { cloud?.remaining = left; if let l = r.limit { cloud?.limit = l }; if let p = r.pro { cloud?.pro = p } }
+        if r.quotaOut && route == .reason && !messages.contains(where: { $0.text.hasPrefix("You've used today's") }) { append(quotaOut(quota, gemini: true)) }
+        switch r.status {
+        case "ok":
+            if let a = r.action.flatMap(CloudAssistant.accept) {
+                let (m, then) = execute(a, raw: q)
+                return (r.text.isEmpty ? m : AgentMessage(mine: false, text: r.text + "\n\n" + m.text, actions: m.actions, links: m.links), then)
+            }
+            let links = r.cards.map { AgentLink(title: $0.title, detail: $0.detail, cta: "Open", route: .listing($0.id)) }
+            return (AgentMessage(mine: false, text: r.text.isEmpty ? "Here is what I found nearby." : r.text, links: links), nil)
+        case "blocked": return (AgentMessage(mine: false, text: r.text.isEmpty ? "I can't help with that on Bucks." : r.text), nil)
+        case "quota": append(quotaOut(quota, gemini: false)); return nil
+        case "consent": cloud?.consented = false; return nil
+        default: return nil
+        }
+    }
+
+    private func quotaOut(_ q: CloudQuota, gemini: Bool) -> AgentMessage {
+        let text = gemini ? "You've used today's \(q.limit) Claude questions, so a lighter model answered this one. They come back at midnight."
+                          : "You've used today's \(q.limit) Cloud AI questions. They come back at midnight. Meanwhile, here is what I can do on your phone."
+        let links = q.pro ? [] : [AgentLink(title: "Upgrade to Pro", detail: "An active vehicle, skill or business licence gives 50 questions a day", cta: "See Pro", route: .myListings)]
+        return AgentMessage(mine: false, text: text, links: links)
+    }
+
     /// Fire-and-forget form for button handlers.
-    public func send(_ raw: String) { Task { await submit(raw) } }
+    public func send(_ raw: String, spoken: Bool = false) { Task { await submit(raw, spoken: spoken) } }
 
     private func append(_ m: AgentMessage) { messages = Array((messages + [m]).suffix(14)) }
 

@@ -61,7 +61,36 @@ import Testing
     }
     @Test func agentQueryDetection() {
         for s in ["Bike to Koramangala", "auto to MG Road", "yes", "Show my orders", "compare sugar", "post a request for x", "go online", "take me home", "book a table", "sort price", "cancel"] { #expect(isAgentQuery(s), "\(s)") }
-        for s in ["sugar", "biriyani", "plumber", "doctor", "Find a doctor"] { #expect(!isAgentQuery(s), "\(s)") }
+        // Same gate as Android (AgentGate): Indian scripts, 3+ words and questions reach the assistant too.
+        for s in ["ಸಕ್ಕರೆ", "हेब्बल के लिए ऑटो चाहिए", "plumber near me", "biryani price?"] { #expect(isAgentQuery(s), "\(s)") }
+        for s in ["sugar", "biriyani", "plumber", "doctor", "Find doctor", "chicken biryani", "2 kg rice"] { #expect(!isAgentQuery(s), "\(s)") }
+    }
+    /// Which tier answers a line (Android CloudGateTest).
+    @Test func cloudGate() async {
+        let rules = RuleIntentEngine()
+        func route(_ q: String, lang: String = "en-IN") async -> CloudRoute? {
+            let i = await rules.parse(q, context: "") ?? ParsedIntent(tool: Tools.help)
+            return CloudGate.route(q, local: i, lang: lang)
+        }
+        for q in ["auto to MG Road", "show my orders", "yes", "cancel", "sugar", "chicken biryani", "go online", "compare grocery for sugar"] {
+            #expect(await route(q) == nil, "\(q)")
+        }
+        for q in ["veg biryani under ₹200 in 30 min", "which plumber near me is good?", "what time does the medical shop close",
+                  "find a plumber and then post a request for a carpenter", "kya paas mein koi tailor hai", "rice under 60 rs per kg", "cab to airport under 500"] {
+            #expect(await route(q) == .reason, "\(q)")
+        }
+        #expect(await route("ರಾಗಿ ಮುದ್ದೆ") == .lite)
+        #expect(await route("sasta wala dhaba") == .lite)
+        #expect(await route("ragi mudde", lang: "kn-IN") == .lite)
+        #expect(await route("ragi mudde") == nil)
+        #expect(CloudGate.isVernacular("mujhe auto chahiye") && !CloudGate.isVernacular("auto to MG Road"))
+        let q = CloudQuota(enabled: true, adult: true, consented: true, limit: 5, remaining: 0)
+        #expect(!q.canAsk(.reason) && !q.canAsk(.lite))
+        #expect(CloudQuota(enabled: true, consented: true, remaining: 0, gemini: true).canAsk(.reason))
+        #expect(CloudAssistant.accept(ParsedIntent(tool: Tools.ride, args: ["vehicle": "auto", "destination": "MG Road"]))?.args["vehicle"] == "AUTO")
+        #expect(CloudAssistant.accept(ParsedIntent(tool: Tools.confirm)) == nil)
+        #expect(CloudAssistant.accept(ParsedIntent(tool: Tools.ride, args: ["vehicle": "JET", "destination": "x"])) == nil)
+        #expect(CloudAssistant.accept(ParsedIntent(tool: "find_content", args: ["kind": "VIDEO", "query": "dosa"]))?.tool == Tools.search)
     }
     @Test func routerFallsBackToHelp() async {
         let r = IntentRouter()

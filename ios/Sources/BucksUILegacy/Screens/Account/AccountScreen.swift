@@ -122,7 +122,7 @@ private struct AccountSettingsHub: View {
                     HStack {
                         VStack(alignment: .leading, spacing: 0) {
                             Text("Cloud understanding").font(.bucks(.titleSmall)).foregroundStyle(BucksColor.onSurface)
-                            Muted(IntentRouter().cloudEnabled ? "Free-form commands are understood by Gemini. Only the command text is sent, never PINs, payments or documents." : "Off. The built-in rules work offline.")
+                            Muted(IntentRouter().cloudEnabled ? "On. Questions and lines the phone can't work out go to Cloud AI (Claude or Gemini). Phone numbers, UPI ids and PINs are removed first." : "Off. The built-in rules work offline.")
                         }
                         Spacer(minLength: 8)
                         Image(systemName: IntentRouter().cloudEnabled ? "icloud.fill" : "icloud.slash").foregroundStyle(BucksColor.onSurfaceVariant)
