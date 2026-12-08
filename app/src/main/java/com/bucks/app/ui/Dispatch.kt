@@ -409,7 +409,7 @@ class Dispatch(private val scope: CoroutineScope, private val social: Social, pr
                     if (t.status == "IN_PROGRESS") { update(d.id) { it.copy(status = DriverRideStatus.IN_RIDE, progress = 0f) }; toast(Str.get(R.string.g5_pin_matched)) }
                     else { val left = (PIN_TRIES - t.pinAttempts).coerceAtLeast(0); update(d.id) { it.copy(pinAttempts = t.pinAttempts, pinLocked = left == 0) }
                         toast(if (left == 0) Str.get(R.string.g5_pin_wrong_none_left) else Str.plural(R.plurals.g5_pin_wrong_left, left)) } }
-                DriverRideStatus.IN_RIDE -> { Backend.advanceTask(d.id, "COMPLETED"); update(d.id) { it.copy(status = DriverRideStatus.DONE, progress = 1f) } }
+                DriverRideStatus.IN_RIDE -> { Backend.advanceTask(d.id, "COMPLETED"); com.bucks.app.data.Analytics.log(com.bucks.app.data.Analytics.RIDE_COMPLETED, "kind" to d.kind.name); update(d.id) { it.copy(status = DriverRideStatus.DONE, progress = 1f) } }
                 else -> {}
             } } catch (e: CancellationException) { throw e } catch (e: Exception) { failedDriverAction(d.id, e) } finally { busy = false } }
     }

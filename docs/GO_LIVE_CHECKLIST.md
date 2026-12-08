@@ -50,7 +50,7 @@ secrets, B4 (2 staff reviewers), D3, A1 and A3 (as `guardian_gate.sql`) on live.
 |---|---|---|
 | G14 | ✅ 14 Nov. `checkout_safety.sql` applied: a retried checkout returns the first order | — |
 | G15 | ✅ 14 Nov. Signed-out users hold no table privileges in `public` | — |
-| G16 | iOS: Crashlytics. App Check (App Attest) is in the app now (A2) | Code |
+| G16 | ✅ iOS: Crashlytics (dSYMs uploaded by the release build) and App Check (App Attest, A2). Still Android only: product analytics events | Code |
 | G17 | iOS: the 20 languages Android has (iOS is English only), profile photos, Feedback board, Pro profile (`docs/PARITY.md`) | Code |
 | G18 | Supabase plan with backups and point-in-time recovery, and a load test (LAUNCH_READINESS 15). Check the plan | You |
 
