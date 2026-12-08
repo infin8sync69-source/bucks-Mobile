@@ -4,6 +4,10 @@
     <string name="ai_cloud_title">Cloud AI</string>
     <string name="ai_searching_for">Searching Bucks for “%1$s”.</string>
     <string name="ai_panel_title">Ask Bucks</string>
+    <string name="ai_home_hint">Search or ask anything</string>
+    <string name="ai_ask_row">Ask Bucks: “%1$s”</string>
+    <string name="ai_ask_about">Ask Bucks about “%1$s”</string>
+    <string name="ai_ask_row_detail">Answers in your language; bookings still need your OK</string>
     <string name="ai_panel_hint">Ask anything, or say it</string>
     <string name="ai_panel_intro">Book a ride, find a shop or a skilled person, compare prices, or ask a question, in your own language.</string>
     <string name="ai_panel_offline">You\'re offline. Commands still work on your phone; questions need a connection.</string>

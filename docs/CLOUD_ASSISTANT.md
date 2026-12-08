@@ -29,13 +29,22 @@ model's words) or proposes one of the app's own tools; the app checks it (`Inten
 it through `execute`, so rides and orders still go through `PendingAction` and the confirmation sheet with biometrics at ₹500 or a
 first-time provider. `confirm_pending` is never offered to a model.
 
-## The chat panel
+## In the Home search bar
 
-Home's AI slot opens the assistant panel (Android `ui/screens/AssistantScreen.kt`, routes `assistant` and `assistant/voice`; iOS
-`AskAiSheet`). It keeps the session's conversation; each reply carries a badge saying who answered (On this phone, Gemini, Claude);
-Claude's replies stream in word by word; result cards open the listing; "Cloud AI: N of 5 left today" sits at the top and opens the
-consent and quota screen; offline and quota-out notes say what still works. A proposed ride or order opens the app's own
-confirmation sheet, with biometrics when the usual rule asks. Colours come from the theme only (no brand colour).
+The assistant has no button of its own: it lives in Home's search bar, "Search or ask anything", with the mic inside the bar.
+
+- Typing shows the usual results (places, shops, products, people). When the words read like a question or a task (a "?", a command
+  word, an Indian script, or 3+ words: `AgentGate` / `isAgentQuery`), an **Ask Bucks: “…”** row comes first; for other words an
+  **Ask Bucks about “…”** row comes after the results.
+- The keyboard's search key sends a question or a task to the assistant and plain words ("milk") to search, as before.
+- The mic in the bar uses the phone's own speech recognition. A spoken question or task goes straight to the assistant and is answered
+  aloud; a spoken word or name fills the bar and searches.
+
+The assistant's conversation opens as a panel (Android `ui/screens/AssistantScreen.kt`, route `assistant`; iOS `AskAiSheet`). It
+keeps the session's conversation; each reply carries a badge saying who answered (On this phone, Gemini, Claude); Claude's replies
+stream in word by word; result cards open the listing; "Cloud AI: N of 5 left today" sits at the top and opens the consent and quota
+screen; offline and quota-out notes say what still works. A proposed ride or order opens the app's own confirmation sheet, with
+biometrics when the usual rule asks. Colours come from the theme only (no brand colour).
 
 Streaming: with `"stream": true` the function answers as Server-Sent Events (`meta`, `delta`, `done`). A delta is the reply so far,
 cut at a clause boundary, with its last words held back until they can no longer change under redaction, redacted, and screened
@@ -44,7 +53,7 @@ against `content_screen_terms` before it is sent; once the screen hits, nothing 
 
 ## Voice
 
-The mic in Home's search bar and in the panel uses the phone's own recogniser (Android `SpeechRecognizer`, iOS `SFSpeechRecognizer`)
+The mic in the search bar and in the panel uses the phone's own recogniser (Android `SpeechRecognizer`, iOS `SFSpeechRecognizer`)
 in the voice language, which follows the app language (English, हिन्दी, ಕನ್ನಡ, தமிழ், తెలుగు, മലയാളം) until the person picks another.
 The microphone permission is asked the first time. The transcript goes through the same router, so it counts against the Claude
 quota only when it reaches Claude. A spoken question gets a spoken answer through the phone's text-to-speech.

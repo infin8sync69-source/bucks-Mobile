@@ -6,6 +6,8 @@ import BucksCore
 /// Proposes rides or marketplace searches and lets the person confirm money-moving steps safely via `session.pendingAction`.
 struct AskAiSheet: View {
     var initialQuery: String = ""
+    /// The initial query was spoken: answer it aloud.
+    var spokenQuery = false
     /// Opened from Home's mic: start listening straight away.
     var startListening = false
     @State private var recognizer = VoiceRecognizer()
@@ -78,7 +80,7 @@ struct AskAiSheet: View {
                 recognizer.toggle(lang: VoiceSettings.shared.lang, onResult: { heard in send(heard, spoken: true) }, onError: { session.toast($0) })
             } else if !seeded, !q.isEmpty, let assistant {
                 seeded = true
-                Task { await assistant.submit(q) }
+                Task { await assistant.submit(q, spoken: spokenQuery) }
             } else if q.isEmpty {
                 focused = true
             }

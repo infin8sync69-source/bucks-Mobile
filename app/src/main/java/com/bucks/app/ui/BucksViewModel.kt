@@ -391,6 +391,8 @@ class BucksViewModel(val repo: BucksRepository) : ViewModel() {
     private fun quotaOut(q: com.bucks.app.ai.CloudQuota, gemini: Boolean = false) = AgentMessage(false, if (gemini) Str.get(R.string.ai_quota_out_gemini, q.limit) else Str.get(R.string.ai_quota_out, q.limit),
         cards = if (q.pro) emptyList() else listOf(AgentCard(Str.get(R.string.ai_upgrade_title), Str.get(R.string.ai_upgrade_detail, 50), Str.get(R.string.ai_upgrade_cta), AgentAction.Open(upgradeRoute))))
     fun agentSend(text: String) = submitQuery(text)
+    /** From the Home search bar: ask the assistant and open its panel, where the reply arrives (read aloud when [spoken]). */
+    fun askAssistant(q: String, spoken: Boolean = false) { navTo(Routes.ASSISTANT); submitQuery(q, spoken = spoken, panel = true) }
     /** The screen read [UiState.speak] aloud. */
     fun spoken() = _s.update { it.copy(speak = null) }
 

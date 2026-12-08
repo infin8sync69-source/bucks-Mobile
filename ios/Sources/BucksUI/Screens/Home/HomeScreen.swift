@@ -162,7 +162,8 @@ struct HomeScreen: View {
         .padding(.horizontal, BucksSpace.s).padding(.bottom, BucksSpace.s)
     }
 
-    /// The search pill: opens Search (places, On Bucks, people) plus a trailing Ask AI capsule powered by `ai-assist`.
+    /// The search pill, which is also the assistant: "Search or ask anything". Signed in it opens Search, where a question or a task
+    /// gets "Ask Bucks" (the chat sheet) and plain words search as before; the mic inside opens Search already listening.
     private var searchPill: some View {
         HStack(spacing: BucksSpace.s) {
             Button {
@@ -170,29 +171,20 @@ struct HomeScreen: View {
             } label: {
                 HStack(spacing: BucksSpace.m) {
                     Image(systemName: "magnifyingglass").font(.system(size: 20, weight: .semibold)).foregroundStyle(BucksColor.onSurface)
-                    Text("Search a place").bucks(.bodyLarge).fontWeight(.semibold).foregroundStyle(BucksColor.glassMuted).lineLimit(1)
+                    Text("Search or ask anything").bucks(.bodyLarge).fontWeight(.semibold).foregroundStyle(BucksColor.glassMuted).lineLimit(1)
                     Spacer(minLength: 0)
                 }
                 .padding(.leading, 20).padding(.trailing, 8).frame(maxWidth: .infinity, minHeight: 60)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain).accessibilityLabel("Search a place")
-            Button { aiListening = true; showAi = true } label: {
-                Image(systemName: "mic.fill").font(.system(size: 16, weight: .semibold)).foregroundStyle(BucksColor.onSurfaceVariant)
-                    .frame(width: 44, height: 44).contentShape(Rectangle())
+            .buttonStyle(.plain).accessibilityLabel("Search or ask anything")
+            Button {
+                if session.cloud { session.discover.useService(nil); SearchHandoff.listen = true; router.push(.search) } else { aiListening = true; showAi = true }
+            } label: {
+                Image(systemName: "mic.fill").font(.system(size: 17, weight: .semibold)).foregroundStyle(BucksColor.onSurfaceVariant)
+                    .frame(width: 48, height: 48).contentShape(Rectangle())
             }
-            .buttonStyle(.plain).accessibilityLabel("Ask Bucks by voice")
-            Button { aiListening = false; showAi = true } label: {
-                HStack(spacing: 5) {
-                    Image(systemName: "sparkles").font(.system(size: 13, weight: .bold))
-                    Text("Ask AI").font(.bucks(.labelMedium)).fontWeight(.bold)
-                }
-                .foregroundStyle(BucksColor.onPrimary)
-                .padding(.horizontal, 12).frame(minHeight: 38)
-                .background(Capsule().fill(BucksColor.primary))
-            }
-            .buttonStyle(.plain).padding(.trailing, 10)
-            .accessibilityLabel("Ask Bucks AI")
+            .buttonStyle(.plain).padding(.trailing, 8).accessibilityLabel("Search or ask by voice")
         }
         .background(Capsule(style: .continuous).fill(BucksColor.surface).shadow(color: .black.opacity(0.1), radius: 12, y: 8))
         .overlay(Capsule(style: .continuous).strokeBorder(BucksColor.onSurface.opacity(0.08), lineWidth: 1))
