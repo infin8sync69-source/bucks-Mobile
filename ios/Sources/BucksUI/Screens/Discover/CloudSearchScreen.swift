@@ -3,7 +3,10 @@ import BucksCore
 
 private let rideWords = try? NSRegularExpression(pattern: "\\b(auto|cab|taxi|ride|rickshaw)\\b", options: .caseInsensitive)
 
-private struct AskAiSeed: Identifiable { let id = UUID(); let query: String }
+private struct AskAiSeed: Identifiable { let id = UUID(); let query: String; var spoken = false }
+
+/// Home's search bar mic: Search opens already listening (set by Home, taken once here).
+@MainActor enum SearchHandoff { static var listen = false }
 
 /// How results are ordered: the server's best match, nearest first, or most recommended first.
 private enum SearchSort: String, CaseIterable {
@@ -22,6 +25,7 @@ struct CloudSearchScreen: View {
     @State private var places: [MapServices.PlaceHit] = []
     @State private var people: [PersonHit] = []
     @State private var aiSeed: AskAiSeed?
+    @State private var recognizer = VoiceRecognizer()
     @State private var sort: SearchSort = .best
     @State private var filtering = false
 
@@ -62,7 +66,7 @@ struct CloudSearchScreen: View {
             if !started {
                 started = true
                 if let q = d.takePendingQuery() { d.query = q; return }
-                focused = true
+                if SearchHandoff.listen { SearchHandoff.listen = false; listen() } else { focused = true }
                 d.refreshSyncs()
             }
             if !d.query.isEmpty, d.query.trimmingCharacters(in: .whitespaces).count > 0 { try? await Task.sleep(nanoseconds: 300_000_000); if Task.isCancelled { return } }
@@ -77,14 +81,14 @@ struct CloudSearchScreen: View {
             if Task.isCancelled { return }
             places = Array(await MapServices.search(q, near: session.here).prefix(4))
         }
-        .sheet(item: $aiSeed) { s in AskAiSheet(initialQuery: s.query) }
+        .sheet(item: $aiSeed) { s in AskAiSheet(initialQuery: s.query, spokenQuery: s.spoken) }
         .sheet(isPresented: $filtering) { ScrollView { filterSheet }.background(BucksColor.surface.ignoresSafeArea()).bucksSheet(.medium) }
     }
 
     private func field(query: Binding<String>) -> some View {
         HStack(spacing: 10) {
             Image(systemName: "magnifyingglass").font(.system(size: 18, weight: .semibold)).foregroundStyle(BucksColor.onSurface)
-            TextField("", text: query, prompt: Text("Places, shops, people or ask AI").foregroundStyle(BucksColor.onSurfaceVariant))
+            TextField("", text: query, prompt: Text(recognizer.listening ? (recognizer.partial.isEmpty ? "Listening…" : recognizer.partial) : "Search or ask anything").foregroundStyle(BucksColor.onSurfaceVariant))
                 .bucksFont(.bodyLarge).fontWeight(.semibold).foregroundStyle(BucksColor.onSurface).tint(BucksColor.onSurface).focused($focused)
                 .submitLabel(.search).onSubmit {
                     let q = d.query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -98,11 +102,8 @@ struct CloudSearchScreen: View {
                 }
                 .buttonStyle(.plain).accessibilityLabel("Clear search")
             }
-            Button { aiSeed = AskAiSeed(query: d.query.trimmingCharacters(in: .whitespacesAndNewlines)) } label: {
-                Image(systemName: "sparkles").font(.system(size: 14, weight: .bold)).foregroundStyle(BucksColor.onPrimary)
-                    .frame(width: 34, height: 34).background(Circle().fill(BucksColor.primary)).frame(width: 44, height: 44).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain).accessibilityLabel("Ask Bucks AI")
+            // The assistant lives in this bar: the mic is part of it (the phone's own speech recognition; no audio leaves the phone).
+            if d.query.isEmpty { VoiceInputButton(recognizer: recognizer) { heard in heardText(heard) } }
         }
         .padding(.leading, 16).padding(.trailing, 4).frame(minHeight: 52)
         .background(Capsule(style: .continuous).fill(BucksColor.surface))
@@ -206,12 +207,41 @@ struct CloudSearchScreen: View {
                     Notice("Turn on location to see what's near you. Until then, results are around Jayanagar.").padding(.horizontal, Gutter).padding(.vertical, 4)
                 }
                 if wantsRide { RideBanner { startRide(session, router, kind: $0) } }
+                // A question or a task: "Ask Bucks" comes first; any other words get it after the results.
+                if typed && isAgentQuery(trimmed) { askRow(about: false) }
                 if typed { grouped } else { browse }
+                if typed && !isAgentQuery(trimmed) && trimmed.count >= 2 { askRow(about: true) }
             }.padding(.bottom, 24)
         }.scrollDismissesKeyboard(.interactively)
     }
 
     private var typed: Bool { !d.query.trimmingCharacters(in: .whitespaces).isEmpty }
+    private var trimmed: String { d.query.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    private func askRow(about: Bool) -> some View {
+        Button { aiSeed = AskAiSeed(query: trimmed) } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "sparkles").font(.system(size: 16, weight: .semibold)).foregroundStyle(BucksColor.onSurface)
+                    .frame(width: 40, height: 40).background(Circle().fill(BucksColor.surfaceVariant))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(about ? "Ask Bucks about “\(trimmed)”" : "Ask Bucks: “\(trimmed)”").font(.bucks(.titleSmall)).fontWeight(.bold).foregroundStyle(BucksColor.onSurface).lineLimit(2)
+                    Muted("Answers in your language; bookings still need your OK")
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, Gutter).padding(.vertical, 10).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).accessibilityLabel(about ? "Ask Bucks about \(trimmed)" : "Ask Bucks: \(trimmed)")
+    }
+
+    @MainActor private func listen() {
+        recognizer.toggle(lang: VoiceSettings.shared.lang, onResult: { heardText($0) }, onError: { session.toast($0) })
+    }
+
+    /// Spoken: a question or a task goes to the assistant (answered aloud); a word or a name fills the bar and searches.
+    @MainActor private func heardText(_ heard: String) {
+        if isAgentQuery(heard) { aiSeed = AskAiSeed(query: heard, spoken: true) } else { d.query = heard; d.search() }
+    }
 
     // MARK: typed: result cards grouped, groups ordered by best match (Search board; audit §6.5)
 

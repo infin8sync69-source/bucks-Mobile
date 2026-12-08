@@ -23,6 +23,7 @@ import com.bucks.app.ui.SortMode
 import com.bucks.app.ui.components.*
 import com.bucks.app.ui.VOICE_LANGS
 import com.bucks.app.ui.rememberVoiceInput
+import com.bucks.app.ui.nav.Routes
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import android.content.Intent
@@ -62,7 +63,12 @@ fun SearchScreen(vm: BucksViewModel, onBack: () -> Unit, onProvider: (String, St
     fun submit(q: String) { vm.submitQuery(q); input = if (vm.isAgentQuery(q) || s.pending != null) "" else q }
     val listState = rememberLazyListState()
     LaunchedEffect(chat, s.agent.size) { if (chat && s.agent.isNotEmpty()) listState.animateScrollToItem(s.agent.lastIndex) }
-    val (voice, listen) = rememberVoiceInput(s.voiceLang, onResult = { heard -> input = heard; submit(heard) }, onError = { msg -> showToast(msg) })
+    val (voice, listen) = rememberVoiceInput(s.voiceLang, onResult = { heard -> input = heard; vm.submitQuery(heard, spoken = true); input = if (vm.isAgentQuery(heard) || s.pending != null) "" else heard }, onError = { msg -> showToast(msg) })
+    // A spoken question gets a spoken answer, in the voice language (the platform's text-to-speech, on the phone).
+    val speaker = remember { com.bucks.app.ui.Speaker(ctx) }
+    DisposableEffect(Unit) { onDispose { speaker.shutdown() } }
+    LaunchedEffect(s.speak) { s.speak?.let { speaker.say(it, s.voiceLang); vm.spoken() } }
+    LaunchedEffect(chat) { if (chat) vm.refreshCloud() }
     val cartCount = s.cart.values.sum()
     Box(Modifier.fillMaxSize()) { ContentColumn(Modifier.fillMaxHeight()) {
         Row(Modifier.padding(start = Gutter, end = Gutter, top = 20.dp).fillMaxWidth().glassSearchField().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -80,14 +86,18 @@ fun SearchScreen(vm: BucksViewModel, onBack: () -> Unit, onProvider: (String, St
             DropPill(SortMode.TRUST.label, s.sort.takeIf { it != SortMode.TRUST }?.label, SortMode.entries.map { it.label }) { vm.setSort(SortMode.entries[it]) }
             DropPill(stringResource(R.string.g5_reviews_from), s.lens.takeIf { it != Lens.ALL }?.label, Lens.entries.map { it.label }) { vm.setLens(Lens.entries[it]) }
             if (chat) Chip(stringResource(R.string.gl_new_search), selected = false) { vm.clearAgent() }
+            // Cloud AI: how many Claude questions are left today; tapping it opens the consent and quota screen.
+            s.cloud?.takeIf { chat && it.enabled && it.adult }?.let { c ->
+                Chip(if (!c.consented) stringResource(R.string.ai_chip_off) else if (c.remaining > 0) stringResource(R.string.ai_chip_left, c.remaining, c.limit) else stringResource(R.string.ai_chip_none, c.limit),
+                    selected = c.consented && c.remaining > 0) { vm.open(Routes.AI_CONSENT) } }
         }
         if (advanced) Column(Modifier.padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.horizontalScrollIfNeeded().padding(horizontal = Gutter), horizontalArrangement = Arrangement.spacedBy(6.dp)) { ScopeFilter.entries.forEach { f -> Chip(f.label, selected = s.scope == f) { vm.setScope(f) } } }
-            Row(Modifier.horizontalScrollIfNeeded().padding(horizontal = Gutter), horizontalArrangement = Arrangement.spacedBy(6.dp)) { VOICE_LANGS.forEach { (tag, label) -> Chip(label, selected = s.voiceLang == tag) { vm.setVoiceLang(tag) } }; if (vm.cloudEnabled) Chip(stringResource(R.string.g5_cloud_ai_on), selected = true) {} }
+            Row(Modifier.horizontalScrollIfNeeded().padding(horizontal = Gutter), horizontalArrangement = Arrangement.spacedBy(6.dp)) { VOICE_LANGS.forEach { (tag, label) -> Chip(label, selected = s.voiceLang == tag) { vm.setVoiceLang(tag) } }; if (vm.modelReady) Chip(stringResource(R.string.g5_ondevice_ai_on), selected = true) {} }
         }
         if (s.thinking) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = Gutter), color = MaterialTheme.colorScheme.primary)
         LazyColumn(Modifier.weight(1f), state = listState, contentPadding = PaddingValues(bottom = if (cartCount > 0) 96.dp else 24.dp)) {
-            if (chat) items(s.agent) { m -> AgentBubble(m, onAction = { submit(it) }, onCard = { c -> when (val a = c.action) { is AgentAction.OpenProvider -> onProvider(a.id, a.tab ?: ""); is AgentAction.Request -> onRequest(a.providerId) } }) }
+            if (chat) items(s.agent) { m -> AgentBubble(m, onAction = { submit(it) }, onCard = { c -> when (val a = c.action) { is AgentAction.OpenProvider -> onProvider(a.id, a.tab ?: ""); is AgentAction.Request -> onRequest(a.providerId); is AgentAction.Open -> vm.open(a.route) } }) }
             else {
                 if (s.query.isBlank()) item { Column(Modifier.padding(Gutter)) { SectionTitle(stringResource(R.string.g5_try), Modifier.padding(bottom = 10.dp)); FlowChips(TRY_QUERIES.keys.toList()) { val q = TRY_QUERIES.getValue(it); input = q; submit(q) } } }
                 itemsIndexed(results, key = { _, p -> p.id }) { i, p ->
