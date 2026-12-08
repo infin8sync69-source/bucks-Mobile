@@ -32,6 +32,7 @@ Collected, per data type. Every row: *processed ephemerally* **No** (stored), un
 | Personal info | Address | App functionality (delivery addresses) | Optional |
 | Personal info | User IDs | Account management (profile id, Bucks ID code) | Required |
 | Personal info | Other info | App functionality (bio, area) | Optional |
+| Contacts | Contacts | App functionality: only the phone numbers, emails, organisation, title and address a person chooses to attach to someone they are synced with (`contact_links`, visible to them alone). The address book itself is never uploaded | Optional |
 | Financial info | Purchase history | App functionality (orders) | Optional |
 | Financial info | Other financial info | App functionality (UPI ID read from the payment QR a driver or shop uploads) | Optional |
 | Messages | Other in-app messages | App functionality (chat) | Optional |
@@ -41,11 +42,13 @@ Collected, per data type. Every row: *processed ephemerally* **No** (stored), un
 | App activity | Other actions | App functionality: the text of a voice or typed command, sent to Google Gemini when "Cloud understanding" is on. **Processed ephemerally: Yes** | Optional |
 | Device or other IDs | Device or other IDs | App functionality (push notification token) | Required |
 
-**Not collected:** contacts (read on the phone, never uploaded), audio (speech is turned into text by the phone's speech service; Bucks
-receives no audio), health, calendar, web history, app info and performance (no analytics or crash reporting yet), email, payment card or
+**Not collected:** the address book (read on the phone; only details a person attaches are saved, see Contacts above), audio (speech is turned into text by the phone's speech service; Bucks
+receives no recordings; an audio file attached in chat is a file, under Files and docs), health, calendar, web history, app info and performance (no analytics or crash reporting yet), email, payment card or
 bank details.
 
 ## Apple: App Privacy
+
+`ios/App/PrivacyInfo.xcprivacy` declares the same types as the table below, and App Store Connect compares the two: change them together.
 
 - Do you or your third-party partners collect data from this app? **Yes.**
 - Tracking (used to track people across other companies' apps or websites): **No**, for every type. No App Tracking Transparency prompt is needed.
@@ -55,14 +58,15 @@ bank details.
 | Apple category | Data type | Notes |
 |---|---|---|
 | Contact Info | Name, Phone Number, Physical Address | Address: delivery addresses |
+| Contacts | Contacts | Only the details a person chooses to attach to someone they are synced with (`contact_links`); never the address book |
 | Location | Precise Location, Coarse Location | Drivers in the background while online |
-| User Content | Photos or Videos, Other User Content | Posts, Moments, chat messages and attachments, comments, reviews, reports |
+| User Content | Photos or Videos, Emails or Text Messages, Other User Content | Chat messages; posts, Moments, attachments, comments, reviews, reports |
 | Financial Info | Other Financial Info | UPI ID |
 | Purchases | Purchase History | Orders |
-| Identifiers | User ID | Profile id, Bucks ID code |
+| Identifiers | User ID, Device ID | Profile id, Bucks ID code; Device ID: the push notification token |
 | Other Data | Other Data Types | Licences and certificates checked by staff; the command text sent to Gemini when "Cloud understanding" is on |
 
-**Not collected:** Contacts (stay on the phone), Health and Fitness, Sensitive Info, Browsing and Search History, Usage Data, Diagnostics,
+**Not collected:** Health and Fitness, Sensitive Info, Browsing and Search History, Usage Data, Diagnostics,
 Email Address, Payment Info (UPI payments happen in the person's own UPI app), Audio Data (on-device speech recognition; if it is set to
 use Apple's server, that is Apple's processing, not Bucks').
 

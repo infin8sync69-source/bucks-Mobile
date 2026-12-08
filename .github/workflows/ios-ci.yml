@@ -9,6 +9,8 @@ on:
     paths:
       - 'ios/**'
       - '.github/workflows/ios-ci.yml'
+      - 'docs/STORE_PRIVACY.md'
+      - 'scripts/check_privacy.py'
   workflow_dispatch:
 
 concurrency:
@@ -69,3 +71,5 @@ jobs:
           test -n "$app" || { echo "::error::Bucks.app not found in DerivedData"; exit 1; }
           test -f "$app/PrivacyInfo.xcprivacy" || { echo "::error::PrivacyInfo.xcprivacy is missing from $app"; exit 1; }
           plutil -lint "$app/PrivacyInfo.xcprivacy"
+      - name: Privacy manifest matches the App Privacy answers
+        run: python3 ../scripts/check_privacy.py
