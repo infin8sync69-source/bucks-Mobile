@@ -9,7 +9,11 @@ public struct AgentMessage: Identifiable, Equatable {
     public var actions: [String] = []
     /// Cards that open a screen (AgentCard on Android): the Cloud AI consent, the Pro entry, a listing the cloud found.
     public var links: [AgentLink] = []
-    public init(mine: Bool, text: String, actions: [String] = [], links: [AgentLink] = []) { self.mine = mine; self.text = text; self.actions = actions; self.links = links }
+    /// Who answered, for the badge: "phone" (the rules), "gemini" or "claude"; "" for notes.
+    public var tier = ""
+    public init(mine: Bool, text: String, actions: [String] = [], links: [AgentLink] = [], tier: String = "") {
+        self.mine = mine; self.text = text; self.actions = actions; self.links = links; self.tier = tier
+    }
 }
 
 /// A card under an assistant reply (AgentCard + AgentAction.Open on Android).
@@ -44,6 +48,8 @@ public final class AssistantRouter {
     public private(set) var cloud: CloudQuota?
     /// A reply to read aloud after a spoken question; the sheet speaks it and calls `spoken()`.
     public private(set) var speak: String?
+    /// The cloud reply arriving word by word; nil once the finished message is in `messages`.
+    public private(set) var streaming: String?
     public func spoken() { speak = nil }
     /// Cloud AI is on and agreed to.
     public var cloudEnabled: Bool { cloud?.usable ?? false }
@@ -69,10 +75,11 @@ public final class AssistantRouter {
     /// Every typed or spoken command enters here. Plain words that aren't a command are handed back as `.search`.
     @discardableResult
     /// `spoken`: it came from the mic, so the reply is read aloud in the voice language.
-    public func submit(_ raw: String, spoken: Bool = false) async -> AssistantOutcome {
+    /// `panel`: typed in the assistant itself, so every line stays in the conversation (no hand-off to plain search for short words).
+    public func submit(_ raw: String, spoken: Bool = false, panel: Bool = true) async -> AssistantOutcome {
         let q = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return .search("") }
-        if !isAgentQuery(q) && session.pendingAction == nil { openSearch(q); return .search(q) }
+        if !panel && !isAgentQuery(q) && session.pendingAction == nil { openSearch(q); return .search(q) }
         append(AgentMessage(mine: true, text: q))
         thinking = true
         let ctx = "user area=\(session.me?.area ?? ""); pending=\(session.pendingAction?.title ?? "none"); online riders=\(session.dispatch.drivers.filter(\.online).count)"
@@ -89,10 +96,11 @@ public final class AssistantRouter {
             return .replied(reply)
         }
         // Nothing understood a line that only reached the assistant by its length or script: the plain search, as before.
-        if CloudGate.isClassicSearch(intent) && session.pendingAction == nil && messages.count == shown {
+        if !panel && CloudGate.isClassicSearch(intent) && session.pendingAction == nil && messages.count == shown {
             thinking = false; messages.removeLast(); openSearch(q); return .search(q)
         }
-        let (reply, then) = execute(intent, raw: q)
+        var (reply, then) = execute(intent, raw: q)
+        reply.tier = "phone"
         thinking = false
         append(reply); if spoken { speak = reply.text }
         if let then { try? await Task.sleep(nanoseconds: 700_000_000); then() }
@@ -112,19 +120,22 @@ public final class AssistantRouter {
             return nil
         }
         guard quota.canAsk(route) else { if route == .reason { append(quotaOut(quota, gemini: false)) }; return nil }
-        guard let r = await CloudAssistant.ask(q, route: route, voice: spoken, area: session.me?.area, at: session.hereKnown ? session.here : nil,
-                                               pending: session.pendingAction?.title, lang: lang) else { return nil }
+        defer { streaming = nil }
+        let r0 = await CloudAssistant.ask(q, route: route, voice: spoken, area: session.me?.area, at: session.hereKnown ? session.here : nil,
+                                          pending: session.pendingAction?.title, lang: lang) { [weak self] t in Task { @MainActor in self?.streaming = t } }
+        guard let r = r0 else { return nil }
+        let tier = r.route == "lite" ? "gemini" : "claude"
         if let left = r.remaining { cloud?.remaining = left; if let l = r.limit { cloud?.limit = l }; if let p = r.pro { cloud?.pro = p } }
         if r.quotaOut && route == .reason && !messages.contains(where: { $0.text.hasPrefix("You've used today's") }) { append(quotaOut(quota, gemini: true)) }
         switch r.status {
         case "ok":
             if let a = r.action.flatMap(CloudAssistant.accept) {
                 let (m, then) = execute(a, raw: q)
-                return (r.text.isEmpty ? m : AgentMessage(mine: false, text: r.text + "\n\n" + m.text, actions: m.actions, links: m.links), then)
+                return (AgentMessage(mine: false, text: r.text.isEmpty ? m.text : r.text + "\n\n" + m.text, actions: m.actions, links: m.links, tier: tier), then)
             }
             let links = r.cards.map { AgentLink(title: $0.title, detail: $0.detail, cta: "Open", route: .listing($0.id)) }
-            return (AgentMessage(mine: false, text: r.text.isEmpty ? "Here is what I found nearby." : r.text, links: links), nil)
-        case "blocked": return (AgentMessage(mine: false, text: r.text.isEmpty ? "I can't help with that on Bucks." : r.text), nil)
+            return (AgentMessage(mine: false, text: r.text.isEmpty ? "Here is what I found nearby." : r.text, links: links, tier: tier), nil)
+        case "blocked": return (AgentMessage(mine: false, text: r.text.isEmpty ? "I can't help with that on Bucks." : r.text, tier: tier), nil)
         case "quota": append(quotaOut(quota, gemini: false)); return nil
         case "consent": cloud?.consented = false; return nil
         default: return nil

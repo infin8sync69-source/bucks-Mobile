@@ -4,7 +4,7 @@ import AVFoundation
 import BucksCore
 
 /// Languages offered in the voice picker (Voice.kt's VOICE_LANGS): BCP-47 tag and the name written in that language.
-public let voiceLanguages: [(tag: String, label: String)] = [("en-IN", "English"), ("hi-IN", "हिन्दी"), ("kn-IN", "ಕನ್ನಡ"), ("ta-IN", "தமிழ்"), ("te-IN", "తెలుగు")]
+public let voiceLanguages: [(tag: String, label: String)] = [("en-IN", "English"), ("hi-IN", "हिन्दी"), ("kn-IN", "ಕನ್ನಡ"), ("ta-IN", "தமிழ்"), ("te-IN", "తెలుగు"), ("ml-IN", "മലയാളം")]
 
 /// The language the microphone listens in and confirmations are spoken in.
 @MainActor @Observable
@@ -16,7 +16,10 @@ public final class VoiceSettings {
     }
     private init() {
         let saved = UserDefaults.standard.string(forKey: Self.key)
-        lang = voiceLanguages.contains { $0.tag == saved } ? saved ?? "en-IN" : "en-IN"
+        // Until the person picks one: the voice language that matches the app's language (en, hi, kn, ta, te, ml), else English.
+        let app = (Bundle.main.preferredLocalizations.first ?? Locale.preferredLanguages.first ?? "en").prefix(2).lowercased()
+        let fromApp = voiceLanguages.first { $0.tag.hasPrefix(app + "-") }?.tag ?? "en-IN"
+        lang = voiceLanguages.contains { $0.tag == saved } ? saved ?? fromApp : fromApp
     }
 }
 

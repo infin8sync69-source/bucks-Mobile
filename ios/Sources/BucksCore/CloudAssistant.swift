@@ -80,11 +80,21 @@ public enum CloudAssistant {
 
     /// One question. `area` is the person's area label; `at` is used by the server for the search only, never sent to the model.
     /// Nil when offline or the function could not be reached: the caller stays on the phone's own answer.
-    public static func ask(_ text: String, route: CloudRoute, voice: Bool, area: String?, at: LatLng?, pending: String?, lang: String) async -> CloudReply? {
+    /// With `onDelta`, the reply streams in (each call carries the reply so far, already checked by the server); the result is the final one.
+    public static func ask(_ text: String, route: CloudRoute, voice: Bool, area: String?, at: LatLng?, pending: String?, lang: String,
+                           onDelta: (@Sendable (String) -> Void)? = nil) async -> CloudReply? {
         var ctx: [String: Any] = ["area": area ?? "", "pending": pending ?? "", "lang": lang]
         if let at { ctx["lat"] = at.lat; ctx["lng"] = at.lng }
-        guard let data = try? await Backend.shared.invoke("assistant", ["text": text, "route": route.rawValue, "voice": voice, "context": ctx], timeout: 60),
-              let j = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
+        let params: [String: Any?] = ["text": text, "route": route.rawValue, "voice": voice, "context": ctx, "stream": onDelta != nil]
+        let j: [String: Any]
+        if let onDelta {
+            guard let done = try? await Backend.shared.invokeStream("assistant", params, onEvent: { ev, d in if ev == "delta", let t = d["text"] as? String { onDelta(t) } }) else { return nil }
+            j = done
+        } else {
+            guard let data = try? await Backend.shared.invoke("assistant", params, timeout: 60),
+                  let o = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
+            j = o
+        }
         var r = CloudReply(status: j["status"] as? String ?? "unavailable")
         r.route = j["route"] as? String ?? ""; r.quotaOut = j["quota_out"] as? Bool ?? false; r.text = j["text"] as? String ?? ""
         if let a = j["action"] as? [String: Any], let tool = a["tool"] as? String {

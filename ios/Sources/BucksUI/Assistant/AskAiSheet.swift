@@ -6,6 +6,10 @@ import BucksCore
 /// Proposes rides or marketplace searches and lets the person confirm money-moving steps safely via `session.pendingAction`.
 struct AskAiSheet: View {
     var initialQuery: String = ""
+    /// Opened from Home's mic: start listening straight away.
+    var startListening = false
+    @State private var recognizer = VoiceRecognizer()
+    @State private var online = OnlineWatch()
     @Environment(AppSession.self) private var session
     @Environment(Router.self) private var router
     @Environment(\.dismiss) private var dismiss
@@ -15,12 +19,15 @@ struct AskAiSheet: View {
     @State private var seeded = false
     @FocusState private var focused: Bool
 
-    private let starters = ["Auto to MG Road", "Order sugar", "Compare biriyani", "Where is my order?", "Show my rides"]
+    private let starters = ["Auto to MG Road", "Veg biryani under ₹200 nearby?", "ನನಗೆ ಪ್ಲಂಬರ್ ಬೇಕು", "Where is my order?", "Show my rides"]
 
     var body: some View {
         VStack(spacing: 0) {
             header
-            if assistant?.thinking == true {
+            // Offline: commands still work on the phone. Out of Claude questions (and no Gemini stand-in): say so up front.
+            if !online.connected { note("You're offline. Commands still work on your phone; questions need a connection.") }
+            else if let q = assistant?.cloud, q.usable, q.remaining <= 0, !q.gemini { note("Today's Claude questions are used up. Commands still work on your phone.") }
+            if assistant?.thinking == true && assistant?.streaming == nil {
                 ProgressView().progressViewStyle(.linear).tint(BucksColor.primary)
             }
             ScrollViewReader { proxy in
@@ -28,7 +35,13 @@ struct AskAiSheet: View {
                     VStack(alignment: .leading, spacing: 10) {
                         if (assistant?.messages ?? []).isEmpty { emptyState }
                         ForEach(assistant?.messages ?? []) { m in
-                            bubble(m).id(m.id)
+                            VStack(alignment: .leading, spacing: 4) {
+                                if !m.mine && !m.tier.isEmpty { tierBadge(m.tier) }
+                                bubble(m)
+                            }.id(m.id)
+                        }
+                        if let t = assistant?.streaming {
+                            VStack(alignment: .leading, spacing: 4) { tierBadge("claude"); bubble(AgentMessage(mine: false, text: t)) }.id("streaming")
                         }
                         if let pending = session.pendingAction {
                             pendingCard(pending).id("pending-card")
@@ -60,7 +73,10 @@ struct AskAiSheet: View {
                 }
             }
             let q = initialQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !seeded, !q.isEmpty, let assistant {
+            if startListening, !seeded {
+                seeded = true
+                recognizer.toggle(lang: VoiceSettings.shared.lang, onResult: { heard in send(heard, spoken: true) }, onError: { session.toast($0) })
+            } else if !seeded, !q.isEmpty, let assistant {
                 seeded = true
                 Task { await assistant.submit(q) }
             } else if q.isEmpty {
@@ -173,7 +189,7 @@ struct AskAiSheet: View {
                 .padding(.horizontal, 14).frame(minHeight: 46)
                 .background(Capsule().fill(BucksColor.surface))
                 .overlay(Capsule().strokeBorder(BucksColor.outlineVariant, lineWidth: 1))
-            VoiceInputButton { heard in send(heard, spoken: true) }
+            VoiceInputButton(recognizer: recognizer) { heard in send(heard, spoken: true) }
             Button { send(input) } label: {
                 Image(systemName: "arrow.up")
                     .font(.system(size: 16, weight: .bold))
@@ -187,6 +203,19 @@ struct AskAiSheet: View {
         }
         .padding(.horizontal, Gutter).padding(.vertical, 10)
         .background(BucksColor.background)
+    }
+
+    /// Who answered a reply: this phone, Gemini or Claude.
+    private func tierBadge(_ tier: String) -> some View {
+        let (label, icon) = tier == "claude" ? ("Claude", "cloud") : tier == "gemini" ? ("Gemini", "cloud") : ("On this phone", "iphone")
+        return Label(label, systemImage: icon).font(.bucks(.labelSmall)).foregroundStyle(BucksColor.onSurfaceVariant).padding(.leading, 4)
+    }
+
+    private func note(_ text: String) -> some View {
+        Text(text).font(.bucks(.bodySmall)).foregroundStyle(BucksColor.onSurfaceVariant)
+            .frame(maxWidth: .infinity, alignment: .leading).padding(12)
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(BucksColor.surfaceVariant))
+            .padding(.horizontal, Gutter).padding(.bottom, 6)
     }
 
     private func send(_ raw: String, spoken: Bool = false) {

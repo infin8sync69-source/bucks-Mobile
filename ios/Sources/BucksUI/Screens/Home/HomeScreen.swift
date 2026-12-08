@@ -12,6 +12,8 @@ struct HomeScreen: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var showOnline = false
     @State private var showAi = false
+    /// Home's mic: the assistant opens already listening.
+    @State private var aiListening = false
     /// The sheet's handle row: shows the Recommended layer's rows under the search pill.
     @State private var expanded = false
     @Environment(\.openBucksMenu) private var openMenu
@@ -69,7 +71,7 @@ struct HomeScreen: View {
         }
         .onDisappear { d.mapHidden() }
         .sheet(isPresented: $showOnline) { OnlineSheet(onEarnings: { router.push(.vehicleStats) }) }
-        .sheet(isPresented: $showAi) { AskAiSheet() }
+        .sheet(isPresented: $showAi) { AskAiSheet(startListening: aiListening) }
         .sheet(item: $rec.postsFor) { p in PlacePostsSheet(place: p) }
         .task(id: recommended ? rec.loadKey : "off") { if recommended { await rec.load(cmds) } }
     }
@@ -175,7 +177,12 @@ struct HomeScreen: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain).accessibilityLabel("Search a place")
-            Button { showAi = true } label: {
+            Button { aiListening = true; showAi = true } label: {
+                Image(systemName: "mic.fill").font(.system(size: 16, weight: .semibold)).foregroundStyle(BucksColor.onSurfaceVariant)
+                    .frame(width: 44, height: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).accessibilityLabel("Ask Bucks by voice")
+            Button { aiListening = false; showAi = true } label: {
                 HStack(spacing: 5) {
                     Image(systemName: "sparkles").font(.system(size: 13, weight: .bold))
                     Text("Ask AI").font(.bucks(.labelMedium)).fontWeight(.bold)

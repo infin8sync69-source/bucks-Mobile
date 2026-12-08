@@ -151,6 +151,29 @@ public final class Backend: @unchecked Sendable {
     public func rpcVoid(_ name: String, _ params: [String: Any?] = [:]) async throws {
         _ = try await request("POST", "/rest/v1/rpc/\(name)", body: Self.json(params))
     }
+    /// A Supabase Edge Function that answers as Server-Sent Events: every event but "done" goes to `onEvent` as it arrives;
+    /// returns the "done" event's JSON (nil if the stream ended without one).
+    public func invokeStream(_ function: String, _ params: [String: Any?], timeout: TimeInterval = 60,
+                             onEvent: @escaping @Sendable (String, [String: Any]) -> Void) async throws -> [String: Any]? {
+        let c = try cfg()
+        var req = URLRequest(url: URL(string: "\(c.url)/functions/v1/\(function)")!)
+        req.httpMethod = "POST"; req.timeoutInterval = timeout
+        req.setValue(c.anonKey, forHTTPHeaderField: "apikey")
+        req.setValue("Bearer " + ((await accessToken()) ?? c.anonKey), forHTTPHeaderField: "Authorization")
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = Self.json(params)
+        let (bytes, resp) = try await session.bytes(for: req)
+        guard let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode) else { throw BackendError.transport("assistant \((resp as? HTTPURLResponse)?.statusCode ?? 0)") }
+        var event = "message"
+        for try await line in bytes.lines {
+            if line.hasPrefix("event:") { event = line.dropFirst(6).trimmingCharacters(in: .whitespaces); continue }
+            guard line.hasPrefix("data:"), let d = line.dropFirst(5).trimmingCharacters(in: .whitespaces).data(using: .utf8),
+                  let j = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] else { continue }
+            if event == "done" { return j }
+            onEvent(event, j)
+        }
+        return nil
+    }
     /// A Supabase Edge Function with the signed-in person's token (the assistant gateway); the raw response body.
     public func invoke(_ function: String, _ params: [String: Any?], timeout: TimeInterval = 30) async throws -> Data {
         try await request("POST", "/functions/v1/\(function)", body: Self.json(params), timeout: timeout)
