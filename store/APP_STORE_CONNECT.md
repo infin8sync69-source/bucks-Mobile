@@ -88,6 +88,8 @@ deleting the account. Show, in this order:
 2. Home map, Services, and a shop page with its products and Reviews tab.
 3. Put something in the cart and place a cash or UPI order. No money moves in the app.
 4. Book a ride from Home: destination, vehicle, request, then cancel.
+4a. Background location (guideline 2.5.4): on an account with a registered vehicle, go online as a driver, then go to the home
+    screen. The blue location indicator shows in the status bar. Open Bucks, go offline, and the indicator goes away.
 5. Feed: a post, a comment, a Moment. Open chat and send a message.
 6. Report: the "..." menu on a post > Report > pick a reason > send. Then the flag on a review, and the flag on a job.
 7. Block: a person's profile > "..." > Block. Show that their content is gone.
