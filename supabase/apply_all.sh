@@ -81,6 +81,7 @@ files=(
   migrations/fleet_phase2.sql
   migrations/global_countries.sql
   migrations/intent_tier1.sql
+  migrations/ai_cloud.sql
 )
 
 case "${1:-}" in
