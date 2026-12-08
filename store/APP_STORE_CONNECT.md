@@ -121,7 +121,7 @@ guideline 3.1.3 needs another look first.
 
 Tracking: No. Privacy policy URL: https://infin8sync69-source.github.io/bucks-Mobile/legal/privacy
 
-Every type below is **linked to the person**, **not used for tracking**, and used for **App Functionality** only. It matches
+Every type below is **linked to the person** (except Crash Data, which is not linked), **not used for tracking**, and used for **App Functionality** only. It matches
 `ios/App/PrivacyInfo.xcprivacy` once the iOS App Store fixes land (they add Contacts and date of birth to it and correct the contacts
 prompt). Submit a build that has them.
 
@@ -141,10 +141,11 @@ prompt). Submit a build that has them.
 | Other Data | Other Data Types | Date of birth |
 | Search History | Search History | Searches on Bucks, adults with Help improve Bucks on only (DiscoveryLog); purposes Analytics and App Functionality; off deletes them |
 | Usage Data | Product Interaction | The result opened from a search and what is done on that page (message, sync, share, directions, cart, order, ↑/↓); same switch and purposes |
+| Diagnostics | Crash Data | Crash reports (Firebase Crashlytics). **Not linked** to the person: no user ID is attached |
 
 Not collected by the iOS app: health, browsing history, sensitive info, audio (voice is turned into text on the phone), other usage data
-and diagnostics (the iOS app has no analytics or crash reporting yet). If Crashlytics is added to iOS,
-add Diagnostics > Crash Data here in the same release.
+and other diagnostics (the iOS app has crash reporting and search measurement but no analytics yet). Crash Data, Search History and
+Product Interaction are new: answer them in App Store Connect for the first build that includes them.
 
 ## Submitting
 
