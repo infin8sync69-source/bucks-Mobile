@@ -86,23 +86,11 @@ enforced (the app only reflects them).
 - **Email sequence:** `docs/marketing/EMAIL_SEQUENCE_CLOSED_TEST.md` takes testers from opt-in through the 14-day closed test to
   launch. It goes to adults only, from a sign-up form outside the app.
 
-## Data safety form (answers that match the code)
+## Data safety form
 
-| Data type | Collected | Shared | Purpose | Optional |
-|---|---|---|---|---|
-| Phone number | Yes | No | Account management | No |
-| Name, user IDs (Bucks ID) | Yes | No | App functionality | No |
-| Date of birth (age) | Yes | No | App functionality, safety | No |
-| Approximate location | Yes | No | App functionality (Nearby) | Yes |
-| Photos, videos | Yes | No | App functionality | Yes |
-| Messages (in-app) | Yes | No | App functionality | Yes |
-| Other user-generated content (posts, comments, feedback) | Yes | No | App functionality | Yes |
-| Contacts | **No** (read on device, never uploaded) | No | — | — |
-| App interactions (analytics) | Yes, adults only | No | Analytics | Yes (opt-out) |
-| Crash logs, diagnostics | Yes | No | App functionality | No |
-| Device ID (push token) | Yes | No | App functionality | No |
-
-Data is encrypted in transit (HTTPS); people can request deletion (in app, and on the web page `legal/delete-account`).
+The answers are in `store/PLAY_CONSOLE.md` ("Data safety" and "Sensitive permissions"), the one copy kept in step with the code.
+An older table here said contacts are never uploaded and left out precise location, addresses, documents and UPI details; Play
+can reject or suspend an app whose form doesn't match what it collects.
 
 ## Owner checklist (things only you can do)
 
