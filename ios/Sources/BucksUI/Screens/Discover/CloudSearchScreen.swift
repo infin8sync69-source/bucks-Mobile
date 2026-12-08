@@ -8,8 +8,15 @@ private struct AskAiSeed: Identifiable { let id = UUID(); let query: String; var
 /// Home's search bar mic: Search opens already listening (set by Home, taken once here).
 @MainActor enum SearchHandoff { static var listen = false }
 
-/// Cloud search over live listings near me. Typing searches after a 300 ms pause; an empty query browses
-/// everything nearby. Kind chips (All / Shops / Pros / Drivers) and radius chips (3 / 10 / 25 km) search at once.
+/// How results are ordered: the server's best match, nearest first, or most recommended first.
+private enum SearchSort: String, CaseIterable {
+    case best, nearest, recommended
+    var label: String { switch self { case .best: "Best match"; case .nearest: "Nearest"; case .recommended: "Most recommended" } }
+}
+
+/// Cloud search over live listings near me. Typing searches after a 300 ms pause; an empty query browses everything nearby.
+/// Under the field, one line: what the search covers, then Sort (best match, nearest, most recommended) and Filter (kind, distance,
+/// open now; a sheet that searches at once). The pills that used to sit here took two rows above the results.
 struct CloudSearchScreen: View {
     @Environment(AppSession.self) private var session
     @Environment(Router.self) private var router
@@ -19,6 +26,8 @@ struct CloudSearchScreen: View {
     @State private var people: [PersonHit] = []
     @State private var aiSeed: AskAiSeed?
     @State private var recognizer = VoiceRecognizer()
+    @State private var sort: SearchSort = .best
+    @State private var filtering = false
 
     private var d: DiscoverStore { session.discover }
 
@@ -39,11 +48,10 @@ struct CloudSearchScreen: View {
                     field(query: $d.query)
                 }
                 .padding(.horizontal, Gutter).padding(.top, 8).padding(.bottom, 12)
-                kindChips
+                toolsRow
                 if let st = d.service.flatMap({ session.services.state($0) }), st.delivery, !st.deliveryNow {
                     Notice("No Bucks drivers are online near you right now. Order for pickup, or from shops with their own drivers.").padding(.horizontal, Gutter).padding(.top, 10)
                 }
-                radiusChips
                 // Fixed-height slot so the list doesn't jump while a search runs.
                 ZStack { if d.searching { ProgressView().progressViewStyle(.linear).tint(BucksColor.onSurface) } }
                     .frame(height: 12).padding(.horizontal, Gutter).padding(.vertical, 4)
@@ -74,6 +82,7 @@ struct CloudSearchScreen: View {
             places = Array(await MapServices.search(q, near: session.here).prefix(4))
         }
         .sheet(item: $aiSeed) { s in AskAiSheet(initialQuery: s.query, spokenQuery: s.spoken) }
+        .sheet(isPresented: $filtering) { ScrollView { filterSheet }.background(BucksColor.surface.ignoresSafeArea()).bucksSheet(.medium) }
     }
 
     private func field(query: Binding<String>) -> some View {
@@ -101,34 +110,94 @@ struct CloudSearchScreen: View {
         .overlay(Capsule(style: .continuous).strokeBorder(focused ? BucksColor.onSurface : BucksColor.outline, lineWidth: focused ? 2 : 1))
     }
 
-    /// Filter chips wrap onto a second line instead of scrolling sideways.
-    private var kindChips: some View {
-        FlowLayout(spacing: 8) {
-            Group {
-                // Opened from a Services tile: that service is the first chip; tapping it widens the search to everything.
-                if let key = d.service, let def = serviceDef(key) {
-                    BucksChip("\(def.label) ✕", selected: true, systemImage: def.icon) { d.useService(nil); d.search() }
-                }
-                ForEach(KindFilter.allCases, id: \.self) { k in
-                    BucksChip(k.label, selected: d.kind == k && d.service == nil, systemImage: k.kinds?.first.map(kindIcon)) { d.useService(nil); d.selectKind(k); d.search() }
-                }
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, Gutter)
+    /// How many filters differ from the defaults (All, 10 km, any time): shown on the Filter button.
+    private var activeFilters: Int {
+        (d.kind != .all || d.service != nil ? 1 : 0) + (d.radiusKm != 10 ? 1 : 0) + (d.openNow ? 1 : 0)
     }
 
-    private var radiusChips: some View {
+    /// One line under the field: what is being searched, then the Sort and Filter buttons.
+    private var toolsRow: some View {
         HStack(spacing: 8) {
-            Text("Within").bucks(.bodySmall).foregroundStyle(BucksColor.onSurfaceVariant).fixedSize()
-            FlowLayout(spacing: 8) {
-                ForEach(radiusChoices, id: \.self) { km in BucksChip("\(km) km", selected: d.radiusKm == km) { d.setRadius(km) } }
-                // Phase 1b (D4, search_v2 switch): pages whose owner has them open right now.
-                if Features.shared.isOn(.searchV2) {
-                    BucksChip("Open now", selected: d.openNow, systemImage: "clock") { d.openNow.toggle(); d.search() }
+            Text(scopeText).bucks(.bodySmall).foregroundStyle(BucksColor.onSurfaceVariant).lineLimit(1).minimumScaleFactor(0.85)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Menu {
+                Picker("Sort", selection: $sort) { ForEach(SearchSort.allCases, id: \.self) { Text($0.label).tag($0) } }
+            } label: {
+                toolFace("arrow.up.arrow.down", sort == .best ? "Sort" : sort.label, on: sort != .best)
+            }
+            .accessibilityLabel("Sort, \(sort.label)")
+            Button { filtering = true } label: {
+                toolFace("line.3.horizontal.decrease", activeFilters > 0 ? "Filter · \(activeFilters)" : "Filter", on: activeFilters > 0)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(activeFilters > 0 ? "Filter, \(activeFilters) on" : "Filter")
+        }
+        .padding(.horizontal, Gutter)
+    }
+
+    /// "All · 10 km", "Shops · 3 km · open now": short enough to sit beside Sort and Filter on a small phone.
+    private var scopeText: String {
+        let what = d.service.flatMap(serviceDef)?.label ?? d.kind.label
+        return "\(what) · \(d.radiusKm) km" + (d.openNow ? " · open now" : "")
+    }
+
+    private func toolFace(_ icon: String, _ text: String, on: Bool) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: icon).font(.system(size: 14, weight: .semibold)).accessibilityHidden(true)
+            Text(text).bucks(.labelLarge).lineLimit(1)
+        }
+        .foregroundStyle(on ? BucksColor.onSecondary : BucksColor.onSurface)
+        .padding(.horizontal, 12).frame(minHeight: 40)
+        .background(Capsule().fill(on ? BucksColor.secondary : BucksColor.surface))
+        .overlay(Capsule().strokeBorder(on ? Color.clear : BucksColor.outlineVariant, lineWidth: 1))
+        .contentShape(Capsule())
+    }
+
+    /// The filters, in a sheet: kind, distance and (with search_v2) open now. Each change searches at once.
+    private var filterSheet: some View {
+        SheetBody {
+            HStack {
+                Text("Filter").bucks(.headlineSmall).foregroundStyle(BucksColor.onSurface).accessibilityAddTraits(.isHeader)
+                Spacer()
+                if activeFilters > 0 {
+                    Button("Reset") {
+                        d.useService(nil); d.selectKind(.all); d.openNow = false
+                        if d.radiusKm != 10 { d.setRadius(10) } else { d.search() }
+                    }.buttonStyle(.plain).bucksFont(.labelLarge).foregroundStyle(BucksColor.primary)
                 }
             }
+            GlassSectionLabel("Show").padding(.top, 16).padding(.bottom, 6)
+            FlowLayout(spacing: 8) {
+                Group {
+                    // Opened from a Services tile: that service is the first chip; tapping it widens the search to everything.
+                    if let key = d.service, let def = serviceDef(key) {
+                        BucksChip("\(def.label) ✕", selected: true, systemImage: def.icon) { d.useService(nil); d.search() }
+                    }
+                    ForEach(KindFilter.allCases, id: \.self) { k in
+                        BucksChip(k.label, selected: d.kind == k && d.service == nil, systemImage: k.kinds?.first.map(kindIcon)) { d.useService(nil); d.selectKind(k); d.search() }
+                    }
+                }
+            }
+            GlassSectionLabel("Within").padding(.top, 16).padding(.bottom, 6)
+            FlowLayout(spacing: 8) {
+                ForEach(radiusChoices, id: \.self) { km in BucksChip("\(km) km", selected: d.radiusKm == km) { d.setRadius(km) } }
+            }
+            // Phase 1b (D4, search_v2 switch): pages whose owner has them open right now.
+            if Features.shared.isOn(.searchV2) {
+                GlassSectionLabel("When").padding(.top, 16).padding(.bottom, 6)
+                BucksChip("Open now", selected: d.openNow, systemImage: "clock") { d.openNow.toggle(); d.search() }
+            }
+            PrimaryButton("Show results") { filtering = false }.padding(.top, 24)
         }
-        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, Gutter)
+    }
+
+    /// The chosen order; best match keeps the server's order.
+    private func sorted(_ list: [SearchHit]) -> [SearchHit] {
+        switch sort {
+        case .best: list
+        case .nearest: list.sorted { $0.distanceM < $1.distanceM }
+        case .recommended: list.sorted { ($0.trustUp - $0.trustDown, -$0.distanceM) > ($1.trustUp - $1.trustDown, -$1.distanceM) }
+        }
     }
 
     private var results: some View {
@@ -181,7 +250,9 @@ struct CloudSearchScreen: View {
     /// Nearby results; with search_v2 (D3) shipped-only results leave the groups and come last as "Ships to you".
     private var local: [SearchHit] { d.results.filter { $0.section != "SHIPS" } }
 
-    private func hits(_ g: ResultGroup) -> [SearchHit] {
+    private func hits(_ g: ResultGroup) -> [SearchHit] { sorted(groupHits(g)) }
+
+    private func groupHits(_ g: ResultGroup) -> [SearchHit] {
         switch g {
         case .products: local.filter { $0.matchedItem != nil }
         case .businesses: local.filter { $0.kind == "BUSINESS" }
@@ -260,7 +331,7 @@ struct CloudSearchScreen: View {
                     GlassSectionLabel("On Bucks nearby")
                     if !d.results.isEmpty { Text("\(d.results.count) within \(d.radiusKm) km").bucks(.bodySmall).foregroundStyle(BucksColor.onSurfaceVariant).fixedSize() }
                 }.padding(.horizontal, Gutter).padding(.bottom, 4)
-                ForEach(d.results) { h in DiscoverListingCard(hit: h).padding(.horizontal, Gutter).padding(.bottom, 12) }
+                ForEach(sorted(d.results)) { h in DiscoverListingCard(hit: h).padding(.horizontal, Gutter).padding(.bottom, 12) }
                 if d.searched && !d.searching && d.results.isEmpty { EmptyResults() }
                 savedPlaces
     }

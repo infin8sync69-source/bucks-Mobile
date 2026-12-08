@@ -167,7 +167,7 @@ struct StoreProducts: View {
                         ForEach(catOrder, id: \.self) { g in
                             CategoryTab(name: g, count: catCount[g] ?? 0, photo: catPhoto[g], selected: query.isEmpty && cat == g) { cat = g; query = "" }
                         }
-                    }.frame(width: 80).padding(.bottom, 8)
+                    }.frame(width: 80).fixedSize(horizontal: false, vertical: true).padding(.bottom, 8)
                 }
                 VStack(alignment: .leading, spacing: 0) {
                     Text(!query.trimmingCharacters(in: .whitespaces).isEmpty ? "Results for “\(query.trimmingCharacters(in: .whitespaces))”" : cat ?? "All products")
@@ -289,19 +289,21 @@ private struct CategoryTab: View {
     var body: some View {
         let c = selected ? BucksColor.primary : BucksColor.onSurfaceVariant
         Button(action: action) {
-            HStack(spacing: 0) {
-                VStack(spacing: 0) {
-                    ZStack {
-                        Circle().fill(BucksColor.surfaceContainer)
-                        if let u = sized(photo, 150) { ShimmerImage(url: u).clipShape(Circle()) } else { Image(systemName: "storefront").foregroundStyle(c) }
-                    }
-                    .frame(width: 52, height: 52)
-                    .overlay(Circle().strokeBorder(selected ? BucksColor.primary : .clear, lineWidth: 2))
-                    Text(name).font(.bucks(.labelSmall)).fontWeight(selected ? .semibold : .regular).foregroundStyle(c)
-                        .multilineTextAlignment(.center).lineLimit(2).padding(.top, 4)
-                }.frame(maxWidth: .infinity).padding(.vertical, 8).padding(.horizontal, 4)
-                Rectangle().fill(selected ? BucksColor.primary : .clear).frame(width: 3)
-            }.frame(minHeight: 88).contentShape(Rectangle())
+            // The bar is an overlay, not a sibling: a bare Rectangle in the row grew to the product grid's height, so the tabs shared it
+            // out and stood far apart down the rail.
+            VStack(spacing: 0) {
+                ZStack {
+                    Circle().fill(BucksColor.surfaceContainer)
+                    if let u = sized(photo, 150) { ShimmerImage(url: u).clipShape(Circle()) } else { Image(systemName: "storefront").foregroundStyle(c) }
+                }
+                .frame(width: 52, height: 52)
+                .overlay(Circle().strokeBorder(selected ? BucksColor.primary : .clear, lineWidth: 2))
+                Text(name).font(.bucks(.labelSmall)).fontWeight(selected ? .semibold : .regular).foregroundStyle(c)
+                    .multilineTextAlignment(.center).lineLimit(2).padding(.top, 4)
+            }
+            .frame(maxWidth: .infinity).padding(.vertical, 6).padding(.leading, 4).padding(.trailing, 7)
+            .overlay(alignment: .trailing) { Rectangle().fill(selected ? BucksColor.primary : .clear).frame(width: 3) }
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(name), \(count) products").accessibilityAddTraits(selected ? [.isSelected, .isButton] : .isButton)

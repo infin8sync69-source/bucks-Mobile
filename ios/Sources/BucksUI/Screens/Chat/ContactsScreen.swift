@@ -2,8 +2,9 @@ import SwiftUI
 import BucksCore
 
 /// Contacts: the phone's address book, searchable, with what each person has (numbers, emails, organisation, address), a way to call,
-/// message or email them through the phone's own apps, and Invite for people who aren't on Bucks yet. Sync (Bucks people) is separate.
-/// The address book is read here on the phone and never uploaded.
+/// message or email them through the phone's own apps, and Invite for people who aren't on Bucks yet. The phonebook is managed here
+/// too: + adds a contact and "Edit in phonebook" opens one on the phone's own card (edit or delete). Sync (Bucks people) is separate.
+/// The address book is read and changed here on the phone and never uploaded.
 struct ContactsScreen: View {
     @Environment(AppSession.self) private var session
     @Environment(Router.self) private var router
@@ -12,6 +13,7 @@ struct ContactsScreen: View {
     @State private var q = ""
     @State private var open: String?
     @State private var attachFor: PhoneContact?
+    @State private var editing: PhonebookEdit?
     @Environment(\.scenePhase) private var scenePhase
 
     private var social: SocialStore { session.social }
@@ -28,7 +30,10 @@ struct ContactsScreen: View {
         ContentColumn {
             VStack(spacing: 0) {
                 BucksTopBar(title: "Contacts", onBack: { router.pop() }) {
-                    if granted { barButton("arrow.clockwise", "Refresh from phonebook") { reload() } }
+                    if granted {
+                        barButton("plus", "Add a contact") { editing = .new }
+                        barButton("arrow.clockwise", "Refresh from phonebook") { reload() }
+                    }
                     barButton("person.badge.plus", "People I synced with") { router.push(.sync) }
                 }
                 if !granted { permissionCard } else { list }
@@ -40,6 +45,7 @@ struct ContactsScreen: View {
         // Back from the phone's Settings after allowing contacts there.
         .onChange(of: scenePhase) { _, p in if p == .active { access = PhoneContacts.access } }
         .sheet(item: $attachFor) { c in PickSyncedPersonSheet(contact: c) { attachFor = nil }.presentationDetents([.large]) }
+        .sheet(item: $editing, onDismiss: reload) { e in PhonebookEditor(edit: e) { editing = nil } }
     }
 
     private func barButton(_ symbol: String, _ label: String, _ action: @escaping () -> Void) -> some View {
@@ -95,7 +101,8 @@ struct ContactsScreen: View {
                     ForEach(shown) { c in
                         ContactRow(c: c, expanded: open == c.id, onToggle: { open = open == c.id ? nil : c.id },
                                    person: c.phones.compactMap { people[PhoneContacts.tail10($0)] }.first,
-                                   onMessage: { p in Task { if let id = await session.chat.openDirect(p.id) { router.push(.chat(id)) } } }, onAttach: { attachFor = c })
+                                   onMessage: { p in Task { if let id = await session.chat.openDirect(p.id) { router.push(.chat(id)) } } }, onAttach: { attachFor = c },
+                                   onEdit: { editing = .existing(c.id) })
                         BucksDivider()
                     }
                 }.padding(.bottom, 24)
@@ -114,6 +121,7 @@ private struct ContactRow: View {
     let person: ProfileRow?
     let onMessage: (ProfileRow) -> Void
     let onAttach: () -> Void
+    let onEdit: () -> Void
     @Environment(AppSession.self) private var session
     @Environment(Router.self) private var router
 
@@ -156,7 +164,10 @@ private struct ContactRow: View {
 
     private var details: some View {
         VStack(alignment: .leading, spacing: 6) {
-            if person == nil { SmallButton("Attach to a synced person", tonal: true, action: onAttach) }
+            HStack(spacing: 8) {
+                SmallButton("Edit in phonebook", tonal: true, action: onEdit)
+                if person == nil { SmallButton("Attach to a synced person", tonal: true, action: onAttach) }
+            }
             ForEach(c.phones, id: \.self) { p in
                 detail("phone", p) {
                     detailButton("phone", "Call \(p)") { start("tel:\(PhoneContacts.dialable(p))") }

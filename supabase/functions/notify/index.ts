@@ -410,7 +410,9 @@ async function accessToken(sa: ServiceAccount): Promise<string> {
   return j.access_token;
 }
 
-type SendResult = "sent" | "gone" | "failed";
+// "apns_key": FCM refused an iPhone token because Firebase holds no valid APNs key (THIRD_PARTY_AUTH_ERROR). Every iPhone push fails
+// the same way until the key is uploaded, so it is counted on its own and shows in the reply pg_net stores (net._http_response).
+type SendResult = "sent" | "gone" | "failed" | "apns_key";
 
 // The category ids the iOS app registers (ios/Sources/BucksCore/Push.swift PushKind.categoryId), by note type.
 const APNS_CATEGORY: Record<string, string> = { messages: "bucks_messages", orders: "bucks_orders", tasks: "bucks_trips", ride: "bucks_ride_request", social: "bucks_social" };
@@ -450,6 +452,10 @@ async function sendOne(sa: ServiceAccount, bearer: string, token: string, platfo
   const text = await r.text();
   // The phone uninstalled the app or FCM retired the token: forget it.
   if ((r.status === 404 && text.includes("UNREGISTERED")) || (r.status === 400 && /not a valid FCM registration token|INVALID_ARGUMENT/.test(text) && text.includes("token"))) return "gone";
+  if (platform === "ios" && text.includes("THIRD_PARTY_AUTH_ERROR")) {
+    console.error("FCM refused an iPhone push (THIRD_PARTY_AUTH_ERROR): upload the APNs auth key in Firebase > Project settings > Cloud Messaging (docs/PUSH_SETUP.md)");
+    return "apns_key";
+  }
   console.error(`FCM ${r.status} for ${n.type}/${n.route}: ${text.slice(0, 300)}`);
   return "failed";
 }
@@ -469,14 +475,14 @@ async function deliver(notes: Note[]): Promise<Row> {
     const quiet = !n.urgent && inQuietHours(settings.get(n.to));
     for (const t of tokens) if (t.profile_id === n.to) jobs.push({ token: t.token, platform: t.platform, note: n, quiet });
   }
-  let sent = 0, failed = 0;
+  let sent = 0, failed = 0, apnsKey = 0;
   const gone: string[] = [];
   for (let i = 0; i < jobs.length; i += BATCH) {
     const results = await Promise.all(jobs.slice(i, i + BATCH).map((j) => sendOne(sa, bearer, j.token, j.platform, j.note, j.quiet).catch((e) => { console.error(e); return "failed" as SendResult; })));
-    results.forEach((res, k) => { if (res === "sent") sent++; else if (res === "gone") gone.push(jobs[i + k].token); else failed++; });
+    results.forEach((res, k) => { if (res === "sent") sent++; else if (res === "gone") gone.push(jobs[i + k].token); else { failed++; if (res === "apns_key") apnsKey++; } });
   }
   if (gone.length > 0) await remove("device_tokens", `token=${inList([...new Set(gone)])}`);
-  return { recipients: people.length, phones: jobs.length, sent, failed, removed_tokens: gone.length };
+  return { recipients: people.length, phones: jobs.length, sent, failed, removed_tokens: gone.length, ...(apnsKey ? { apns_key_missing: apnsKey } : {}) };
 }
 
 // ---------- HTTP entry point ----------
