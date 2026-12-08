@@ -21,6 +21,17 @@ begin
   end if;
   return r->>'status';
 end $$;
+create or replace function pg_temp.lite(u text) returns text language plpgsql as $$
+declare r jsonb;
+begin
+  perform pg_temp.as_user(u); set local role authenticated; r := public.ai_begin('lite'); reset role;
+  if r->>'status' = 'ok' then
+    set local role service_role;
+    perform public.ai_finish((r->>'call_id')::uuid, 'OK', 400, 60, 0, 0, 1, '{}', 0.0003);
+    reset role;
+  end if;
+  return coalesce(r->>'provider', r->>'status');
+end $$;
 create or replace function pg_temp.begin_id(u text) returns uuid language plpgsql as $$
 declare r jsonb;
 begin perform pg_temp.as_user(u); set local role authenticated; r := public.ai_begin(); reset role; return (r->>'call_id')::uuid; end $$;
@@ -34,7 +45,8 @@ insert into profile_safety (profile_id, birth_date, age_band) values (pg_temp.pi
   on conflict (profile_id) do update set age_band = 'TEEN', birth_date = excluded.birth_date;
 
 \echo '== 1. Off by default; the rows exist'
-select pg_temp.check('settings rows', (select count(*) from settings where key in ('ai_cloud_enabled', 'ai_free_daily', 'ai_pro_daily', 'ai_cloud_model', 'ai_consent_version', 'ai_daily_usd_cap', 'rate_assistant_per_hour')) = 7);
+select pg_temp.check('settings rows', (select count(*) from settings where key in ('ai_cloud_enabled', 'ai_free_daily', 'ai_pro_daily', 'ai_cloud_model', 'ai_consent_version', 'ai_daily_usd_cap', 'rate_assistant_per_hour', 'ai_gemini_enabled', 'ai_gemini_model', 'ai_route_vernacular', 'rate_assistant_lite_per_hour')) = 11);
+select pg_temp.check('gemini model row', (select provider from ai_models where code = setting('ai_gemini_model')::int) = 'gemini');
 select pg_temp.check('off by default', setting('ai_cloud_enabled') = 0);
 select pg_temp.check('model 1 is Sonnet 5.5', (select model from ai_models where code = setting('ai_cloud_model')::int) = 'claude-sonnet-5-5');
 select pg_temp.check('switch off -> off', pg_temp.ask('free', true) = 'off');
@@ -63,6 +75,37 @@ select pg_temp.check('a person reads their own usage row only', (select count(*)
 reset role;
 select pg_temp.check('call log has usage and cost, no text column', (select count(*) from ai_calls where profile_id = pg_temp.pid('free') and status = 'OK' and cost_usd > 0) = 5
                      and not exists (select 1 from information_schema.columns where table_name = 'ai_calls' and column_name in ('text', 'question', 'answer', 'prompt')));
+
+\echo '== 3b. Gemini (lite): off by default; when on, it answers past the quota and is never counted'
+select pg_temp.check('lite off by default', pg_temp.lite('free') = 'off');
+update settings set value = 1 where key = 'ai_gemini_enabled';
+select pg_temp.check('lite answers with quota used up', pg_temp.lite('free') = 'gemini');
+select pg_temp.as_user('free'); set role authenticated;
+select pg_temp.check('a reason question past the quota moves to Gemini, flagged', (select r->>'route' = 'lite' and (r->>'quota_out')::boolean from (select public.ai_begin('reason') r) x));
+reset role;
+update ai_calls set status = 'FAILED' where profile_id = pg_temp.pid('free') and status = 'PENDING';
+select pg_temp.check('lite not counted', (select count from ai_usage where profile_id = pg_temp.pid('free') and day = ai_today()) = 5
+                     and (select count(*) from ai_calls where profile_id = pg_temp.pid('free') and route = 'lite' and status = 'OK') = 1);
+update settings set value = 0 where key = 'ai_gemini_enabled';
+select pg_temp.check('Gemini off: reason past the quota -> quota', pg_temp.ask('free', true) = 'quota');
+update settings set value = 1 where key = 'ai_gemini_enabled';
+select pg_temp.check('lite needs consent too', pg_temp.lite('pro') = 'consent');
+select pg_temp.check('lite refuses minors', pg_temp.lite('kid') = 'minor');
+select pg_temp.as_user('free'); select pg_temp.expect_fail('select public.ai_begin(''other'')', 'bad route');
+
+\echo '== 3c. The vernacular switch'
+update ai_usage set count = 0 where profile_id = pg_temp.pid('free') and day = ai_today();
+select pg_temp.as_user('free'); set role authenticated;
+select pg_temp.check('switch 1: an Indian-language question goes to Claude', public.ai_begin('reason', true)->>'provider' = 'anthropic');
+reset role;
+update settings set value = 2 where key = 'ai_route_vernacular';
+select pg_temp.as_user('free'); set role authenticated;
+select pg_temp.check('switch 2: it goes to Gemini', public.ai_begin('reason', true)->>'provider' = 'gemini');
+select pg_temp.check('switch 2: an English question still goes to Claude', public.ai_begin('reason', false)->>'provider' = 'anthropic');
+reset role;
+update settings set value = 1 where key = 'ai_route_vernacular';
+update ai_calls set status = 'FAILED' where profile_id = pg_temp.pid('free') and status = 'PENDING';
+update ai_usage set count = 5 where profile_id = pg_temp.pid('free') and day = ai_today();
 
 \echo '== 4. Tomorrow (IST) starts again'
 update ai_usage set day = day - 1 where profile_id = pg_temp.pid('free');
