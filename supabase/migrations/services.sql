@@ -64,8 +64,9 @@ create index if not exists listings_service_live_idx on public.listings (service
 -- The shop's own category decides the service when the app does not say (older app versions, imports).
 create or replace function public.service_for_category(c text) returns text language sql immutable set search_path = public, extensions as $$
   select case
-    when lower(c) in ('restaurant', 'bakery', 'cafe', 'sweets', 'cloud kitchen', 'tiffin', 'food') then 'FOOD'
-    when lower(c) in ('grocery', 'supermarket', 'dairy', 'kirana') then 'GROCERY'
+    -- catering, juice bar, ice cream, street food, food truck and organic store were added on the live project first (found 2026-12-08).
+    when lower(c) in ('restaurant', 'bakery', 'cafe', 'sweets', 'cloud kitchen', 'tiffin', 'food', 'catering', 'juice bar', 'ice cream', 'street food', 'food truck') then 'FOOD'
+    when lower(c) in ('grocery', 'supermarket', 'dairy', 'kirana', 'organic store') then 'GROCERY'
     when lower(c) in ('vegetables', 'fruits', 'vegetables and fruits') then 'VEGETABLES'
     when lower(c) in ('meat', 'chicken', 'mutton', 'fish', 'eggs', 'meat and fish') then 'MEAT'
     when lower(c) in ('real estate agent', 'property owner', 'builder', 'properties') then 'PROPERTIES'

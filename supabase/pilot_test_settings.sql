@@ -1,6 +1,7 @@
 -- Two-device test settings, so a couple of phones can exercise every flow: one recommendation takes a listing live (new
 -- accounts may recommend), and one checked provider unlocks each service. Documents are still required.
--- Applied to bucks-app for the device tests. RUN THE REVERT BLOCK BEFORE INVITING REAL PILOT USERS.
+-- Applied to bucks-app for the device tests. To leave pilot mode on launch day run supabase/launch_day.sql (it also puts back the service
+-- modes the pilot forced ON, which the revert block below does not cover), then supabase/launch_checklist.sql.
 
 -- ---------- apply ----------
 update settings set value = '1' where key = 'min_recommendations';

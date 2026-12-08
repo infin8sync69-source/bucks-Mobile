@@ -87,16 +87,6 @@ end $$;
 revoke execute on function public.release_task(uuid, text, text) from public, anon;
 grant execute on function public.release_task(uuid, text, text) to authenticated;
 
-revoke execute on function public.showcase_name_ok(text), public.clear_showcase_check(uuid),
-  public.add_showcase_doc(uuid, text, text, text, text, text, text, text, int, text, date),
-  public.update_showcase_doc(uuid, text, text, text, text, text, date),
-  public.request_doc_access(uuid, text), public.decide_doc_request(uuid, boolean, int),
-  public.revoke_doc_access(uuid), public.check_showcase_doc(uuid, int, text) from anon, public;
-grant execute on function public.clear_showcase_check(uuid),
-  public.add_showcase_doc(uuid, text, text, text, text, text, text, text, int, text, date),
-  public.update_showcase_doc(uuid, text, text, text, text, text, date),
-  public.request_doc_access(uuid, text), public.decide_doc_request(uuid, boolean, int),
-  public.revoke_doc_access(uuid), public.check_showcase_doc(uuid, int, text) to authenticated;
 
 -- ---------- 7. Opinions: one at a time per document, and only while I can still open it ----------
 create or replace function public.check_showcase_doc(p_doc uuid, p_vote int, p_comment text default '') returns void language plpgsql security definer set search_path = public, extensions as $$
@@ -179,3 +169,15 @@ begin
   perform push_note(r.requester_id, 'DOC_REQUEST_RESULT', 'Your request for ' || d.title || ' was declined', 'The owner chose not to share it.', 'l/' || d.listing_id);
   return 'DECLINED';
 end $$;
+
+-- Showcase document grants, at the end: request_doc_access, revoke_doc_access and decide_doc_request are defined above in this file.
+revoke execute on function public.showcase_name_ok(text), public.clear_showcase_check(uuid),
+  public.add_showcase_doc(uuid, text, text, text, text, text, text, text, int, text, date),
+  public.update_showcase_doc(uuid, text, text, text, text, text, date),
+  public.request_doc_access(uuid, text), public.decide_doc_request(uuid, boolean, int),
+  public.revoke_doc_access(uuid), public.check_showcase_doc(uuid, int, text) from anon, public;
+grant execute on function public.clear_showcase_check(uuid),
+  public.add_showcase_doc(uuid, text, text, text, text, text, text, text, int, text, date),
+  public.update_showcase_doc(uuid, text, text, text, text, text, date),
+  public.request_doc_access(uuid, text), public.decide_doc_request(uuid, boolean, int),
+  public.revoke_doc_access(uuid), public.check_showcase_doc(uuid, int, text) to authenticated;

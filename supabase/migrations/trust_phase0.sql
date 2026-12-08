@@ -83,12 +83,9 @@ $$;
 grant execute on function public.my_order_review(uuid) to authenticated;
 
 -- ---------- 4. product votes: same age gate and daily flip limit ----------
-do $$ begin
-  if to_regprocedure('public.rate_product(uuid, text, int, text)') is not null and not exists (select 1 from pg_proc where proname = 'rate_product_v0') then
-    alter function public.rate_product(uuid, text, int, text) rename to rate_product_v0;
-    revoke execute on function public.rate_product_v0(uuid, text, int, text) from public, anon, authenticated;
-  end if;
-end $$;
+-- rate_product itself (with the age gate and the daily flip limit) is defined in product_feedback.sql, which runs before this file.
+-- This file used to rename the old version to rate_product_v0 first; with one definition per function that rename caught the new
+-- version on a fresh database and left no rate_product. The live project keeps the rate_product_v0 it already has.
 grant execute on function public.rate_product(uuid, text, int, text) to authenticated;
 
 -- ---------- 5. post votes ----------

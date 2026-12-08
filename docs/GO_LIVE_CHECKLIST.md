@@ -105,9 +105,10 @@ secrets, B4 (2 staff reviewers), D3, A1 and A3 (as `guardian_gate.sql`) on live.
 
 | # | Item | Owner |
 |---|---|---|
-| D1 | Revert the pilot test settings: run the revert block in `supabase/pilot_test_settings.sql`. Fixes 12 of the 13 failing checks (min_recommendations 1→7, account age 0→14 days, min_supply per service). Then re-run `supabase/launch_checklist.sql` until every row says ok | You (or Code with your OK) |
+| D1 | On launch day (not before: it closes services that don't yet have enough providers nearby), run `supabase/launch_day.sql` on live. It puts back min_recommendations 1→7, account age 0→14 days, vote account age 0→3 days, and every service from forced ON to AUTO with Parcel OFF. As read on 2026-12-08, min_supply was already at launch values and golive_gate stays 0 (owner decision). Then rerun `supabase/launch_checklist.sql` until every row says ok | You (or Code with your OK) |
 | D2 | Firebase console items listed at the top of `supabase/launch_checklist.sql`: delete test numbers (keep the reviewer one until approval), SMS region India only, API key restrictions, budget alert | You |
 | D3 | 🔧 `search_path` pinned on the 4 flagged functions (`supabase/migrations/search_path_fixes.sql`) | Code: apply to live after CI passes |
+| D4 | Live is not on main's code: it runs this line (PR #7 and backend-phases), applied file by file. `billing.sql` is not applied yet, and one change was made on live only (`service_for_category`'s extra food categories, now ported to `services.sql`). Before the next `apply_all.sh` on live, diff `supabase/function_fingerprints.sql` on live against a fresh build and port anything that exists only on live | Code, with your OK for the apply |
 
 **App (P1 from the audit)**
 
