@@ -155,9 +155,10 @@ Of 164 rides the model proposed, two named a place that doesn't exist ("Akame no
 ## Shipping
 
 1. **Host the file** (`out/bucks-intent-run4_q8_ekv1024.litertlm`, 285,002,368 bytes, SHA-256
-   `430cf43106da07c0da1855f22eba555bb6903fc37605512c2294d2ce7f53d236`). The app downloads `INTENT_MODEL_URL` (build field; default a
-   public Supabase Storage URL `…/storage/v1/object/public/models/bucks-intent-run4_q8_ekv1024.litertlm`; override with
-   `INTENT_MODEL_URL` / `INTENT_MODEL_SHA256` in `local.properties` or CI). Options:
+   `430cf43106da07c0da1855f22eba555bb6903fc37605512c2294d2ce7f53d236`). The app downloads `INTENT_MODEL_URL` (build field; default the
+   asset of the GitHub Release `intent-model-run4` on this public repository, chosen 2026-12-08; override with
+   `INTENT_MODEL_URL` / `INTENT_MODEL_SHA256` in `local.properties` or CI). The file is public: anyone can download it, which is
+   fine since it ships to phones anyway. Options that were weighed:
    - Supabase Storage, public bucket `models`: same project, simple. The free plan caps uploads at 50 MB per file (Pro raises it) and
      includes 5 GB egress a month, about 17 downloads; Pro includes 250 GB.
    - A GitHub Release asset on this public repository (for example tag `intent-model-run4`): free, up to 2 GB per file, already how

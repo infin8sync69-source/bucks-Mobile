@@ -40,8 +40,8 @@ android {
         buildConfigField("String", "LEGAL_BASE_URL", "\"${cfg("LEGAL_BASE_URL").ifBlank { "https://infin8sync69-source.github.io/bucks-Mobile/legal" }}\"")
         // Mapbox public token (pk.*, made to ship inside apps): map tiles, place search and routes. Override with MAPBOX_TOKEN in local.properties or CI; empty falls back to OpenStreetMap servers.
         // The assistant's on-device intent model (ai/IntentModel.kt): where it is downloaded from and its SHA-256 (ml/intent/README.md,
-        // run 4). Never bundled. It is only fetched once the server's settings row intent_tier1_enabled is 1.
-        buildConfigField("String", "INTENT_MODEL_URL", "\"${cfg("INTENT_MODEL_URL").ifBlank { "https://lboxctryrktwdsvywfqp.supabase.co/storage/v1/object/public/models/bucks-intent-run4_q8_ekv1024.litertlm" }}\"")
+        // run 4; GitHub Release intent-model-run4 of this public repository). Never bundled. It is only fetched once the server's settings row intent_tier1_enabled is 1.
+        buildConfigField("String", "INTENT_MODEL_URL", "\"${cfg("INTENT_MODEL_URL").ifBlank { "https://github.com/infin8sync69-source/bucks-Mobile/releases/download/intent-model-run4/bucks-intent-run4_q8_ekv1024.litertlm" }}\"")
         buildConfigField("String", "INTENT_MODEL_SHA256", "\"${cfg("INTENT_MODEL_SHA256").ifBlank { "430cf43106da07c0da1855f22eba555bb6903fc37605512c2294d2ce7f53d236" }}\"")
         buildConfigField("String", "MAPBOX_TOKEN", "\"${props.getProperty("MAPBOX_TOKEN") ?: System.getenv("MAPBOX_TOKEN") ?: ""}\"")
     }
