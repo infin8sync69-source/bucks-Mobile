@@ -238,7 +238,7 @@ fun HomeSearchScreen(vm: BucksViewModel, onBack: () -> Unit, onSearchAll: (Strin
 
 /** Home's top capsule (Regular glass): the search entry, then cart and alerts when there are any, Messages, and me (the menu). */
 @Composable
-private fun HomeTopCapsule(vm: BucksViewModel, source: GlassSource?, unread: Int, onSearch: () -> Unit, onAskAi: () -> Unit, onMessages: () -> Unit, onMenu: () -> Unit, modifier: Modifier = Modifier) {
+private fun HomeTopCapsule(vm: BucksViewModel, source: GlassSource?, unread: Int, onSearch: () -> Unit, onAskAi: () -> Unit, onMessages: () -> Unit, onMenu: () -> Unit, modifier: Modifier = Modifier, onVoice: () -> Unit = onAskAi) {
     val hint = stringResource(R.string.gl_home_where_to)
     GlassSurface(modifier.fillMaxWidth(), tier = GlassTier.REGULAR, shape = RoundedCornerShape(28.dp), source = source) {
         Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -247,6 +247,8 @@ private fun HomeTopCapsule(vm: BucksViewModel, source: GlassSource?, unread: Int
                 Icon(Icons.Rounded.Search, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSurface); Spacer(Modifier.width(12.dp))
                 Text(hint, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
+            // The assistant's slot: the mic asks by voice (the phone's own recogniser), the sparkle opens the chat panel.
+            IconButton(onClick = onVoice) { Icon(Icons.Rounded.Mic, stringResource(R.string.ai_speak), Modifier.size(21.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
             IconButton(onClick = onAskAi) { Icon(Icons.Rounded.AutoAwesome, stringResource(R.string.gl_ask_ai), Modifier.size(21.dp), tint = MaterialTheme.colorScheme.primary) }
             LocalCartAction.current?.takeIf { it.count > 0 }?.let { c -> IconButton(onClick = c.open) { BadgedIcon(Icons.Outlined.ShoppingCart, pluralStringResource(R.plurals.g4_cd_cart_items, c.count, c.count), c.count, size = 22) } }
             // Inbox (Messages + Alerts in one place): one icon, its badge counts both; alerts-only opens on the Alerts side.
@@ -310,7 +312,7 @@ private fun ActiveRideCard(r: Ride, onReturn: () -> Unit) {
 }
 
 @Composable
-fun HomeScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Unit, onSearch: () -> Unit, onRide: () -> Unit, onQuery: (String) -> Unit, onServices: () -> Unit, onProCreate: () -> Unit, onEarnings: () -> Unit, onListings: () -> Unit, onChatWith: (String, String) -> Unit, onCall: (String, String) -> Unit = { _, _ -> }, onPlace: () -> Unit = {}, onReturnToRide: () -> Unit = {}, onListing: (String) -> Unit = {}, onPost: () -> Unit = {}) {
+fun HomeScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Unit, onSearch: () -> Unit, onAssistant: (voice: Boolean) -> Unit = { onSearch() }, onRide: () -> Unit, onQuery: (String) -> Unit, onServices: () -> Unit, onProCreate: () -> Unit, onEarnings: () -> Unit, onListings: () -> Unit, onChatWith: (String, String) -> Unit, onCall: (String, String) -> Unit = { _, _ -> }, onPlace: () -> Unit = {}, onReturnToRide: () -> Unit = {}, onListing: (String) -> Unit = {}, onPost: () -> Unit = {}) {
     if (!GlassUi.on) { HomeScreenLegacy(vm = vm, onMenu = onMenu, onMessages = onMessages, onSearch = onSearch, onRide = onRide, onQuery = onQuery, onServices = onServices, onProCreate = onProCreate, onEarnings = onEarnings, onListings = onListings, onChatWith = onChatWith, onCall = onCall, onPlace = onPlace, onReturnToRide = onReturnToRide, onListing = onListing, onPost = onPost); return }
     val s by vm.state.collectAsState(); val drivers by vm.repo.drivers.collectAsState(); val providers by vm.repo.providers.collectAsState(); val chats by vm.repo.chats.collectAsState()
     // Back on Home while on duty or with a trip open puts Bucks in the background instead of closing it (closing would take the driver off the map).
@@ -390,7 +392,7 @@ fun HomeScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Unit, o
             val glass = rememberGlassSource()
             val tabBar = LocalTabBarInset.current
             BucksMap(Modifier.fillMaxSize(), pins, commands = cmds, recentre = s.me == null, onPinTap = onPinTap, onUserMove = onMapMoved, onMyLocation = ::locate, locating = locating, glassSource = glass)
-            HomeTopCapsule(vm, glass, unread, onSearch = { searching = true }, onAskAi = onSearch, onMessages = onMessages, onMenu = onMenu, Modifier.align(Alignment.TopCenter).padding(horizontal = Gutter, vertical = 8.dp))
+            HomeTopCapsule(vm, glass, unread, onSearch = { searching = true }, onAskAi = { onAssistant(false) }, onMessages = onMessages, onMenu = onMenu, Modifier.align(Alignment.TopCenter).padding(horizontal = Gutter, vertical = 8.dp), onVoice = { onAssistant(true) })
             if (cloud) RecommendedControls(rec, Modifier.align(Alignment.TopCenter).padding(top = 76.dp))
             // Kept clear of the capsule; a panel taller than the space left (large text, ride card and notes together) scrolls instead of pushing off screen.
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(top = 76.dp)) {

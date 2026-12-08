@@ -52,6 +52,8 @@ data class UiState(
     val cloud: com.bucks.app.ai.CloudQuota? = null,
     /** A reply to read aloud: set after a spoken question, cleared once the screen has spoken it ([spoken]). */
     val speak: String? = null,
+    /** The cloud reply arriving word by word (streamed); replaced by the finished message. */
+    val streaming: String? = null,
     val myVotes: Map<String, Int> = emptyMap(), val postVotes: Map<String, Int> = emptyMap(),
     val incoming: List<Incoming> = emptyList(), val followedProviders: Set<String> = emptySet(), val savedPlaces: Set<String> = emptySet(),
     val proKind: ProKind? = null, val proStep: Int = 1, val proMessage: String = "",
@@ -72,7 +74,7 @@ data class UiState(
 }
 
 class BucksViewModel(val repo: BucksRepository) : ViewModel() {
-    private val _s = MutableStateFlow(UiState())
+    private val _s = MutableStateFlow(UiState(voiceLang = voiceLangForApp()))
     val state: StateFlow<UiState> = _s.asStateFlow()
     // Channels, not SharedFlows: events sent while the activity is being recreated wait for the next collector.
     private val _toasts = Channel<String>(Channel.BUFFERED); val toasts = _toasts.receiveAsFlow()
@@ -307,9 +309,9 @@ class BucksViewModel(val repo: BucksRepository) : ViewModel() {
     fun clearAgent() = _s.update { it.copy(agent = emptyList(), askMode = AskMode.RESULTS) }
 
     /** Every typed or spoken command enters here. [spoken]: it came from the mic, so the reply is read aloud in the voice language. */
-    fun submitQuery(raw: String, spoken: Boolean = false) {
+    fun submitQuery(raw: String, spoken: Boolean = false, panel: Boolean = false) {
         val q = raw.trim(); if (q.isEmpty()) return
-        if (!isAgentQuery(q) && s.pending == null) { _s.update { it.copy(query = q, askMode = AskMode.RESULTS) }; return }
+        if (!panel && !isAgentQuery(q) && s.pending == null) { _s.update { it.copy(query = q, askMode = AskMode.RESULTS) }; return }
         _s.update { it.copy(query = "", askMode = AskMode.CHAT, thinking = true, agent = (it.agent + AgentMessage(true, q)).takeLast(14)) }
         viewModelScope.launch {
             val ctx = "user area=${s.user?.area}; pending=${s.pending?.title ?: "none"}; online riders=${repo.drivers.value.count { it.online }}"
@@ -326,10 +328,10 @@ class BucksViewModel(val repo: BucksRepository) : ViewModel() {
             // Classic search: neither the rules nor the model placed a line that only reached the assistant because of its
             // script or length, so it gets the plain results list as before (no chat bubble left behind).
             // (Not when the cloud step just added a note, e.g. the consent card: the chat stays open for it.)
-            if (router.isClassicSearch(intent) && !com.bucks.app.ai.AgentGate.hasCommandWord(q) && s.pending == null && s.agent.size == shown) {
+            if (!panel && router.isClassicSearch(intent) && !com.bucks.app.ai.AgentGate.hasCommandWord(q) && s.pending == null && s.agent.size == shown) {
                 _s.update { it.copy(thinking = false, query = q, askMode = AskMode.RESULTS, agent = it.agent.dropLast(1)) }; return@launch
             }
-            val reply = execute(intent, q)
+            val reply = execute(intent, q).let { (m, then) -> m.copy(tier = "phone") to then }
             _s.update { it.copy(thinking = false, agent = (it.agent + reply.first).takeLast(14), speak = if (spoken) reply.first.text else it.speak) }
             reply.second?.let { then -> delay(700); then() }
         }
@@ -365,7 +367,11 @@ class BucksViewModel(val repo: BucksRepository) : ViewModel() {
         if (!quota.consented) { note(AgentMessage(false, Str.get(R.string.ai_needs_consent), cards = listOf(AgentCard(Str.get(R.string.ai_cloud_title), Str.get(R.string.ai_needs_consent_detail), Str.get(R.string.ai_turn_on), AgentAction.Open(Routes.AI_CONSENT))))); return null }
         if (!quota.canAsk(route)) { if (route == com.bucks.app.ai.CloudRoute.REASON) note(quotaOut(quota)); return null }
         val here = mePos
-        val r = cloud.ask(q, route, spoken, s.user?.area, here.lat, here.lng, s.pending?.title, s.voiceLang) ?: return null
+        // The reply streams into the panel ([UiState.streaming]) and is replaced by the finished message below.
+        val answer = try { cloud.ask(q, route, spoken, s.user?.area, here.lat, here.lng, s.pending?.title, s.voiceLang) { t -> _s.update { it.copy(streaming = t) } } }
+                     finally { _s.update { it.copy(streaming = null) } }
+        val r = answer ?: return null
+        val tier = if (r.route == "lite") "gemini" else "claude"
         if (r.remaining != null) _s.update { u -> u.copy(cloud = (u.cloud ?: quota).copy(remaining = r.remaining, limit = r.limit ?: quota.limit, pro = r.pro ?: quota.pro)) }
         // Claude's questions are used up and Gemini answered instead: say so once, with the upgrade card.
         if (r.quotaOut && route == com.bucks.app.ai.CloudRoute.REASON && (quota.remaining > 0 || s.agent.none { it.text == Str.get(R.string.ai_quota_out_gemini, quota.limit) }))
@@ -374,11 +380,11 @@ class BucksViewModel(val repo: BucksRepository) : ViewModel() {
             "ok" -> {
                 val a = r.action?.takeIf { it.tool != Tools.CONFIRM && IntentRouter.accept(it, null) }
                     ?.let { it.copy(args = it.args.mapValues { (k, v) -> if (Tools.required[it.tool]?.get(k) != null) v.trim().uppercase() else v.trim() }) }
-                if (a != null) { val (m, then) = execute(a, q); (if (r.text.isNotBlank()) m.copy(text = r.text + "\n\n" + m.text) else m) to then }
-                else AgentMessage(false, r.text.ifBlank { Str.get(R.string.g8_agent_not_understood) }, cards = r.cards.map { c ->
+                if (a != null) { val (m, then) = execute(a, q); (if (r.text.isNotBlank()) m.copy(text = r.text + "\n\n" + m.text) else m).copy(tier = tier) to then }
+                else AgentMessage(false, r.text.ifBlank { Str.get(R.string.g8_agent_not_understood) }, tier = tier, cards = r.cards.map { c ->
                     AgentCard(c.title, c.detail, Str.get(R.string.g8_open), if (social.enabled) AgentAction.Open(Routes.listing(c.id)) else AgentAction.OpenProvider(c.id)) }) to null
             }
-            "blocked" -> AgentMessage(false, r.text.ifBlank { Str.get(R.string.ai_cant_help) }) to null
+            "blocked" -> AgentMessage(false, r.text.ifBlank { Str.get(R.string.ai_cant_help) }, tier = tier) to null
             "quota" -> { s.cloud?.let { note(quotaOut(it.copy(remaining = 0))) }; null }
             "consent" -> { _s.update { u -> u.copy(cloud = u.cloud?.copy(consented = false)) }; null }
             else -> null
@@ -411,8 +417,6 @@ class BucksViewModel(val repo: BucksRepository) : ViewModel() {
                     AgentMessage(false, Str.plural(R.plurals.g8_agent_ride_offer, n, n, k.label.lowercase(), k.label, dest, Money.format(fare(k, place.km))) + via, actions = listOf("Yes, ring them", "Show the map first", "Cancel")) to null }
                 else AgentMessage(false, Str.plural(R.plurals.g8_agent_where_to, n, n, k.label.lowercase()), actions = Seed.PLACES.take(3).map { "${k.label} to ${it.substringBefore(',')}" }) to null
             }
-            Tools.COMPARE -> { val res = sorted(repo.search(i.args["query"] ?: raw)); if (res.isEmpty()) return AgentMessage(false, Str.get(R.string.g8_agent_none_found)) to null
-                AgentMessage(false, Str.get(R.string.g8_agent_ranked, s.lens.label.lowercase()) + via, cards = res.take(4).map { p -> AgentCard(p.name, Str.get(R.string.g8_agent_card_compare, (trustFor(p).pct ?: "—").toString(), p.distanceKm.toString(), if (p.items.isNotEmpty()) Str.get(R.string.g8_from_price, Money.format(p.minPrice)) else p.rate.orEmpty()), Str.get(R.string.g8_open), AgentAction.OpenProvider(p.id)) }) to null }
             Tools.SORT -> { val m = runCatching { SortMode.valueOf(i.args["by"] ?: "TRUST") }.getOrDefault(SortMode.TRUST); _s.update { it.copy(sort = m) }; AgentMessage(false, Str.get(R.string.g8_agent_sorted, m.label.lowercase())) to null }
             Tools.ACTIVITY -> AgentMessage(false, Str.get(R.string.g8_agent_activity, s.orders.size, s.requests.size, s.rides.size)) to { navTo(Routes.ACTIVITY) }
             Tools.POST_REQUEST -> { val what = i.args["what"]?.ifBlank { null } ?: raw; repo.addPost(Post("f${System.currentTimeMillis()}", s.user?.name ?: "You", "now", Str.get(R.string.g8_agent_post_looking, what, s.user?.area.orEmpty()), up = 0, down = 0)); AgentMessage(false, Str.get(R.string.g8_agent_posted)) to { navTo(Routes.FEED) } }
@@ -420,12 +424,22 @@ class BucksViewModel(val repo: BucksRepository) : ViewModel() {
             Tools.GO_ONLINE -> if (dispatch.enabled) { _s.update { it.copy(role = Role.PROVIDER) }; setOnline(true); AgentMessage(false, Str.get(R.string.g8_agent_going_online)) to { navTo(Routes.HOME) } }
                 else if (s.pro?.vehicle != null) { _s.update { it.copy(role = Role.PROVIDER) }; setOnline(true); AgentMessage(false, Str.get(R.string.g8_agent_online)) to { navTo(Routes.HOME) } } else AgentMessage(false, Str.get(R.string.g8_agent_need_vehicle)) to { navTo(Routes.PRO_CREATE) }
             Tools.BECOME_PRO -> AgentMessage(false, Str.get(R.string.g8_agent_become_pro)) to { navTo(Routes.PRO_CREATE) }
-            Tools.SEARCH -> { val q = i.args["query"]?.ifBlank { null } ?: raw; val res = sorted(repo.search(q))
-                if (res.isEmpty()) AgentMessage(false, Str.get(R.string.g8_agent_no_one_offers, q), actions = listOf("Post a request for $q")) to null
-                else AgentMessage(false, Str.get(R.string.g8_agent_recommended) + via, cards = res.take(3).map { p -> AgentCard(p.name, Str.plural(R.plurals.g8_agent_card_search, trustFor(p).total, (trustFor(p).pct ?: "—").toString(), trustFor(p).total, p.distanceKm.toString()), if (p.type == ProviderType.BUSINESS) Str.get(R.string.g8_order) else Str.get(R.string.g8_request), if (p.type == ProviderType.BUSINESS) AgentAction.OpenProvider(p.id, "items") else AgentAction.Request(p.id)) }) to null }
+            // Signed in: the live search screen (CloudSearchScreen) with the words filled in; the demo build searches its own list.
+            Tools.SEARCH, Tools.COMPARE -> if (social.enabled) { val q = i.args["query"]?.ifBlank { null } ?: raw
+                AgentMessage(false, Str.get(R.string.ai_searching_for, q) + via) to { discover.useService(null); setQuery(q); navTo(Routes.SEARCH) } }
+                else executeDemoSearch(i, raw, via)
             Tools.FIND_CONTENT -> findContent(i.args["kind"] ?: "ALL", i.args["query"].orEmpty(), raw)
             else -> AgentMessage(false, i.args["reply"]?.takeIf { it.isNotBlank() } ?: Str.get(R.string.g8_agent_not_understood), actions = listOf("Auto to MG Road", "Order sugar", "Find a doctor", "Compare biriyani", "Show my orders")) to null
         }
+    }
+
+    /** The demo build's own search over its seeded providers (signed in, [execute] opens the live search screen instead). */
+    private fun executeDemoSearch(i: ParsedIntent, raw: String, via: String): Pair<AgentMessage, (() -> Unit)?> = when (i.tool) {
+            Tools.COMPARE -> { val res = sorted(repo.search(i.args["query"] ?: raw)); if (res.isEmpty()) AgentMessage(false, Str.get(R.string.g8_agent_none_found)) to null
+                else AgentMessage(false, Str.get(R.string.g8_agent_ranked, s.lens.label.lowercase()) + via, cards = res.take(4).map { p -> AgentCard(p.name, Str.get(R.string.g8_agent_card_compare, (trustFor(p).pct ?: "—").toString(), p.distanceKm.toString(), if (p.items.isNotEmpty()) Str.get(R.string.g8_from_price, Money.format(p.minPrice)) else p.rate.orEmpty()), Str.get(R.string.g8_open), AgentAction.OpenProvider(p.id)) }) to null }
+            else -> { val q = i.args["query"]?.ifBlank { null } ?: raw; val res = sorted(repo.search(q))
+                if (res.isEmpty()) AgentMessage(false, Str.get(R.string.g8_agent_no_one_offers, q), actions = listOf("Post a request for $q")) to null
+                else AgentMessage(false, Str.get(R.string.g8_agent_recommended) + via, cards = res.take(3).map { p -> AgentCard(p.name, Str.plural(R.plurals.g8_agent_card_search, trustFor(p).total, (trustFor(p).pct ?: "—").toString(), trustFor(p).total, p.distanceKm.toString()), if (p.type == ProviderType.BUSINESS) Str.get(R.string.g8_order) else Str.get(R.string.g8_request), if (p.type == ProviderType.BUSINESS) AgentAction.OpenProvider(p.id, "items") else AgentAction.Request(p.id)) }) to null }
     }
 
     /**

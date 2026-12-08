@@ -2,6 +2,19 @@
 <!-- Cloud AI (assistant Tier 2): consent screen, quota indicator, upgrade prompt. ai/CloudAssistant.kt, screens/AiConsentScreen.kt. -->
 <resources>
     <string name="ai_cloud_title">Cloud AI</string>
+    <string name="ai_searching_for">Searching Bucks for “%1$s”.</string>
+    <string name="ai_panel_title">Ask Bucks</string>
+    <string name="ai_panel_hint">Ask anything, or say it</string>
+    <string name="ai_panel_intro">Book a ride, find a shop or a skilled person, compare prices, or ask a question, in your own language.</string>
+    <string name="ai_panel_offline">You\'re offline. Commands still work on your phone; questions need a connection.</string>
+    <string name="ai_panel_quota_out">Today\'s Claude questions are used up. Commands still work on your phone.</string>
+    <string name="ai_tier_phone">On this phone</string>
+    <string name="ai_tier_gemini">Gemini</string>
+    <string name="ai_tier_claude">Claude</string>
+    <string name="ai_clear">Clear</string>
+    <string name="ai_send">Send</string>
+    <string name="ai_speak">Speak</string>
+    <string name="ai_stop_listening">Stop listening</string>
     <string name="ai_consent_lead">Bucks answers most commands on your phone. For questions, requests with several steps, and lines in your language that the phone can\'t work out, it can ask a cloud AI model. This is off until you agree.</string>
     <string name="ai_consent_what_t">What is sent</string>
     <string name="ai_consent_what">The words you type or say to the assistant (as text), the name of your area, the language you use, and what you are about to confirm. To search, Bucks uses your location on its own server; the AI model sees only distances.</string>

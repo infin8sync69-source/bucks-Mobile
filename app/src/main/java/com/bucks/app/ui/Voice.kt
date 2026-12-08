@@ -20,6 +20,10 @@ import java.util.Locale
 /** Languages offered in the voice picker. Offline packs depend on the device; Bhashini/IndicConformer can replace this later. */
 val VOICE_LANGS = listOf("en-IN" to "English", "hi-IN" to "हिन्दी", "kn-IN" to "ಕನ್ನಡ", "ta-IN" to "தமிழ்", "te-IN" to "తెలుగు", "ml-IN" to "മലയാളം")
 
+/** The voice language that matches the app language (Settings › Language), English otherwise. */
+fun voiceLangForApp(): String = runCatching { val t = com.bucks.app.data.AppLanguages.current().tag.substringBefore('-').lowercase()
+    VOICE_LANGS.firstOrNull { it.first.startsWith("$t-") }?.first }.getOrNull() ?: "en-IN"
+
 class VoiceState { var listening by mutableStateOf(false); var partial by mutableStateOf("") }
 
 /** Push-to-talk speech recognition using the platform recogniser (free, on-device where a language pack exists). */

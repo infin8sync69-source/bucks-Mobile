@@ -144,4 +144,5 @@ sealed interface AgentAction {
     /** Any screen by route: the cloud AI consent screen, the Pro entry, a listing found by the cloud assistant. */
     data class Open(val route: String) : AgentAction
 }
-data class AgentMessage(val mine: Boolean, val text: String, val cards: List<AgentCard> = emptyList(), val actions: List<String> = emptyList())
+/** [tier]: who answered, shown as a badge in the assistant panel: "phone" (rules or the on-device model), "gemini" or "claude"; "" for notes. */
+data class AgentMessage(val mine: Boolean, val text: String, val cards: List<AgentCard> = emptyList(), val actions: List<String> = emptyList(), val tier: String = "")

@@ -230,17 +230,39 @@ type Usage = { input: number; output: number; cacheRead: number; cacheWrite: num
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 
+type Emit = (event: "meta" | "delta", data: Record<string, unknown>) => void;
+type Reply = [Record<string, unknown>, number];
+
+// With "stream": true the answer comes as Server-Sent Events: "meta" (route, model) once the model is known, "delta" ({text}: the reply
+// so far, already redacted and screened, replacing the previous delta), then "done" with the same JSON a plain request returns. The
+// app shows the deltas as they arrive and keeps only "done" (which may differ: a filtered answer becomes the neutral line).
 Deno.serve(async (req) => {
   if (req.method !== "POST") return json({ error: "POST only" }, 405);
-  if (!SUPABASE_URL || !ANON_KEY || !SERVICE_KEY) return json({ status: "unavailable", error: "Supabase environment missing" }, 500);
+  let body: Body;
+  try { body = await req.json(); } catch { return json({ error: "bad json" }, 400); }
+  if (body.stream !== true) { const [b, status] = await handle(req, body, null); return json(b, status); }
+  const enc = new TextEncoder();
+  const stream = new ReadableStream<Uint8Array>({
+    async start(c) {
+      const send = (event: string, data: unknown) => c.enqueue(enc.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
+      try { const [b] = await handle(req, body, send); send("done", b); }
+      catch (e) { console.error("stream", e); send("done", { status: "unavailable" }); }
+      c.close();
+    },
+  });
+  return new Response(stream, { headers: { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", "X-Accel-Buffering": "no" } });
+});
+
+type Body = { text?: unknown; route?: unknown; voice?: unknown; stream?: unknown; context?: Record<string, unknown> };
+
+async function handle(req: Request, body: Body, emit: Emit | null): Promise<Reply> {
+  if (!SUPABASE_URL || !ANON_KEY || !SERVICE_KEY) return [{ status: "unavailable", error: "Supabase environment missing" }, 500];
 
   const token = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
-  if (!(await verifyFirebaseToken(token))) return json({ status: "unauthorized" }, 401);
+  if (!(await verifyFirebaseToken(token))) return [{ status: "unauthorized" }, 401];
 
-  let body: { text?: unknown; route?: unknown; voice?: unknown; context?: Record<string, unknown> };
-  try { body = await req.json(); } catch { return json({ error: "bad json" }, 400); }
   const raw = typeof body.text === "string" ? body.text.trim() : "";
-  if (!raw) return json({ error: "text is required" }, 400);
+  if (!raw) return [{ error: "text is required" }, 400];
   const ctx = body.context && typeof body.context === "object" ? body.context : {};
   const lat = typeof ctx.lat === "number" && Math.abs(ctx.lat) <= 90 ? ctx.lat : null;
   const lng = typeof ctx.lng === "number" && Math.abs(ctx.lng) <= 180 ? ctx.lng : null;
@@ -256,17 +278,17 @@ Deno.serve(async (req) => {
   try {
     begin = await rpc<Begin>("ai_begin", { p_route: wanted, p_vernacular: vernacular }, { user: token });
   } catch (e) {
-    if (e instanceof RpcError && /slow down/i.test(e.body)) return json({ status: "slow" });
-    if (e instanceof RpcError && (e.status === 401 || e.status === 403 || /sign in/i.test(e.body))) return json({ status: "unauthorized" }, 401);
+    if (e instanceof RpcError && /slow down/i.test(e.body)) return [{ status: "slow" }, 200];
+    if (e instanceof RpcError && (e.status === 401 || e.status === 403 || /sign in/i.test(e.body))) return [{ status: "unauthorized" }, 401];
     console.error("ai_begin", e);
-    return json({ status: "unavailable" });
+    return [{ status: "unavailable" }, 200];
   }
-  if (begin.status !== "ok") return json(begin);
+  if (begin.status !== "ok") return [begin as unknown as Record<string, unknown>, 200];
   const callId = begin.call_id!; const price = begin.price!;
   const ready = begin.provider === "gemini" ? !!GEMINI_KEY : !!anthropic;
   if (!callId || !begin.model || !price || !ready) {
     if (callId) await finish(callId, "FAILED", zero(), 0, []);
-    return json({ status: "unavailable" });
+    return [{ status: "unavailable" }, 200];
   }
   const quota = (f: Finish | null) => ({ route: begin.route, model: begin.model, quota_out: begin.quota_out ?? false,
     ...(f ? { remaining: f.remaining, limit: f.limit, pro: f.pro } : { remaining: begin.remaining_after, limit: begin.limit, pro: begin.pro }) });
@@ -275,7 +297,7 @@ Deno.serve(async (req) => {
   const question = redact(raw.slice(0, MAX_TEXT));
   if (await screened(question)) {
     const f = await finish(callId, "SCREENED", zero(), 0, []);
-    return json({ status: "blocked", text: NEUTRAL, ...quota(f) });
+    return [{ status: "blocked", text: NEUTRAL, ...quota(f) }, 200];
   }
 
   // 4. the model: Claude with tools, or Gemini with the search rows up front.
@@ -288,15 +310,17 @@ Deno.serve(async (req) => {
   };
   let out: Outcome;
   try {
-    out = begin.provider === "gemini" ? await runGemini(begin.model, frame, question, search) : await runClaude(begin.model, frame, question, search);
+    emit?.("meta", { route: begin.route, model: begin.model, provider: begin.provider });
+    out = begin.provider === "gemini" ? await runGemini(begin.model, frame, question, search)
+      : await runClaude(begin.model, frame, question, search, emit ? streamer(emit) : undefined);
   } catch (e) {
     console.error(begin.provider, e instanceof Anthropic.APIError ? `${e.status} ${e.message}` : e);
     const f = await finish(callId, "FAILED", zero(), 0, [], price);
-    return json({ status: "unavailable", ...quota(f) });
+    return [{ status: "unavailable", ...quota(f) }, 200];
   }
   if (out.refused) {
     const f = await finish(callId, "REFUSED", out.usage, out.rounds, out.tools, price);
-    return json({ status: "blocked", text: NEUTRAL, ...quota(f) });
+    return [{ status: "blocked", text: NEUTRAL, ...quota(f) }, 200];
   }
 
   // 5. the answer: scrubbed and screened; cards come from the database rows, never from the model's text.
@@ -309,20 +333,45 @@ Deno.serve(async (req) => {
 
   // 6. usage and cost; a Claude question counts now (Gemini never does).
   const f = await finish(callId, "OK", out.usage, out.rounds, out.tools, price);
-  return json({ status: "ok", text: reply, action, cards, ...quota(f) });
-});
+  return [{ status: "ok", text: reply, action, cards, ...quota(f) }, 200];
+}
 
 type Action = { tool: string; args: Record<string, unknown> };
 type Outcome = { text: string; action: Action | null; rows: ListingRow[]; showRows: boolean; usage: Usage; rounds: number; tools: string[]; refused: boolean };
 type Search = (q: string, kinds: string[] | null, maxKm: number) => Promise<ListingRow[]>;
 
 /** Claude: up to MAX_ROUNDS calls; search_bucks runs here (as the user); the first app tool it proposes ends the turn. */
-async function runClaude(model: string, frame: string, question: string, search: Search): Promise<Outcome> {
+/**
+ * Streams a round's text to the app safely: only at a clause boundary, only the part that can no longer change under redaction (all
+ * but the last 24 characters), redacted and screened first. Once the screen hits, nothing more is sent; "done" then carries the neutral line.
+ */
+function streamer(emit: Emit) {
+  let full = "", sent = "", busy: Promise<void> = Promise.resolve(), stopped = false;
+  const flush = (final: boolean) => {
+    busy = busy.then(async () => {
+      if (stopped) return;
+      const cut = final ? full : full.slice(0, Math.max(full.lastIndexOf(" ", full.length - 24), 0));
+      const safe = scrubReply(cut);
+      if (!safe || safe === sent) return;
+      if (await screened(safe)) { stopped = true; return; }
+      sent = safe; emit("delta", { text: safe });
+    });
+  };
+  return {
+    round() { full = ""; },
+    text(delta: string) { const before = full.length; full += delta; if (/[.!?।\n]/.test(delta) || full.length - before > 0 && full.length % 60 < delta.length) flush(false); },
+    async end() { flush(true); await busy; },
+  };
+}
+type Streamer = ReturnType<typeof streamer>;
+
+async function runClaude(model: string, frame: string, question: string, search: Search, live?: Streamer): Promise<Outcome> {
   const messages: Anthropic.Beta.BetaMessageParam[] = [{ role: "user", content: `${frame}\n\nUser: ${question}` }];
   const out: Outcome = { text: "", action: null, rows: [], showRows: true, usage: zero(), rounds: 0, tools: [], refused: false };
   while (out.rounds < MAX_ROUNDS) {
     out.rounds++;
-    const res = await anthropic!.beta.messages.create({
+    live?.round();
+    const params = {
       model,
       max_tokens: MAX_TOKENS,
       betas: ["server-side-fallback-2026-07-01"],
@@ -332,7 +381,16 @@ async function runClaude(model: string, frame: string, question: string, search:
       system: [{ type: "text", text: SYSTEM, cache_control: { type: "ephemeral" } }],
       tools: [SEARCH_TOOL, ...ACTION_TOOLS],
       messages,
-    });
+    } satisfies Anthropic.Beta.MessageCreateParamsNonStreaming;
+    let res: Anthropic.Beta.BetaMessage;
+    if (live) {
+      const st = anthropic!.beta.messages.stream(params);
+      st.on("text", (d) => live.text(d));
+      res = await st.finalMessage();
+      await live.end();
+    } else {
+      res = await anthropic!.beta.messages.create(params);
+    }
     out.usage.input += res.usage.input_tokens ?? 0; out.usage.output += res.usage.output_tokens ?? 0;
     out.usage.cacheRead += res.usage.cache_read_input_tokens ?? 0; out.usage.cacheWrite += res.usage.cache_creation_input_tokens ?? 0;
     if (res.stop_reason === "refusal") { out.refused = true; return out; }

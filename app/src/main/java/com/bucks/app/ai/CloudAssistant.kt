@@ -61,11 +61,12 @@ object CloudAssistant {
      * One question. [area] is the person's area label (never their phone number); [lat]/[lng] are used by the server for the search
      * only and are not sent to the model. Null when offline or the function could not be reached: the caller stays on the local tiers.
      */
-    suspend fun ask(text: String, route: CloudRoute, voice: Boolean, area: String?, lat: Double?, lng: Double?, pending: String?, lang: String): CloudReply? {
+    suspend fun ask(text: String, route: CloudRoute, voice: Boolean, area: String?, lat: Double?, lng: Double?, pending: String?, lang: String,
+                    onDelta: ((String) -> Unit)? = null): CloudReply? {
         val ctx = JSONObject().put("area", area.orEmpty()).put("pending", pending.orEmpty()).put("lang", lang)
         if (lat != null && lng != null) ctx.put("lat", lat).put("lng", lng)
-        val body = JSONObject().put("text", text).put("route", route.wire).put("voice", voice).put("context", ctx)
-        val j = post("$base/functions/v1/assistant", body, readTimeoutMs = 60_000) ?: return null
+        val body = JSONObject().put("text", text).put("route", route.wire).put("voice", voice).put("context", ctx).put("stream", onDelta != null)
+        val j = post("$base/functions/v1/assistant", body, readTimeoutMs = 60_000, onEvent = onDelta?.let { d -> { ev: String, data: JSONObject -> if (ev == "delta") d(data.optString("text")) } }) ?: return null
         val action = j.optJSONObject("action")?.let { a ->
             val args = a.optJSONObject("args")?.let { o -> o.keys().asSequence().associateWith { o.optString(it) } } ?: emptyMap()
             ParsedIntent(a.optString("tool"), args, confidence = 1f, source = SOURCE)
@@ -83,7 +84,11 @@ object CloudAssistant {
 
     private suspend fun rpc(name: String, body: JSONObject): JSONObject? = post("$base/rest/v1/rpc/$name", body, readTimeoutMs = 15_000)
 
-    private suspend fun post(url: String, body: JSONObject, readTimeoutMs: Int): JSONObject? {
+    /**
+     * POST with the signed-in token. With [onEvent] the function answers as Server-Sent Events ("meta", "delta", ... "done"):
+     * each event but "done" goes to [onEvent] as it arrives, and "done" is the result.
+     */
+    private suspend fun post(url: String, body: JSONObject, readTimeoutMs: Int, onEvent: ((String, JSONObject) -> Unit)? = null): JSONObject? {
         if (!available) return null
         val token = Backend.currentAccessToken() ?: return null
         return withContext(Dispatchers.IO) {
@@ -95,7 +100,19 @@ object CloudAssistant {
                     c.setRequestProperty("Authorization", "Bearer $token")
                     c.setRequestProperty("Content-Type", "application/json")
                     c.outputStream.use { it.write(body.toString().toByteArray()) }
-                    if (c.responseCode !in 200..299) null else JSONObject(c.inputStream.bufferedReader().readText())
+                    if (c.responseCode !in 200..299) null
+                    else if (onEvent == null || c.contentType?.startsWith("text/event-stream") != true) JSONObject(c.inputStream.bufferedReader().readText())
+                    else {
+                        var event = "message"; var done: JSONObject? = null
+                        c.inputStream.bufferedReader().useLines { lines -> for (line in lines) {
+                            when {
+                                line.startsWith("event:") -> event = line.removePrefix("event:").trim()
+                                line.startsWith("data:") -> { val d = JSONObject(line.removePrefix("data:").trim()); if (event == "done") done = d else onEvent(event, d) }
+                            }
+                            if (done != null) break
+                        } }
+                        done
+                    }
                 } finally { c.disconnect() }
             }.getOrNull()
         }
