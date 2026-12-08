@@ -106,7 +106,7 @@ class BucksViewModel(val repo: BucksRepository) : ViewModel() {
     /** Cloud builds: a vehicle of mine that the server hasn't activated (PENDING or SUSPENDED), only while I have no ACTIVE one. Home says so instead of staying silent. */
     val waitingVehicle: VehicleRow? get() = cloudVehicles.takeIf { v -> v.isNotEmpty() && v.none { it.status == "ACTIVE" } }?.firstOrNull()
     /** The simulated parts (fake ring, "Simulate a ride request", the PIN shown on screen, auto-accepting riders) exist only in debug builds without the cloud. */
-    val demoTools get() = BuildConfig.DEBUG && !dispatch.enabled
+    val demoTools get() = BuildConfig.DEMO && !dispatch.enabled
     /** True while I'm online as anything that takes work: my vehicle, or a live shop or pro listing. The Home button shows only then. */
     val providerOnline: Boolean get() = s.vehicleOnline || (!dispatch.enabled && s.receiving) || myListings.listings.any { it.status == "LIVE" && it.online && (it.kind == "BUSINESS" || it.kind == "SKILL") }
     /** Offline but able to go online (a checked vehicle, a live shop or pro listing): Home offers a small "Go online" chip instead of the button. */
@@ -172,7 +172,7 @@ class BucksViewModel(val repo: BucksRepository) : ViewModel() {
     fun verifyOtp(code: String, onResult: (Boolean) -> Unit) {
         if (cloud) { otpStatus.value = ""
             Cloud.verifyCode(code, { otpStatus.value = ""; onPhoneVerified(); onResult(true) }, { otpStatus.value = Str.get(R.string.g8_otp_wrong); onResult(false) }); return }
-        if (!BuildConfig.DEBUG) { toast("Sign-in isn't set up in this build."); onResult(false); return }
+        if (!BuildConfig.DEMO) { toast("Sign-in isn't set up in this build."); onResult(false); return }
         if (code != "1234") { toast("Wrong code. Try 1234."); onResult(false); return }
         onPhoneVerified(); onResult(true)
     }
