@@ -176,6 +176,11 @@ object GlassRadius { val small = 12.dp; val card = 20.dp; val sheet = 28.dp }
 @Composable
 fun BucksTheme(dark: Boolean = isSystemInDarkTheme(), textScale: Float = 1f, accent: Accent = Accent.DEFAULT, content: @Composable () -> Unit) {
     val d = LocalDensity.current
+    // Status- and navigation-bar icons follow the app's own Light/Dark choice, not only the phone's (QA BUG-025: dark clock on a dark app).
+    val view = androidx.compose.ui.platform.LocalView.current
+    if (!view.isInEditMode) androidx.compose.runtime.SideEffect {
+        (view.context as? android.app.Activity)?.window?.let { w -> androidx.core.view.WindowCompat.getInsetsController(w, view).apply { isAppearanceLightStatusBars = !dark; isAppearanceLightNavigationBars = !dark } }
+    }
     CompositionLocalProvider(LocalStatus provides if (dark) DarkStatus else LightStatus, LocalAccent provides accent.colour(dark), LocalDensity provides Density(d.density, d.fontScale * textScale)) {
         if (com.bucks.app.ui.components.GlassUi.on) MaterialTheme(colorScheme = Accent.GRAPHITE.scheme(dark), typography = BucksType, shapes = BucksShapes, content = content)
         // Glass switch off: the pre-redesign theme (the chosen theme's full scheme, the old type scale and corners).

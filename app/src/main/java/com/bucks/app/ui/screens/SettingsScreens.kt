@@ -147,9 +147,10 @@ private fun AccentPicker() {
             Text(stringResource(R.string.gl_theme_preview_book), style = MaterialTheme.typography.labelMedium, color = chosen.on) }
         GlassSurface(Modifier.align(Alignment.BottomCenter).padding(12.dp).fillMaxWidth(), tier = GlassTier.REGULAR, shape = RoundedCornerShape(26.dp)) {
             Row(Modifier.fillMaxWidth().padding(5.dp)) {
-                listOf(R.string.g4_tab_home, R.string.g4_tab_services, R.string.g4_tab_profile).forEachIndexed { i, l ->
+                // The app's real five tabs, as icons so they fit at any text size (QA BUG-025 saw three).
+                BottomTab.entries.forEachIndexed { i, t ->
                     Box(Modifier.weight(1f).heightIn(min = 40.dp).clip(CircleShape).then(if (i == 0) Modifier.background(MaterialTheme.colorScheme.surface) else Modifier), contentAlignment = Alignment.Center) {
-                        Text(stringResource(l), style = MaterialTheme.typography.labelSmall, color = if (i == 0) chosen.colour else MaterialTheme.colorScheme.onSurfaceVariant) }
+                        Icon(t.icon, null, Modifier.size(20.dp), tint = if (i == 0) chosen.colour else MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
             }
         }
@@ -178,7 +179,8 @@ private fun AccentPicker() {
 fun AppearanceScreen(onBack: () -> Unit) {
     if (!GlassUi.on) { AppearanceScreenLegacy(onBack = onBack); return }
     ContentColumn(Modifier.fillMaxHeight()) { BucksTopBar(stringResource(R.string.gl_theme_title), onBack = onBack)
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(Gutter)) {
+        // The last option scrolls clear of the navigation bar, at any text size (QA BUG-035).
+        Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(Gutter).padding(bottom = 24.dp)) {
             AccentPicker()
             Label(stringResource(R.string.gl_theme_appearance))
             SegmentedControl(Prefs.Theme.entries.map { it.label }, Prefs.Theme.entries.indexOf(Prefs.theme), { Prefs.chooseTheme(Prefs.Theme.entries[it]) }, Modifier.padding(bottom = 20.dp))

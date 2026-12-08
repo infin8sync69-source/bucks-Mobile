@@ -62,7 +62,9 @@ fun CloudSearchScreen(vm: BucksViewModel, onBack: () -> Unit, onOpenListing: (St
     var places by remember { mutableStateOf<List<com.bucks.app.data.MapServices.PlaceHit>>(emptyList()) }
     LaunchedEffect(d.query) {
         places = emptyList(); val q = d.query.trim(); if (q.length < 3) return@LaunchedEffect
-        delay(600); places = com.bucks.app.data.MapServices.search(q, s.me ?: vm.mePos).take(4)
+        delay(600); val near = s.me ?: vm.mePos
+        // Only places near you: "sugar" matched sugar factories 400 km away (QA BUG-031). They follow the listings, not lead them.
+        places = com.bucks.app.data.MapServices.search(q, near).filter { near == null || com.bucks.app.data.Geo.distanceKm(near, it.at) <= PLACES_KM }.take(4)
     }
     val wantsRide = d.kind == KindFilter.DRIVERS || RIDE_WORDS.containsMatchIn(d.query)
 
@@ -95,13 +97,6 @@ fun CloudSearchScreen(vm: BucksViewModel, onBack: () -> Unit, onOpenListing: (St
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 24.dp)) {
             if (!s.locationGranted) item { Notice(stringResource(R.string.g1_search_location_off), Modifier.padding(horizontal = Gutter, vertical = 4.dp)) }
             if (wantsRide) item { RideBanner(onRide) }
-            if (places.isNotEmpty()) {
-                item { Text(stringResource(R.string.g1_search_places), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = Gutter, vertical = 8.dp)) }
-                items(places, key = { "p" + it.name + it.at.lat + it.at.lng }) { h ->
-                    ListRow(h.name, h.detail, leading = { Avatar(icon = Icons.Rounded.Place, size = 40) }, trailing = { Muted(stringResource(R.string.g1_search_directions)) }, onClick = { com.bucks.app.ui.screens.MapsPick.place = h; onPlace() })
-                    Divider()
-                }
-            }
             item {
                 Row(Modifier.padding(horizontal = Gutter, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(if (d.query.isBlank()) stringResource(R.string.g1_search_everything) else stringResource(R.string.g1_search_results_for, d.query.trim()), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
@@ -110,9 +105,19 @@ fun CloudSearchScreen(vm: BucksViewModel, onBack: () -> Unit, onOpenListing: (St
             }
             items(d.results, key = { it.id }) { h -> Box(Modifier.padding(start = Gutter, end = Gutter, bottom = 12.dp)) { ListingCard(h) { onOpenListing(h.id) } } }
             if (d.searched && !d.searching && d.results.isEmpty()) item { EmptyResults(vm) }
+            if (places.isNotEmpty()) {
+                item { Text(stringResource(R.string.g1_search_places), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = Gutter, vertical = 8.dp)) }
+                items(places, key = { "p" + it.name + it.at.lat + it.at.lng }) { h ->
+                    ListRow(h.name, h.detail, leading = { Avatar(icon = Icons.Rounded.Place, size = 40) }, trailing = { Muted(stringResource(R.string.g1_search_directions)) }, onClick = { com.bucks.app.ui.screens.MapsPick.place = h; onPlace() })
+                    Divider()
+                }
+            }
         }
     }
 }
+
+/** How far a map place may be to show under search results. */
+private const val PLACES_KM = 50.0
 
 @Composable
 private fun RideBanner(onRide: (VehicleKind) -> Unit) = Box(Modifier.padding(horizontal = Gutter, vertical = 4.dp)) {

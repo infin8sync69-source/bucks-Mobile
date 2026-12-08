@@ -279,11 +279,14 @@ private fun ProductSheet(vm: BucksViewModel, listing: ListingRow, pr: Product, r
     val loaded = full
     val photos = ((loaded?.let { photosOf(it) } ?: photosOf(item)) + pr.photos).distinct().take(8)
     val about = (loaded?.description ?: "").trim().removePrefix(pr.title).trim().replace(Regex("\n{3,}"), "\n\n")
-    ModalBottomSheet(onDismissRequest = onDismiss, dragHandle = { SheetCloseHandle(onDismiss) }) {
+    // QA BUG-030: the sheet opens fully expanded (a half-open sheet re-anchors and jumps when Add changes its height), the photos are
+    // smaller, and Add to cart sits right under the price and options, so it shows without scrolling. Description and reviews follow.
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState, dragHandle = { SheetCloseHandle(onDismiss) }) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = Gutter).padding(bottom = 28.dp)) {
             if (photos.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                photos.forEachIndexed { i, u -> ShimmerImage(sized(u, 900), stringResource(R.string.g5_cd_photo_n, pr.title, i + 1, photos.size), Modifier.size(if (photos.size == 1) 300.dp else 240.dp).clip(MaterialTheme.shapes.medium)) }
-                if (loaded == null && !fullFailed) repeat(2) { SkeletonBox(Modifier.size(240.dp), MaterialTheme.shapes.medium) }
+                photos.forEachIndexed { i, u -> ShimmerImage(sized(u, 900), stringResource(R.string.g5_cd_photo_n, pr.title, i + 1, photos.size), Modifier.size(if (photos.size == 1) 200.dp else 168.dp).clip(MaterialTheme.shapes.medium)) }
+                if (loaded == null && !fullFailed) repeat(2) { SkeletonBox(Modifier.size(168.dp), MaterialTheme.shapes.medium) }
             }
             Text(pr.title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
             Muted(listOfNotNull(pr.group.takeIf { it != stringResource(R.string.g5_kind_products) }, item.details.str("vendor")).joinToString(" · "))
@@ -299,16 +302,16 @@ private fun ProductSheet(vm: BucksViewModel, listing: ListingRow, pr: Product, r
                 }
             }
             when { !item.inStock -> Box(Modifier.padding(top = 8.dp)) { PillGrey(stringResource(R.string.g5_sold_out)) }; item.stock != null && item.stock!! <= 5 -> Text(stringResource(R.string.g5_only_left, item.stock!!), color = MaterialTheme.status.warn, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp)) }
-            when {
-                about.isNotBlank() -> Text(about, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 12.dp))
-                loaded == null && !fullFailed -> SkeletonLines(4, Modifier.padding(top = 14.dp))
-            }
             if (canAdd && item.inStock) Row(Modifier.fillMaxWidth().padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 val qty = vm.commerce.qty(item.id ?: "")
                 Text(stringResource(if (qty > 0) R.string.g5_in_your_cart else R.string.g5_cta_add_to_cart), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
                 AddStepper(qty) { d -> vm.commerce.add(listing, item, d) }
             }
             if (vm.commerce.count > 0) DarkButton(pluralStringResource(R.plurals.g5_view_cart, vm.commerce.count, vm.commerce.count), Modifier.padding(top = 14.dp), onClick = onCart)
+            when {
+                about.isNotBlank() -> Text(about, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 12.dp))
+                loaded == null && !fullFailed -> SkeletonLines(4, Modifier.padding(top = 14.dp))
+            }
             ProductFeedback(vm, listing, pr, rating, isOwner, onRated)
         }
     }

@@ -39,8 +39,9 @@ public struct SectionTitle: View {
     }
 }
 
+/// Up to two initials from the words that start with a letter or digit: "TEST - Bucks QA Shop" gives "TB", never "T-".
 public func initials(_ name: String) -> String {
-    name.split(separator: " ").filter { !$0.allSatisfy(\.isWhitespace) }.prefix(2).compactMap { $0.first.map { String($0).uppercased() } }.joined()
+    name.split(whereSeparator: \.isWhitespace).compactMap { $0.first { $0.isLetter || $0.isNumber } }.prefix(2).map { String($0).uppercased() }.joined()
 }
 
 // MARK: - Buttons

@@ -21,9 +21,14 @@ create or replace function public.golive_open(k text) returns boolean language s
 $$;
 
 -- New pages go live on creation while the gate is open.
+-- After-insert triggers fire in name order, so this one (listing_open_golive) runs before listing_owner adds the creator to the
+-- team. The "<page> is live" alert goes to the team, so the owner is added here first, or nobody gets it (QA BUG-026).
 create or replace function public.listing_open_golive() returns trigger language plpgsql security definer set search_path = public, extensions as $$
 begin
-  if new.status = 'PENDING' and public.golive_open(new.kind) then perform public.try_go_live(new.id); end if;
+  if new.status = 'PENDING' and public.golive_open(new.kind) then
+    insert into public.listing_members values (new.id, new.owner_id, 'OWNER') on conflict do nothing;
+    perform public.try_go_live(new.id);
+  end if;
   return null;
 end $$;
 drop trigger if exists listing_open_golive on public.listings;

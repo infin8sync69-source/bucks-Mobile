@@ -100,7 +100,9 @@ fun DestinationScreen(vm: BucksViewModel, onBack: () -> Unit, onChosen: () -> Un
             Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(20.dp)) {
                 Muted(stringResource(R.string.g4_ride_drag_pin), Modifier.padding(bottom = 10.dp)); DarkButton(stringResource(R.string.g4_ride_set_destination), enabled = center != null && !noFix) { center?.let { vm.chooseDestAt(it); picked = s.rideDest?.name; onMap = false; onChosen() } } } }
     }; return }
-    val places = Geo.PLACES.keys.filter { it.contains(f, ignoreCase = true) }
+    // The built-in list is popular places, not the rider's history, and only those near them (QA BUG-034: "Frequently visited"
+    // on an account with no rides, and Bengaluru places for someone elsewhere).
+    val places = Geo.PLACES.filter { (n, ll) -> n.contains(f, ignoreCase = true) && Geo.distanceKm(me, ll) <= 60.0 }.keys.toList()
     // Anywhere in the map's address data, nearest first; the built-in list above stays for offline and quick picks.
     var hits by remember { mutableStateOf<List<MapServices.PlaceHit>>(emptyList()) }; var searching by remember { mutableStateOf(false) }
     var pickedHit by remember { mutableStateOf<MapServices.PlaceHit?>(null) }
@@ -122,7 +124,7 @@ fun DestinationScreen(vm: BucksViewModel, onBack: () -> Unit, onChosen: () -> Un
                 if (searching && hits.isEmpty()) Muted(stringResource(R.string.g4_ride_searching_map), Modifier.padding(vertical = 8.dp))
                 hits.forEach { h -> HitRow(h, Geo.distanceKm(me, h.at), selected = pickedHit == h) { pickedHit = h; picked = null } }
             }
-            if (places.isNotEmpty()) Text(if (f.isBlank()) stringResource(R.string.g4_ride_frequent) else stringResource(R.string.g4_ride_matches), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 20.dp, bottom = 6.dp))
+            if (places.isNotEmpty()) Text(if (f.isBlank()) stringResource(R.string.gl_ride_popular) else stringResource(R.string.g4_ride_matches), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 20.dp, bottom = 6.dp))
             places.forEach { name -> PlaceRow(name, Geo.distanceKm(me, Geo.PLACES.getValue(name)), saved = name in s.savedPlaces, selected = picked == name, onStar = { vm.toggleSavedPlace(name) }) { picked = name; pickedHit = null; f = name } }
             if (places.isEmpty() && hits.isEmpty() && !searching && f.trim().length >= 3) Muted(stringResource(R.string.g4_ride_no_place), Modifier.padding(vertical = 12.dp))
             Row(Modifier.fillMaxWidth().clickable { savedOpen = !savedOpen }.padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Rounded.Bookmark, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary); Text(stringResource(R.string.g4_ride_saved_places), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f).padding(start = 10.dp)); Icon(if (savedOpen) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown, null) }

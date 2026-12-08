@@ -12,7 +12,7 @@ object Routes {
     const val SETTINGS_PRIVACY = "settings/privacy"; const val AI_CONSENT = "settings/cloud-ai"; const val ASSISTANT = "assistant"; const val SETTINGS_NOTIFS = "settings/notifications"; const val SETTINGS_APPEARANCE = "settings/appearance"; const val SETTINGS_BLOCKED = "settings/blocked"; const val SETTINGS_MAP = "settings/map"; const val SETTINGS_CLOSE = "settings/close"
     fun moments(author: String) = "moments/${Uri.encode(author)}"
     // ---- cloud marketplace (reserved names; each feature owns its screens, see docs/FEATURE_CONTRACT.md) ----
-    const val LISTING = "l/{id}"; fun listing(id: String) = "l/${Uri.encode(id)}"                       // universal profile: business / skill / driver
+    const val LISTING = "l/{id}?as={as}"; fun listing(id: String, asCustomer: Boolean = false) = "l/${Uri.encode(id)}" + (if (asCustomer) "?as=customer" else "")                       // universal profile: business / skill / driver
     const val MY_LISTINGS = "my/listings"; const val MY_VEHICLES = "my/vehicles"; const val VEHICLE_STATS = "my/vehicle-stats"
     /** The Studio's dashboard for one of my listings; BUCKS_ID is my ID card. */
     const val STUDIO_LISTING = "studio/{id}"; fun studioListing(id: String) = "studio/${Uri.encode(id)}"; const val BUCKS_ID = "bucks-id"; const val CONTACTS = "contacts"; const val MAPS = "maps"; const val POST = "post/{id}"; fun post(id: String) = "post/${Uri.encode(id)}"

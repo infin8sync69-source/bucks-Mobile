@@ -393,7 +393,7 @@ fun HomeScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Unit, o
             vm.waitingVehicle?.takeIf { !showFab }?.let { v -> Column(Modifier.padding(bottom = 12.dp)) {
                 val vName = v.model.ifBlank { stringResource(R.string.g3_vehicle_generic) }
                 Notice(if (v.status == "SUSPENDED") stringResource(R.string.g3_vehicle_suspended, vName, v.plate)
-                       else stringResource(R.string.g3_vehicle_checking, vName, v.plate))
+                       else stringResource(R.string.gl_vehicle_checking, vName, v.plate))
                 SmallButton(stringResource(R.string.g3_menu_manage_listings), Modifier.padding(top = 8.dp), tonal = true, onClick = onListings) } }
             if (cloud) RecommendedSheetContent(vm, rec, s.me, onListing = onListing, onPlace = onPlace, onPost = onPost)
             val hint = stringResource(R.string.g3_home_search_hint)
@@ -436,12 +436,12 @@ fun HomeScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Unit, o
                     }
                     vm.waitingVehicle?.takeIf { !showFab }?.let { v -> Column(Modifier.padding(bottom = 12.dp)) {
                         val vName = v.model.ifBlank { stringResource(R.string.g3_vehicle_generic) }
-                        Notice(if (v.status == "SUSPENDED") stringResource(R.string.g3_vehicle_suspended, vName, v.plate) else stringResource(R.string.g3_vehicle_checking, vName, v.plate))
+                        Notice(if (v.status == "SUSPENDED") stringResource(R.string.g3_vehicle_suspended, vName, v.plate) else stringResource(R.string.gl_vehicle_checking, vName, v.plate))
                         SmallButton(stringResource(R.string.g3_menu_manage_listings), Modifier.padding(top = 8.dp), tonal = true, onClick = onListings) } }
                     if (cloud) RecommendedSheetContent(vm, rec, s.me, onListing = onListing, onPlace = onPlace, onPost = onPost)
                     else if (!vm.social.enabled) SearchBar(stringResource(R.string.g3_home_search_hint), onClick = onSearch)
                     // A shop or pro owner who is offline gets this small chip; a driver with a checked vehicle has the button instead.
-                    if (vm.canGoOnline && !showFab) Box(Modifier.padding(top = 6.dp)) { Chip(stringResource(R.string.g3_home_offline_chip), icon = Icons.Rounded.PowerSettingsNew) { showOnline = true } }
+                    if (vm.canGoOnline && !showFab) Box(Modifier.padding(top = 6.dp)) { Chip(stringResource(if (vm.waitingVehicle != null) R.string.gl_home_offline_chip_page else R.string.g3_home_offline_chip), icon = Icons.Rounded.PowerSettingsNew) { showOnline = true } }
                     // Room for the floating tab bar, which sits over the bottom of the sheet.
                     Spacer(Modifier.height(tabBar + 8.dp)) }
             }
@@ -462,6 +462,19 @@ fun HomeScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Unit, o
  * One tile of the Services menu. Its state comes from the server (services_near, docs/SERVICES_UNLOCK.md): LOCKED and SOON
  * show a padlock and dim; QUIET (unlocked, nobody online right now) gets an amber dot; OPEN is plain.
  */
+/** The line under the Services tiles. A service that works here but has nobody online right now (QUIET) is not counted as open,
+ *  so the line can't say "15 of 15 open" while every tile says nobody is online (QA BUG-019). */
+@Composable
+internal fun servicesOpenText(vm: BucksViewModel): String {
+    val usable = SERVICE_CATALOG.mapNotNull { d -> vm.services.state(d.key)?.takeIf { it.usable } }
+    val open = usable.count { it.state != "QUIET" }; val quiet = usable.size - open
+    return when {
+        quiet == 0 -> stringResource(R.string.g3_services_open_count, open, SERVICE_CATALOG.size)
+        open == 0 -> stringResource(R.string.gl_services_all_quiet, quiet)
+        else -> stringResource(R.string.gl_services_open_quiet, open, quiet)
+    }
+}
+
 @Composable
 private fun ServiceTile(def: ServiceDef, st: ServiceState?, index: Int, modifier: Modifier, onClick: () -> Unit) {
     val locked = st == null || !st.usable
@@ -579,9 +592,8 @@ fun ServicesScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Uni
                         color = if (on) MaterialTheme.colorScheme.surface else ink, modifier = Modifier.padding(top = 6.dp), maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                 } } } } }
             if (vm.social.enabled) {
-                val openCount = SERVICE_CATALOG.count { vm.services.state(it.key)?.usable == true }
                 if (s.me == null) LocationNeeded(vm, stringResource(R.string.g3_services_need_location), Modifier.padding(top = 12.dp))
-                else Muted(stringResource(R.string.g3_services_open_count, openCount, SERVICE_CATALOG.size), Modifier.padding(top = 12.dp))
+                else Muted(servicesOpenText(vm), Modifier.padding(top = 12.dp))
             }
             BucksCard(Modifier.padding(top = 14.dp), padding = 16) {
                 when (cat) {

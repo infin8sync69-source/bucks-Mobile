@@ -20,6 +20,7 @@ reset role;
 select pg_temp.check('business live on creation', (select status from listings where title = 'Lata Snacks') = 'LIVE');
 select pg_temp.check('skill live on creation', (select status from listings where title = 'Lata Tutor') = 'LIVE');
 select pg_temp.check('property live on creation', (select status from listings where title = 'Lata Flat') = 'LIVE');
+select pg_temp.check('the owner is told a new page is live', exists (select 1 from notifications where profile_id = (select id from profiles where name = 'Lata Owner') and kind = 'LISTING_LIVE' and title = 'Lata Snacks is live'));
 
 \echo '== 2. DRIVER pages keep the old gate'
 insert into listings (kind, owner_id, title, category, area, location) values ('DRIVER', (select id from profiles where name = 'Lata Owner'), 'Lata Rides', 'Driver', 'Indiranagar', geo(12.97, 77.64));
