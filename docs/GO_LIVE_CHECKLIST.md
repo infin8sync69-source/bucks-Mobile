@@ -97,8 +97,8 @@ secrets, B4 (2 staff reviewers), D3, A1 and A3 (as `guardian_gate.sql`) on live.
 | # | Item | Owner |
 |---|---|---|
 | L1 | Replace every placeholder (company, address, emails, officer names: table at the end of `store/PLAY_CONSOLE.md`); have a lawyer review all six pages; remove the draft banners | You + Legal |
-| L2 | Rides: Motor Vehicle Aggregator Guidelines licence for each launch state (driver verification, insurance, SOS) | Legal |
-| L3 | Shops: Consumer Protection (E-Commerce) Rules 2020 (seller details on listings, refunds, grievance officer); FSSAI for food sellers; GST | Legal |
+| L2 | Rides: Motor Vehicle Aggregator Guidelines licence for each launch state (driver verification, insurance, SOS). Questions and gaps: [REGULATORY_BRIEF.md](REGULATORY_BRIEF.md) §1–2 | Legal + CA |
+| L3 | Shops: Consumer Protection (E-Commerce) Rules 2020 and the 2026 amendment (seller details on listings, refunds, grievance officer); FSSAI for food sellers; GST. Questions and gaps: [REGULATORY_BRIEF.md](REGULATORY_BRIEF.md) §2–6 | Legal + CA |
 | L4 | Real support and grievance mailboxes; `gh secret set SUPPORT_EMAIL` and `GRIEVANCE_OFFICER` with real values | You |
 
 **Backend (production settings)**
