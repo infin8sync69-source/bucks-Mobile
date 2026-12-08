@@ -348,8 +348,6 @@ class BucksViewModel(val repo: BucksRepository) : ViewModel() {
         if (q != null) _s.update { it.copy(cloud = q) } else toast(Str.get(R.string.ai_consent_failed)); onDone(q?.consented == true) }
     fun withdrawCloudConsent() = viewModelScope.launch {
         com.bucks.app.ai.CloudAssistant.withdrawConsent()?.let { q -> _s.update { it.copy(cloud = q) }; toast(Str.get(R.string.ai_consent_withdrawn)) } }
-    /** Opens a screen from an assistant card (consent, Pro, a listing). */
-    fun open(route: String) = navTo(route)
     /** Where "Upgrade to Pro" goes: the provider entry (a vehicle, skill or business page carries the licence that lifts the cap). */
     private val upgradeRoute = Routes.PRO_CREATE
 
