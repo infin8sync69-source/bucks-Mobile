@@ -70,22 +70,12 @@ final class RecommendedLayer {
     }
 }
 
-/// The chips over the map: the layer switch, the categories, the time window; and "Search this area" after the map has moved.
+/// Over the map: "Search this area" after the map has moved. The chip row (layer switch, categories, time window) was taken off Home
+/// so the map stays clear; the layer stays on, showing every category from this week.
 struct RecommendedControls: View {
     @Bindable var layer: RecommendedLayer
     var body: some View {
         VStack(spacing: 8) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
-                    chip("Recommended", layer.on, "hand.thumbsup") { layer.on.toggle(); layer.selected = nil }
-                    if layer.on {
-                        ForEach([("ALL", "All"), ("FOOD", "Food and chai"), ("SHOPS", "Shops"), ("SERVICES", "Services")], id: \.0) { k, label in
-                            chip(label, layer.category == k) { layer.category = k; layer.selected = nil }
-                        }
-                        chip(layer.days > 0 ? "This week" : "All time", false, "clock") { layer.days = layer.days > 0 ? 0 : 7 }
-                    }
-                }.padding(.horizontal, Gutter).padding(.vertical, 4)
-            }
             if layer.on && (layer.stale || layer.loading) {
                 Button { layer.reload += 1 } label: {
                     HStack(spacing: 6) {
@@ -97,22 +87,6 @@ struct RecommendedControls: View {
                 }.buttonStyle(.plain).disabled(layer.loading)
             }
         }
-    }
-
-    /// A chip that reads on the map: a solid surface with a shadow, so it stays legible over any street.
-    private func chip(_ text: String, _ selected: Bool, _ icon: String? = nil, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 4) {
-                if selected { Image(systemName: "checkmark").font(.system(size: 11, weight: .heavy)) }
-                else if let icon { Image(systemName: icon).font(.system(size: 13, weight: .semibold)) }
-                Text(text).bucks(.labelLarge).lineLimit(1)
-            }
-            .foregroundStyle(selected ? BucksColor.onSecondary : BucksColor.onSurface)
-            .padding(.horizontal, 12).frame(minHeight: 40)
-            // Solid, not glass: Home already has its two blurred surfaces (sheet and tab bar) besides the capsules.
-            .background(Capsule().fill(selected ? BucksColor.secondary : BucksColor.surface).shadow(color: .black.opacity(0.16), radius: 3, y: 1))
-            .contentShape(Capsule())
-        }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
