@@ -51,6 +51,10 @@ android {
     // The Play upload key (CI secrets, see scripts/setup-upload-signing.sh), only for release bundles sent to Google Play. Google re-signs
     // them with the app signing key it holds (Play App Signing). Without it, release builds come out unsigned (CI still checks they build).
     val uploadKeystore = System.getenv("UPLOAD_KEYSTORE_FILE")?.let { file(it) }?.takeIf { it.exists() }
+    // -Psmoke: a release build (same R8 rules) with the demo sign-in (code 1234) on, so CI can walk the minified app on an emulator.
+    // Never a Play build: it refuses to build with the upload key present.
+    val smoke = (findProperty("smoke") as String?) == "true"
+    if (smoke && uploadKeystore != null) throw GradleException("-Psmoke builds must not be signed with the upload key")
     signingConfigs {
         if (pilotKeystore != null) create("pilot") {
             storeFile = pilotKeystore; storePassword = System.getenv("PILOT_KEYSTORE_PASSWORD"); keyAlias = "pilot"; keyPassword = System.getenv("PILOT_KEYSTORE_PASSWORD")
@@ -64,10 +68,12 @@ android {
             if (pilotKeystore != null) signingConfig = signingConfigs.getByName("pilot")
             // Test builds update themselves from GitHub Releases (data/AppUpdate.kt). Never in a Play build: Play forbids self-updating.
             buildConfigField("boolean", "SELF_UPDATE", "true")
+            buildConfigField("boolean", "DEMO", "true")
         }
         release {
             if (uploadKeystore != null) signingConfig = signingConfigs.getByName("upload")
             buildConfigField("boolean", "SELF_UPDATE", "false")
+            buildConfigField("boolean", "DEMO", smoke.toString())
             // R8 shrinks and optimises the release build; Compose is several times faster than in a debug build.
             isMinifyEnabled = true
             isShrinkResources = true

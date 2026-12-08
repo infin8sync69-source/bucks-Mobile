@@ -38,6 +38,23 @@ targets:
         product: FirebaseMessaging
       - package: Firebase
         product: FirebaseAppCheck
+      - package: Firebase
+        product: FirebaseCrashlytics
+    # Crashlytics needs each release's dSYM to turn crash addresses into file and line. Only Release builds with GoogleService-Info.plist
+    # upload (the release workflow); other builds skip it. Firebase's script reads files outside the declared inputs, hence no sandbox.
+    postBuildScripts:
+      - name: Upload dSYM to Crashlytics
+        basedOnDependencyAnalysis: false
+        inputFiles:
+          - ${DWARF_DSYM_FOLDER_PATH}/${DWARF_DSYM_FILE_NAME}
+          - ${DWARF_DSYM_FOLDER_PATH}/${DWARF_DSYM_FILE_NAME}/Contents/Resources/DWARF/${PRODUCT_NAME}
+          - ${DWARF_DSYM_FOLDER_PATH}/${DWARF_DSYM_FILE_NAME}/Contents/Info.plist
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/GoogleService-Info.plist
+          - $(TARGET_BUILD_DIR)/$(EXECUTABLE_PATH)
+        script: |
+          [ "$CONFIGURATION" = "Release" ] || exit 0
+          [ -f "${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/GoogleService-Info.plist" ] || { echo "No GoogleService-Info.plist: dSYM not uploaded"; exit 0; }
+          "${BUILD_DIR%/Build/*}/SourcePackages/checkouts/firebase-ios-sdk/Crashlytics/run"
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.bucksios.app
@@ -48,6 +65,8 @@ targets:
         CODE_SIGN_ENTITLEMENTS: App/Bucks.entitlements
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ENABLE_PREVIEWS: YES
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+        DEBUG_INFORMATION_FORMAT: dwarf-with-dsym
         GENERATE_INFOPLIST_FILE: NO
     info:
       path: App/Info.plist
