@@ -20,14 +20,14 @@ create or replace function public.golive_open(k text) returns boolean language s
   select coalesce(public.setting('golive_gate'), 1) < 1 and coalesce(k, '') <> 'DRIVER'
 $$;
 
--- New pages go live on creation while the gate is open.
--- After-insert triggers fire in name order, so this one (listing_open_golive) runs before listing_owner adds the creator to the
--- team. The "<page> is live" alert goes to the team, so the owner is added here first, or nobody gets it (QA BUG-026).
+-- New pages go live on creation while the gate is open, and the owner is told, as for any page going live (QA BUG-026).
+-- note_listing_status can't do it here: push_note never notifies the person who caused the change (the owner creating the page),
+-- and this trigger runs before listing_owner has added anyone to the team. So the owner's note is written directly.
 create or replace function public.listing_open_golive() returns trigger language plpgsql security definer set search_path = public, extensions as $$
 begin
-  if new.status = 'PENDING' and public.golive_open(new.kind) then
-    insert into public.listing_members values (new.id, new.owner_id, 'OWNER') on conflict do nothing;
-    perform public.try_go_live(new.id);
+  if new.status = 'PENDING' and public.golive_open(new.kind) and public.try_go_live(new.id) = 'LIVE' then
+    insert into notifications (profile_id, kind, title, body, route)
+    values (new.owner_id, 'LISTING_LIVE', left(new.title || ' is live', 120), 'People nearby can find it now. Switch it on when you''re ready for work.', 'studio/' || new.id);
   end if;
   return null;
 end $$;
