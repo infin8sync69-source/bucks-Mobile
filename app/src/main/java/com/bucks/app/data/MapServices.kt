@@ -17,11 +17,10 @@ import java.net.URL
 import java.net.URLEncoder
 
 /**
- * Place search, address lookup and road routes for the live map, all on OpenStreetMap data and free of keys:
- *  - Photon (photon.komoot.io): search as you type, biased to where the person is, and "what's at this point".
- *  - OSRM (router.project-osrm.org): road distance, travel time and the route line between two points.
- * Both public servers are for light use (fine for the pilot, not for thousands of users). To move to a paid provider
- * (Ola Maps, Google Maps Platform, Mappls), replace the three functions below; nothing else in the app changes.
+ * Place search, address lookup and road routes for the live map. Mapbox when a token is built in (every store build: the release
+ * workflows refuse to build without one). The public OpenStreetMap servers (Photon, Nominatim, OSRM) don't allow an app's production
+ * traffic, so with a token they are an emergency fallback only: used when Mapbox can't be reached, never when it simply found nothing.
+ * Builds without a token (local and pilot builds) use them directly.
  * Every call fails soft (null / empty), so the app falls back to straight lines and the built-in place list.
  */
 object MapServices {
@@ -88,8 +87,8 @@ object MapServices {
     private suspend fun mapSearch(q: String, near: LatLng): List<PlaceHit>? {
         if (token.isNotBlank()) {
             val m = get("https://api.mapbox.com/search/geocode/v6/forward?q=${enc(q)}&proximity=${near.lng},${near.lat}&limit=8&language=en&access_token=$token") as? JsonObject
-            val hits = m?.let { o -> (o["features"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.let(::mapboxHit) } }
-            if (!hits.isNullOrEmpty()) return hits.distinctBy { it.name + it.detail }
+            // Mapbox answered: its answer stands, even with no places. Only an unreachable Mapbox falls through to the public servers.
+            if (m != null) return (m["features"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.let(::mapboxHit) }.distinctBy { it.name + it.detail }
         }
         val photon = get("https://photon.komoot.io/api/?q=${enc(q)}&lat=${near.lat}&lon=${near.lng}&limit=8&lang=en") as? JsonObject
         val a = photon?.let { o -> (o["features"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.let(::hitOf) } }
@@ -106,13 +105,14 @@ object MapServices {
     /** A short name for the point: "12th Main, Indiranagar" or a landmark; null when offline. Mapbox when a token is built in (the public
      *  Photon server is only a fallback: it is not meant for an app's traffic, and this runs every time a pick-up pin settles). */
     suspend fun label(at: LatLng): String? {
-        val h = (if (token.isNotBlank()) mapboxPlaceAt(at) else null) ?: photonPlaceAt(at) ?: return null
+        val h = (if (token.isNotBlank()) mapboxPlaceAt(at) else null).let { if (it == null) photonPlaceAt(at) else it.firstOrNull() } ?: return null
         val area = h.detail.split(", ").firstOrNull { it.isNotBlank() }
         return listOfNotNull(h.name, area?.takeIf { it != h.name }).joinToString(", ")
     }
-    private suspend fun mapboxPlaceAt(at: LatLng): PlaceHit? {
-        val o = get("https://api.mapbox.com/search/geocode/v6/reverse?longitude=${at.lng}&latitude=${at.lat}&types=address,street,neighborhood,locality,place&language=en&access_token=$token") as? JsonObject
-        return (o?.get("features") as? JsonArray)?.firstNotNullOfOrNull { (it as? JsonObject)?.let(::mapboxHit) }
+    /** Mapbox's places at [at] (empty: nothing there); null only when Mapbox couldn't be reached. */
+    private suspend fun mapboxPlaceAt(at: LatLng): List<PlaceHit>? {
+        val o = get("https://api.mapbox.com/search/geocode/v6/reverse?longitude=${at.lng}&latitude=${at.lat}&types=address,street,neighborhood,locality,place&language=en&access_token=$token") as? JsonObject ?: return null
+        return (o["features"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.let(::mapboxHit) }
     }
     private suspend fun photonPlaceAt(at: LatLng): PlaceHit? {
         val o = get("https://photon.komoot.io/reverse?lat=${at.lat}&lon=${at.lng}&limit=1&lang=en") as? JsonObject ?: return null
@@ -124,7 +124,7 @@ object MapServices {
         val xy = "${from.lng},${from.lat};${to.lng},${to.lat}"
         if (token.isNotBlank()) {
             val m = get("https://api.mapbox.com/directions/v5/mapbox/$profile/$xy?overview=full&geometries=geojson&steps=true&language=en&access_token=$token") as? JsonObject
-            parseRoute(m, from, to)?.let { return it }
+            if (m != null) return parseRoute(m, from, to)   // no route from Mapbox: the caller draws a straight line, OSRM isn't asked
         }
         val host = when { profile.startsWith("cycling") -> "https://routing.openstreetmap.de/routed-bike"; profile.startsWith("walking") -> "https://routing.openstreetmap.de/routed-foot"; else -> "https://router.project-osrm.org" }
         return parseRoute(get("$host/route/v1/driving/$xy?overview=full&geometries=geojson&steps=true") as? JsonObject, from, to)

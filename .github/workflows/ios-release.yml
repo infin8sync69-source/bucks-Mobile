@@ -89,6 +89,7 @@ jobs:
           echo "GoogleService-Info.plist: BUNDLE_ID $bid, GOOGLE_APP_ID $gid"
           [ "$bid" = "com.bucksios.app" ] || { echo "::error::GoogleService-Info.plist is for $bid, not com.bucksios.app. Download it again from Firebase > Project settings > Bucks iOS and update GOOGLE_SERVICE_INFO_PLIST_B64"; exit 1; }
           [ "$gid" = "$FIREBASE_IOS_APP_ID" ] || { echo "::error::GoogleService-Info.plist has GOOGLE_APP_ID $gid, but Bucks iOS is $FIREBASE_IOS_APP_ID. Download it again from Firebase and update GOOGLE_SERVICE_INFO_PLIST_B64"; exit 1; }
+          [ -n "$MAPBOX_TOKEN" ] || { echo "::error::Set the MAPBOX_TOKEN secret: without it maps would run on the public OpenStreetMap servers, which do not allow production app traffic"; exit 1; }
           [ "$APPLE_TEAM_ID" = "$APNS_KEY_TEAM_ID" ] || { echo "::error::APPLE_TEAM_ID is not the team of the APNs key in Firebase ($APNS_KEY_TEAM_ID): pushes and phone sign-in's silent push would fail"; exit 1; }
           # Phone sign-in comes back through REVERSED_CLIENT_ID, or, in newer config files that lack it, the encoded app id
           # (GOOGLE_APP_ID 1:N:ios:H becomes app-1-N-ios-H), as Firebase's phone-auth guide says.
