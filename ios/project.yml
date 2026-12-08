@@ -30,10 +30,14 @@ targets:
         product: BucksCore
       - package: Bucks
         product: BucksUI
+      - package: Bucks
+        product: BucksUILegacy
       - package: Firebase
         product: FirebaseAuth
       - package: Firebase
         product: FirebaseMessaging
+      - package: Firebase
+        product: FirebaseAppCheck
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.bucksios.app

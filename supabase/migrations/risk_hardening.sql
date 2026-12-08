@@ -31,32 +31,6 @@ update public.moments m set audience = 'SYNCED', location = null
  where m.audience = 'LOCAL' and age_band_of(m.author_id) in ('CHILD', 'TEEN');
 
 -- ---------- R2: no banked movement allowance ----------
-create or replace function public.presence_clamp() returns trigger
-language plpgsql set search_path = public, extensions as $$
-declare v double precision := coalesce(public.setting('presence_max_speed_mps'), 40)::double precision;
-        s double precision := coalesce(public.setting('presence_slack_m'), 300)::double precision; credit double precision; d double precision;
-begin
-  if current_user <> 'authenticated' then return new; end if;
-  if tg_op = 'INSERT' then
-    new.located_at := case when new.location is not null then now() end;
-    new.move_credit_m := s;
-    return new;
-  end if;
-  new.located_at := coalesce(old.located_at, old.updated_at);   -- frozen: a refused write must not restart the clock (presence_touch bumps updated_at on every write)
-  new.move_credit_m := old.move_credit_m;
-  if new.location is null then new.location := old.location; return new; end if;
-  if old.location is null then new.located_at := now(); new.move_credit_m := s; return new; end if;
-  d := st_distance(old.location, new.location);
-  if d = 0 then return new; end if;
-  if v > 0 then
-    credit := coalesce(old.move_credit_m, s) + v * greatest(extract(epoch from now() - new.located_at), 0) - d;
-    if credit < 0 then new.location := old.location; return new; end if;
-    new.move_credit_m := least(credit, s);   -- time spent still lets you move that far once; it is not saved up for later jumps
-  end if;
-  new.located_at := now();
-  return new;
-end $$;
-
 create or replace function public.update_location(lat double precision, lng double precision) returns void
 language plpgsql security definer set search_path = public, extensions as $$
 declare my uuid := public.me(); p driver_presence; has_row boolean; v double precision := public.dispatch_cfg('presence_max_speed_mps', 40)::double precision;
@@ -107,22 +81,5 @@ begin
 end $$;
 
 -- ---------- R4: the phone number comes from the sign-in token only ----------
-create or replace function public.ensure_profile(p_name text, p_phone text default null) returns public.profiles
-language plpgsql security definer set search_path = public, extensions as $$
-declare p public.profiles; uid text := auth.jwt()->>'sub';
-        ph text := nullif(auth.jwt()->>'phone_number', '');   -- p_phone is kept for older apps and ignored
-begin
-  if uid is null then raise exception 'not signed in'; end if;
-  select * into p from profiles where auth_uid = uid;
-  if not found then
-    loop
-      begin insert into profiles (auth_uid, name) values (uid, left(coalesce(p_name, ''), 80)) returning * into p; exit;
-      exception when unique_violation then if exists (select 1 from profiles where auth_uid = uid) then select * into p from profiles where auth_uid = uid; exit; end if; end;  -- short_code clash: retry
-    end loop;
-  end if;
-  insert into profile_private (profile_id, phone) values (p.id, ph) on conflict (profile_id) do update set phone = coalesce(excluded.phone, profile_private.phone);
-  return p;
-end $$;
-
-revoke execute on function public.start_direct(uuid), public.update_location(double precision, double precision), public.ensure_profile(text, text) from public, anon;
-grant execute on function public.start_direct(uuid), public.update_location(double precision, double precision), public.ensure_profile(text, text) to authenticated;
+revoke execute on function public.start_direct(uuid), public.update_location(double precision, double precision) from public, anon;
+grant execute on function public.start_direct(uuid), public.update_location(double precision, double precision) to authenticated;

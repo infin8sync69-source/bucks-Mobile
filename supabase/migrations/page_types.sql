@@ -133,32 +133,13 @@ begin
   return new;
 end $$;
 drop trigger if exists listing_type_guard on public.listings;
--- Runs before listing_service_rules (alphabetical order of trigger names: "listing_service_rules" > "listing_a_type_guard").
+drop trigger if exists listing_a_type_guard on public.listings;
+-- Runs before listing_service (alphabetical order of trigger names: "listing_service" > "listing_a_type_guard").
 create trigger listing_a_type_guard before insert or update on public.listings for each row execute function public.listing_type_guard();
 
--- Items must match the page's catalogue: a product on an NGO page, or a program on a shop, is refused.
-create or replace function public.items_kind_guard() returns trigger language plpgsql set search_path = public, extensions as $$
-declare kinds text[];
-begin
-  select t.item_kinds into kinds from public.listings l join public.listing_types t on t.key = l.type_key where l.id = new.listing_id;
-  if kinds is not null and not (new.kind = any(kinds)) then
-    raise exception 'this page lists %, not %', lower(array_to_string(kinds, ' or ')) || 's', lower(new.kind) || 's';
-  end if;
-  return new;
-end $$;
-drop trigger if exists items_kind_guard on public.items;
-create trigger items_kind_guard before insert or update of kind, listing_id on public.items for each row execute function public.items_kind_guard();
-
--- Orders exist only where the catalogue holds products.
-create or replace function public.orders_module_guard() returns trigger language plpgsql set search_path = public, extensions as $$
-begin
-  if not exists (select 1 from public.listings l join public.listing_types t on t.key = l.type_key where l.id = new.listing_id and 'PRODUCT' = any(t.item_kinds)) then
-    raise exception 'this page does not sell products';
-  end if;
-  return new;
-end $$;
-drop trigger if exists orders_module_guard on public.orders;
-create trigger orders_module_guard before insert on public.orders for each row execute function public.orders_module_guard();
+drop trigger if exists listing_service on public.listings;
+create trigger listing_service before insert or update on public.listings for each row execute function public.listing_service_rules();
+revoke execute on function public.listing_service_rules() from public, anon, authenticated;
 
 -- ---------- backfill ----------
 update public.listings set type_key = case
@@ -177,41 +158,6 @@ update public.listings set updated_at = now() where kind = 'BUSINESS';
 update public.items i set kind = 'PROGRAM' from public.listings l where l.id = i.listing_id and l.type_key in ('NGO_CHARITY', 'SCHOOL_COLLEGE') and i.kind <> 'PROGRAM';
 update public.items i set kind = 'EVENT' from public.listings l where l.id = i.listing_id and l.type_key in ('COMMUNITY_GROUP', 'ASSOCIATION') and i.kind = 'SERVICE' and i.price = 0;
 update public.jobs j set job_type = 'VOLUNTEER' from public.listings l where l.id = j.listing_id and l.type_key = 'NGO_CHARITY' and j.pay ilike '%unpaid%';
-
--- ---------- search returns the type (so cards can say "NGO" or "School") ----------
--- The return type changes, so the old function is renamed out of the way (kept for rollback) and a new one created.
-do $$ begin
-  if exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname = 'search_listings')
-     and not exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname = 'search_listings_v1') then
-    alter function public.search_listings(text, double precision, double precision, integer, text[], integer, text[]) rename to search_listings_v1;
-    revoke execute on function public.search_listings_v1(text, double precision, double precision, integer, text[], integer, text[]) from anon, authenticated, public;
-  end if;
-end $$;
-create or replace function public.search_listings(q text, lat double precision, lng double precision, radius_m int default 10000, kinds text[] default null, lim int default 40, services text[] default null)
-returns table (id uuid, kind text, title text, category text, description text, photo_url text, area text, online boolean, trust_up int, trust_down int, details jsonb,
-               distance_m double precision, matched_item text, min_price int, type_key text, group_key text)
-language sql stable security definer set search_path = public, extensions as $$
-  with here as (select public.geo(lat, lng) g), term as (select nullif(trim(q), '') t)
-  select l.id, l.kind, l.title, l.category, l.description, l.photo_url, l.area, l.online, l.trust_up, l.trust_down, l.details,
-         st_distance(l.location, here.g) as distance_m,
-         (select i.name from items i where i.listing_id = l.id and term.t is not null and i.name ilike '%' || term.t || '%' order by i.price limit 1) as matched_item,
-         (select min(i.price) from items i where i.listing_id = l.id and i.in_stock and i.price > 0) as min_price,
-         l.type_key, t.group_key
-  from listings l left join listing_types t on t.key = l.type_key, here, term
-  where l.status = 'LIVE'
-    and (kinds is null or l.kind = any(kinds))
-    and (services is null or l.service = any(services))
-    and ((l.location is not null and st_dwithin(l.location, here.g, radius_m)) or (l.kind = 'BUSINESS' and lower(coalesce(l.details->>'ships_india', '')) = 'true'))
-    and (term.t is null or l.search @@ websearch_to_tsquery('simple', term.t) or l.title % term.t or l.category ilike '%' || term.t || '%'
-         or coalesce(t.label, '') ilike '%' || term.t || '%'
-         or exists (select 1 from items i where i.listing_id = l.id and i.name ilike '%' || term.t || '%'))
-  order by (l.online) desc,
-           (case when term.t is null then 0 else ts_rank(l.search, websearch_to_tsquery('simple', term.t)) + similarity(l.title, term.t) end) desc,
-           (l.trust_up - l.trust_down) desc, distance_m
-  limit lim
-$$;
-revoke execute on function public.search_listings(text, double precision, double precision, integer, text[], integer, text[]) from anon, public;
-grant execute on function public.search_listings(text, double precision, double precision, integer, text[], integer, text[]) to authenticated;
 
 -- ---------- every page belongs to a real person ----------
 -- "By <name>" under a page title, with how far the person's identity has been checked. Phone is implicit (OTP sign-in);

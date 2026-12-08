@@ -193,7 +193,7 @@ private fun VehicleStreamCard(m: MyListings, v: VehicleRow, onClick: () -> Unit)
     val have = vehicleDocKinds(v.kind).count { k -> k.required && docs.any { it.kind == k.key } }
     BucksCard(onClick = onClick) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Avatar(icon = vehicleIcon(v.kind), size = 48)
+            com.bucks.app.ui.components.VehicleArtwork(v.kind, width = 56.dp, height = 40.dp)
             Column(Modifier.weight(1f).padding(start = 12.dp)) {
                 Text(v.model.ifBlank { vehicleKindLabel(v.kind) }, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Muted("${vehicleKindLabel(v.kind)} · ${v.plate}")

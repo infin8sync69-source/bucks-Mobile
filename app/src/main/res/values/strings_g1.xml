@@ -122,7 +122,7 @@
     <string name="g1_accent_sapphire">Sapphire</string>
     <string name="g1_accent_emerald">Emerald</string>
     <string name="g1_accent_ruby">Ruby</string>
-    <string name="g1_accent_graphite">Graphite</string>
+    <string name="g1_accent_graphite">Glass</string>
     <string name="g1_app_text_size">Text size</string>
     <string name="g1_app_motion">Reduce motion</string>
     <string name="g1_app_motion_detail">Turns off pulses and looping animations.</string>
@@ -142,8 +142,8 @@
     <string name="g1_notif_test_body">If you can read this, notifications work on this phone.</string>
     <string name="g1_notif_on">This phone shows Bucks notifications</string>
     <string name="g1_notif_off">Notifications are off for Bucks on this phone</string>
-    <string name="g1_notif_on_detail">Still missing a comment, like or message? Tap Send test. Also check Do Not Disturb and battery saver are off.</string>
-    <string name="g1_notif_off_detail">Comments, likes, messages and orders reach this phone, but Android hides them. Turn on notifications for Bucks.</string>
+    <string name="g1_notif_on_detail">Still missing a comment, vote or message? Tap Send test. Also check Do Not Disturb and battery saver are off.</string>
+    <string name="g1_notif_off_detail">Comments, votes, messages and orders reach this phone, but Android hides them. Turn on notifications for Bucks.</string>
     <string name="g1_notif_turn_on">Turn on</string>
     <string name="g1_notif_phone_settings">Phone settings</string>
     <string name="g1_notif_send_test">Send test</string>
@@ -203,7 +203,7 @@
     <string name="g1_cd_clear_search">Clear search</string>
     <string name="g1_cd_voice_search">Search by voice</string>
     <string name="g1_search_chip_remove">%1$s ✕</string>
-    <string name="g1_search_no_riders">No Bucks riders are online near you. Order for pickup, or from shops with their own riders.</string>
+    <string name="g1_search_no_riders">No Bucks drivers are online near you. Order for pickup, or from shops with their own drivers.</string>
     <string name="g1_search_near_me">Near me</string>
     <string name="g1_search_within">Within</string>
     <string name="g1_search_km">%1$d km</string>
@@ -213,7 +213,7 @@
     <string name="g1_search_everything">Everything nearby</string>
     <string name="g1_search_results_for">Results for “%1$s”</string>
     <string name="g1_ride_title">Need a ride now?</string>
-    <string name="g1_ride_body">Bucks calls the nearest online rider. Pay after the trip, by cash or UPI.</string>
+    <string name="g1_ride_body">Bucks calls the nearest online driver. Pay after the trip, by cash or UPI.</string>
     <string name="g1_ride_auto">Book auto</string>
     <string name="g1_ride_cab">Book cab</string>
     <string name="g1_search_empty_all">Nothing listed within %1$d km yet</string>

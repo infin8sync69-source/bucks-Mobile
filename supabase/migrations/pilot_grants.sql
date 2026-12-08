@@ -7,10 +7,10 @@ set search_path = public, extensions;
 -- What the app calls, and what a policy runs as the signed-in person (can_vote_post, in votes_self on post_votes): signed-in callers only.
 -- The 5-argument review() is the older signature that earlier app builds still call.
 revoke execute on function public.can_vote_post(uuid), public.my_order_review(uuid), public.rate_listing(uuid, integer, text, text),
-  public.rate_product(uuid, text, integer, text), public.rate_rider(uuid, integer, text, text), public.review(uuid, uuid, uuid, integer, text),
+  public.rate_product(uuid, text, integer, text), public.rate_rider(uuid, integer, text, text),
   public.review(uuid, uuid, uuid, integer, text, text) from public, anon;
 grant execute on function public.can_vote_post(uuid), public.my_order_review(uuid), public.rate_listing(uuid, integer, text, text),
-  public.rate_product(uuid, text, integer, text), public.rate_rider(uuid, integer, text, text), public.review(uuid, uuid, uuid, integer, text),
+  public.rate_product(uuid, text, integer, text), public.rate_rider(uuid, integer, text, text),
   public.review(uuid, uuid, uuid, integer, text, text) to authenticated;
 
 -- Trigger bodies, and vote_age_ok (only called from inside the security definer functions above): executable by nobody through the API.

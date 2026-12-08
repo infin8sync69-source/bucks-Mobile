@@ -113,6 +113,8 @@ fun CloudOrderScreen(vm: BucksViewModel, orderId: String, onBack: () -> Unit, on
                 if (o.status == "PLACED" && !vendor) AcceptCountdown(o.acceptBy)
                 OrderTimeline(o.status, o.deliveryMode, task, forShop = vendor, cancelledBy = o.cancelledBy, carrier = o.carrier, ringWindowS = vm.dispatch.ringWindowS)
                 if (!vendor && o.status == "DELIVERED") OrderReviewCard(vm, o.id, o.listingId, commerce.titleOf(o.listingId))
+                // Phase 1b B5 (switch app_person_trust): the shop rates the customer once, within 30 days of delivery (rate_buyer).
+                if (vendor && o.status == "DELIVERED" && com.bucks.app.data.Features.has(com.bucks.app.data.Features.PERSON_TRUST)) BuyerVoteCard(vm, o.id)
 
                 if (!vendor) {
                     // The shop is paid for what it sells (and its own rider's fee); a Bucks rider's fee goes to the rider at the door.
@@ -297,6 +299,34 @@ private fun AcceptCountdown(acceptBy: String) {
             Icon(Icons.Rounded.HourglassTop, null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
             Text(if (left <= 0) stringResource(R.string.g6_order_accept_timeout) else stringResource(R.string.g6_order_accept_left, if (left > 3_600_000) stringResource(R.string.g6_order_dur_hm, (left / 3_600_000).toInt(), (left / 60_000 % 60).toInt()) else mmss(left)),
                 style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.padding(start = 10.dp))
+        }
+    }
+}
+
+
+/** The shop's ↑/↓ on a customer after a delivered order (rate_buyer). A ↓ needs a reason; the comment is optional. Once per order. */
+@Composable
+private fun BuyerVoteCard(vm: BucksViewModel, orderId: String) {
+    val scope = rememberCoroutineScope()
+    var vote by remember(orderId) { mutableStateOf(0) }; var reason by remember(orderId) { mutableStateOf<String?>(null) }
+    var comment by remember(orderId) { mutableStateOf("") }; var busy by remember { mutableStateOf(false) }; var done by remember(orderId) { mutableStateOf(false) }
+    BucksCard(Modifier.padding(top = 14.dp)) {
+        Text(stringResource(R.string.gl_rate_buyer_title), style = MaterialTheme.typography.titleMedium)
+        if (done) { Muted(stringResource(R.string.gl_rate_buyer_done), Modifier.padding(top = 6.dp)); return@BucksCard }
+        Muted(stringResource(R.string.gl_rate_buyer_body), Modifier.padding(top = 4.dp, bottom = 10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            VoteMini(true, vote == 1, null, Modifier.weight(1f)) { vote = if (vote == 1) 0 else 1 }
+            VoteMini(false, vote == -1, null, Modifier.weight(1f)) { vote = if (vote == -1) 0 else -1 }
+        }
+        if (vote == -1) Box(Modifier.padding(top = 10.dp)) { ReasonChips(reason) { reason = it } }
+        if (vote != 0) {
+            OutlinedTextField(comment, { comment = it.take(300) }, Modifier.fillMaxWidth().padding(top = 10.dp), placeholder = { Text(stringResource(R.string.g5_comment_optional)) }, minLines = 2)
+            PrimaryButton(stringResource(R.string.g5_post_feedback), Modifier.padding(top = 10.dp), enabled = !busy && (vote == 1 || reason != null)) {
+                busy = true; scope.launch {
+                    runCatching { com.bucks.app.data.Phase1b.rateBuyer(orderId, vote, comment.trim(), if (vote == -1) reason else null) }
+                        .onSuccess { done = true }.onFailure { e -> vm.toast(Regex("\"message\"\\s*:\\s*\"([^\"]+)\"").find(e.message ?: "")?.groupValues?.get(1) ?: com.bucks.app.data.Str.get(R.string.g5_something_wrong)) }
+                    busy = false }
+            }
         }
     }
 }

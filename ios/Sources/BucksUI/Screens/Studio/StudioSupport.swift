@@ -40,13 +40,13 @@ enum Studio {
         }
     }
     static func roleLabel(_ role: String, vehicle: Bool) -> String {
-        switch role { case "OWNER": "Owner"; case "ADMIN": vehicle ? "Driver" : "Admin"; case "STORE_RIDER": "Store rider"; default: role }
+        switch role { case "OWNER": "Owner"; case "ADMIN": vehicle ? "Driver" : "Admin"; case "STORE_RIDER": "Store driver"; default: role }
     }
     static func roleExplain(_ role: String, vehicle: Bool) -> String {
         switch role {
         case "OWNER": "Can do everything, including deleting it."
         case "ADMIN": vehicle ? "Can go online with this vehicle and take rides or deliveries." : "Runs it with you: edits details, products, accepts orders and posts jobs. Cannot delete it or invite people."
-        case "STORE_RIDER": "Delivers your orders. Cash-on-delivery orders go only to store riders."
+        case "STORE_RIDER": "Delivers your orders. Cash-on-delivery orders go only to store drivers."
         default: ""
         }
     }

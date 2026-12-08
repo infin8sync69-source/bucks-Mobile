@@ -42,14 +42,20 @@ public struct ListingRow: Codable, Hashable, Sendable, Identifiable {
     public var complianceHold: Bool
     /// Up to 20 photos: the shop, a worker's portfolio, the rooms of a flat. The cover stays in `photoUrl`.
     public var gallery: [MediaPhoto]
+    /// Page type of a BUSINESS listing (`RETAIL_SHOP`, `IT_COMPANY`, `SCHOOL_COLLEGE`, ...; `page_types.sql`).
+    public var typeKey: String?
+    /// Global (not live yet): the page's currency; every page today is INR, and a row without the column decodes as INR.
+    public var currency: String = "INR"
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: K.self)
         id = try c.decode(String.self, forKey: .id); kind = try c.decode(String.self, forKey: .kind); ownerId = try c.decode(String.self, forKey: .ownerId); title = try c.decode(String.self, forKey: .title)
         category = c.str(.category); description = c.str(.description); photoUrl = c.opt(.photoUrl); area = c.str(.area); details = c.json(.details)
         status = c.str(.status, "PENDING"); online = c.bool(.online); trustUp = c.int(.trustUp); trustDown = c.int(.trustDown); service = c.opt(.service)
         complianceHold = c.bool(.complianceHold); gallery = (try? c.decodeIfPresent([MediaPhoto].self, forKey: .gallery)) ?? []
+        typeKey = c.opt(.typeKey)
+        currency = c.str(.currency, "INR")
     }
-    private enum K: String, CodingKey { case id, kind, ownerId, title, category, description, photoUrl, area, details, status, online, trustUp, trustDown, service, complianceHold, gallery }
+    private enum K: String, CodingKey { case id, kind, ownerId, title, category, description, photoUrl, area, details, status, online, trustUp, trustDown, service, complianceHold, gallery, typeKey, currency }
     public var trust: Trust { Trust(up: trustUp, down: trustDown) }
 }
 
@@ -68,14 +74,23 @@ public struct SearchHit: Codable, Hashable, Sendable, Identifiable {
     public var distanceM: Double
     public var matchedItem: String?
     public var minPrice: Int?
+    /// search_v2 only (Phase 1b): LOCAL or SHIPS (local always first), people I sync with who recommend it, and why it's here
+    /// (PRODUCT:<item>, NEAR:<km>, RECOMMENDED:<n>, SYNCED:<n>, OPEN_NOW, SHIPS).
+    public var typeKey: String?
+    public var groupKey: String?
+    public var section: String?
+    public var syncedRecommenders: Int = 0
+    public var why: [String] = []
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: K.self)
         id = try c.decode(String.self, forKey: .id); kind = try c.decode(String.self, forKey: .kind); title = try c.decode(String.self, forKey: .title)
         category = c.str(.category); description = c.str(.description); photoUrl = c.opt(.photoUrl); area = c.str(.area); online = c.bool(.online)
         trustUp = c.int(.trustUp); trustDown = c.int(.trustDown); details = c.json(.details); distanceM = c.dbl(.distanceM); matchedItem = c.opt(.matchedItem)
         minPrice = (try? c.decodeIfPresent(Int.self, forKey: .minPrice)) ?? nil
+        typeKey = c.opt(.typeKey); groupKey = c.opt(.groupKey)
+        section = c.opt(.section); syncedRecommenders = c.int(.syncedRecommenders); why = (try? c.decodeIfPresent([String].self, forKey: .why)) ?? []
     }
-    private enum K: String, CodingKey { case id, kind, title, category, description, photoUrl, area, online, trustUp, trustDown, details, distanceM, matchedItem, minPrice }
+    private enum K: String, CodingKey { case id, kind, title, category, description, photoUrl, area, online, trustUp, trustDown, details, distanceM, matchedItem, minPrice, typeKey, groupKey, section, syncedRecommenders, why }
     public var trust: Trust { Trust(up: trustUp, down: trustDown) }
 }
 
@@ -328,14 +343,18 @@ public struct FeedRow: Codable, Hashable, Sendable, Identifiable {
     /// Explore only (explore.sql): how many of the people I'm synced with voted this up, and the name of one of them.
     public var recommenders: Int = 0
     public var recommenderName: String?
+    /// explore_v2 only (Phase 1b): SYNCED_RECOMMENDED, SYNCED, PUBLIC, NEARBY or POPULAR, and how far for NEARBY / POPULAR.
+    public var reason: String?
+    public var distanceM: Double?
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: K.self)
         id = try c.decode(String.self, forKey: .id); authorId = try c.decode(String.self, forKey: .authorId); authorName = c.str(.authorName); authorCode = c.str(.authorCode); listingId = c.opt(.listingId)
         listingTitle = c.opt(.listingTitle); body = c.str(.body); media = (try? c.decodeIfPresent([JSONValue].self, forKey: .media)) ?? []; visibility = c.str(.visibility, "LOCAL"); area = c.str(.area)
         up = c.int(.up); down = c.int(.down); comments = c.int(.comments); myVote = (try? c.decodeIfPresent(Int.self, forKey: .myVote)) ?? nil; createdAt = c.str(.createdAt); synced = c.bool(.synced)
         recommenders = c.int(.recommenders); recommenderName = c.opt(.recommenderName)
+        reason = c.opt(.reason); distanceM = (try? c.decodeIfPresent(Double.self, forKey: .distanceM)) ?? nil
     }
-    private enum K: String, CodingKey { case id, authorId, authorName, authorCode, listingId, listingTitle, body, media, visibility, area, up, down, comments, myVote, createdAt, synced, recommenders, recommenderName }
+    private enum K: String, CodingKey { case id, authorId, authorName, authorCode, listingId, listingTitle, body, media, visibility, area, up, down, comments, myVote, createdAt, synced, recommenders, recommenderName, reason, distanceM }
 }
 
 public struct CommentRow: Codable, Hashable, Sendable, Identifiable { public var id: String; public var postId: String; public var authorId: String; public var body: String; public var createdAt: String }

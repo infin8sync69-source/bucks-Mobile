@@ -49,6 +49,7 @@ that iOS doesn't and this table doesn't list. Port the feature, then delete its 
 | Cancellation history shown before cancelling | `data/BackendCancel.kt`, `ui/components/CancelSheet.kt` | `my_cancel_stats` | Small |
 | App language (20 languages on Android; iOS is English only) | `data/AppLanguages.kt`, `res/values-*/` | `set_my_locale` | Large: every iOS string is hard-coded in English |
 | Synced-only feed tab, Moments by author | `data/Backend.kt` | `feed_synced`, `moments_of` | Small (`moments_of` is unused on Android too) |
+| Rate preview and post-sign-in country phone check wrappers (unused in Android UI so far) | `data/BackendPhases.kt` | `preview_rate`, `sign_in_check` | Small (wrapped, not wired to UI yet) |
 | Pro profile (table access, no RPC) and analytics / Crashlytics | `ui/screens/pro/*`, `data/BackendPro.kt`, `data/Analytics.kt` | n/a | Large |
 
 ## Intentional differences

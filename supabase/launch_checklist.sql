@@ -12,7 +12,8 @@
 -- WHAT SQL CANNOT SEE: the Firebase console. Check these by hand before launch (Firebase console > Authentication and Project settings):
 --   1. Sign-in method > Phone > "Phone numbers for testing": delete every number. Test numbers skip SMS and use a fixed code, so anyone who knows one signs in as that person.
 --   2. Authentication > Settings > SMS region policy: allow only India (+91) (or the countries you launch in), so SMS-pumping fraud cannot run up the bill.
---   3. App Check (Project settings > App Check): register the Android app with Play Integrity and enforce it for Authentication, then for Cloud Messaging as available.
+--   3. App Check (Project settings > App Check): register the Android app with Play Integrity and the iOS app with App Attest, watch the metrics in monitor
+--      mode until nearly every request is verified, then enforce for Authentication. Not while pilot APKs or Xcode builds without a registered debug token are in use.
 --   4. API key restrictions (Google Cloud console > APIs and services > Credentials): the Android key restricted to package com.bucks.app and the pilot and Play
 --      SHA-1 fingerprints, and to the Identity Toolkit, Firebase Installations and FCM APIs only; no unrestricted key anywhere.
 --   5. Billing: the Blaze budget alert from FIREBASE_SETUP.md exists, and the FCM_SERVICE_ACCOUNT secret of the Edge Functions is the only copy of the service account key.
@@ -90,6 +91,23 @@ checks(n, what, expected, actual) as (
             union all select 1 from public.moments where length(caption) > 200
             union all select 1 from public.jobs where length(title) > 100 or length(description) > 2000
             union all select 1 from public.applications where length(note) > 1000) x)
+  union all
+  select 80, 'search_quality2.sql applied (search reads search_lexicon; DISCOVERY_ALGORITHMS Phase 0)', 'true',
+         (to_regclass('public.search_lexicon') is not null and to_regprocedure('public.search_parse(text)') is not null)::text
+  union all
+  select 81, 'discovery_log.sql applied and its nightly job scheduled (bucks-discovery-daily)', 'true',
+         case when to_regclass('public.discovery_queries') is null then 'false'
+              when to_regclass('cron.job') is null then 'pg_cron not installed'
+              else ((xpath('/row/c/text()', query_to_xml($q$select count(*) as c from cron.job where jobname = 'bucks-discovery-daily'$q$, false, true, '')))[1]::text = '1')::text end
+  union all
+  select 83, 'demand_loop.sql applied and its 30-minute job scheduled (bucks-wanted-match)', 'true',
+         case when to_regclass('public.wanted') is null then 'false'
+              when to_regclass('cron.job') is null then 'pg_cron not installed'
+              else ((xpath('/row/c/text()', query_to_xml($q$select count(*) as c from cron.job where jobname = 'bucks-wanted-match'$q$, false, true, '')))[1]::text = '1')::text end
+  union all
+  select 82, 'native-script search words live but not yet checked by a native speaker (DISCOVERY_ALGORITHMS D5)', '0',
+         case when to_regclass('public.search_lexicon') is null then 'search_quality2.sql not applied'
+              else (xpath('/row/c/text()', query_to_xml($q$select count(*) as c from public.search_lexicon where status = 'live' and reviewed_at is null and lang in ('kn', 'hi', 'ta', 'te', 'ml', 'mr')$q$, false, true, '')))[1]::text end
 )
 select n, what as "check", expected, actual, case when actual = expected then 'ok' else 'FAIL' end as result
 from checks

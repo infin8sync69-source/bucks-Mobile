@@ -170,7 +170,8 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, onStartRouteHandl
             else -> nav.navigate(route) } } }
         // A tapped notification asked for a screen: open it once the person is signed in, then forget it (Push.safeRoute already vetted it).
         LaunchedEffect(startRoute, s.user != null) { val r = startRoute ?: return@LaunchedEffect; if (s.user == null) return@LaunchedEffect
-            runCatching { nav.navigate(if (r.startsWith("doc-requests/")) Routes.showcaseDocs(r.removePrefix("doc-requests/")) else r) { launchSingleTop = true; if (r == Routes.HOME) popUpTo(Routes.HOME) } }; onStartRouteHandled() }
+            val target = resolveSafeRoute(r)
+            runCatching { nav.navigate(target) { launchSingleTop = true; if (target == Routes.HOME) popUpTo(Routes.HOME) } }; onStartRouteHandled() }
         val backEntry by nav.currentBackStackEntryAsState(); val current = backEntry?.destination?.route ?: Routes.SPLASH
         // The band only drives adult-only analytics now: onboarding records "I'm 18 or older" (confirm_adult) instead of a date of birth.
         val safety = vm.safety
@@ -178,6 +179,10 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, onStartRouteHandl
         LaunchedEffect(s.hereLabel, s.user?.area) { val u = s.user ?: return@LaunchedEffect; val a = com.bucks.app.ui.screens.areaOf(s.hereLabel)
             val at = s.me; if (u.area.isBlank() && a != null && at != null) vm.setHomeArea(a, at) }
         LaunchedEffect(vm.social.me?.id) { if (vm.social.me != null) safety.refresh() }
+        // The glass UI switch (settings.glass_ui_android); what it says now applies at the next start.
+        LaunchedEffect(vm.social.me?.id) { GlassUi.refresh(vm.social.me?.id) }
+        // Switches for the backend Phase 1b / Phase 2 / global calls (all off until those functions are live), and the countries list.
+        LaunchedEffect(vm.social.me?.id) { if (vm.social.me != null) { com.bucks.app.data.Features.refresh(); if (com.bucks.app.data.Features.has(com.bucks.app.data.Features.COUNTRIES)) com.bucks.app.data.Global.refresh() } else { com.bucks.app.data.Features.signedOut(); com.bucks.app.data.Global.signedOut() } }
         // Analytics only for adults who haven't opted out; screen names are route patterns (no ids).
         LaunchedEffect(Prefs.shareUsage, safety.band) { safety.applyAnalytics() }
         LaunchedEffect(current) { com.bucks.app.data.Analytics.screen(current.substringBefore('/').substringBefore('?')) }
@@ -195,6 +200,11 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, onStartRouteHandl
         val onTrip = s.driverRide != null && s.driverRide?.status != com.bucks.app.data.DriverRideStatus.RINGING && current == Routes.HOME
         val showBottomBar = !onTrip && width == Width.COMPACT && (current in listOf(Routes.HOME, Routes.FEED, Routes.SERVICES, Routes.RECOMMENDED, Routes.SEARCH) || current.startsWith("provider/") || current.startsWith("account"))
         val showRail = width != Width.COMPACT && loggedIn
+        // The tab bar floats over Home's map; a full-screen layer there (Search) can hide it.
+        val floatBar = GlassUi.on && current == Routes.HOME
+        // The end of sign-up: the one-time sync suggestions (glass UI, cloud builds), else Home.
+        fun afterSignUp() = if (GlassUi.on && vm.social.enabled && !com.bucks.app.data.Prefs.syncSuggestSeen) Routes.SYNC_SUGGEST else Routes.HOME
+        val tabBarState = remember { TabBarState() }
         fun tab(t: BottomTab) { nav.navigate(TAB_ROUTES[t]!!) { popUpTo(Routes.HOME) { inclusive = t == BottomTab.HOME }; launchSingleTop = true } }
         // A request ringing for me (I'm online as a driver): play the driver tune and bring Home, where the accept card is, to the front.
         val ringing = s.driverRide?.status == com.bucks.app.data.DriverRideStatus.RINGING
@@ -295,8 +305,13 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, onStartRouteHandl
             } }
         }) {
             // The welcome screen is purple edge to edge, including behind the status and navigation bars.
-            Scaffold(containerColor = if (current == Routes.SPLASH) com.bucks.app.ui.theme.Purple else MaterialTheme.colorScheme.surface, snackbarHost = { SnackbarHost(snack) { d -> Snackbar(d, shape = MaterialTheme.shapes.medium, containerColor = MaterialTheme.colorScheme.inverseSurface, contentColor = MaterialTheme.colorScheme.inverseOnSurface, modifier = Modifier.padding(horizontal = 4.dp)) } }, bottomBar = { if (showBottomBar) BucksBottomBar(currentTab) { tab(it) } }) { pad ->
-                Row(Modifier.padding(pad).consumeWindowInsets(pad).fillMaxSize()) {
+            CompositionLocalProvider(LocalTabBar provides tabBarState, LocalViewerIsMinor provides vm.safety.isMinor) {
+            Scaffold(containerColor = if (current == Routes.SPLASH) com.bucks.app.ui.theme.Purple else MaterialTheme.colorScheme.surface, snackbarHost = { SnackbarHost(snack) { d -> Snackbar(d, shape = MaterialTheme.shapes.medium, containerColor = MaterialTheme.colorScheme.inverseSurface, contentColor = MaterialTheme.colorScheme.inverseOnSurface, modifier = Modifier.padding(horizontal = 4.dp)) } }, bottomBar = { if (showBottomBar && !tabBarState.hidden) BucksBottomBar(currentTab) { tab(it) } }) { pad ->
+                // On Home the tab bar floats over the map and its sheet (Android Home board): the content runs to the bottom edge and Home
+                // leaves room through LocalTabBarInset. Every other tab keeps its content above the bar.
+                val applied = if (floatBar) PaddingValues(top = pad.calculateTopPadding()) else pad
+                CompositionLocalProvider(LocalTabBarInset provides (if (floatBar) pad.calculateBottomPadding() else 0.dp)) {
+                Row(Modifier.padding(applied).consumeWindowInsets(applied).fillMaxSize()) {
                     if (showRail) BucksRail(currentTab) { tab(it) }
                     Column(Modifier.weight(1f).fillMaxHeight()) {
                         // The trip screen is Home; from any other screen a driver on a trip gets a way back to it (above the content, so no button is covered).
@@ -319,9 +334,17 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, onStartRouteHandl
                             composable(Routes.NAME) { com.bucks.app.ui.onboarding.NameScreen(vm, // About you follows Name only for a brand-new adult account (an older account sent back for its birthday goes straight on; under 18 goes to the guardian step).
                                 onDone = { band, created -> nav.navigate(if (band == "TEEN" || band == "CHILD") Routes.GUARDIAN else if (created) Routes.ABOUT else Routes.HOME) { popUpTo(0) } },
                                 onBlocked = { vm.logout(); nav.navigate(Routes.LOGIN) { popUpTo(0) } }) }
-                            composable(Routes.ABOUT) { com.bucks.app.ui.onboarding.AboutYouScreen(vm, onDone = { nav.navigate(Routes.HOME) { popUpTo(0) } }) }
-                            composable(Routes.GUARDIAN) { com.bucks.app.ui.social.GuardianScreen(vm, onDone = { nav.navigate(Routes.HOME) { popUpTo(0) } }, onSignOut = logout) }
+                            composable(Routes.ABOUT) { com.bucks.app.ui.onboarding.AboutYouScreen(vm, onDone = { nav.navigate(afterSignUp()) { popUpTo(0) } }) }
+                            composable(Routes.GUARDIAN) { com.bucks.app.ui.social.GuardianScreen(vm, onDone = { nav.navigate(afterSignUp()) { popUpTo(0) } }, onSignOut = logout) }
                             composable(Routes.PROFILE) { CreateProfileScreen(vm, onDone = { nav.navigate(Routes.HOME) { popUpTo(0) } }, showToast = toast) }
+                            composable(Routes.PAGE_SYNC, arguments = listOf(navArgument("id") { type = NavType.StringType })) { e -> com.bucks.app.ui.screens.discover.PageSyncScreen(vm, e.arguments?.getString("id").orEmpty()) { nav.popBackStack() } }
+                            composable(Routes.BOOK, arguments = listOf(navArgument("use") { type = NavType.StringType; defaultValue = "GOODS" })) { e -> com.bucks.app.ui.screens.booking.NewBookingScreen(vm, e.arguments?.getString("use") ?: "GOODS", onBack = { nav.popBackStack() }, onCreated = { id -> nav.navigate(Routes.booking(id)) { popUpTo(Routes.BOOK) { inclusive = true } } }) }
+                            composable(Routes.BOOKING, arguments = listOf(navArgument("id") { type = NavType.StringType })) { e -> com.bucks.app.ui.screens.booking.BookingScreen(vm, e.arguments?.getString("id").orEmpty()) { nav.popBackStack() } }
+                            composable(Routes.MY_BOOKINGS) { com.bucks.app.ui.screens.booking.MyBookingsScreen(vm, onBack = { nav.popBackStack() }, onOpen = { nav.navigate(Routes.booking(it)) }, onNew = { nav.navigate(Routes.book("GOODS")) }) }
+                            composable(Routes.VEHICLE_JOBS) { com.bucks.app.ui.screens.booking.VehicleJobsScreen(vm) { nav.popBackStack() } }
+                            composable(Routes.FLEET) { com.bucks.app.ui.screens.booking.FleetScreen(vm, onBack = { nav.popBackStack() }, onVehicle = { nav.navigate(Routes.vehicleOffers(it)) }) }
+                            composable(Routes.VEHICLE_OFFERS, arguments = listOf(navArgument("id") { type = NavType.StringType })) { e -> com.bucks.app.ui.screens.booking.VehicleOffersScreen(vm, e.arguments?.getString("id").orEmpty()) { nav.popBackStack() } }
+                            composable(Routes.SYNC_SUGGEST) { com.bucks.app.ui.screens.SyncSuggestScreen(vm) { nav.navigate(Routes.HOME) { popUpTo(0) } } }
                             composable(Routes.HOME) { HomeScreen(vm, openMenu, messages, onSearch = { nav.navigate(Routes.SEARCH) }, onRide = ride, onQuery = query, onServices = { tab(BottomTab.SERVICES) }, onProCreate = { nav.navigate(Routes.VEHICLE_FORM) }, onEarnings = { nav.navigate(Routes.EARNINGS) }, onListings = { nav.navigate(Routes.LISTINGS) }, onChatWith = chatWith, onCall = call, onPlace = { nav.navigate(Routes.MAPS) }, onReturnToRide = returnToRide, onListing = { nav.navigate(Routes.listing(it)) }, onPost = { nav.navigate(Routes.CREATE_POST) }) }
                             composable(Routes.SERVICES) {
                                 // "Set up your page" on a locked tile of a page-type group (local services, companies, NGOs, institutions) opens the type picker on that group.
@@ -342,7 +365,8 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, onStartRouteHandl
                                     key == "JOBS" -> nav.navigate(Routes.MY_LISTINGS)
                                     else -> { val group = PageTypes.groups.firstOrNull { it.key != "SHOPS" && key in it.services }
                                         if (group != null) pickGroup = group.key else nav.navigate(Routes.listingEdit(null, "BUSINESS", key)) } } }) }
-                            composable(Routes.FEED) { if (vm.social.enabled) CloudFeedScreen(vm, openMenu, messages, onOpenMoments = { nav.navigate(Routes.moments(it)) }, onNewMoment = { nav.navigate(Routes.MOMENT_NEW) }, onFindPeople = { nav.navigate(Routes.DISCOVER) }) else FeedScreen(vm, openMenu, messages, toast) }
+                            composable(Routes.SPACES) { com.bucks.app.ui.screens.discover.SpacesScreen(vm, onBack = { nav.popBackStack() }, onListing = { nav.navigate(Routes.listing(it)) }, onList = { nav.navigate(Routes.listingEdit(null, "ASSET", "PROPERTIES")) }) }
+                            composable(Routes.FEED) { if (vm.social.enabled) CloudFeedScreen(vm, openMenu, messages, onOpenMoments = { nav.navigate(Routes.moments(it)) }, onNewMoment = { nav.navigate(Routes.MOMENT_NEW) }, onFindPeople = { nav.navigate(Routes.DISCOVER) }, onExplore = { tab(BottomTab.RECOMMENDED) }) else FeedScreen(vm, openMenu, messages, toast) }
                             composable(Routes.RECOMMENDED) { if (vm.social.enabled) com.bucks.app.ui.screens.ExploreScreen(vm, openMenu, messages, onListing = { nav.navigate(Routes.listing(it)) }, onFindPeople = { nav.navigate(Routes.DISCOVER) }) else RecommendedScreen(vm, openMenu, messages, onProvider = { nav.navigate(Routes.provider(it)) }, onRide = { k -> vm.setRideKind(k); ride() }, onChatWith = chatWith, onListing = { nav.navigate(Routes.listing(it)) }) }
                             composable("account?tab={tab}", arguments = listOf(navArgument("tab") { type = NavType.StringType; defaultValue = "profile" })) { e ->
                                 AccountScreen(vm, e.arguments?.getString("tab") ?: "profile", openMenu, messages, onProCreate = { vm.startPro(null, 1); nav.navigate(Routes.PRO_CREATE) }, onOrder = { nav.navigate(Routes.order(it)) }, onRequest = { nav.navigate(Routes.requestStatus(it)) }, onEditProfile = { nav.navigate(Routes.PROFILE) }, onToggleTheme = { nav.navigate(Routes.SETTINGS_APPEARANCE) }, onOpen = { nav.navigate(it) }, onLogout = logout, onDeleted = { nav.navigate(Routes.LOGIN) { popUpTo(0) } }, onCreatePost = { nav.navigate(Routes.CREATE_POST) }, showToast = toast) }
@@ -355,10 +379,10 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, onStartRouteHandl
                             composable(Routes.REQUEST, arguments = listOf(navArgument("id") { type = NavType.StringType })) { e -> RequestScreen(vm, e.arguments!!.getString("id")!!, onBack = { nav.popBackStack() }, onSent = { nav.navigate(Routes.requestStatus(it)) { popUpTo(Routes.HOME) } }) }
                             composable(Routes.REQUEST_STATUS, arguments = listOf(navArgument("id") { type = NavType.StringType })) { e -> RequestStatusScreen(vm, e.arguments!!.getString("id")!!, onBack = { nav.popBackStack() }, onVote = { nav.navigate(Routes.provider(it, "votes")) }, onChatWith = chatWith) }
                             composable(Routes.DESTINATION) { DestinationScreen(vm, onBack = { nav.popBackStack() }, onChosen = { nav.navigate(Routes.CHOOSE_RIDE) }, onEnableLocation = enableLocation) }
-                            composable(Routes.CHOOSE_RIDE) { ChooseRideScreen(vm, onBack = { nav.popBackStack() }, onConfirm = { nav.navigate(Routes.CONFIRM_PICKUP) }) }
+                            composable(Routes.CHOOSE_RIDE) { ChooseRideScreen(vm, onBack = { nav.popBackStack() }, onConfirm = { nav.navigate(Routes.CONFIRM_PICKUP) }, onSafety = { nav.navigate(Routes.SAFETY_CENTER) }) }
                             composable(Routes.CONFIRM_PICKUP) { ConfirmPickupScreen(vm, onBack = { nav.popBackStack() }, onEnableLocation = enableLocation) }
                             composable(Routes.SEARCHING) { SearchingScreen(vm, onChangeType = { nav.navigate(Routes.CHOOSE_RIDE) { popUpTo(Routes.HOME) } }, onBack = { nav.popBackStack() }) }
-                            composable(Routes.DRIVER_FOUND) { DriverFoundScreen(vm, chatWith, call, toast) }
+                            composable(Routes.DRIVER_FOUND) { DriverFoundScreen(vm, chatWith, call, toast, onBack = { nav.popBackStack() }) }
                             composable(Routes.IN_RIDE) { InRideScreen(vm, toast) }
                             composable(Routes.PAY) { PayScreen(vm) }
                             composable(Routes.RATE_RIDE) { RateRideScreen(vm) }
@@ -381,7 +405,7 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, onStartRouteHandl
                             composable(Routes.EARNINGS) { EarningsScreen(vm, onBack = { nav.popBackStack() }) }
                             // Cloud builds post through social.post (the real feed); the demo screen writes to the local demo store.
                             composable(Routes.CREATE_POST) { if (vm.social.enabled) { Box(Modifier.fillMaxSize()); NewPostSheet(vm) { nav.popBackStack() } } else CreatePostScreen(vm, onClose = { nav.popBackStack() }) }
-                            composable(Routes.MESSAGES) { if (vm.social.enabled) CloudMessagesScreen(vm, onBack = { nav.popBackStack() }, onOpen = { nav.navigate(Routes.chat(it)) }, onSync = { nav.navigate(Routes.SYNC) }, onNewGroup = { nav.navigate(Routes.GROUP_NEW) }, onRoute = { r -> com.bucks.app.data.Push.safeRoute(r)?.let { nav.navigate(if (it == "bucks-id") Routes.BUCKS_ID else if (it.startsWith("studio/")) Routes.studioListing(it.removePrefix("studio/")) else if (it.startsWith("doc-requests/")) Routes.showcaseDocs(it.removePrefix("doc-requests/")) else it) } }) else MessagesScreen(vm, onBack = { nav.popBackStack() }, onOpen = { nav.navigate(Routes.chat(it)) }, onCall = call) }
+                            composable(Routes.MESSAGES) { if (vm.social.enabled) CloudMessagesScreen(vm, onBack = { nav.popBackStack() }, onOpen = { nav.navigate(Routes.chat(it)) }, onSync = { nav.navigate(Routes.SYNC) }, onNewGroup = { nav.navigate(Routes.GROUP_NEW) }, onRoute = { r -> com.bucks.app.data.Push.safeRoute(r)?.let { runCatching { nav.navigate(resolveSafeRoute(it)) } } }) else MessagesScreen(vm, onBack = { nav.popBackStack() }, onOpen = { nav.navigate(Routes.chat(it)) }, onCall = call) }
                             composable(Routes.GROUP_NEW) { if (vm.social.enabled) NewGroupScreen(vm, onBack = { nav.popBackStack() }, onCreated = { id -> nav.navigate(Routes.chat(id)) { popUpTo(Routes.MESSAGES) } }) else LaunchedEffect(Unit) { nav.popBackStack() } }
                             composable(Routes.CHAT, arguments = listOf(navArgument("id") { type = NavType.StringType })) { e -> val id = e.arguments!!.getString("id")!!; if (vm.social.enabled) CloudChatScreen(vm, id, onBack = { nav.popBackStack() }, onOpenListing = { nav.navigate(Routes.listing(it)) }) else ChatScreen(vm, id, onBack = { nav.popBackStack() }, onCall = call) }
                             composable(Routes.SYNC) { SyncScreen(vm, onBack = { nav.popBackStack() }, onOpenChat = { nav.navigate(Routes.chat(it)) }) }
@@ -467,7 +491,7 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, onStartRouteHandl
                             // ---- onboarding, people, notifications, settings, safety and help (from the social build) ----
                             composable(Routes.PERSON, arguments = listOf(navArgument("id") { type = NavType.StringType })) { e -> com.bucks.app.ui.social.PersonScreen(vm, e.arguments!!.getString("id")!!, onBack = { nav.popBackStack() }, onOpenChat = { nav.navigate(Routes.chat(it)) }, onOpenPro = { nav.navigate(Routes.proPerson(it)) }) }
                             composable(Routes.DISCOVER) { com.bucks.app.ui.social.DiscoverScreen(vm, onOpenPerson = openPerson, onContacts = { nav.navigate(Routes.CONTACTS) }, onBucksId = { nav.navigate(Routes.SYNC) }) }
-                            composable(Routes.NOTIFICATIONS) { CloudMessagesScreen(vm, onBack = { nav.popBackStack() }, onOpen = { nav.navigate(Routes.chat(it)) }, onSync = { nav.navigate(Routes.SYNC) }, onNewGroup = { nav.navigate(Routes.GROUP_NEW) }, initialTab = 1, onRoute = { r -> com.bucks.app.data.Push.safeRoute(r)?.let { runCatching { nav.navigate(it) } } }) }
+                            composable(Routes.NOTIFICATIONS) { CloudMessagesScreen(vm, onBack = { nav.popBackStack() }, onOpen = { nav.navigate(Routes.chat(it)) }, onSync = { nav.navigate(Routes.SYNC) }, onNewGroup = { nav.navigate(Routes.GROUP_NEW) }, initialTab = 1, onRoute = { r -> com.bucks.app.data.Push.safeRoute(r)?.let { runCatching { nav.navigate(resolveSafeRoute(it)) } } }) }
                             composable(Routes.SETTINGS) { com.bucks.app.ui.social.SocialSettingsScreen(vm, onBack = { nav.popBackStack() }, onOpen = { nav.navigate(it) }, onEditProfile = { nav.navigate(Routes.PROFILE) }, onLogout = logout, onDeleted = { nav.navigate(Routes.LOGIN) { popUpTo(0) } }) }
                             composable(Routes.SAFETY_CENTER) { com.bucks.app.ui.social.SafetyCenterScreen(vm, onBack = { nav.popBackStack() }, onOpen = { nav.navigate(it) }) }
                             composable(Routes.HELP) { com.bucks.app.ui.social.HelpScreen(vm, onBack = { nav.popBackStack() }, onFeedback = { nav.navigate(Routes.FEEDBACK) }) }
@@ -487,6 +511,8 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, onStartRouteHandl
                         }
                     }
                 }
+                }
+            }
             }
         }
         if (showIntro) com.bucks.app.ui.components.BrandIntro { showIntro = false }
@@ -497,6 +523,15 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, onStartRouteHandl
         }
         }
     }
+}
+
+/** Normalises notification deep-link strings (from FCM push or the in-app bell) into Compose Navigation destinations. */
+private fun resolveSafeRoute(r: String): String = when {
+    r == "bucks-id" -> Routes.BUCKS_ID
+    r.startsWith("studio/") -> Routes.studioListing(r.removePrefix("studio/"))
+    r.startsWith("doc-requests/") -> Routes.showcaseDocs(r.removePrefix("doc-requests/"))
+    r.startsWith("listing/") -> Routes.listing(r.removePrefix("listing/"))
+    else -> r
 }
 
 /** Demo-mode fallback for the cloud-only jobs routes: say why and go back. */

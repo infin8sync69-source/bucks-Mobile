@@ -109,6 +109,7 @@ public final class AssistantRouter {
             return (say("Let's set up your pro profile."), { [router] in router.push(.myListings) })
         default:
             let tries = ["Auto to MG Road", "Order sugar", "Find a doctor", "Compare biriyani", "Show my orders"]
+            if let reply = i.args["reply"], !reply.isEmpty { return (say(reply, tries), nil) }
             return (say("I didn't get that. Try 'auto to MG Road', 'order sugar' or 'compare biriyani'.", tries), nil)
         }
     }

@@ -78,6 +78,8 @@ language sql stable security definer set search_path = public, extensions as $$
   where mine.profile_id = me()
   order by c.last_message_at desc
 $$;
+revoke execute on function public.inbox() from public, anon;
+grant execute on function public.inbox() to authenticated;
 
 -- ---------- nearby moments that can be opened ----------
 -- moments_tray / moments_of admit LOCAL moments within 5 km of the viewer's current position, but the moments table
@@ -96,17 +98,6 @@ drop policy if exists maccess_read on public.moment_access;
 create policy maccess_read on public.moment_access for select to authenticated using (viewer_id = public.me());
 revoke all on public.moment_access from public, anon, authenticated;
 grant select on public.moment_access to authenticated;
-
-create or replace function public.can_see_moment(m public.moments, lat double precision default null, lng double precision default null) returns boolean
-language sql stable security definer set search_path = public, extensions as $$
-  select m.expires_at > now() and not blocked_between(me(), m.author_id) and (
-    m.author_id = me()
-    or (m.audience = 'SYNCED' and synced(me(), m.author_id))
-    or (m.audience = 'CLOSE' and exists (select 1 from close_friends c where c.profile_id = m.author_id and c.friend_id = me()))
-    or (m.audience = 'LOCAL' and (synced(me(), m.author_id)
-        or (lat is not null and m.location is not null and st_dwithin(m.location, geo(lat, lng), 5000))
-        or exists (select 1 from moment_access a where a.viewer_id = me() and a.moment_id = m.id))))
-$$;
 
 -- What the viewer opens: moments_of, plus access rows for the nearby moments among them.
 create or replace function public.open_moments(p_author uuid, lat double precision, lng double precision) returns setof public.moments

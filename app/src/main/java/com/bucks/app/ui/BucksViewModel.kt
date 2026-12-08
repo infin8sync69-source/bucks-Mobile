@@ -300,6 +300,7 @@ class BucksViewModel(val repo: BucksRepository) : ViewModel() {
     fun setDestKm(km: Double) { if (km > 0) _s.update { u -> u.rideDest?.let { d -> if (d.km != km) u.copy(rideDest = d.copy(km = km)) else u } ?: u } }
     /** Whether a typed or spoken line goes to the assistant rather than straight to the results list ([AgentGate]). */
     fun isAgentQuery(q: String) = com.bucks.app.ai.AgentGate.isAgentQuery(q)
+    fun clearAgent() = _s.update { it.copy(agent = emptyList(), askMode = AskMode.RESULTS) }
 
     /** Every typed or spoken command enters here. */
     fun submitQuery(raw: String) {
@@ -355,7 +356,7 @@ class BucksViewModel(val repo: BucksRepository) : ViewModel() {
                 if (res.isEmpty()) AgentMessage(false, Str.get(R.string.g8_agent_no_one_offers, q), actions = listOf("Post a request for $q")) to null
                 else AgentMessage(false, Str.get(R.string.g8_agent_recommended) + via, cards = res.take(3).map { p -> AgentCard(p.name, Str.plural(R.plurals.g8_agent_card_search, trustFor(p).total, (trustFor(p).pct ?: "—").toString(), trustFor(p).total, p.distanceKm.toString()), if (p.type == ProviderType.BUSINESS) Str.get(R.string.g8_order) else Str.get(R.string.g8_request), if (p.type == ProviderType.BUSINESS) AgentAction.OpenProvider(p.id, "items") else AgentAction.Request(p.id)) }) to null }
             Tools.FIND_CONTENT -> findContent(i.args["kind"] ?: "ALL", i.args["query"].orEmpty(), raw)
-            else -> AgentMessage(false, Str.get(R.string.g8_agent_not_understood), actions = listOf("Auto to MG Road", "Order sugar", "Find a doctor", "Compare biriyani", "Show my orders")) to null
+            else -> AgentMessage(false, i.args["reply"]?.takeIf { it.isNotBlank() } ?: Str.get(R.string.g8_agent_not_understood), actions = listOf("Auto to MG Road", "Order sugar", "Find a doctor", "Compare biriyani", "Show my orders")) to null
         }
     }
 

@@ -52,20 +52,6 @@ begin
 end $$;
 
 -- ---------- driver hands a ride back ----------
-create or replace function public.release_task(p_task uuid, p_reason text, p_note text default '') returns public.tasks
-language plpgsql security definer set search_path = public, extensions as $$
-declare t tasks;
-begin
-  select * into t from tasks where id = p_task for update;
-  if not found or t.driver_id is distinct from me() then raise exception 'ride not found'; end if;
-  if t.status not in ('MATCHED', 'ARRIVED') then raise exception 'it can only be handed back before the trip starts (it is %)', lower(replace(t.status, '_', ' ')); end if;
-  if p_reason is null or not cancel_reason_ok('DRIVER', p_reason) then raise exception 'choose why you are handing it back'; end if;
-  insert into task_events (task_id, driver_id, vehicle_id, event, reason) values (t.id, me(), t.vehicle_id, 'CANCELLED', p_reason);
-  update tasks set status = 'SEARCHING', driver_id = null, vehicle_id = null, driver_location = null where id = p_task returning * into t;
-  t.pin := '';
-  return t;
-end $$;
-
 -- ---------- how often I cancel after someone accepted (shown as a gentle nudge) ----------
 create or replace function public.my_cancel_stats() returns jsonb language sql stable security definer set search_path = public, extensions as $$
   select jsonb_build_object(
@@ -76,7 +62,12 @@ create or replace function public.my_cancel_stats() returns jsonb language sql s
 $$;
 
 -- ---------- orders ----------
-alter function public.cancel_order(uuid) rename to cancel_order_old;   -- kept (not dropped) as a rollback; revoked below
+do $$ begin
+  if to_regprocedure('public.cancel_order(uuid)') is not null and to_regprocedure('public.cancel_order_old(uuid)') is null then
+    alter function public.cancel_order(uuid) rename to cancel_order_old;
+    revoke execute on function public.cancel_order_old(uuid) from anon, public, authenticated;
+  end if;
+end $$;
 create or replace function public.cancel_order(p_order uuid, p_reason text default null) returns void language plpgsql security definer set search_path = public, extensions as $$
 declare o orders;
 begin
@@ -87,7 +78,12 @@ begin
   update orders set status = 'CANCELLED', cancelled_by = 'BUYER', cancel_reason = p_reason where id = p_order;
 end $$;
 
-alter function public.update_order_status(uuid, text) rename to update_order_status_old;
+do $$ begin
+  if to_regprocedure('public.update_order_status(uuid, text)') is not null and to_regprocedure('public.update_order_status_old(uuid, text)') is null then
+    alter function public.update_order_status(uuid, text) rename to update_order_status_old;
+    revoke execute on function public.update_order_status_old(uuid, text) from anon, public, authenticated;
+  end if;
+end $$;
 create or replace function public.update_order_status(p_order uuid, p_status text, p_reason text default null) returns void language plpgsql security definer set search_path = public, extensions as $$
 declare o orders;
 begin
@@ -107,30 +103,12 @@ begin
                     cancel_reason = case when p_status = 'CANCELLED' then p_reason else cancel_reason end where id = p_order;
 end $$;
 
-alter function public.respond_order(uuid, boolean) rename to respond_order_old;
-create or replace function public.respond_order(p_order uuid, p_accept boolean, p_reason text default null) returns void language plpgsql security definer set search_path = public, extensions as $$
-declare o orders; l listings; riders uuid[];
-begin
-  select * into o from orders where id = p_order for update;
-  if not found or not can_manage_listing(o.listing_id) then raise exception 'order not found'; end if;
-  if o.status <> 'PLACED' then raise exception 'this order is already %', lower(o.status); end if;
-  if o.accept_by < now() then update orders set status = 'REJECTED' where id = p_order; raise exception 'too late: the order timed out'; end if;
-  if not p_accept then
-    if p_reason is not null and not cancel_reason_ok('SHOP_REJECT', p_reason) then raise exception 'unknown reason'; end if;
-    update orders set status = 'REJECTED', cancel_reason = p_reason where id = p_order; return;
+do $$ begin
+  if to_regprocedure('public.respond_order(uuid, boolean)') is not null and to_regprocedure('public.respond_order_old(uuid, boolean)') is null then
+    alter function public.respond_order(uuid, boolean) rename to respond_order_old;
+    revoke execute on function public.respond_order_old(uuid, boolean) from anon, public, authenticated;
   end if;
-  update orders set status = 'ACCEPTED' where id = p_order;
-  if o.delivery_mode in ('PICKUP', 'SHIP') then return; end if;
-  select * into l from listings where id = o.listing_id;
-  if o.delivery_mode = 'STORE_RIDER' then
-    select array_agg(profile_id) into riders from listing_members where listing_id = l.id and role = 'STORE_RIDER';
-    if riders is null then raise exception 'you have no store riders left to deliver this; add one under Members or reject the order'; end if;
-  end if;
-  insert into tasks (type, requester_id, order_id, vehicle_kind, pickup, pickup_label, drop_at, drop_label, km, fare, only_riders)
-  values ('DELIVERY', o.buyer_id, o.id, 'BIKE', l.location, l.title, o.drop_location, o.drop_label,
-          round((st_distance(l.location, o.drop_location) / 1000.0 * 1.3)::numeric, 1), o.delivery_fee, riders);
 end $$;
-
 -- Notifications: the buyer hears the reason; the shop hears when a buyer cancels (it used to hear nothing).
 create or replace function public.note_order() returns trigger language plpgsql security definer set search_path = public, extensions as $$
 declare shop text; verb text; why text;
@@ -153,10 +131,12 @@ begin
   end if;
   return null;
 end $$;
+drop trigger if exists note_order on public.orders;
+create trigger note_order after insert or update of status on public.orders for each row execute function public.note_order();
 
 -- ---------- grants ----------
-revoke execute on function public.cancel_task(uuid, text, text), public.release_task(uuid, text, text), public.my_cancel_stats(),
-  public.cancel_order(uuid, text), public.update_order_status(uuid, text, text), public.respond_order(uuid, boolean, text),
-  public.cancel_order_old(uuid), public.update_order_status_old(uuid, text), public.respond_order_old(uuid, boolean) from anon, public, authenticated;
-grant execute on function public.cancel_task(uuid, text, text), public.release_task(uuid, text, text), public.my_cancel_stats(),
-  public.cancel_order(uuid, text), public.update_order_status(uuid, text, text), public.respond_order(uuid, boolean, text) to authenticated;
+revoke execute on function public.note_order() from anon, public, authenticated;
+revoke execute on function public.cancel_task(uuid, text, text), public.my_cancel_stats(),
+  public.cancel_order(uuid, text), public.update_order_status(uuid, text, text) from anon, public, authenticated;
+grant execute on function public.cancel_task(uuid, text, text), public.my_cancel_stats(),
+  public.cancel_order(uuid, text), public.update_order_status(uuid, text, text) to authenticated;

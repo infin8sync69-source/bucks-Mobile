@@ -37,22 +37,6 @@ create policy recs_read on public.recommendations for select to authenticated
   using (recommender_id = public.me() or public.listing_role(listing_id) is not null);
 
 -- ---------- vehicles: verification is per kind, plate and documents ----------
--- Bucks checks a specific vehicle's papers. The owner may still edit anything, but changing the type, the plate or the
--- documents of a checked vehicle puts it back to PENDING. Documents are compared by their storage paths, so the app
--- re-sending the same list in a different JSON shape or key order does not restart the check.
-create or replace function public.guard_vehicle() returns trigger language plpgsql set search_path = public, extensions as $$
-declare old_paths text[]; new_paths text[];
-begin
-  if current_user = 'authenticated' then
-    if new.status <> old.status or new.owner_id <> old.owner_id then raise exception 'vehicle status is managed by Bucks'; end if;
-    select coalesce(array_agg(x.p order by x.p), '{}') into old_paths
-      from jsonb_array_elements(case when jsonb_typeof(old.docs) = 'array' then old.docs else '[]'::jsonb end) e, lateral (select coalesce(e->>'path', e#>>'{}') as p) x;
-    select coalesce(array_agg(x.p order by x.p), '{}') into new_paths
-      from jsonb_array_elements(case when jsonb_typeof(new.docs) = 'array' then new.docs else '[]'::jsonb end) e, lateral (select coalesce(e->>'path', e#>>'{}') as p) x;
-    if new.kind <> old.kind or new.plate <> old.plate or new_paths <> old_paths then new.status := 'PENDING'; end if;
-  end if;
-  return new;
-end $$;
 
 -- Only a checked (ACTIVE) vehicle can go online; going offline is always allowed, even after a suspension.
 drop policy if exists presence_insert on public.driver_presence;

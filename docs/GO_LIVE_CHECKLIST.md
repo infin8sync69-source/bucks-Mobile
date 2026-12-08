@@ -50,7 +50,7 @@ secrets, B4 (2 staff reviewers), D3, A1 and A3 (as `guardian_gate.sql`) on live.
 |---|---|---|
 | G14 | ✅ 14 Nov. `checkout_safety.sql` applied: a retried checkout returns the first order | — |
 | G15 | ✅ 14 Nov. Signed-out users hold no table privileges in `public` | — |
-| G16 | iOS: Crashlytics and App Check (App Attest). App Check can't be enforced for sign-in until iOS has it | Code |
+| G16 | iOS: Crashlytics. App Check (App Attest) is in the app now (A2) | Code |
 | G17 | iOS: the 20 languages Android has (iOS is English only), profile photos, Feedback board, Pro profile (`docs/PARITY.md`) | Code |
 | G18 | Supabase plan with backups and point-in-time recovery, and a load test (LAUNCH_READINESS 15). Check the plan | You |
 
@@ -97,24 +97,25 @@ secrets, B4 (2 staff reviewers), D3, A1 and A3 (as `guardian_gate.sql`) on live.
 | # | Item | Owner |
 |---|---|---|
 | L1 | Replace every placeholder (company, address, emails, officer names: table at the end of `store/PLAY_CONSOLE.md`); have a lawyer review all six pages; remove the draft banners | You + Legal |
-| L2 | Rides: Motor Vehicle Aggregator Guidelines licence for each launch state (driver verification, insurance, SOS) | Legal |
-| L3 | Shops: Consumer Protection (E-Commerce) Rules 2020 (seller details on listings, refunds, grievance officer); FSSAI for food sellers; GST | Legal |
+| L2 | Rides: Motor Vehicle Aggregator Guidelines licence for each launch state (driver verification, insurance, SOS). Questions and gaps: [REGULATORY_BRIEF.md](REGULATORY_BRIEF.md) §1–2 | Legal + CA |
+| L3 | Shops: Consumer Protection (E-Commerce) Rules 2020 and the 2026 amendment (seller details on listings, refunds, grievance officer); FSSAI for food sellers; GST. Questions and gaps: [REGULATORY_BRIEF.md](REGULATORY_BRIEF.md) §2–6 | Legal + CA |
 | L4 | Real support and grievance mailboxes; `gh secret set SUPPORT_EMAIL` and `GRIEVANCE_OFFICER` with real values | You |
 
 **Backend (production settings)**
 
 | # | Item | Owner |
 |---|---|---|
-| D1 | Revert the pilot test settings: run the revert block in `supabase/pilot_test_settings.sql`. Fixes 12 of the 13 failing checks (min_recommendations 1→7, account age 0→14 days, min_supply per service). Then re-run `supabase/launch_checklist.sql` until every row says ok | You (or Code with your OK) |
+| D1 | On launch day (not before: it closes services that don't yet have enough providers nearby), run `supabase/launch_day.sql` on live. It puts back min_recommendations 1→7, account age 0→14 days, vote account age 0→3 days, and every service from forced ON to AUTO with Parcel OFF. As read on 2026-12-08, min_supply was already at launch values and golive_gate stays 0 (owner decision). Then rerun `supabase/launch_checklist.sql` until every row says ok | You (or Code with your OK) |
 | D2 | Firebase console items listed at the top of `supabase/launch_checklist.sql`: delete test numbers (keep the reviewer one until approval), SMS region India only, API key restrictions, budget alert | You |
 | D3 | 🔧 `search_path` pinned on the 4 flagged functions (`supabase/migrations/search_path_fixes.sql`) | Code: apply to live after CI passes |
+| D4 | Live is not on main's code: it runs this line (PR #7 and backend-phases), applied file by file. `billing.sql` is not applied yet, and one change was made on live only (`service_for_category`'s extra food categories, now ported to `services.sql`). Before the next `apply_all.sh` on live, diff `supabase/function_fingerprints.sql` on live against a fresh build and port anything that exists only on live | Code, with your OK for the apply |
 
 **App (P1 from the audit)**
 
 | # | Item | Owner |
 |---|---|---|
 | A1 | 🔧 Report on business pages, recommendations and reviews, jobs and feedback posts; staff takedowns suspend the page, delete the review or feedback, or close the job (`report_more_kinds.sql`). Product ratings stay out (no row id) | Code: apply to live after CI passes |
-| A2 | 🔧 App Check (Play Integrity) installed in Play builds. **You:** Firebase console → App Check → register `com.bucks.app` with Play Integrity (needs the Play app-signing SHA-256); watch the metrics in *monitor* mode, and **enforce only after the pilot APKs are retired** (they can't pass Play Integrity) | Code ✅ + You |
+| A2 | 🔧 App Check installed: Play Integrity in Play builds, App Attest in iOS release builds (debug builds print a debug token). **You:** (1) Apple Developer → Identifiers → `com.bucksios.app` → turn on **App Attest** before the next iOS release (the release workflow stops without it); (2) Firebase console → App Check → register `com.bucks.app` with Play Integrity (needs the Play app-signing SHA-256) and `com.bucksios.app` with App Attest; (3) ship, watch the metrics in *monitor* mode, and **enforce for Authentication only after the pilot APKs are retired** (they can't pass Play Integrity) and the iOS build with App Check is the one people have | Code ✅ + You |
 | A3 | 🔧 The database refuses posts, comments, Moments, messages, reviews, feedback, orders, bookings, pages, vehicles, jobs and applications until the date of birth (and, for under-18s, guardian consent) is set (`age_enforcement.sql`). Kill switch: `settings.enforce_age = 0` | Code: apply to live after CI passes |
 | A4 | 🔧 Deletion checks the sign-in is recent first; if not, nothing is deleted and the person signs in again, so they're never half-deleted | Code ✅ |
 | A5 | 🔧 Teens can't add vehicles, go online, book rides, create pages or post jobs (database triggers). They can order from shops and apply to jobs: **check both with a lawyer** (child labour rules for job applications) | Code ✅ + Legal |

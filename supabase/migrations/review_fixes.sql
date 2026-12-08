@@ -63,69 +63,7 @@ begin
 end $$;
 
 -- ---------- 5. Categories other owners added (the app's "Added by others" group) ----------
-create or replace function public.category_suggestions(p_kind text, p_q text default '') returns table (category text, uses int)
-language sql stable security definer set search_path = public, extensions as $$
-  select min(l.category) as category, count(*)::int as uses
-  from listings l
-  where l.kind = p_kind and l.status in ('LIVE', 'PENDING') and me() is not null
-    and l.category is not null and char_length(trim(l.category)) between 2 and 40
-    and l.category !~* '(verified|bucks)'
-    and (coalesce(p_q, '') = '' or l.category ilike '%' || p_q || '%')
-  group by lower(trim(l.category))
-  order by count(*) desc, min(l.category)
-  limit 40
-$$;
-
 -- ---------- 6. advance_task no longer cancels or hands back without a reason ----------
--- The app uses cancel_task / release_task for those; the old route skipped the reason, the stats and the order-delivery rule.
--- This is hardening_dispatch.sql's advance_task (pick-up and drop geofences, PIN attempt cap, minimum trip time, the 30 min / 6 min per km
--- waiver, the silent-driver cancel) with two routes closed: a rider cancelling before the trip starts (cancel_task) and a driver handing
--- back (release_task, which now carries the hand-back cap and the new PIN, see 6b). A rider can still cancel a trip under way whose driver
--- has been silent for 10 minutes: cancel_task does not cover that case.
-create or replace function public.advance_task(p_task uuid, p_status text, p_pin text default null, p_paid_with text default null) returns public.tasks
-language plpgsql security definer set search_path = public, extensions as $$
-declare t tasks; my uuid := public.me();
-begin
-  select * into t from tasks where id = p_task for update;
-  if not found then raise exception 'task not found'; end if;
-  if t.driver_id = my then
-    if p_status = 'ARRIVED' and t.status = 'MATCHED' then
-      perform public.driver_near_check(t.pickup, 'arrive_radius_m', 800, 'the pick-up');
-    elsif p_status = 'IN_PROGRESS' and t.status = 'ARRIVED' then
-      if t.pin_attempts >= 5 then raise exception 'too many wrong PIN attempts; hand the trip back' using detail = 'BK_PIN_LOCKED'; end if;
-      if p_pin is distinct from t.pin then
-        update tasks set pin_attempts = pin_attempts + 1 where id = t.id returning * into t;
-        t.pin := '';
-        return t;
-      end if;
-    elsif p_status = 'COMPLETED' and t.status = 'IN_PROGRESS' then
-      if t.status_at > now() - make_interval(secs => public.dispatch_cfg('min_trip_seconds', 60)::double precision) then
-        raise exception 'the trip has only just started; you can complete it after % seconds', public.dispatch_cfg('min_trip_seconds', 60)::int;
-      end if;
-      if t.status_at > now() - make_interval(mins => greatest(30, ceil(t.km * 6)::int)) then
-        perform public.driver_near_check(t.drop_at, 'complete_radius_m', 2000, 'the drop');
-      end if;
-      insert into task_events (task_id, driver_id, vehicle_id, event, km, fare) values (t.id, my, t.vehicle_id, 'COMPLETED', t.km, t.fare);
-      if t.order_id is not null then update orders set status = 'DELIVERED' where id = t.order_id; end if;
-    elsif p_status = 'SEARCHING' then raise exception 'hand it back from the trip screen so a reason is recorded';
-    else raise exception 'cannot go from % to %', t.status, p_status using detail = 'BK_BAD_TRANSITION'; end if;
-    if p_status = 'IN_PROGRESS' and t.order_id is not null then update orders set status = 'PICKED_UP' where id = t.order_id; end if;
-  elsif t.requester_id = my then
-    if p_status = 'CANCELLED' and t.status = 'IN_PROGRESS'
-          and not exists (select 1 from driver_presence p where p.profile_id = t.driver_id and p.updated_at > now() - interval '10 minutes') then
-      insert into task_events (task_id, driver_id, vehicle_id, event) values (t.id, t.driver_id, t.vehicle_id, 'MISSED');
-      if t.order_id is not null then update orders set status = 'CANCELLED', cancelled_by = 'BUYER' where id = t.order_id and status = 'PICKED_UP'; end if;
-    elsif p_status = 'CANCELLED' and t.status in ('SEARCHING', 'MATCHED', 'ARRIVED', 'NO_DRIVER') then
-      raise exception 'cancel it from the ride or order screen so a reason is recorded';
-    elsif p_status = 'NO_DRIVER' and t.status = 'SEARCHING' then null;
-    elsif p_status = 'PAID' and t.status = 'COMPLETED' then null;
-    else raise exception 'cannot go from % to %', t.status, p_status using detail = 'BK_BAD_TRANSITION'; end if;
-  else raise exception 'not your task'; end if;
-  update tasks set status = p_status, paid_with = case when p_status = 'PAID' then coalesce(p_paid_with, paid_with) else paid_with end where id = p_task returning * into t;
-  if t.requester_id is distinct from my then t.pin := ''; end if;
-  return t;
-end $$;
-
 -- ---------- 6b. release_task carries what advance_task's hand-back enforced (hardening_dispatch.sql) ----------
 -- release_task from cancellation.sql, plus: at most 3 hand-backs an hour (counted the same way claim_task counts them), and the trip rings
 -- again with a new PIN and a fresh PIN-attempt count, so the driver who handed it back can't pass the PIN on.
@@ -149,8 +87,6 @@ end $$;
 revoke execute on function public.release_task(uuid, text, text) from public, anon;
 grant execute on function public.release_task(uuid, text, text) to authenticated;
 
-revoke execute on function public.showcase_name_ok(text), public.category_suggestions(text, text), public.clear_showcase_check(uuid) from anon, public;
-grant execute on function public.category_suggestions(text, text), public.clear_showcase_check(uuid) to authenticated;
 
 -- ---------- 7. Opinions: one at a time per document, and only while I can still open it ----------
 create or replace function public.check_showcase_doc(p_doc uuid, p_vote int, p_comment text default '') returns void language plpgsql security definer set search_path = public, extensions as $$
@@ -233,3 +169,15 @@ begin
   perform push_note(r.requester_id, 'DOC_REQUEST_RESULT', 'Your request for ' || d.title || ' was declined', 'The owner chose not to share it.', 'l/' || d.listing_id);
   return 'DECLINED';
 end $$;
+
+-- Showcase document grants, at the end: request_doc_access, revoke_doc_access and decide_doc_request are defined above in this file.
+revoke execute on function public.showcase_name_ok(text), public.clear_showcase_check(uuid),
+  public.add_showcase_doc(uuid, text, text, text, text, text, text, text, int, text, date),
+  public.update_showcase_doc(uuid, text, text, text, text, text, date),
+  public.request_doc_access(uuid, text), public.decide_doc_request(uuid, boolean, int),
+  public.revoke_doc_access(uuid), public.check_showcase_doc(uuid, int, text) from anon, public;
+grant execute on function public.clear_showcase_check(uuid),
+  public.add_showcase_doc(uuid, text, text, text, text, text, text, text, int, text, date),
+  public.update_showcase_doc(uuid, text, text, text, text, text, date),
+  public.request_doc_access(uuid, text), public.decide_doc_request(uuid, boolean, int),
+  public.revoke_doc_access(uuid), public.check_showcase_doc(uuid, int, text) to authenticated;

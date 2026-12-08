@@ -10,13 +10,10 @@ struct BucksIdScreen: View {
     @Environment(Router.self) private var router
     @State private var licences: [LicenceRow] = []
 
-    private let gradient = LinearGradient(colors: [Color(red: 0x8B / 255, green: 0x2C / 255, blue: 0xF5 / 255), Color(red: 0x5B / 255, green: 0x12 / 255, blue: 0xC8 / 255), Color(red: 0x3A / 255, green: 0x0A / 255, blue: 0x8C / 255)],
-                                           startPoint: .topLeading, endPoint: .bottomTrailing)
-
     var body: some View {
         ContentColumn {
             VStack(spacing: 0) {
-                BucksTopBar(title: "Bucks Pro", onBack: { router.pop() })
+                GlassHeader("Bucks Pro ID", onBack: { router.pop() })
                 if let me = session.me { content(me) }
                 else { Muted("Your Bucks ID appears once you're signed in and your profile is saved. Check your connection and open this again.").padding(Gutter) }
                 Spacer(minLength: 0)
@@ -59,33 +56,30 @@ struct BucksIdScreen: View {
 
     private func card(_ me: ProfileRow, info: BucksIdCardInfo?, name: String, area: String) -> some View {
         let expired = info?.expired == true
+        let primaryLicence = licences.first { !$0.lapsed } ?? licences.first
+        let badgeText = expired ? "Expired" : (primaryLicence?.planLabel ?? "Active ID")
         return VStack(alignment: .leading, spacing: 0) {
             HStack {
                 BucksWordmark(color: .white, height: 24)
                 Text(" pro").bucks(.titleLarge).foregroundStyle(.white)
                 Spacer()
-                HStack(spacing: 4) {
-                    Image(systemName: "checkmark.seal.fill").font(.system(size: 14))
-                    Text(expired ? "Expired" : "Verified").bucks(.labelMedium)
-                }.foregroundStyle(.white).padding(.horizontal, 10).padding(.vertical, 4).background(Capsule().fill(.white.opacity(0.18)))
+                Text(badgeText).bucks(.labelMedium)
+                    .foregroundStyle(.white).padding(.horizontal, 10).padding(.vertical, 4).background(Capsule().fill(.white.opacity(0.16)))
             }
             HStack(spacing: 14) {
                 Text(initials(name).isEmpty ? "?" : initials(name)).bucks(.titleMedium).foregroundStyle(.white)
-                    .frame(width: 56, height: 56).background(Circle().fill(.white.opacity(0.2))).overlay(Circle().strokeBorder(.white.opacity(0.7), lineWidth: 2))
+                    .frame(width: 56, height: 56).background(Circle().fill(.white.opacity(0.18))).overlay(Circle().strokeBorder(.white.opacity(0.55), lineWidth: 1.5))
                 VStack(alignment: .leading, spacing: 0) {
-                    HStack(spacing: 6) {
-                        Text(name).bucks(.titleLarge).foregroundStyle(.white).lineLimit(1)
-                        if !expired { Image(systemName: "checkmark.seal.fill").font(.system(size: 18)).foregroundStyle(Color(red: 0x7C / 255, green: 0xF0 / 255, blue: 0xC0 / 255)).accessibilityLabel("Verified") }
-                    }
+                    Text(name).bucks(.titleLarge).foregroundStyle(.white).lineLimit(1)
                     let town = area.split(separator: ",", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init) ?? ""
-                    Text(town.isEmpty ? "Bengaluru" : town).bucks(.bodyMedium).foregroundStyle(.white.opacity(0.8)).lineLimit(1)
+                    Text(town.isEmpty ? "Bengaluru" : town).bucks(.bodyMedium).foregroundStyle(.white.opacity(0.76)).lineLimit(1)
                 }
                 Spacer(minLength: 0)
             }.padding(.top, 20)
-            Text("BUCKS ID").bucks(.labelSmall).tracking(1.5).foregroundStyle(.white.opacity(0.7)).padding(.top, 20)
+            Text("BUCKS ID").bucks(.labelSmall).tracking(1.5).foregroundStyle(.white.opacity(0.65)).padding(.top, 20)
             Text(BucksIdCode.pretty(me.shortCode)).font(.system(size: 28, weight: .bold, design: .monospaced)).tracking(4).foregroundStyle(.white)
-            Text(me.id).font(.system(size: 11, design: .monospaced)).foregroundStyle(.white.opacity(0.6)).lineLimit(1).truncationMode(.tail)
-            Rectangle().fill(.white.opacity(0.2)).frame(height: 1).padding(.vertical, 14)
+            Text(me.id).font(.system(size: 11, design: .monospaced)).foregroundStyle(.white.opacity(0.55)).lineLimit(1).truncationMode(.tail)
+            Rectangle().fill(.white.opacity(0.16)).frame(height: 1).padding(.vertical, 14)
             HStack(alignment: .top) {
                 dateColumn("VALID FROM", info?.validFrom)
                 dateColumn("VALID TILL", info?.validTill)
@@ -93,7 +87,7 @@ struct BucksIdScreen: View {
             if !licences.isEmpty { cardLicences }
         }
         .padding(20).frame(maxWidth: .infinity, alignment: .leading)
-        .background(gradient)
+        .background(BucksColor.ink)
         .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
     }
 
@@ -192,7 +186,7 @@ struct BucksIdScreen: View {
             else { bg = BucksColor.goodTint; fg = BucksColor.good; text = "Active · \(info.daysLeft) days left" }
         } else { bg = BucksColor.surfaceContainer; fg = BucksColor.onSurfaceVariant; text = "Checking validity…" }
         return HStack(spacing: 10) {
-            Image(systemName: info?.expired == true ? "xmark.circle.fill" : "checkmark.seal.fill").foregroundStyle(fg)
+            Image(systemName: info?.expired == true ? "xmark.circle.fill" : "checkmark.circle.fill").foregroundStyle(fg)
             Text(text).bucks(.titleSmall).foregroundStyle(fg).frame(maxWidth: .infinity, alignment: .leading)
             if let info, info.renewable { SmallButton("Renew") { Task { await session.renewBucksId() } } }
         }

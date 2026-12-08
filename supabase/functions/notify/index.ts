@@ -80,6 +80,7 @@ async function plan(ev: DbEvent): Promise<Note[]> {
     case "moment_views": return ev.type === "INSERT" || ev.type === "UPDATE" ? await forReaction(r, ev.old_record ?? null) : [];
     case "sos_events": return ev.type === "INSERT" ? await forSos(r) : [];
     case "ride_alerts": return ev.type === "INSERT" ? forRideAlert(r) : [];
+    case "notifications": return ev.type === "INSERT" ? forNotification(r) : [];
     default: return [];
   }
 }
@@ -321,6 +322,29 @@ async function forReaction(v: Row, old: Row | null): Promise<Note[]> {
   if (!m || m.author_id === v.viewer_id) return [];
   const who = nameOf(await names([v.viewer_id]), v.viewer_id);
   return [{ to: m.author_id, key: "moments", type: "social", title: `${who} reacted ${reaction} to your moment`, body: "Your moment is up for 24 hours.", route: "feed", tag: `reaction-${v.moment_id}-${v.viewer_id}` }];
+}
+
+const NOTE_META: Record<string, { key: NotifyKey; type: Kind; urgent?: boolean }> = {
+  SYNC_AUTO: { key: "sync_requests", type: "social" },
+  PAGE_SYNC_REQUEST: { key: "sync_requests", type: "social" },
+  PAGE_SYNC_ACCEPTED: { key: "sync_requests", type: "social" },
+  BOOKING_OFFER: { key: "tasks", type: "tasks", urgent: true },
+  BOOKING_DECLINED: { key: "my_trips", type: "tasks", urgent: true },
+  BOOKING_CONFIRMED: { key: "my_trips", type: "tasks", urgent: true },
+  BOOKING_COMPLETED: { key: "my_trips", type: "tasks", urgent: true },
+  BOOKING_CANCELLED: { key: "tasks", type: "tasks", urgent: true },
+};
+
+/** Phase 1b / Phase 2 notices stored directly in `notifications` (page sync requests, booking offers/updates). */
+function forNotification(n: Row): Note[] {
+  const meta = NOTE_META[String(n.kind ?? "")];
+  if (!meta || !n.profile_id || !n.title) return [];
+  const route = String(n.route ?? "");
+  return [{
+    to: String(n.profile_id), key: meta.key, type: meta.type, urgent: meta.urgent,
+    title: String(n.title), body: String(n.body ?? ""), route,
+    tag: (route ? `note-${route}` : `note-${n.id ?? Date.now()}`).slice(0, 60),
+  }];
 }
 
 // ---------- settings: on/off per kind, quiet hours in Asia/Kolkata ----------

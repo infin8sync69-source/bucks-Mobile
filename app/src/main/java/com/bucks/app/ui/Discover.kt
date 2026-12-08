@@ -99,6 +99,9 @@ class Discover(private val scope: CoroutineScope, private val social: Social, pr
     var failed by mutableStateOf<Set<String>>(emptySet()); private set
     /** Listings I am synced with. */
     var mySyncs by mutableStateOf<Set<String>>(emptySet()); private set
+    /** Phase 1b B4 (switch app_page_sync): pages I asked to sync with that approve by hand, waiting for the owner. */
+    var pendingPages by mutableStateOf<Set<String>>(emptySet()); private set
+    fun isPending(id: String) = id in pendingPages
     /** Ids whose sync toggle is in flight. */
     var syncing by mutableStateOf<Set<String>>(emptySet()); private set
     private var searchJob: Job? = null
@@ -200,23 +203,31 @@ class Discover(private val scope: CoroutineScope, private val social: Social, pr
         finally { loading = loading - id }
     }
     fun refreshSyncs() = go { refreshSyncsNow() }
-    private suspend fun refreshSyncsNow() { val me = social.me?.id ?: return; val rows = Backend.myListingSyncs(me); if (social.me?.id != me) return; mySyncs = rows.map { it.listingId }.toSet(); syncsLoaded = true }
+    private suspend fun refreshSyncsNow() { val me = social.me?.id ?: return
+        if (com.bucks.app.data.Features.has(com.bucks.app.data.Features.PAGE_SYNC)) runCatching { com.bucks.app.data.Phase1b.myPageSyncRequests() }.onSuccess { r -> pendingPages = r.map { it.listingId }.toSet() }; val rows = Backend.myListingSyncs(me); if (social.me?.id != me) return; mySyncs = rows.map { it.listingId }.toSet(); syncsLoaded = true }
     /** Sign-out and account deletion: results, profiles (which carry "mine" and "synced") and my listing syncs belong to this person only. */
     fun signedOut() {
         searchJob?.cancel(); searchJob = null; searchSeq++
         query = ""; service = null; results = emptyList(); searching = false; searched = false
         profiles.clear(); loading = emptySet(); missing = emptySet(); failed = emptySet()
-        mySyncs = emptySet(); syncing = emptySet(); syncsLoaded = false
+        mySyncs = emptySet(); syncing = emptySet(); syncsLoaded = false; pendingPages = emptySet()
     }
     fun isSynced(id: String) = id in mySyncs
 
     /** Follow or unfollow a listing: its posts then show up in my feed. */
     fun syncListing(id: String, on: Boolean) = go {
         val me = social.me?.id ?: return@go
-        if (id in syncing || on == (id in mySyncs)) return@go
+        if (id in syncing || (on == (id in mySyncs) && id !in pendingPages)) return@go
         syncing = syncing + id
         try {
-            if (on) Backend.syncListing(me, id) else Backend.unsyncListing(me, id)
+            // Phase 1b: sync_page may answer PENDING (the page approves by hand). Without the switch, or if the function is missing, today's insert.
+            if (com.bucks.app.data.Features.has(com.bucks.app.data.Features.PAGE_SYNC)) {
+                val viaServer = runCatching { if (on) com.bucks.app.data.Phase1b.syncPage(id) else { com.bucks.app.data.Phase1b.unsyncPage(id); "NONE" } }.getOrNull()
+                if (viaServer == "PENDING") { pendingPages = pendingPages + id; toast(Str.get(R.string.gl_page_sync_requested)); return@go }
+                if (viaServer != null) { pendingPages = pendingPages - id
+                    if (!on && id !in mySyncs) { toast(Str.get(R.string.gl_page_sync_withdrawn)); return@go } }
+                else if (on) Backend.syncListing(me, id) else Backend.unsyncListing(me, id)
+            } else if (on) Backend.syncListing(me, id) else Backend.unsyncListing(me, id)
             mySyncs = if (on) mySyncs + id else mySyncs - id
             profiles[id]?.let { profiles[id] = it.copy(synced = on, syncs = (it.syncs + if (on) 1 else -1).coerceAtLeast(0)) }
             val title = profiles[id]?.listing?.title ?: results.firstOrNull { it.id == id }?.title

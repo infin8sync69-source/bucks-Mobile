@@ -85,57 +85,6 @@ begin
   return 'SEARCHING';
 end $$;
 
--- expire_tasks from hardening_dispatch.sql, plus first: a request a chosen rider didn't take in their window widens to the shop's
--- usual riders (status_at restarts, so they get the full ring window).
-create or replace function public.expire_tasks() returns int
-language plpgsql security definer set search_path = public, extensions as $$
-declare n int := 0; k int;
-begin
-  update tasks x set only_riders = public.delivery_pool(o), exclusive_until = null, status_at = now()
-    from orders o
-   where o.id = x.order_id and x.status = 'SEARCHING' and x.exclusive_until is not null and x.exclusive_until < now();
-  get diagnostics k = row_count; n := n + k;
-  update tasks set status = 'NO_DRIVER' where status = 'SEARCHING'
-    and status_at < now() - make_interval(secs => public.dispatch_cfg('ring_window_seconds', 180)::double precision);
-  get diagnostics k = row_count; n := n + k;
-  with stale as (
-    select t.id, t.driver_id, t.vehicle_id from tasks t
-    where t.status in ('MATCHED', 'ARRIVED')
-      and not exists (select 1 from driver_presence p where p.profile_id = t.driver_id and p.updated_at > now() - interval '10 minutes')
-    for update of t skip locked
-  ), ev as (
-    insert into task_events (task_id, driver_id, vehicle_id, event) select id, driver_id, vehicle_id, 'CANCELLED' from stale where driver_id is not null returning 1
-  )
-  update tasks x set status = 'SEARCHING', driver_id = null, vehicle_id = null, driver_location = null, pin = public.new_pin(), pin_attempts = 0
-    from stale s where x.id = s.id;
-  get diagnostics k = row_count; n := n + k;
-  return n;
-end $$;
-
--- Ring the riders a request widens to (or a reassigned rider): the notify function rings on this, not only on a status change.
--- push_notify from push.sql, plus: an update that keeps the status but starts a fresh round (status_at moved: a reassigned or widened
--- delivery) is reported too. Every other table behaves as before.
-create or replace function public.push_notify() returns trigger language plpgsql security definer set search_path = public, extensions as $$
-declare secret text; payload jsonb;
-begin
-  if to_regproc('net.http_post') is null then return null; end if;
-  select value into secret from push_config where key = 'webhook_secret';
-  if secret is null or secret = '' then return null; end if;
-  -- On UPDATE, tables with a status column only report a change of status (or of status_at: a fresh ringing round); tables without one
-  -- (a reaction on a moment) report every update.
-  if tg_op = 'UPDATE' and (to_jsonb(new) ? 'status') then
-    if (to_jsonb(new) -> 'status') is not distinct from (to_jsonb(old) -> 'status')
-       and (to_jsonb(new) -> 'status_at') is not distinct from (to_jsonb(old) -> 'status_at') then return null; end if;
-  end if;
-  payload := jsonb_build_object('table', tg_table_name, 'type', tg_op, 'record', to_jsonb(new),
-                                'old_record', case when tg_op = 'UPDATE' then to_jsonb(old) else null end);
-  perform net.http_post(url := notify_url(), body := payload,
-                        headers := jsonb_build_object('Content-Type', 'application/json', 'x-bucks-secret', secret),
-                        timeout_milliseconds := 5000);
-  return null;
-exception when others then
-  return null;
-end $$;
 revoke execute on function public.push_notify() from public, anon, authenticated;
 drop trigger if exists push_tasks on public.tasks;
 create trigger push_tasks after insert or update of status, only_riders on public.tasks for each row execute function public.push_notify();
@@ -201,38 +150,9 @@ begin
 end $$;
 
 -- ---------- 4. search without blocked owners ----------
-create or replace function public.search_listings(q text, lat double precision, lng double precision, radius_m int default 10000, kinds text[] default null,
-                                                  lim int default 40, services text[] default null)
-returns table (id uuid, kind text, title text, category text, description text, photo_url text, area text, online boolean, trust_up int, trust_down int,
-               details jsonb, distance_m double precision, matched_item text, min_price int, type_key text, group_key text, owner_id uuid, owner_name text)
-language sql stable security definer set search_path = public, extensions as $$
-  with here as (select public.geo(lat, lng) g), term as (select nullif(trim(q), '') t)
-  select l.id, l.kind, l.title, l.category, l.description, l.photo_url, l.area, l.online, l.trust_up, l.trust_down, l.details,
-         st_distance(l.location, here.g) as distance_m,
-         (select i.name from items i where i.listing_id = l.id and term.t is not null and i.name ilike '%' || term.t || '%' order by i.price limit 1) as matched_item,
-         (select min(i.price) from items i where i.listing_id = l.id and i.in_stock and i.price > 0) as min_price,
-         l.type_key, t.group_key, l.owner_id, coalesce(nullif(o.name, ''), 'Bucks member')
-  from listings l left join listing_types t on t.key = l.type_key join profiles o on o.id = l.owner_id, here, term
-  where l.status = 'LIVE'
-    and not public.blocked_between(public.me(), l.owner_id)
-    and (kinds is null or l.kind = any(kinds))
-    and (services is null or l.service = any(services))
-    and ((l.location is not null and st_dwithin(l.location, here.g, least(greatest(coalesce(radius_m, 10000), 0), 50000)))
-         or (l.kind = 'BUSINESS' and lower(coalesce(l.details->>'ships_india', '')) = 'true'))
-    and (term.t is null or l.search @@ websearch_to_tsquery('simple', term.t) or l.title % term.t or l.category ilike '%' || term.t || '%'
-         or coalesce(t.label, '') ilike '%' || term.t || '%' or o.name ilike '%' || term.t || '%'
-         or exists (select 1 from items i where i.listing_id = l.id and i.name ilike '%' || term.t || '%'))
-  order by (l.online) desc,
-           (case when term.t is null then 0 else ts_rank(l.search, websearch_to_tsquery('simple', term.t)) + similarity(l.title, term.t) end) desc,
-           (l.trust_up - l.trust_down) desc, distance_m
-  limit greatest(1, least(coalesce(lim, 40), 100))
-$$;
-
 -- ---------- grants ----------
 revoke execute on function public.respond_order(uuid, boolean, text, uuid), public.reassign_delivery(uuid, uuid), public.order_delivery(uuid),
-  public.store_riders(uuid), public.vehicles_to_review(int), public.review_vehicle(uuid, boolean, text),
-  public.search_listings(text, double precision, double precision, int, text[], int, text[]) from public, anon;
+  public.store_riders(uuid), public.vehicles_to_review(int), public.review_vehicle(uuid, boolean, text) from public, anon;
 grant execute on function public.respond_order(uuid, boolean, text, uuid), public.reassign_delivery(uuid, uuid), public.order_delivery(uuid),
-  public.store_riders(uuid), public.vehicles_to_review(int), public.review_vehicle(uuid, boolean, text),
-  public.search_listings(text, double precision, double precision, int, text[], int, text[]) to authenticated;
-revoke execute on function public.delivery_pool(public.orders), public.check_store_rider(public.orders, uuid), public.expire_tasks() from public, anon, authenticated;
+  public.store_riders(uuid), public.vehicles_to_review(int), public.review_vehicle(uuid, boolean, text) to authenticated;
+revoke execute on function public.delivery_pool(public.orders), public.check_store_rider(public.orders, uuid) from public, anon, authenticated;

@@ -15,78 +15,86 @@ struct RideRequestCard: View {
     private var delivery: Bool { dr.kind == .bike }
     private var summary: String { delivery ? "New delivery request" : "New \(dr.kind.label) ride request" }
 
+    // Glass "ride request" board: a solid white card at the bottom (body text never sits on clear glass), the countdown ring, the
+    // fare, the route, then Decline and Accept (the commit button, in the theme colour), Accept twice as wide.
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                BrandPill(delivery ? "Delivery" : dr.kind.label)
-                Spacer()
-                Button(action: onDecline) {
-                    Image(systemName: "xmark").font(.system(size: 18, weight: .medium)).foregroundStyle(BucksColor.onSurface).frame(width: 44, height: 44).contentShape(Rectangle())
-                }.buttonStyle(.plain).accessibilityLabel("Decline this request")
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 12) {
+                countdown
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(summary).glass(.bodyStrong).foregroundStyle(BucksColor.onSurface).fixedSize(horizontal: false, vertical: true)
+                    Muted("\(delivery ? "Shop" : "Pickup") \(driverMetres(dr.pickupKm)) away · drop \(dr.km) km", maxLines: 2)
+                }.frame(maxWidth: .infinity, alignment: .leading)
+                AnimatedAmount(dr.fare, prefix: "₹", style: .headlineSmall)
             }
-            // Never taller than the screen: the details scroll, the Accept button stays put.
+            // Never taller than the screen: the details scroll, the buttons stay put.
             ViewThatFits(in: .vertical) {
                 details
                 ScrollView { details }
             }
-            .padding(.trailing, 12)
-            acceptButton.padding(.trailing, 12)
+            HStack(spacing: 10) {
+                Button(action: onDecline) {
+                    Text("Decline").font(.bucks(.labelLarge)).fontWeight(.heavy).foregroundStyle(BucksColor.onSecondaryContainer)
+                        .frame(maxWidth: .infinity, minHeight: 56).background(Capsule().fill(BucksColor.secondaryContainer)).contentShape(Capsule())
+                }
+                .buttonStyle(.plain).frame(maxWidth: .infinity).layoutPriority(1)
+                .accessibilityLabel("Decline this request")
+                acceptButton.frame(maxWidth: .infinity).layoutPriority(2)
+                    .frame(minWidth: 0)
+            }
         }
-        .padding(.leading, 16).padding(.trailing, 4).padding(.top, 4).padding(.bottom, 16)
-        .background(RoundedRectangle(cornerRadius: BucksRadius.large, style: .continuous).fill(BucksColor.surface).shadow(color: .black.opacity(0.22), radius: 12, y: 4))
-        .overlay(RoundedRectangle(cornerRadius: BucksRadius.large, style: .continuous).strokeBorder(BucksColor.primary, lineWidth: 2))
+        .padding(18)
+        .background(RoundedRectangle(cornerRadius: 32, style: .continuous).fill(BucksColor.surface).shadow(color: .black.opacity(0.2), radius: 20, y: -8))
         .frame(maxWidth: 520)
-        .padding(.horizontal, 16).padding(.vertical, 8)
-        .frame(maxWidth: .infinity)
+        .padding(.horizontal, BucksSpace.s).padding(.bottom, BucksSpace.s)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         .popIn()
         .onAppear { announce() }
     }
 
+    /// Seconds left inside a ring that empties with them (15 s per request).
+    private var countdown: some View {
+        let frac = CGFloat(min(max(Double(dr.secondsLeft) / 15, 0), 1))
+        return ZStack {
+            Circle().stroke(BucksColor.outlineVariant, lineWidth: 5)
+            Circle().trim(from: 0, to: frac).stroke(urgent ? BucksColor.bad : BucksColor.onSurface, style: StrokeStyle(lineWidth: 5, lineCap: .round))
+                .rotationEffect(.degrees(-90)).animation(.linear(duration: 1), value: dr.secondsLeft)
+            Text("\(dr.secondsLeft)s").bucks(.titleSmall).fontWeight(.heavy).foregroundStyle(BucksColor.onSurface).monospacedDigit()
+        }
+        .frame(width: 52, height: 52)
+        .accessibilityHidden(true)
+    }
+
     private var details: some View {
         VStack(alignment: .leading, spacing: 0) {
-            AnimatedAmount(dr.fare, prefix: "₹", style: .headlineSmall)
-            if delivery { Text("Delivery for \(driverBeforeDot(dr.pickupAt))").bucks(.titleSmall).foregroundStyle(BucksColor.onSurface).padding(.top, 4) }
+            if delivery { Text("Delivery for \(driverBeforeDot(dr.pickupAt))").bucks(.titleSmall).foregroundStyle(BucksColor.onSurface).padding(.bottom, 8) }
+            RoutePoints(pickup: delivery ? "Collect at \(dr.pickupAt)" : dr.pickupAt, drop: delivery ? "Deliver to \(dr.dropAt)" : dr.dropAt)
             HStack(spacing: 10) {
                 Avatar(initials: initials(dr.customer), size: 36)
                 VStack(alignment: .leading, spacing: 0) {
                     Text(dr.customer).bucks(.titleSmall).foregroundStyle(BucksColor.onSurface)
                     TrustBadge(up: dr.customerTrust.up, down: dr.customerTrust.down, compact: true)
                 }
-            }.padding(.vertical, 8)
-            RoutePoints(pickup: delivery ? "Collect at \(dr.pickupAt)" : dr.pickupAt, drop: delivery ? "Deliver to \(dr.dropAt)" : dr.dropAt)
-            HStack(spacing: 24) {
-                Muted("\(delivery ? "Shop" : "Pickup"): \(driverMetres(dr.pickupKm))")
-                Muted("Drop: \(dr.km)km")
-            }.padding(.vertical, 10)
+            }.padding(.top, 10)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(summary)
     }
 
-    /// The whole button is the accept target; the thin bar along its foot is the countdown, so the label keeps a solid background.
     private var acceptButton: some View {
         Button {
             Haptics.tap(); onAccept()
         } label: {
-            ZStack(alignment: .bottomLeading) {
-                Text(busy ? "Accepting…" : "Accept · \(dr.secondsLeft)s").bucks(.labelLarge).foregroundStyle(BucksColor.onPrimary)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                GeometryReader { g in
-                    Rectangle().fill(BucksColor.onPrimary.opacity(0.75))
-                        .frame(width: g.size.width * CGFloat(min(max(Double(dr.secondsLeft) / 15, 0), 1)), height: 4)
-                        .frame(maxHeight: .infinity, alignment: .bottom)
-                        .animation(.linear(duration: 1), value: dr.secondsLeft)
-                }.accessibilityHidden(true)
-            }
-            .frame(height: 48).frame(maxWidth: .infinity)
-            .background(BucksColor.primary)
-            .clipShape(RoundedRectangle(cornerRadius: BucksRadius.small, style: .continuous))
-            .contentShape(Rectangle())
+            Text(busy ? "Accepting…" : delivery ? "Accept delivery" : "Accept ride").font(.bucks(.labelLarge)).fontWeight(.heavy).foregroundStyle(BucksColor.onAccent)
+                .lineLimit(2).multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity, minHeight: 56)
+                .background(Capsule().fill(BucksColor.accent))
+                .contentShape(Capsule())
         }
         .buttonStyle(.plain).disabled(busy)
         .breathe(amount: urgent ? 0.035 : 0.015, period: urgent ? 0.45 : 0.9)
-        .accessibilityLabel(busy ? "Accepting" : "Accept this request")
+        .accessibilityLabel(busy ? "Accepting" : "Accept this request, \(dr.secondsLeft) seconds left")
     }
 
     private func announce() {

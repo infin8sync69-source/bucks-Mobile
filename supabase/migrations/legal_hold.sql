@@ -63,67 +63,6 @@ language sql security definer set search_path = public, extensions as $$
 $$;
 revoke execute on function public.purge_legal_holds() from public, anon, authenticated;
 
--- delete_my_account: unchanged except for the first step, which seals the registration record before anything is removed.
-create or replace function public.delete_my_account() returns void
-language plpgsql security definer set search_path = public, extensions as $$
-declare my uuid := me(); uid text; mine text[];
-begin
-  if my is null then raise exception 'not signed in'; end if;
-  perform legal_hold_snapshot(my, 'ACCOUNT_DELETED');
-  select auth_uid into uid from profiles where id = my;
-  select coalesce(array_agg(id::text), '{}') into mine from listings where owner_id = my;
-  if to_regclass('storage.objects') is not null then
-    insert into storage_cleanup (bucket, name)
-      select o.bucket_id, o.name from storage.objects o
-       where (o.bucket_id in ('avatars', 'posts', 'moments', 'docs') and (storage.foldername(o.name))[1] = my::text)
-          or (o.bucket_id = 'listing-media' and (storage.foldername(o.name))[1] = any(mine))
-          or (o.bucket_id = 'chat' and uid in (to_jsonb(o) ->> 'owner_id', to_jsonb(o) ->> 'owner'))
-    on conflict do nothing;
-  end if;
-  delete from driver_presence where profile_id = my;
-  update tasks set status = 'CANCELLED' where requester_id = my and status in ('SEARCHING', 'MATCHED', 'ARRIVED', 'NO_DRIVER');
-  insert into task_events (task_id, driver_id, vehicle_id, event) select id, my, vehicle_id, 'CANCELLED' from tasks where driver_id = my and status in ('MATCHED', 'ARRIVED');
-  update tasks set status = 'SEARCHING', driver_id = null, vehicle_id = null, driver_location = null where driver_id = my and status in ('MATCHED', 'ARRIVED');
-  delete from profile_private where profile_id = my;
-  delete from syncs where my in (requester_id, addressee_id);
-  update listings set status = 'DELETED', online = false, photo_url = null, description = '', area = '', gallery = '[]',
-                      details = case when kind = 'ASSET' then details else '{}'::jsonb end,
-                      title = case when kind = 'BUSINESS' then title else 'Deleted listing' end
-   where owner_id = my;
-  delete from posts where author_id = my;
-  delete from moments where author_id = my;
-  delete from post_comments where author_id = my;
-  delete from post_votes where profile_id = my;
-  update messages set deleted_at = now() where sender_id = my and deleted_at is null;
-  delete from conversation_members where profile_id = my;
-  delete from close_friends where my in (profile_id, friend_id);
-  delete from listing_syncs where profile_id = my;
-  delete from contact_links where my in (owner_id, profile_id);
-  delete from user_settings where profile_id = my;
-  delete from blocks where my in (blocker_id, blocked_id);
-  delete from moment_views where viewer_id = my;
-  delete from moment_mutes where my in (profile_id, muted_id);
-  delete from moment_access where viewer_id = my;
-  delete from device_tokens where profile_id = my;
-  delete from applications where applicant_id = my;
-  delete from invites where my in (inviter_id, invitee_id);
-  delete from vehicles where owner_id = my;
-  delete from vehicle_members where profile_id = my;
-  delete from notifications where profile_id = my;
-  delete from recommendations where recommender_id = my;
-  delete from staff where profile_id = my;
-  if to_regclass('public.addresses') is not null then delete from addresses where profile_id = my; end if;
-  if to_regclass('public.product_ratings') is not null then delete from product_ratings where profile_id = my; end if;
-  if to_regclass('public.profile_votes') is not null then delete from profile_votes where my in (voter_id, subject_id); end if;
-  if to_regclass('public.doc_access_requests') is not null then delete from doc_access_requests where requester_id = my; end if;
-  if to_regclass('public.doc_views') is not null then delete from doc_views where viewer_id = my; end if;
-  if to_regclass('public.doc_checks') is not null then delete from doc_checks where profile_id = my; end if;
-  delete from reports where reporter_id = my;
-  delete from guardian_consents where profile_id = my;
-  delete from profile_safety where profile_id = my;
-  if to_regclass('public.feedback_posts') is not null then delete from feedback_votes where profile_id = my; delete from feedback_posts where author_id = my; end if;
-  update profiles set name = '', bio = '', area = '', photo_url = null, home = null, status = 'DELETED', auth_uid = 'deleted:' || id::text where id = my;
-end $$;
 revoke execute on function public.delete_my_account() from public, anon;
 grant execute on function public.delete_my_account() to authenticated;
 
