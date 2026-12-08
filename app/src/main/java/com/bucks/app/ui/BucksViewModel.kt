@@ -48,6 +48,10 @@ data class UiState(
     val query: String = "", val sort: SortMode = SortMode.TRUST, val scope: ScopeFilter = ScopeFilter.ALL, val askMode: AskMode = AskMode.RESULTS, val lens: Lens = Lens.ALL,
     val agent: List<AgentMessage> = listOf(AgentMessage(false, Str.get(R.string.g8_agent_intro))),
     val thinking: Boolean = false, val voiceLang: String = "en-IN",
+    /** The cloud assistant's switch, consent and today's quota (ai/CloudAssistant.kt); null until read or when offline. */
+    val cloud: com.bucks.app.ai.CloudQuota? = null,
+    /** A reply to read aloud: set after a spoken question, cleared once the screen has spoken it ([spoken]). */
+    val speak: String? = null,
     val myVotes: Map<String, Int> = emptyMap(), val postVotes: Map<String, Int> = emptyMap(),
     val incoming: List<Incoming> = emptyList(), val followedProviders: Set<String> = emptySet(), val savedPlaces: Set<String> = emptySet(),
     val proKind: ProKind? = null, val proStep: Int = 1, val proMessage: String = "",
@@ -302,25 +306,89 @@ class BucksViewModel(val repo: BucksRepository) : ViewModel() {
     fun isAgentQuery(q: String) = com.bucks.app.ai.AgentGate.isAgentQuery(q)
     fun clearAgent() = _s.update { it.copy(agent = emptyList(), askMode = AskMode.RESULTS) }
 
-    /** Every typed or spoken command enters here. */
-    fun submitQuery(raw: String) {
+    /** Every typed or spoken command enters here. [spoken]: it came from the mic, so the reply is read aloud in the voice language. */
+    fun submitQuery(raw: String, spoken: Boolean = false) {
         val q = raw.trim(); if (q.isEmpty()) return
         if (!isAgentQuery(q) && s.pending == null) { _s.update { it.copy(query = q, askMode = AskMode.RESULTS) }; return }
         _s.update { it.copy(query = "", askMode = AskMode.CHAT, thinking = true, agent = (it.agent + AgentMessage(true, q)).takeLast(14)) }
         viewModelScope.launch {
             val ctx = "user area=${s.user?.area}; pending=${s.pending?.title ?: "none"}; online riders=${repo.drivers.value.count { it.online }}"
             val intent = router.parse(q, ctx)
-            // Tier 2, classic search: neither the rules nor the model placed a line that only reached the assistant because of its
+            // Tier 2, the cloud: Claude for questions, several steps, price or time limits; Gemini for lines the phone couldn't place
+            // (Indian-language lines first). Offline, switched off or out of questions: the phone's own answer below.
+            val cloudRoute = if (s.pending == null) com.bucks.app.ai.CloudGate.route(q, intent, router.isClassicSearch(intent), s.voiceLang) else null
+            val shown = s.agent.size
+            if (cloudRoute != null) {
+                val r = askCloud(q, cloudRoute, spoken); if (r != null) {
+                    _s.update { it.copy(thinking = false, agent = (it.agent + r.first).takeLast(14), speak = if (spoken) r.first.text else it.speak) }
+                    r.second?.let { then -> delay(700); then() }; return@launch }
+            }
+            // Classic search: neither the rules nor the model placed a line that only reached the assistant because of its
             // script or length, so it gets the plain results list as before (no chat bubble left behind).
-            if (router.isClassicSearch(intent) && !com.bucks.app.ai.AgentGate.hasCommandWord(q) && s.pending == null) {
+            // (Not when the cloud step just added a note, e.g. the consent card: the chat stays open for it.)
+            if (router.isClassicSearch(intent) && !com.bucks.app.ai.AgentGate.hasCommandWord(q) && s.pending == null && s.agent.size == shown) {
                 _s.update { it.copy(thinking = false, query = q, askMode = AskMode.RESULTS, agent = it.agent.dropLast(1)) }; return@launch
             }
             val reply = execute(intent, q)
-            _s.update { it.copy(thinking = false, agent = (it.agent + reply.first).takeLast(14)) }
+            _s.update { it.copy(thinking = false, agent = (it.agent + reply.first).takeLast(14), speak = if (spoken) reply.first.text else it.speak) }
             reply.second?.let { then -> delay(700); then() }
         }
     }
+
+    // ---------- the cloud tier (Claude through supabase/functions/assistant) ----------
+    /** Switched on, consented, adult: Settings shows "on" and the assistant may ask the cloud. */
+    val cloudEnabled get() = s.cloud?.usable == true
+    fun refreshCloud() { if (!com.bucks.app.ai.CloudAssistant.available) return
+        viewModelScope.launch { com.bucks.app.ai.CloudAssistant.quota()?.let { q -> _s.update { it.copy(cloud = q) } } } }
+    /** The consent screen's "I agree" (adults only; the server checks the age band too). */
+    fun giveCloudConsent(onDone: (Boolean) -> Unit = {}) = viewModelScope.launch {
+        val q = com.bucks.app.ai.CloudAssistant.giveConsent(s.cloud?.consentVersion ?: 1)
+        if (q != null) _s.update { it.copy(cloud = q) } else toast(Str.get(R.string.ai_consent_failed)); onDone(q?.consented == true) }
+    fun withdrawCloudConsent() = viewModelScope.launch {
+        com.bucks.app.ai.CloudAssistant.withdrawConsent()?.let { q -> _s.update { it.copy(cloud = q) }; toast(Str.get(R.string.ai_consent_withdrawn)) } }
+    /** Opens a screen from an assistant card (consent, Pro, a listing). */
+    fun open(route: String) = navTo(route)
+    /** Where "Upgrade to Pro" goes: the provider entry (a vehicle, skill or business page carries the licence that lifts the cap). */
+    private val upgradeRoute = Routes.PRO_CREATE
+
+    /**
+     * Asks the cloud. Null means "carry on with the local tiers": offline, switched off, not signed in, or the server failed. When consent
+     * is missing or today's questions are used up it adds a note (with the consent or upgrade card) and still returns null, so the
+     * phone's own answer follows. A proposed action is checked like any model answer and goes through [execute], i.e. the confirm sheet.
+     */
+    private suspend fun askCloud(q: String, route: com.bucks.app.ai.CloudRoute, spoken: Boolean): Pair<AgentMessage, (() -> Unit)?>? {
+        val cloud = com.bucks.app.ai.CloudAssistant
+        if (!cloud.available) return null
+        val quota = s.cloud ?: cloud.quota()?.also { qq -> _s.update { it.copy(cloud = qq) } } ?: return null
+        if (!quota.enabled || !quota.adult) return null
+        fun note(m: AgentMessage) = _s.update { it.copy(agent = (it.agent + m).takeLast(14)) }
+        if (!quota.consented) { note(AgentMessage(false, Str.get(R.string.ai_needs_consent), cards = listOf(AgentCard(Str.get(R.string.ai_cloud_title), Str.get(R.string.ai_needs_consent_detail), Str.get(R.string.ai_turn_on), AgentAction.Open(Routes.AI_CONSENT))))); return null }
+        if (!quota.canAsk(route)) { if (route == com.bucks.app.ai.CloudRoute.REASON) note(quotaOut(quota)); return null }
+        val here = mePos
+        val r = cloud.ask(q, route, spoken, s.user?.area, here.lat, here.lng, s.pending?.title, s.voiceLang) ?: return null
+        if (r.remaining != null) _s.update { u -> u.copy(cloud = (u.cloud ?: quota).copy(remaining = r.remaining, limit = r.limit ?: quota.limit, pro = r.pro ?: quota.pro)) }
+        // Claude's questions are used up and Gemini answered instead: say so once, with the upgrade card.
+        if (r.quotaOut && route == com.bucks.app.ai.CloudRoute.REASON && (quota.remaining > 0 || s.agent.none { it.text == Str.get(R.string.ai_quota_out_gemini, quota.limit) }))
+            note(quotaOut(quota.copy(remaining = 0), gemini = true))
+        return when (r.status) {
+            "ok" -> {
+                val a = r.action?.takeIf { it.tool != Tools.CONFIRM && IntentRouter.accept(it, null) }
+                    ?.let { it.copy(args = it.args.mapValues { (k, v) -> if (Tools.required[it.tool]?.get(k) != null) v.trim().uppercase() else v.trim() }) }
+                if (a != null) { val (m, then) = execute(a, q); (if (r.text.isNotBlank()) m.copy(text = r.text + "\n\n" + m.text) else m) to then }
+                else AgentMessage(false, r.text.ifBlank { Str.get(R.string.g8_agent_not_understood) }, cards = r.cards.map { c ->
+                    AgentCard(c.title, c.detail, Str.get(R.string.g8_open), if (social.enabled) AgentAction.Open(Routes.listing(c.id)) else AgentAction.OpenProvider(c.id)) }) to null
+            }
+            "blocked" -> AgentMessage(false, r.text.ifBlank { Str.get(R.string.ai_cant_help) }) to null
+            "quota" -> { s.cloud?.let { note(quotaOut(it.copy(remaining = 0))) }; null }
+            "consent" -> { _s.update { u -> u.copy(cloud = u.cloud?.copy(consented = false)) }; null }
+            else -> null
+        }
+    }
+    private fun quotaOut(q: com.bucks.app.ai.CloudQuota, gemini: Boolean = false) = AgentMessage(false, if (gemini) Str.get(R.string.ai_quota_out_gemini, q.limit) else Str.get(R.string.ai_quota_out, q.limit),
+        cards = if (q.pro) emptyList() else listOf(AgentCard(Str.get(R.string.ai_upgrade_title), Str.get(R.string.ai_upgrade_detail, 50), Str.get(R.string.ai_upgrade_cta), AgentAction.Open(upgradeRoute))))
     fun agentSend(text: String) = submitQuery(text)
+    /** The screen read [UiState.speak] aloud. */
+    fun spoken() = _s.update { it.copy(speak = null) }
 
     private fun execute(i: ParsedIntent, raw: String): Pair<AgentMessage, (() -> Unit)?> {
         val onlineFor = { k: VehicleKind -> Geo.ring(mePos, repo.drivers.value, k).size }

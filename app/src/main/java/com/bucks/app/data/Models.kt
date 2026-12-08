@@ -141,5 +141,7 @@ data class AgentCard(val title: String, val detail: String, val cta: String, val
 sealed interface AgentAction {
     data class OpenProvider(val id: String, val tab: String? = null) : AgentAction
     data class Request(val providerId: String) : AgentAction
+    /** Any screen by route: the cloud AI consent screen, the Pro entry, a listing found by the cloud assistant. */
+    data class Open(val route: String) : AgentAction
 }
 data class AgentMessage(val mine: Boolean, val text: String, val cards: List<AgentCard> = emptyList(), val actions: List<String> = emptyList())

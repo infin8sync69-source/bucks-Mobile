@@ -222,5 +222,5 @@ private fun PhoneNotificationStatus() {
     val s by vm.state.collectAsState()
     SectionTitle(stringResource(R.string.g1_voice_title), modifier.padding(top = 22.dp, bottom = 10.dp))
     BucksCard { Text(stringResource(R.string.g1_voice_language), style = MaterialTheme.typography.titleSmall); Row(Modifier.padding(top = 8.dp).horizontalScrollIfNeeded(), horizontalArrangement = Arrangement.spacedBy(6.dp)) { VOICE_LANGS.forEach { (tag, label) -> Chip(label, selected = s.voiceLang == tag) { vm.setVoiceLang(tag) } } }
-        Divider(); Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text(stringResource(R.string.g1_voice_cloud), style = MaterialTheme.typography.titleSmall); Muted(if (vm.cloudEnabled) stringResource(R.string.g1_voice_cloud_on) else stringResource(R.string.g1_voice_cloud_off)) }; Icon(if (vm.cloudEnabled) Icons.Rounded.CloudDone else Icons.Rounded.CloudOff, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) } }
+        CloudAiRow(vm) }
 }

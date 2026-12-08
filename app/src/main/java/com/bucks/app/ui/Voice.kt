@@ -18,7 +18,7 @@ import androidx.core.content.ContextCompat
 import java.util.Locale
 
 /** Languages offered in the voice picker. Offline packs depend on the device; Bhashini/IndicConformer can replace this later. */
-val VOICE_LANGS = listOf("en-IN" to "English", "hi-IN" to "हिन्दी", "kn-IN" to "ಕನ್ನಡ", "ta-IN" to "தமிழ்", "te-IN" to "తెలుగు")
+val VOICE_LANGS = listOf("en-IN" to "English", "hi-IN" to "हिन्दी", "kn-IN" to "ಕನ್ನಡ", "ta-IN" to "தமிழ்", "te-IN" to "తెలుగు", "ml-IN" to "മലയാളം")
 
 class VoiceState { var listening by mutableStateOf(false); var partial by mutableStateOf("") }
 

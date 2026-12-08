@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Cloud AI (assistant Tier 2): consent screen, quota indicator, upgrade prompt. ai/CloudAssistant.kt, screens/AiConsentScreen.kt. -->
+<resources>
+    <string name="ai_cloud_title">Cloud AI</string>
+    <string name="ai_consent_lead">Bucks answers most commands on your phone. For questions, requests with several steps, and lines in your language that the phone can\'t work out, it can ask a cloud AI model. This is off until you agree.</string>
+    <string name="ai_consent_what_t">What is sent</string>
+    <string name="ai_consent_what">The words you type or say to the assistant (as text), the name of your area, the language you use, and what you are about to confirm. To search, Bucks uses your location on its own server; the AI model sees only distances.</string>
+    <string name="ai_consent_never_t">What is never sent</string>
+    <string name="ai_consent_never">Phone numbers, UPI ids, PINs, OTPs and card numbers are removed before anything leaves Bucks. Never your voice recording, contacts, photos, documents, payments or exact location.</string>
+    <string name="ai_consent_who_t">Who processes it</string>
+    <string name="ai_consent_who">Anthropic (Claude) and Google (Gemini), on servers that may be outside India, only to answer your question. They may keep it for a short time for safety checks and don\'t use it to train their models.</string>
+    <string name="ai_consent_keep_t">What Bucks keeps</string>
+    <string name="ai_consent_keep">How many questions you asked each day and what they cost, so we can apply the daily limit. Not your questions or the answers.</string>
+    <string name="ai_consent_free_t">Daily limit</string>
+    <string name="ai_consent_free">5 cloud questions a day free, 50 with an active provider licence (vehicle, skill or business). Resets at midnight. Commands the phone understands and lines Gemini handles don\'t count.</string>
+    <string name="ai_consent_rights_t">Your choice</string>
+    <string name="ai_consent_rights">You can turn this off here at any time; the assistant then keeps working on your phone. For questions or complaints, contact the Grievance Officer named in the Privacy Policy.</string>
+    <string name="ai_consent_adults">Cloud AI is for people aged 18 and over.</string>
+    <string name="ai_consent_offline">Connect to the internet and sign in to set up Cloud AI.</string>
+    <string name="ai_consent_minor">Cloud AI is only for adults. The assistant still works on your phone.</string>
+    <string name="ai_agree">I\'m 18 or older and I agree</string>
+    <string name="ai_not_now">Not now</string>
+    <string name="ai_turn_off">Turn off Cloud AI</string>
+    <string name="ai_turn_on">Turn on</string>
+    <string name="ai_consent_failed">Couldn\'t turn on Cloud AI. Check your connection and try again.</string>
+    <string name="ai_consent_withdrawn">Cloud AI is off. The assistant keeps working on your phone.</string>
+    <string name="ai_needs_consent">I can answer this better with Cloud AI. Meanwhile, here is what I can do on your phone.</string>
+    <string name="ai_needs_consent_detail">Read what is sent and turn it on</string>
+    <string name="ai_cant_help">I can\'t help with that on Bucks.</string>
+    <string name="ai_quota_out">You\'ve used today\'s %1$d Cloud AI questions. They come back at midnight. Meanwhile, here is what I can do on your phone.</string>
+    <string name="ai_quota_out_gemini">You\'ve used today\'s %1$d Claude questions, so a lighter model answered this one. They come back at midnight.</string>
+    <string name="ai_upgrade_title">Upgrade to Pro</string>
+    <string name="ai_upgrade_detail">An active vehicle, skill or business licence gives %1$d questions a day</string>
+    <string name="ai_upgrade_cta">See Pro</string>
+    <string name="ai_quota_free">Free: %1$d a day. With an active provider licence: %2$d a day.</string>
+    <string name="ai_quota_pro">Pro: %1$d a day with your active licence.</string>
+    <string name="ai_chip_left">Cloud AI: %1$d of %2$d left today</string>
+    <string name="ai_chip_none">Cloud AI: 0 of %1$d left today</string>
+    <string name="ai_chip_off">Cloud AI: off</string>
+    <string name="ai_settings_detail_on">On. %1$d of %2$d cloud questions left today. Tap to see what is sent or turn it off.</string>
+    <string name="ai_settings_detail_off">Off. The assistant works on your phone. Tap to read what turning it on means.</string>
+</resources>

@@ -256,5 +256,17 @@ private fun PhoneNotificationStatus() {
         Divider(); Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text(stringResource(R.string.g1_voice_ondevice), style = MaterialTheme.typography.titleSmall); Muted(detail) }; Icon(if (vm.modelReady) Icons.Rounded.Memory else Icons.Rounded.Rule, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) }
         if (m.status == com.bucks.app.ai.IntentModel.Status.DOWNLOADING) LinearProgressIndicator({ m.progress }, Modifier.fillMaxWidth().padding(top = 8.dp))
         if (m.status != com.bucks.app.ai.IntentModel.Status.OFF && m.status != com.bucks.app.ai.IntentModel.Status.READY)
-            Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) { Text(stringResource(R.string.g1_voice_ondevice_mobile_data), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium); Switch(m.allowMobileData, { m.useMobileData(it) }) } }
+            Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) { Text(stringResource(R.string.g1_voice_ondevice_mobile_data), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium); Switch(m.allowMobileData, { m.useMobileData(it) }) }
+        CloudAiRow(vm) }
+}
+
+/** The cloud tier (Claude and Gemini through supabase/functions/assistant): on or off, today's questions; opens the consent screen. */
+@Composable fun CloudAiRow(vm: BucksViewModel) {
+    val s by vm.state.collectAsState(); LaunchedEffect(Unit) { vm.refreshCloud() }
+    val q = s.cloud ?: return
+    if (!q.enabled) return
+    Divider(); Row(Modifier.padding(top = 10.dp).clickable { vm.open(com.bucks.app.ui.nav.Routes.AI_CONSENT) }, verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) { Text(stringResource(R.string.ai_cloud_title), style = MaterialTheme.typography.titleSmall)
+            Muted(if (q.usable) stringResource(R.string.ai_settings_detail_on, q.remaining, q.limit) else stringResource(R.string.ai_settings_detail_off)) }
+        Icon(if (vm.cloudEnabled) Icons.Rounded.CloudDone else Icons.Rounded.CloudOff, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) }
 }

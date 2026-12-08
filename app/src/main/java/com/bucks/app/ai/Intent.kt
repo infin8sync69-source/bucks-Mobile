@@ -72,7 +72,7 @@ object AgentGate {
     fun hasCommandWord(q: String) = WORDS.containsMatchIn(q.lowercase())
     fun isAgentQuery(q: String): Boolean {
         val l = q.lowercase().trim()
-        if (WORDS.containsMatchIn(l)) return true
+        if (WORDS.containsMatchIn(l) || l.endsWith("?")) return true
         if (l.any { it.isLetter() && Character.UnicodeScript.of(it.code) != Character.UnicodeScript.LATIN }) return true
         return l.split(Regex("\\s+")).count { w -> w.any { it.isLetter() } } >= 3
     }
