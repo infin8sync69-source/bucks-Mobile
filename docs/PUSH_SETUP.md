@@ -105,6 +105,22 @@ database made and what the function answered (`net.http_request_queue` is empty 
 psql -d <scratch db> -f supabase/tests/local_auth_shim.sql -f supabase/schema.sql -f supabase/migrations/push.sql -f supabase/tests/push_scenarios.sql
 ```
 
+**d. iPhones with the app closed.** Android draws notifications itself from the data keys. iPhones only show what APNs carries, so
+`notify` adds an `apns` alert for tokens with `platform = 'ios'` (`apnsFor` in `index.ts`). That only works once Firebase holds the
+APNs auth key:
+
+1. Apple Developer → Keys → + → Apple Push Notifications service. Set the **Environment to "Sandbox & Production"** (a Sandbox key
+   fails for TestFlight and App Store builds). Download the `.p8` once and note the Key ID and the Team ID.
+2. Firebase console → Project settings → Cloud Messaging → Apple app configuration → `com.bucksios.app` → upload the key.
+3. On an iPhone with a TestFlight build: sign in, allow notifications, then **swipe Bucks away**. From a second phone, check each of
+   these arrives on the lock screen, and that tapping it opens the right screen:
+   - a chat message (opens the chat)
+   - an order placed at a shop the iPhone owns (opens the order inbox; time-sensitive)
+   - a ride request while the iPhone is an online driver (plays the Bucks ride tune; an unanswered one expires after 2 minutes)
+   - the rider's "Rider found" and "Your rider is here" (time-sensitive)
+4. If nothing arrives, look at the stored reply: `"apns_key_missing": n` means FCM refused the iPhone tokens with
+   `THIRD_PARTY_AUTH_ERROR`. The key is missing, expired, or for the wrong team or environment; go back to step 1.
+
 ## What gets sent, and to whom
 
 | Event | Who | Setting key | Opens |
