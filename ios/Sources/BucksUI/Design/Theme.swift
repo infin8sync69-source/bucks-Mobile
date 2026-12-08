@@ -10,36 +10,36 @@ public enum BucksColor {
     public static let purple = Color(hex: 0x811FF0)
     public static let purpleDeep = Color(hex: 0x4A0AA6)
     public static let purpleTint = Color(hex: 0xEFE6FE)
-    public static let ink = Color(hex: 0x15111C)
+    public static let ink = Color(hex: 0x111318)
 
     /// The theme colour (Settings › Theme). It appears in three places only: the selected tab, the one commit button per screen
     /// (`PrimaryButton`) and the person's own map pin. Everything else is neutral ink on glass, whatever the theme.
     public static let accent = Color(tones: [(0x811FF0, 0xA874FF), (0x1D4ED8, 0x8FB0FF), (0x0A7A5A, 0x5FD3A8), (0xBE185D, 0xFF8FB8), (0x26262C, 0xD6D6DE)])
     public static let onAccent = Color(tones: [(0xFFFFFF, 0x23074F), (0xFFFFFF, 0x0A2463), (0xFFFFFF, 0x033526), (0xFFFFFF, 0x4F0625), (0xFFFFFF, 0x1A1A1F)])
 
-    // Neutral roles: the Glass palette of the design boards (ink #15111C on #FAF9FC). They no longer change with the theme.
+    // Neutral roles: Stitch Liquid Glass palette (ink #111318 on #F8F9FA / #FFFFFF; dark #F2F2F5 on #141314).
     /// Ink: links, icons, toggles and the "primary" of older screens. Not the theme colour (that is `accent`).
-    public static let primary = Color(light: 0x15111C, dark: 0xEFEBF6)
-    public static let onPrimary = Color(light: 0xFFFFFF, dark: 0x15111C)
-    public static let primaryContainer = Color(light: 0xEDEAF3, dark: 0x2A2533)
-    public static let onPrimaryContainer = Color(light: 0x15111C, dark: 0xEFEBF6)
+    public static let primary = Color(light: 0x111318, dark: 0xE2E2E9)
+    public static let onPrimary = Color(light: 0xFFFFFF, dark: 0x111318)
+    public static let primaryContainer = Color(light: 0xEEEEF1, dark: 0x2E3036)
+    public static let onPrimaryContainer = Color(light: 0x111318, dark: 0xF0F0F7)
     /// Dark buttons: ink in light mode, near-white in dark mode.
-    public static let secondary = Color(light: 0x15111C, dark: 0xEFEBF6)
-    public static let onSecondary = Color(light: 0xFFFFFF, dark: 0x15111C)
-    public static let secondaryContainer = Color(light: 0xE9E6EE, dark: 0x2A2533)
-    public static let onSecondaryContainer = Color(light: 0x15111C, dark: 0xEFEBF6)
-    public static let background = Color(light: 0xFAF9FC, dark: 0x0F0C14)
-    public static let surface = Color(light: 0xFFFFFF, dark: 0x15111C)
-    public static let surfaceVariant = Color(light: 0xF3F1F7, dark: 0x1E1926)
-    public static let surfaceContainerLow = Color(light: 0xFBFAFD, dark: 0x17131F)
-    public static let surfaceContainer = Color(light: 0xF6F4F9, dark: 0x1B1723)
-    public static let surfaceContainerHigh = Color(light: 0xF0EDF4, dark: 0x221D2C)
-    public static let onSurface = Color(light: 0x15111C, dark: 0xEFEBF6)
-    /// Secondary text: #4A4458 as on the boards (4.5:1 on Regular glass), lighter in dark mode.
-    public static let onSurfaceVariant = Color(light: 0x4A4458, dark: 0xB2ABBF)
-    public static let outline = Color(light: 0xE4E0EB, dark: 0x2E2838)
-    public static let outlineVariant = Color(light: 0xEDEAF1, dark: 0x241F2D)
-    public static let error = Color(light: 0xB42323, dark: 0xF09393)
+    public static let secondary = Color(light: 0x5E5E61, dark: 0xC7C6C9)
+    public static let onSecondary = Color(light: 0xFFFFFF, dark: 0x1C1B1C)
+    public static let secondaryContainer = Color(light: 0xEEEEF1, dark: 0x303033)
+    public static let onSecondaryContainer = Color(light: 0x1C1B1C, dark: 0xE4E2E5)
+    public static let background = Color(light: 0xF8F9FA, dark: 0x0E0E0E)
+    public static let surface = Color(light: 0xFFFFFF, dark: 0x141314)
+    public static let surfaceVariant = Color(light: 0xEDEEF1, dark: 0x1C1C1C)
+    public static let surfaceContainerLow = Color(light: 0xF4F5F7, dark: 0x1C1C1C)
+    public static let surfaceContainer = Color(light: 0xEDEEF1, dark: 0x242426)
+    public static let surfaceContainerHigh = Color(light: 0xE4E5E9, dark: 0x2E2E32)
+    public static let onSurface = Color(light: 0x111318, dark: 0xF2F2F5)
+    /// Secondary text: #46464B on light (4.5:1+ on Regular glass), #C6C6CB in dark mode.
+    public static let onSurfaceVariant = Color(light: 0x46464B, dark: 0xC6C6CB)
+    public static let outline = Color(light: 0xC6C6CB, dark: 0x46464B)
+    public static let outlineVariant = Color(light: 0xD8D9DF, dark: 0x2E2E32)
+    public static let error = Color(light: 0xD92D4C, dark: 0xFFB4AB)
 
     /// One theme's own primary, whatever theme is in use: the swatches of the colour picker.
     public static func swatch(_ accent: Prefs.Accent) -> Color {
@@ -63,11 +63,11 @@ public enum BucksColor {
     }
 
     // Status colours: foreground and pill tint.
-    public static let good = Color(light: 0x117A47, dark: 0x6FD39B)
+    public static let good = Color(light: 0x18985B, dark: 0x6FD39B)
     public static let goodTint = Color(light: 0xE6F4EC, dark: 0x12301F)
     public static let warn = Color(light: 0x9A6A12, dark: 0xE8B962)
     public static let warnTint = Color(light: 0xFBF3E2, dark: 0x3A2E12)
-    public static let bad = Color(light: 0xB42323, dark: 0xF09393)
+    public static let bad = Color(light: 0xD92D4C, dark: 0xFFB4AB)
     public static let badTint = Color(light: 0xFBEAEA, dark: 0x3A1717)
 }
 

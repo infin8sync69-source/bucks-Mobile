@@ -10,12 +10,27 @@ db="bucks_ci_$$"
 cleanup() { dropdb --if-exists "$db" >/dev/null 2>&1; }
 trap cleanup EXIT
 
+# Every function is defined in exactly one file: a second "create or replace" elsewhere silently replaces the first, depending on the
+# order apply_all.sh runs the files in, and an edit to the wrong copy does nothing (supabase/README.md). Change a function where it is.
+dups="$(cd "$here/.." && ./apply_all.sh --print-order | sed 's/^ *[0-9]*\. supabase\///' | while read -r f; do
+  grep -o -i -E '^create[[:space:]]+(or[[:space:]]+replace[[:space:]]+)?function[[:space:]]+(public\.)?[a-z_0-9]+' "$f" | awk -v f="$f" '{n=$NF; sub(/^public\./, "", n); print tolower(n) " " f}'
+done | sort | awk '{c[$1]++; w[$1]=w[$1] " " $2} END {for (n in c) if (c[n] > 1) print n ":" w[n]}')"
+if [ -n "$dups" ]; then
+  echo "$dups" | sed 's/^/::error::function defined in more than one file: /'; exit 1
+fi
+echo "one definition per function: ok"
+
 createdb "$db" || exit 1
 psql -d "$db" -X -q -v ON_ERROR_STOP=1 -f "$here/local_auth_shim.sql" >/dev/null || exit 1
 if ! out="$(DATABASE_URL="postgresql:///$db" "$here/../apply_all.sh" 2>&1)"; then
   grep -v NOTICE <<<"$out"; echo "::error::apply_all.sh failed"; exit 1
 fi
 grep -v NOTICE <<<"$out"
+# Again on the built database: apply_all.sh is also how every later change reaches the live project, so a second run must succeed too.
+if ! out="$(DATABASE_URL="postgresql:///$db" "$here/../apply_all.sh" 2>&1)"; then
+  grep -v NOTICE <<<"$out"; echo "::error::apply_all.sh failed when re-run on a database that already has the stack"; exit 1
+fi
+
 # security_hardening.sql's rules (rate limits, recommend cooldown, blurred pages and driver pins, fare floor, private auth_uid) are
 # switched off for the suites written before it; security_hardening_scenarios.sql switches them back on.
 psql -d "$db" -X -q -v ON_ERROR_STOP=1 >/dev/null <<'SQL' || exit 1

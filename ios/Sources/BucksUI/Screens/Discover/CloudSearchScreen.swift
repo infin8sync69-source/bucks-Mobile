@@ -3,6 +3,8 @@ import BucksCore
 
 private let rideWords = try? NSRegularExpression(pattern: "\\b(auto|cab|taxi|ride|rickshaw)\\b", options: .caseInsensitive)
 
+private struct AskAiSeed: Identifiable { let id = UUID(); let query: String }
+
 /// Cloud search over live listings near me. Typing searches after a 300 ms pause; an empty query browses
 /// everything nearby. Kind chips (All / Shops / Pros / Drivers) and radius chips (3 / 10 / 25 km) search at once.
 struct CloudSearchScreen: View {
@@ -12,6 +14,7 @@ struct CloudSearchScreen: View {
     @State private var started = false
     @State private var places: [MapServices.PlaceHit] = []
     @State private var people: [PersonHit] = []
+    @State private var aiSeed: AskAiSeed?
 
     private var d: DiscoverStore { session.discover }
 
@@ -68,14 +71,18 @@ struct CloudSearchScreen: View {
             if Task.isCancelled { return }
             places = Array(await MapServices.search(q, near: session.here).prefix(4))
         }
+        .sheet(item: $aiSeed) { s in AskAiSheet(initialQuery: s.query) }
     }
 
     private func field(query: Binding<String>) -> some View {
         HStack(spacing: 10) {
             Image(systemName: "magnifyingglass").font(.system(size: 18, weight: .semibold)).foregroundStyle(BucksColor.onSurface)
-            TextField("", text: query, prompt: Text("Places, shops, people or an item").foregroundStyle(BucksColor.onSurfaceVariant))
+            TextField("", text: query, prompt: Text("Places, shops, people or ask AI").foregroundStyle(BucksColor.onSurfaceVariant))
                 .bucksFont(.bodyLarge).fontWeight(.semibold).foregroundStyle(BucksColor.onSurface).tint(BucksColor.onSurface).focused($focused)
-                .submitLabel(.search).onSubmit { d.search() }
+                .submitLabel(.search).onSubmit {
+                    let q = d.query.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !q.isEmpty, isAgentQuery(q) { aiSeed = AskAiSeed(query: q) } else { d.search() }
+                }
                 .accessibilityLabel("Search")
             if !d.query.isEmpty {
                 Button { d.clear() } label: {
@@ -84,6 +91,11 @@ struct CloudSearchScreen: View {
                 }
                 .buttonStyle(.plain).accessibilityLabel("Clear search")
             }
+            Button { aiSeed = AskAiSeed(query: d.query.trimmingCharacters(in: .whitespacesAndNewlines)) } label: {
+                Image(systemName: "sparkles").font(.system(size: 14, weight: .bold)).foregroundStyle(BucksColor.onPrimary)
+                    .frame(width: 34, height: 34).background(Circle().fill(BucksColor.primary)).frame(width: 44, height: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).accessibilityLabel("Ask Bucks AI")
         }
         .padding(.leading, 16).padding(.trailing, 4).frame(minHeight: 52)
         .background(Capsule(style: .continuous).fill(BucksColor.surface))

@@ -101,10 +101,19 @@ fun VehicleOffersScreen(vm: BucksViewModel, vehicleId: String, onBack: () -> Uni
     val scope = rememberCoroutineScope(); val st by vm.state.collectAsState()
     val v = vm.myListings.vehicles.firstOrNull { it.id == vehicleId }
     var uses by remember { mutableStateOf(setOf<String>()) }; var seats by rememberSaveable { mutableStateOf("") }; var capacity by rememberSaveable { mutableStateOf("") }
+    var loadedProfile by rememberSaveable(vehicleId) { mutableStateOf(false) }
     var areas by remember { mutableStateOf<List<VehicleArea>?>(null) }; var rates by remember { mutableStateOf<List<VehicleRate>?>(null) }
     var busy by remember { mutableStateOf(false) }; var tick by remember { mutableIntStateOf(0) }
     var editRate by remember { mutableStateOf<VehicleRate?>(null) }; var addArea by remember { mutableStateOf(false) }
-    LaunchedEffect(vehicleId, tick) { areas = runCatching { Phase2.areas(vehicleId) }.getOrDefault(emptyList()); rates = runCatching { Phase2.rates(vehicleId) }.getOrDefault(emptyList()) }
+    LaunchedEffect(vehicleId, tick) {
+        if (!loadedProfile) {
+            runCatching { Phase2.fleetVehicles().firstOrNull { it.id == vehicleId } }.onSuccess { fv ->
+                if (fv != null) { uses = fv.uses.toSet(); seats = fv.seats?.toString().orEmpty(); capacity = fv.capacityKg?.toString().orEmpty() }
+                loadedProfile = true
+            }
+        }
+        areas = runCatching { Phase2.areas(vehicleId) }.getOrDefault(emptyList()); rates = runCatching { Phase2.rates(vehicleId) }.getOrDefault(emptyList())
+    }
     fun act(f: suspend () -> Unit) { if (busy) return; busy = true; scope.launch { runCatching { f() }.onFailure { vm.toast(errText(it)) }; busy = false; tick++ } }
     val currency = Global.countries?.firstOrNull()?.currency ?: "INR"
     Column(Modifier.fillMaxSize()) {

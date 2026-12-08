@@ -7,6 +7,7 @@ struct ListingEditScreen: View {
     var id: String?
     var kind: String
     var service: String?
+    var initialType: String? = nil
     @Environment(AppSession.self) private var session
     @Environment(Router.self) private var router
 
@@ -17,7 +18,7 @@ struct ListingEditScreen: View {
             if id != nil && existing == nil {
                 ContentColumn {
                     VStack(alignment: .leading, spacing: 0) {
-                        BucksTopBar(title: "Edit \(Studio.kindLabel(kind).lowercased())", onBack: { router.pop() })
+                        GlassHeader("Edit \(Studio.kindLabel(kind).lowercased())", onBack: { router.pop() })
                         if m.loaded {
                             VStack(alignment: .leading, spacing: 0) {
                                 Text("Listing not found").bucks(.titleMedium).foregroundStyle(BucksColor.onSurface)
@@ -29,7 +30,7 @@ struct ListingEditScreen: View {
                     }
                 }
             } else {
-                ListingForm(kind: kind, existing: existing, initialService: service).id(existing?.id ?? "new")
+                ListingForm(kind: kind, existing: existing, initialService: service, initialType: initialType).id(existing?.id ?? "new")
             }
         }
         .frame(maxHeight: .infinity, alignment: .top)
@@ -44,9 +45,12 @@ private func digits(_ b: Binding<String>, _ n: Int) -> Binding<String> { Binding
 private struct ListingForm: View {
     let kind: String
     let existing: ListingRow?
+    let initialService: String?
+    let initialType: String?
     @Environment(AppSession.self) private var session
     @Environment(Router.self) private var router
 
+    @State private var typeKey: String
     @State private var title: String
     @State private var category: String
     /// Which Services tile a business belongs to; it decides the documents it needs. Fixed once the listing is live.
@@ -54,6 +58,11 @@ private struct ListingForm: View {
     @State private var description: String
     @State private var area: String
     @State private var hours: String
+    @State private var registration: String
+    @State private var website: String
+    @State private var email: String
+    @State private var catLabel: String
+    @State private var catKinds: [String]
     @State private var freeDelivery: Bool
     @State private var radius: String
     @State private var cod: Bool
@@ -88,25 +97,45 @@ private struct ListingForm: View {
     @State private var listedBy: String
     @State private var photo: Picked?
     @State private var picking = false
+    @State private var pickType = false
+    @State private var pickCategory = false
     @State private var moveHere: Bool
     @State private var confirmDelete = false
     @State private var areaSeeded = false
+    @State private var step = 1
 
-    init(kind: String, existing: ListingRow?, initialService: String?) {
-        self.kind = kind; self.existing = existing
+    private var pageType: PageType { PageTypes.byKey(typeKey) ?? PageTypes.all[0] }
+    private var orgPage: Bool { kind == "BUSINESS" && !pageType.isShop }
+    private var wizard: Bool { existing == nil && kind == "BUSINESS" }
+
+    init(kind: String, existing: ListingRow?, initialService: String?, initialType: String?) {
+        self.kind = kind; self.existing = existing; self.initialService = initialService; self.initialType = initialType
         let d = existing?.details ?? .emptyObject
+        let resolvedType = existing.flatMap { PageTypes.of($0)?.key }
+            ?? initialType.flatMap { PageTypes.byKey($0)?.key }
+            ?? (initialService == "LOCAL_SERVICES" ? "LOCAL_SERVICE"
+                : initialService == "BIZ_PRO" ? "IT_COMPANY"
+                : initialService == "COMMUNITY" ? "NGO_CHARITY"
+                : initialService == "INSTITUTIONS" ? "SCHOOL_COLLEGE"
+                : d.sBool("ships_india") ? "D2C_STORE" : "RETAIL_SHOP")
+        _typeKey = State(initialValue: resolvedType)
         _title = State(initialValue: existing?.title ?? "")
         _category = State(initialValue: existing?.category ?? "")
-        _service = State(initialValue: existing?.service.flatMap { businessServices.contains($0) ? $0 : nil } ?? initialService.flatMap { businessServices.contains($0) ? $0 : nil } ?? existing.map { serviceForCategory($0.category) } ?? "FOOD")
+        _service = State(initialValue: existing?.service.flatMap { businessServices.contains($0) ? $0 : nil } ?? initialService.flatMap { businessServices.contains($0) ? $0 : nil } ?? existing.map { serviceForCategory($0.category) } ?? "SHOPPING")
         _description = State(initialValue: existing?.description ?? "")
         _area = State(initialValue: "")
         _hours = State(initialValue: d.sStr("hours"))
+        _registration = State(initialValue: d.sStr("registration"))
+        _website = State(initialValue: d.sStr("website"))
+        _email = State(initialValue: d.sStr("email"))
+        _catLabel = State(initialValue: d.sStr("catalogue_label"))
+        _catKinds = State(initialValue: d.sStrings("catalogue_kinds"))
         _freeDelivery = State(initialValue: d.sBool("free_delivery"))
         _radius = State(initialValue: d.sInt("delivery_radius_km").map(String.init) ?? "3")
         _cod = State(initialValue: d.sBool("cod"))
         _deliveryTime = State(initialValue: DeliveryTime.of(d))
         _deliverySlot = State(initialValue: DeliveryTime.slotOf(d) ?? "")
-        _ships = State(initialValue: d.sBool("ships_india"))
+        _ships = State(initialValue: existing != nil ? d.sBool("ships_india") : (resolvedType == "D2C_STORE"))
         _shipFee = State(initialValue: d.sInt("ship_fee").map(String.init) ?? "")
         _freeAbove = State(initialValue: d.sInt("free_ship_above").map(String.init) ?? "")
         _dispatchDays = State(initialValue: d.sStr("dispatch_days"))
@@ -141,7 +170,7 @@ private struct ListingForm: View {
     }
     private var screenTitle: String {
         if existing == nil {
-            switch kind { case "BUSINESS": return "Add a business"; case "SKILL": return "Add a skill"; case "ASSET": return service == "PROPERTIES" ? "List a space" : "List an asset"; default: return "Your driver profile" }
+            switch kind { case "BUSINESS": return orgPage ? pageType.label : "Add a business"; case "SKILL": return "Add a skill"; case "ASSET": return service == "PROPERTIES" ? "List a space" : "List an asset"; default: return "Your driver profile" }
         }
         return "Edit \(Studio.kindLabel(kind).lowercased())"
     }
@@ -150,21 +179,30 @@ private struct ListingForm: View {
         VStack(spacing: 0) {
             ContentColumn {
                 VStack(spacing: 0) {
-                    BucksTopBar(title: screenTitle, onBack: { router.pop() })
+                    if wizard {
+                        GlassHeader(step: step, of: 2, onBack: { if step == 2 { step = 1 } else { router.pop() } })
+                    } else {
+                        GlassHeader(screenTitle, onBack: { router.pop() })
+                    }
                     if m.busy { StudioBusyBar() }
                     ScrollView {
                         VStack(alignment: .leading, spacing: 0) {
+                            if wizard && step == 1 {
+                                Text(screenTitle).glass(.section).foregroundStyle(BucksColor.onSurface).padding(.bottom, 12)
+                            }
                             switch kind {
                             case "BUSINESS": business
                             case "SKILL": skill
                             case "ASSET": asset
                             default: driver
                             }
-                            PhotoField(label: kind == "BUSINESS" || kind == "ASSET" ? "Cover photo" : "Profile photo", url: existing?.photoUrl, preview: photo,
-                                       systemImage: kind == "BUSINESS" ? "storefront.fill" : kind == "ASSET" ? Studio.assetIcon(category) : "person.fill",
-                                       onPick: { picking = true }, onClear: { photo = nil })
-                            FieldLabel("Location")
-                            locationNote
+                            if !wizard || step == 1 {
+                                PhotoField(label: kind == "BUSINESS" || kind == "ASSET" ? "Cover photo" : "Profile photo", url: existing?.photoUrl, preview: photo,
+                                           systemImage: kind == "BUSINESS" ? pageType.symbol : kind == "ASSET" ? Studio.assetIcon(category) : "person.fill",
+                                           onPick: { picking = true }, onClear: { photo = nil })
+                                FieldLabel("Location")
+                                locationNote
+                            }
                             if let existing, kind != "DRIVER", Features.shared.isOn(.global), m.canManage(existing.id) {
                                 ListingCurrencyRow(listingId: existing.id, current: existing.currency)
                             }
@@ -173,7 +211,11 @@ private struct ListingForm: View {
                 }
             }
             VStack(alignment: .leading, spacing: 0) {
-                PrimaryButton(m.busy ? "Saving…" : existing == nil ? "Save" : "Save changes", enabled: !m.busy && (existing != nil || fix != nil)) { save() }
+                if wizard && step == 1 {
+                    PrimaryButton("Continue") { nextStep() }
+                } else {
+                    PrimaryButton(m.busy ? "Saving…" : existing == nil ? "Save" : "Save changes", enabled: !m.busy && (existing != nil || fix != nil)) { save() }
+                }
                 if let existing, kind != "DRIVER", m.canManage(existing.id) {
                     SmallButton("Documents for Bucks to check", tonal: true) { router.push(.listingDocs(existing.id)) }.padding(.bottom, 6)
                 }
@@ -192,6 +234,38 @@ private struct ListingForm: View {
         .bucksConfirm(isPresented: $confirmDelete, title: "Delete \(existing?.title ?? "")?", message: "Its products, members, recommendations and reviews go with it. Orders customers already placed stay in their history. This can't be undone.", confirmTitle: "Delete", destructive: true) {
             if let existing { m.deleteListing(existing.id) { router.pop() } }
         }
+        .sheet(isPresented: $pickType) {
+            PageTypePickerSheet(
+                initialGroup: pageType.group,
+                selected: typeKey,
+                onPick: { picked in
+                    typeKey = picked.key
+                    if picked.key == "D2C_STORE" && existing == nil { ships = true }
+                    if picked.isShop && !serviceLocked {
+                        service = businessServices.contains(serviceForCategory(category)) ? serviceForCategory(category) : service
+                    }
+                    pickType = false
+                },
+                onDismiss: { pickType = false }
+            )
+            .presentationDetents([.large]).presentationDragIndicator(.visible)
+        }
+        .sheet(isPresented: $pickCategory) {
+            CategoryPickerSheet(
+                kind: kind,
+                initial: category,
+                typeGroup: kind == "BUSINESS" ? pageType.group : nil,
+                onPick: { picked in
+                    category = picked
+                    if kind == "BUSINESS" && pageType.isShop && !serviceLocked {
+                        service = serviceForCategory(picked)
+                    }
+                    pickCategory = false
+                },
+                onDismiss: { pickCategory = false }
+            )
+            .presentationDetents([.large]).presentationDragIndicator(.visible)
+        }
     }
 
     private var initialArea: String {
@@ -203,56 +277,70 @@ private struct ListingForm: View {
     // MARK: kind sections
 
     @ViewBuilder private var business: some View {
-        BucksField(limited($title, 80), label: "Business name", placeholder: "Sri Lakshmi Stores")
-        FieldLabel("Service")
-        FlowChips(businessServices.compactMap { serviceDef($0)?.label }, selected: [serviceDef(service)?.label ?? ""]) { picked in
-            if serviceLocked { session.toast("A live listing can't move to another service. Ask Bucks support.") }
-            else if let key = businessServices.first(where: { serviceDef($0)?.label == picked }) {
-                service = key
-                if !(serviceDef(key)?.categories.contains(category) ?? false) { category = "" }
-            }
+        if !wizard || step == 1 {
+            PageTypeCard(type: pageType, locked: serviceLocked) { pickType = true }
+            BucksField(limited($title, 80), label: orgPage ? "Page / organization name" : "Business name", placeholder: pageType.namePlaceholder)
+            CategoryField(label: pageType.categoryLabel, value: category, placeholder: orgPage ? "Search or enter your sector, industry, or type" : "Pick type of business or type your own") { pickCategory = true }
+            Muted(
+                orgPage
+                    ? (serviceLocked
+                        ? "Listed under \(PageTypes.group(pageType.group)?.label ?? "Services"). Page type is locked while live."
+                        : "Appears under \(PageTypes.group(pageType.group)?.label ?? "Services"). You can pick any sector or add your own category.")
+                    : (serviceLocked
+                        ? "Customers find you under \(serviceDef(service)?.label ?? ""). It can't change while you're live."
+                        : "Customers find you under \(serviceDef(service)?.label ?? "Shopping") in Services.")
+            )
+            .padding(.bottom, 12)
+            BucksField(limited($description, 600), label: orgPage ? "About this page" : "About the business", placeholder: orgPage ? "What your organization offers, focus areas, courses, or capabilities" : "What you sell, what you're known for", singleLine: false, minLines: 3)
+            BucksField(limited($hours, 80), label: orgPage ? "Timings / office hours" : "Opening hours", placeholder: orgPage ? "Mon-Fri 9 am - 6 pm" : "9 am - 9 pm, closed Sundays")
+            BucksField(limited($area, 60), label: "Area", placeholder: "Jayanagar")
         }
-        Muted(serviceLocked ? "Customers find you under \(serviceDef(service)?.label ?? ""). It can't change while you're live." : "Where customers find you in Services. It decides the documents Bucks checks.").padding(.top, 6).padding(.bottom, 12)
-        FieldLabel("Category"); FlowChips(serviceDef(service)?.categories ?? [], selected: [category]) { category = $0 }
-        Spacer().frame(height: 14)
-        BucksField(limited($description, 600), label: "About the business", placeholder: "What you sell, what you're known for", singleLine: false, minLines: 3)
-        BucksField(limited($hours, 80), label: "Opening hours", placeholder: "9 am - 9 pm, closed Sundays")
-        BucksField(limited($area, 60), label: "Area", placeholder: "Jayanagar")
-        SectionTitle("Delivery and payment").padding(.top, 6).padding(.bottom, 4)
-        SwitchRow(title: "Free delivery", detail: "You pay the driver's fee instead of the customer.", isOn: $freeDelivery)
-        BucksField(digits($radius, 2), label: "Delivery radius (km)", placeholder: "3", keyboard: .number)
-        FieldLabel("Delivery time")
-        FlowLayout(spacing: 8) {
-            ForEach(DeliveryTime.allCases, id: \.self) { o in
-                BucksChip(o.label, selected: deliveryTime == o, systemImage: "timer") { deliveryTime = deliveryTime == o ? nil : o }
+        if !wizard || step == 2 {
+            if wizard && fix == nil { locationNote.padding(.bottom, 10) }
+            CatalogueTabEditor(kind: kind, type: pageType, label: $catLabel, kinds: $catKinds)
+            if orgPage {
+                SectionTitle("Contact & registration").padding(.top, 6).padding(.bottom, 4)
+                BucksField(limited($registration, 40), label: "Optional: \(pageType.registrationLabel)", placeholder: pageType.key == "SCHOOL_COLLEGE" ? "CBSE / State board / UDISE code" : "CIN / GSTIN / Udyam / Trust no.")
+                BucksField(limited($website, 120), label: "Website", placeholder: "www.example.org", keyboard: .url)
+                BucksField(limited($email, 120), label: "Contact email", placeholder: "hello@example.org", keyboard: .email)
+                Muted("Website and email appear on your public page. Registration details stay for Bucks document checks.").padding(.bottom, 8)
+            } else {
+                SectionTitle("Delivery and payment").padding(.top, 6).padding(.bottom, 4)
+                SwitchRow(title: "Free delivery", detail: "You pay the driver's fee instead of the customer.", isOn: $freeDelivery)
+                BucksField(digits($radius, 2), label: "Delivery radius (km)", placeholder: "3", keyboard: .number)
+                FieldLabel("Delivery time")
+                FlowLayout(spacing: 8) {
+                    ForEach(DeliveryTime.allCases, id: \.self) { o in
+                        BucksChip(o.label, selected: deliveryTime == o, systemImage: "timer") { deliveryTime = deliveryTime == o ? nil : o }
+                    }
+                }
+                Muted("How soon you usually deliver after you accept an order. Customers see it on your page and in the cart. Pick one you can keep: with a Bucks delivery agent it also depends on one being free near you. Tap it again to clear it. You can change it any time.").padding(.top, 6).padding(.bottom, 10)
+                BucksField(limited($deliverySlot, DeliveryTime.slotMax), label: "Preferred delivery time (optional)", placeholder: "6 pm to 9 pm, or mornings only")
+                SwitchRow(title: "Cash on delivery", detail: "With your own store drivers, or with the courier on shipped orders. You collect the cash.", isOn: $cod)
+                    .task(id: existing?.id) {
+                        await session.commerce.loadDeliveryRadius()
+                        if let id = existing?.id { riderCount = (try? await Backend.shared.storeRiders(id))?.count } else { riderCount = 0 }
+                    }
+                // A new shop has no riders of its own, and Bucks delivery agents may not be near it yet: say so while it is being set up.
+                if riderCount == 0 {
+                    Notice("Add your own delivery drivers. A delivery goes to your own store driver, or to a Bucks delivery agent (someone on a bike for pick-up and drop) who is online near your shop, and there may be none near you yet. After you save, open Team and invite each driver by their Bucks ID as Store driver.").padding(.top, 4)
+                    Muted(storeRiderNeeds(session.commerce.deliveryRadiusLabel)).padding(.top, 6).padding(.bottom, 8)
+                }
+                SectionTitle("Ship across India").padding(.top, 14).padding(.bottom, 4)
+                SwitchRow(title: "Ship by courier", detail: "Customers anywhere can find you and order. You accept, pack, hand it to a courier and enter the tracking number.", isOn: $ships)
+                if ships {
+                    BucksField(digits($shipFee, 5), label: "Shipping fee (₹)", placeholder: "99, or 0 for free shipping", keyboard: .number)
+                    BucksField(digits($freeAbove, 6), label: "Free shipping above (₹)", placeholder: "1999, or leave empty for none", keyboard: .number)
+                    BucksField(limited($dispatchDays, 30), label: "Ships in (days)", placeholder: "2 to 4")
+                    Muted("Buyers pay the items and the shipping to you (UPI, or cash on delivery if you turned it on). You have 24 hours to accept each order.").padding(.bottom, 8)
+                }
             }
-        }
-        Muted("How soon you usually deliver after you accept an order. Customers see it on your page and in the cart. Pick one you can keep: with a Bucks delivery agent it also depends on one being free near you. Tap it again to clear it. You can change it any time.").padding(.top, 6).padding(.bottom, 10)
-        BucksField(limited($deliverySlot, DeliveryTime.slotMax), label: "Preferred delivery time (optional)", placeholder: "6 pm to 9 pm, or mornings only")
-        SwitchRow(title: "Cash on delivery", detail: "With your own store drivers, or with the courier on shipped orders. You collect the cash.", isOn: $cod)
-            .task(id: existing?.id) {
-                await session.commerce.loadDeliveryRadius()
-                if let id = existing?.id { riderCount = (try? await Backend.shared.storeRiders(id))?.count } else { riderCount = 0 }
-            }
-        // A new shop has no riders of its own, and Bucks delivery agents may not be near it yet: say so while it is being set up.
-        if riderCount == 0 {
-            Notice("Add your own delivery drivers. A delivery goes to your own store driver, or to a Bucks delivery agent (someone on a bike for pick-up and drop) who is online near your shop, and there may be none near you yet. After you save, open Team and invite each driver by their Bucks ID as Store driver.").padding(.top, 4)
-            Muted(storeRiderNeeds(session.commerce.deliveryRadiusLabel)).padding(.top, 6).padding(.bottom, 8)
-        }
-        SectionTitle("Ship across India").padding(.top, 14).padding(.bottom, 4)
-        SwitchRow(title: "Ship by courier", detail: "Customers anywhere can find you and order. You accept, pack, hand it to a courier and enter the tracking number.", isOn: $ships)
-        if ships {
-            BucksField(digits($shipFee, 5), label: "Shipping fee (₹)", placeholder: "99, or 0 for free shipping", keyboard: .number)
-            BucksField(digits($freeAbove, 6), label: "Free shipping above (₹)", placeholder: "1999, or leave empty for none", keyboard: .number)
-            BucksField(limited($dispatchDays, 30), label: "Ships in (days)", placeholder: "2 to 4")
-            Muted("Buyers pay the items and the shipping to you (UPI, or cash on delivery if you turned it on). You have 24 hours to accept each order.").padding(.bottom, 8)
         }
     }
 
     @ViewBuilder private var skill: some View {
         BucksField(limited($title, 80), label: "Skill", placeholder: "Plumber, Maths tutor, Wedding photographer")
-        FieldLabel("Category"); FlowChips(Studio.skillCategories, selected: [category]) { category = $0 }
-        Spacer().frame(height: 14)
+        CategoryField(label: "Category or specialty", value: category, placeholder: "IT, tutoring, repairs, design… or type your own") { pickCategory = true }
         FieldLabel("Experience"); HStack(spacing: 8) { ForEach(Studio.levels, id: \.self) { l in BucksChip(l, selected: level == l) { level = l } } }
         Spacer().frame(height: 14)
         BucksField(limited($rate, 60), label: "Rate", placeholder: "₹300 per visit + parts")
@@ -260,6 +348,7 @@ private struct ListingForm: View {
         Spacer().frame(height: 14)
         BucksField(limited($description, 600), label: "About your work", placeholder: "Years of experience, what you specialise in", singleLine: false, minLines: 3)
         BucksField(limited($area, 60), label: "Area you work in", placeholder: "Jayanagar")
+        CatalogueTabEditor(kind: kind, type: nil, label: $catLabel, kinds: $catKinds)
     }
 
     private var assetTitleHint: String {
@@ -333,9 +422,17 @@ private struct ListingForm: View {
             Muted("Shown to customers as")
             Text(driverTitle).bucks(.titleMedium).foregroundStyle(BucksColor.onSurface)
         }.padding(.bottom, 14)
-        FieldLabel("What you drive")
-        HStack(spacing: 8) { ForEach(Studio.vehicleKinds, id: \.key) { k in BucksChip(k.label, selected: vehicleKind == k.key, systemImage: Studio.vehicleIcon(k.key)) { vehicleKind = k.key } } }
-        Muted(vehicleKind == "BIKE" ? "Bikes carry parcels and food, never passengers." : "Rides and deliveries. Add the vehicle itself under Vehicles; it goes online after Bucks checks its documents.").padding(.top, 6).padding(.bottom, 14)
+        DropdownField(
+            "What you drive",
+            options: Studio.vehicleKinds.map { (value: $0.key, label: $0.label) },
+            selection: Binding(get: { vehicleKind }, set: { if let v = $0 { vehicleKind = v } }),
+            placeholder: "Choose vehicle type"
+        )
+        HStack(spacing: 12) {
+            VehicleArtwork(kind: vehicleKind, size: CGSize(width: 72, height: 52))
+            Muted(vehicleKind == "BIKE" ? "Bikes carry parcels and food, never passengers." : "Rides and deliveries. Add the vehicle itself under Vehicles; it goes online after Bucks checks its documents.")
+        }
+        .padding(.bottom, 14)
         BucksField(limited($model, 60), label: "Vehicle model", placeholder: "Bajaj RE, Maruti Dzire")
         FieldLabel("Languages you speak"); FlowChips(Studio.languages, selected: languages) { toggleLanguage($0) }
         Spacer().frame(height: 14)
@@ -366,18 +463,32 @@ private struct ListingForm: View {
         let langs = JSONValue.array(Studio.languages.filter { languages.contains($0) }.map { .string($0) } + languages.filter { !Studio.languages.contains($0) }.sorted().map { .string($0) })
         switch kind {
         case "BUSINESS":
-            d["hours"] = .string(hours.trimmingCharacters(in: .whitespaces)); d["free_delivery"] = .bool(freeDelivery)
-            d["delivery_radius_km"] = .number(Double(Int(radius) ?? 0)); d["cod"] = .bool(cod)
-            d["ships_india"] = .bool(ships)
-            if let t = deliveryTime { d["delivery_time"] = .string(t.rawValue) } else { d.removeValue(forKey: "delivery_time") }
-            let slot = deliverySlot.trimmingCharacters(in: .whitespaces)
-            if slot.isEmpty { d.removeValue(forKey: "delivery_slot") } else { d["delivery_slot"] = .string(String(slot.prefix(DeliveryTime.slotMax))) }
-            if ships {
-                d["ship_fee"] = .number(Double(Int(shipFee) ?? 0)); d["free_ship_above"] = .number(Double(Int(freeAbove) ?? 0))
-                d["dispatch_days"] = .string(dispatchDays.trimmingCharacters(in: .whitespaces))
+            d["hours"] = .string(hours.trimmingCharacters(in: .whitespaces))
+            let cl = catLabel.trimmingCharacters(in: .whitespaces)
+            if cl.isEmpty { d.removeValue(forKey: "catalogue_label") } else { d["catalogue_label"] = .string(String(cl.prefix(PageTypes.catalogueLabelMax))) }
+            if catKinds.isEmpty { d.removeValue(forKey: "catalogue_kinds") } else { d["catalogue_kinds"] = .array(catKinds.map { .string($0) }) }
+            if orgPage {
+                for (k, v) in [("registration", registration), ("website", website), ("email", email)] {
+                    let s = v.trimmingCharacters(in: .whitespaces)
+                    if s.isEmpty { d.removeValue(forKey: k) } else { d[k] = .string(s) }
+                }
+            } else {
+                d["free_delivery"] = .bool(freeDelivery)
+                d["delivery_radius_km"] = .number(Double(Int(radius) ?? 0)); d["cod"] = .bool(cod)
+                d["ships_india"] = .bool(ships)
+                if let t = deliveryTime { d["delivery_time"] = .string(t.rawValue) } else { d.removeValue(forKey: "delivery_time") }
+                let slot = deliverySlot.trimmingCharacters(in: .whitespaces)
+                if slot.isEmpty { d.removeValue(forKey: "delivery_slot") } else { d["delivery_slot"] = .string(String(slot.prefix(DeliveryTime.slotMax))) }
+                if ships {
+                    d["ship_fee"] = .number(Double(Int(shipFee) ?? 0)); d["free_ship_above"] = .number(Double(Int(freeAbove) ?? 0))
+                    d["dispatch_days"] = .string(dispatchDays.trimmingCharacters(in: .whitespaces))
+                }
             }
         case "SKILL":
             d["level"] = .string(level); d["rate"] = .string(rate.trimmingCharacters(in: .whitespaces)); d["languages"] = langs
+            let cl = catLabel.trimmingCharacters(in: .whitespaces)
+            if cl.isEmpty { d.removeValue(forKey: "catalogue_label") } else { d["catalogue_label"] = .string(String(cl.prefix(PageTypes.catalogueLabelMax))) }
+            if catKinds.isEmpty { d.removeValue(forKey: "catalogue_kinds") } else { d["catalogue_kinds"] = .array(catKinds.map { .string($0) }) }
         case "ASSET":
             d["mode"] = .string(mode); d["price"] = .number(Double(Int(price) ?? 0)); d["price_unit"] = .string(priceUnit); d["negotiable"] = .bool(negotiable)
             if Studio.propertyTypes.contains(category) { d["listed_by"] = .string(listedBy) } else { d.removeValue(forKey: "listed_by") }
@@ -394,26 +505,34 @@ private struct ListingForm: View {
         return .object(d)
     }
 
+    private func nextStep() {
+        let t = title.trimmingCharacters(in: .whitespaces)
+        if t.isEmpty { session.toast(orgPage ? "Add the page or organization name." : "Add the business name."); return }
+        if category.isEmpty { session.toast("Pick a category so people can find you."); return }
+        step = 2
+    }
+
     private func save() {
         let t = kind == "DRIVER" ? driverTitle : title.trimmingCharacters(in: .whitespaces)
         if t.isEmpty {
-            switch kind { case "SKILL": session.toast("Name the skill, like Plumber or Maths tutor."); case "ASSET": session.toast("Give it a title, like 2BHK flat in 4th Block."); default: session.toast("Add the business name.") }
+            switch kind { case "SKILL": session.toast("Name the skill, like Plumber or Maths tutor."); case "ASSET": session.toast("Give it a title, like 2BHK flat in 4th Block."); default: session.toast(orgPage ? "Add the page or organization name." : "Add the business name.") }
             return
         }
         if kind != "DRIVER" && category.isEmpty { session.toast(kind == "ASSET" ? "Pick what it is: house, flat, shop, vehicle…" : "Pick a category so people can find you."); return }
         if kind == "ASSET" && !price.isEmpty && Int(price) == nil { session.toast("Enter the price in rupees, numbers only."); return }
         if kind == "ASSET" && !year.isEmpty && !(1950...2100).contains(Int(year) ?? 0) { session.toast("Enter the year it was made, like 2019."); return }
-        if kind == "BUSINESS" && !(1...50).contains(Int(radius) ?? 0) { session.toast("Delivery radius should be between 1 and 50 km."); return }
+        if kind == "BUSINESS" && !orgPage && !(1...50).contains(Int(radius) ?? 0) { session.toast("Delivery radius should be between 1 and 50 km."); return }
         let details = buildDetails()
         let cat = kind == "DRIVER" ? vehicleKindLabel(vehicleKind) : category
         let desc = description.trimmingCharacters(in: .whitespacesAndNewlines), areaText = area.trimmingCharacters(in: .whitespaces)
         if let existing {
-            let newService: String? = kind == "BUSINESS" && service != existing.service && !serviceLocked ? service : nil
-            m.updateListing(id: existing.id, title: t, category: cat, description: desc, area: areaText, at: moveHere ? fix : nil, details: details, photo: photo, service: newService) { router.pop() }
+            let newService: String? = kind == "BUSINESS" && pageType.isShop && service != existing.service && !serviceLocked ? service : nil
+            let newType: String? = kind == "BUSINESS" && !serviceLocked && typeKey != PageTypes.of(existing)?.key ? typeKey : nil
+            m.updateListing(id: existing.id, title: t, category: cat, description: desc, area: areaText, at: moveHere ? fix : nil, details: details, photo: photo, service: newService, typeKey: newType) { router.pop() }
         } else {
-            guard let at = fix else { session.toast("Turn on location so Bucks can save where your shop is."); return }
+            guard let at = fix else { session.toast("Turn on location so Bucks can save where you're based."); return }
             // A new listing opens its dashboard (with the go-live checklist) in place of the empty "Add" form.
-            m.createListing(kind: kind, title: t, category: cat, description: desc, area: areaText, at: at, details: details, photo: photo, service: kind == "BUSINESS" ? service : nil) { row in
+            m.createListing(kind: kind, title: t, category: cat, description: desc, area: areaText, at: at, details: details, photo: photo, service: kind == "BUSINESS" && pageType.isShop ? service : nil, typeKey: kind == "BUSINESS" ? typeKey : nil) { row in
                 if case .listingEdit? = router.path.last { router.path.removeLast() }
                 router.push(.studio(row.id))
             }

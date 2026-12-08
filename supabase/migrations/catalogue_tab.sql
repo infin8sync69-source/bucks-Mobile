@@ -34,3 +34,11 @@ begin
   end if;
   return new;
 end $$;
+
+drop trigger if exists items_kind_guard on public.items;
+create trigger items_kind_guard before insert or update of kind, listing_id on public.items for each row execute function public.items_kind_guard();
+
+drop trigger if exists orders_module_guard on public.orders;
+create trigger orders_module_guard before insert on public.orders for each row execute function public.orders_module_guard();
+
+revoke execute on function public.items_kind_guard(), public.orders_module_guard() from public, anon, authenticated;

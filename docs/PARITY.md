@@ -53,7 +53,7 @@ that iOS doesn't and this table doesn't list. Port the feature, then delete its 
 | Fleet dashboard: the Jobs list (vehicles, drivers and payouts are on iOS) | `data/BackendPhases.kt`, `ui/screens/booking/FleetScreens.kt` | `fleet_jobs` | Small |
 | Sync approval: the requests I sent that are still waiting, so "Requested" survives a relaunch (iOS keeps them in memory only; a page's incoming requests are on iOS) | `data/BackendPhases.kt`, `ui/Discover.kt` | `my_page_sync_requests` | Small |
 | Rating the buyer of an order (Phase 1b B5) | `data/BackendPhases.kt`, `ui/screens/commerce/CloudOrderScreen.kt` | `rate_buyer` | Small |
-| A rate's worked price ("10 km trip: ₹330") from the server, and the sign-in number check (global) | `data/BackendPhases.kt` | `preview_rate`, `sign_in_check` | Small (both unused on Android too: no screen calls them yet) |
+| Rate preview and post-sign-in country phone check wrappers (unused in Android UI so far) | `data/BackendPhases.kt` | `preview_rate`, `sign_in_check` | Small (wrapped, not wired to UI yet) |
 | Pro profile (table access, no RPC) and analytics / Crashlytics | `ui/screens/pro/*`, `data/BackendPro.kt`, `data/Analytics.kt` | n/a | Large |
 
 ## Intentional differences

@@ -133,3 +133,27 @@ select case when (select allowed_mime_types is null from storage.buckets where i
 select case when count(*) = 0 then 'ok: avatars and listing-media are the only public buckets'
             else 'FAIL: buckets with the wrong public flag: ' || string_agg(id || ' public=' || public, ', ') end
 from storage.buckets where id in ('avatars', 'listing-media', 'posts', 'moments', 'chat', 'docs') and ((id in ('avatars', 'listing-media')) <> public);
+
+-- ---------- function bodies ----------
+-- apply_all.sh creates functions with check_function_bodies off (a function is defined once, where it is first needed, and may read a column
+-- a later file adds). This checks every SQL-language body against the finished schema: each definition is re-run with the check on, inside
+-- a subtransaction that is always rolled back, so nothing is changed.
+do $$
+declare f record; bad text[] := '{}';
+begin
+  set local check_function_bodies = on;
+  for f in select p.oid, p.oid::regprocedure::text as sig from pg_proc p join pg_namespace n on n.oid = p.pronamespace join pg_language l on l.oid = p.prolang
+           where n.nspname = 'public' and l.lanname = 'sql' and not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype = 'e') loop
+    begin
+      execute pg_get_functiondef(f.oid);
+      raise exception using errcode = 'P0001', message = 'bucks:rollback';
+    exception when others then
+      if sqlerrm <> 'bucks:rollback' and sqlstate <> '42501' then bad := bad || (f.sig || ': ' || sqlerrm); end if;
+    end;
+  end loop;
+  create temp table if not exists bucks_body_check (msg text);
+  insert into bucks_body_check values (case when cardinality(bad) = 0 then 'ok: every SQL function body is valid against the finished schema'
+                                            else 'FAIL: SQL function bodies that no longer match the schema: ' || array_to_string(bad, '; ') end);
+end $$;
+select msg from bucks_body_check;
+drop table bucks_body_check;

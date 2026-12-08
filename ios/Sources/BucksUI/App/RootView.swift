@@ -132,10 +132,9 @@ struct MainStack: View {
                 RideRequestCard(dr: dr, busy: session.dispatch.busy, onAccept: { session.dispatch.driverAccept() }, onDecline: { session.dispatch.driverDecline() })
                     .transition(.scale(scale: 0.92).combined(with: .opacity))
             }
-            if router.menuOpen { SideMenu(isOpen: $router.menuOpen) }
             if showIntro { BrandIntro { showIntro = false; IntroState.pending = false }.transition(.opacity) }
         }
-        .environment(\.openBucksMenu, { withAnimation(.easeOut(duration: 0.25)) { router.menuOpen = true } })
+        .environment(\.openBucksMenu, { router.select(.account, accountTab: "hub") })
         // The cart next to Messages in every top bar (cloud builds), with the piece count across every shop in it.
         .environment(\.bucksCartAction, session.cloud ? CartAction(count: session.commerce.count) { if router.path.last != .cart { router.push(.cart) } } : nil)
         // A tap on anyone's name or picture opens their profile; my own opens the Profile tab.
@@ -238,7 +237,7 @@ struct MainStack: View {
         case .deliveryTrack(let id): DeliveryTrackScreen(id: id)
         case .myListings: StudioScreen()
         case .studio(let id): ListingDashboardScreen(id: id)
-        case .listingEdit(let id, let kind, let service): ListingEditScreen(id: id, kind: kind, service: service)
+        case .listingEdit(let id, let kind, let service, let type): ListingEditScreen(id: id, kind: kind, service: service, initialType: type)
         case .listingDocs(let id): ListingDocsScreen(id: id)
         case .staffReview: StaffReviewScreen()
         case .itemEdit(let listing, let item): ItemEditScreen(listing: listing, item: item)

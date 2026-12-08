@@ -42,6 +42,8 @@ public struct ListingRow: Codable, Hashable, Sendable, Identifiable {
     public var complianceHold: Bool
     /// Up to 20 photos: the shop, a worker's portfolio, the rooms of a flat. The cover stays in `photoUrl`.
     public var gallery: [MediaPhoto]
+    /// Page type of a BUSINESS listing (`RETAIL_SHOP`, `IT_COMPANY`, `SCHOOL_COLLEGE`, ...; `page_types.sql`).
+    public var typeKey: String?
     /// Global (not live yet): the page's currency; every page today is INR, and a row without the column decodes as INR.
     public var currency: String = "INR"
     public init(from d: Decoder) throws {
@@ -50,9 +52,10 @@ public struct ListingRow: Codable, Hashable, Sendable, Identifiable {
         category = c.str(.category); description = c.str(.description); photoUrl = c.opt(.photoUrl); area = c.str(.area); details = c.json(.details)
         status = c.str(.status, "PENDING"); online = c.bool(.online); trustUp = c.int(.trustUp); trustDown = c.int(.trustDown); service = c.opt(.service)
         complianceHold = c.bool(.complianceHold); gallery = (try? c.decodeIfPresent([MediaPhoto].self, forKey: .gallery)) ?? []
+        typeKey = c.opt(.typeKey)
         currency = c.str(.currency, "INR")
     }
-    private enum K: String, CodingKey { case id, kind, ownerId, title, category, description, photoUrl, area, details, status, online, trustUp, trustDown, service, complianceHold, gallery, currency }
+    private enum K: String, CodingKey { case id, kind, ownerId, title, category, description, photoUrl, area, details, status, online, trustUp, trustDown, service, complianceHold, gallery, typeKey, currency }
     public var trust: Trust { Trust(up: trustUp, down: trustDown) }
 }
 
@@ -73,6 +76,8 @@ public struct SearchHit: Codable, Hashable, Sendable, Identifiable {
     public var minPrice: Int?
     /// search_v2 only (Phase 1b): LOCAL or SHIPS (local always first), people I sync with who recommend it, and why it's here
     /// (PRODUCT:<item>, NEAR:<km>, RECOMMENDED:<n>, SYNCED:<n>, OPEN_NOW, SHIPS).
+    public var typeKey: String?
+    public var groupKey: String?
     public var section: String?
     public var syncedRecommenders: Int = 0
     public var why: [String] = []
@@ -82,9 +87,10 @@ public struct SearchHit: Codable, Hashable, Sendable, Identifiable {
         category = c.str(.category); description = c.str(.description); photoUrl = c.opt(.photoUrl); area = c.str(.area); online = c.bool(.online)
         trustUp = c.int(.trustUp); trustDown = c.int(.trustDown); details = c.json(.details); distanceM = c.dbl(.distanceM); matchedItem = c.opt(.matchedItem)
         minPrice = (try? c.decodeIfPresent(Int.self, forKey: .minPrice)) ?? nil
+        typeKey = c.opt(.typeKey); groupKey = c.opt(.groupKey)
         section = c.opt(.section); syncedRecommenders = c.int(.syncedRecommenders); why = (try? c.decodeIfPresent([String].self, forKey: .why)) ?? []
     }
-    private enum K: String, CodingKey { case id, kind, title, category, description, photoUrl, area, online, trustUp, trustDown, details, distanceM, matchedItem, minPrice, section, syncedRecommenders, why }
+    private enum K: String, CodingKey { case id, kind, title, category, description, photoUrl, area, online, trustUp, trustDown, details, distanceM, matchedItem, minPrice, typeKey, groupKey, section, syncedRecommenders, why }
     public var trust: Trust { Trust(up: trustUp, down: trustDown) }
 }
 

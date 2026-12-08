@@ -15,57 +15,6 @@ end $$;
 alter table public.reports add constraint reports_target_kind_check
   check (target_kind in ('POST', 'COMMENT', 'MOMENT', 'MESSAGE', 'PROFILE', 'LISTING', 'REVIEW', 'JOB', 'FEEDBACK'));
 
--- File a report. The reporter must be able to see what they report (so nobody reports by guessing ids). Reporting the same thing twice is a
--- no-op. Reports for CHILD_SAFETY or SELF_HARM go to the top of the staff queue (ordering in report_queue).
-create or replace function public.report_content(p_kind text, p_target uuid, p_reason text, p_detail text default '') returns uuid
-language plpgsql security definer set search_path = public, extensions as $$
-declare my uuid := me(); owner uuid; rid uuid; k text := upper(p_kind);
-begin
-  if my is null then raise exception 'not signed in'; end if;
-  owner := case k
-    when 'POST'     then (select p.author_id from posts p where p.id = p_target and can_see_post(p))
-    when 'COMMENT'  then (select c.author_id from post_comments c join posts p on p.id = c.post_id where c.id = p_target and can_see_post(p))
-    when 'MOMENT'   then (select m.author_id from moments m where m.id = p_target)
-    when 'MESSAGE'  then (select m.sender_id from messages m where m.id = p_target and is_member(m.conversation_id))
-    when 'PROFILE'  then (select p.id from profiles p where p.id = p_target)
-    when 'LISTING'  then (select l.owner_id from listings l where l.id = p_target and l.status = 'LIVE')
-    when 'REVIEW'   then (select r.author_id from reviews r join listings l on l.id = r.listing_id where r.id = p_target and l.status = 'LIVE')
-    when 'JOB'      then (select coalesce(j.created_by, l.owner_id) from jobs j join listings l on l.id = j.listing_id where j.id = p_target and j.open)
-    when 'FEEDBACK' then (select f.author_id from feedback_posts f where f.id = p_target)
-  end;
-  if owner is null then raise exception 'nothing to report: it was removed or you can''t see it'; end if;
-  if owner = my then raise exception 'you can''t report yourself'; end if;
-  insert into reports (reporter_id, target_kind, target_id, target_owner, reason, detail)
-  values (my, k, p_target, owner, upper(p_reason), left(coalesce(btrim(p_detail), ''), 500))
-  on conflict (reporter_id, target_kind, target_id) do nothing
-  returning id into rid;
-  return coalesce(rid, (select id from reports where reporter_id = my and target_kind = k and target_id = p_target));
-end $$;
-
--- Staff: the open queue, most urgent first, with how many people reported the same thing.
-create or replace function public.report_queue(lim int default 50)
-returns table (id uuid, target_kind text, target_id uuid, target_owner uuid, owner_name text, reason text, detail text, reporters int, created_at timestamptz, preview text)
-language sql stable security definer set search_path = public, extensions as $$
-  select r.id, r.target_kind, r.target_id, r.target_owner, o.name, r.reason, r.detail,
-         (select count(*)::int from reports x where x.target_kind = r.target_kind and x.target_id = r.target_id and x.status = 'OPEN'),
-         r.created_at,
-         left(case r.target_kind
-           when 'POST'     then (select body from posts where id = r.target_id)
-           when 'COMMENT'  then (select body from post_comments where id = r.target_id)
-           when 'MOMENT'   then (select caption from moments where id = r.target_id)
-           when 'MESSAGE'  then (select body from messages where id = r.target_id)
-           when 'PROFILE'  then (select name || ' · ' || bio from profiles where id = r.target_id)
-           when 'LISTING'  then (select 'Page: ' || title || ' · ' || description from listings where id = r.target_id)
-           when 'REVIEW'   then (select 'Review of ' || l.title || ': ' || v.comment from reviews v join listings l on l.id = v.listing_id where v.id = r.target_id)
-           when 'JOB'      then (select 'Job: ' || title || ' · ' || description from jobs where id = r.target_id)
-           when 'FEEDBACK' then (select 'Feedback: ' || title || ' · ' || body from feedback_posts where id = r.target_id)
-         end, 280)
-  from reports r left join profiles o on o.id = r.target_owner
-  where is_staff() and r.status = 'OPEN'
-  order by (r.reason in ('CHILD_SAFETY', 'SELF_HARM')) desc, r.created_at
-  limit greatest(1, least(coalesce(lim, 50), 200))
-$$;
-
 -- Staff decision on a report. REMOVE takes the content down (and closes every open report on it); BAN also suspends the owner;
 -- DISMISS closes this report only.
 create or replace function public.review_report(p_report uuid, p_action text) returns void
@@ -94,3 +43,6 @@ begin
   update reports set status = 'ACTIONED', action = case a when 'BAN' then 'BANNED' else 'REMOVED' end, reviewed_by = me(), reviewed_at = now()
    where target_kind = r.target_kind and target_id = r.target_id and status = 'OPEN';
 end $$;
+
+revoke execute on function public.review_report(uuid, text) from public, anon;
+grant execute on function public.review_report(uuid, text) to authenticated;

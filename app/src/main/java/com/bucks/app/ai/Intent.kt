@@ -1,8 +1,10 @@
 package com.bucks.app.ai
 
 import com.bucks.app.BuildConfig
+import com.bucks.app.data.Backend
 import com.bucks.app.data.Seed
 import com.bucks.app.data.VehicleKind
+import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -33,7 +35,7 @@ object Tools {
           {"name":"$BECOME_PRO","description":"Start provider onboarding","args":{}},
           {"name":"$CONFIRM","description":"User confirms the pending action","args":{}},
           {"name":"$CANCEL","description":"User cancels the pending action","args":{}},
-          {"name":"$HELP","description":"Anything else","args":{}}
+          {"name":"$HELP","description":"General question or anything else; include a short friendly answer in args.reply (<=160 chars)","args":{"reply":"short helpful guidance"}}
         ]}""".trimIndent()
 }
 
@@ -62,28 +64,64 @@ class RuleIntentEngine : IntentEngine {
 }
 
 /**
- * Tier 2: Gemini via REST with a strict JSON contract. Enabled only when GEMINI_API_KEY is set in
- * local.properties. Never receives PINs, payment details or documents — only the command text
- * and a short context line. Swap for Firebase AI Logic (App Check) before shipping to production.
+ * Tier 2: Gemini (`gemini-flash-latest`) with a strict JSON contract. Uses the authenticated `ai-assist`
+ * Supabase Edge Function in live builds (keeping the API key server-side) and falls back to `GEMINI_API_KEY`
+ * in gitignored `local.properties` for local debug builds. Never sends PINs, payments or documents.
  */
-class GeminiIntentEngine(private val apiKey: String = BuildConfig.GEMINI_API_KEY, private val model: String = "gemini-2.5-flash-lite") : IntentEngine {
-    val enabled get() = apiKey.isNotBlank()
+class GeminiIntentEngine(
+    private val apiKey: String = BuildConfig.GEMINI_API_KEY,
+    private val model: String = "gemini-flash-latest",
+    private val proxyUrl: () -> String? = {
+        val url = BuildConfig.SUPABASE_URL.trimEnd('/')
+        if (Backend.enabled && url.isNotBlank() && FirebaseAuth.getInstance().currentUser != null) "$url/functions/v1/ai-assist" else null
+    },
+    private val proxyToken: suspend () -> String? = { Backend.currentAccessToken() },
+) : IntentEngine {
+    val enabled get() = apiKey.isNotBlank() || proxyUrl() != null
+
     override suspend fun parse(text: String, context: String): ParsedIntent? {
-        if (!enabled) return null
+        val proxy = proxyUrl()
+        if (proxy != null) {
+            val token = proxyToken()
+            if (!token.isNullOrBlank()) {
+                val res = withContext(Dispatchers.IO) {
+                    val body = JSONObject().put("text", text).put("context", context).put("schema", Tools.schema)
+                        .put("places", JSONArray(Seed.PLACES))
+                    postJson(URL(proxy), mapOf("apikey" to BuildConfig.SUPABASE_ANON_KEY, "Authorization" to "Bearer $token"), body)
+                }
+                if (res != null && res.has("tool")) return intentFrom(res)
+            }
+        }
+        if (apiKey.isBlank()) return null
         return withContext(Dispatchers.IO) {
             runCatching {
-                val prompt = "You convert a user command for a Bengaluru super app into exactly one tool call. Tools:\n${Tools.schema}\nContext: $context\nKnown places: ${Seed.PLACES.joinToString()}\nReply with JSON only: {\"tool\":..., \"args\":{...}, \"confidence\":0-1}. Command: \"$text\""
+                val prompt = "You convert a user command for a Bengaluru super app into one JSON tool call. Tools:\n${Tools.schema}\nContext: $context\nKnown places: ${Seed.PLACES.joinToString()}\nReply with JSON only: {\"tool\":..., \"args\":{...}, \"confidence\":0-1}. If tool is \"${Tools.HELP}\", include a concise helpful answer (<=160 chars) in args.reply. Command: \"$text\""
                 val body = JSONObject().put("contents", JSONArray().put(JSONObject().put("parts", JSONArray().put(JSONObject().put("text", prompt))))).put("generationConfig", JSONObject().put("responseMimeType", "application/json").put("temperature", 0))
                 val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent")
-                val c = (url.openConnection() as HttpURLConnection).apply { requestMethod = "POST"; setRequestProperty("Content-Type", "application/json"); setRequestProperty("x-goog-api-key", apiKey); connectTimeout = 8000; readTimeout = 12000; doOutput = true }
-                c.outputStream.use { it.write(body.toString().toByteArray()) }
-                val res = c.inputStream.bufferedReader().readText()
-                val txt = JSONObject(res).getJSONArray("candidates").getJSONObject(0).getJSONObject("content").getJSONArray("parts").getJSONObject(0).getString("text")
-                val j = JSONObject(txt.trim().removePrefix("```json").removePrefix("```").removeSuffix("```"))
-                val args = j.optJSONObject("args")?.let { a -> a.keys().asSequence().associateWith { a.optString(it) } } ?: emptyMap()
-                ParsedIntent(j.getString("tool"), args, j.optDouble("confidence", 0.8).toFloat(), source = "gemini")
+                val res = postJson(url, mapOf("X-goog-api-key" to apiKey), body) ?: return@runCatching null
+                val txt = res.getJSONArray("candidates").getJSONObject(0).getJSONObject("content").getJSONArray("parts").getJSONObject(0).getString("text")
+                intentFrom(JSONObject(txt.trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim()))
             }.getOrNull()
         }
+    }
+
+    private fun postJson(url: URL, headers: Map<String, String>, body: JSONObject): JSONObject? = runCatching {
+        val c = (url.openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            setRequestProperty("Content-Type", "application/json")
+            headers.forEach { (k, v) -> setRequestProperty(k, v) }
+            connectTimeout = 8000; readTimeout = 12000; doOutput = true
+        }
+        try {
+            c.outputStream.use { it.write(body.toString().toByteArray()) }
+            if (c.responseCode !in 200..299) return@runCatching null
+            JSONObject(c.inputStream.bufferedReader().readText())
+        } finally { c.disconnect() }
+    }.getOrNull()
+
+    private fun intentFrom(j: JSONObject): ParsedIntent {
+        val args = j.optJSONObject("args")?.let { a -> a.keys().asSequence().associateWith { a.optString(it) } } ?: emptyMap()
+        return ParsedIntent(j.getString("tool"), args, j.optDouble("confidence", 0.8).toFloat(), source = "gemini")
     }
 }
 
@@ -93,7 +131,7 @@ class IntentRouter(private val rules: IntentEngine = RuleIntentEngine(), private
     suspend fun parse(text: String, context: String): ParsedIntent {
         val r = rules.parse(text, context)
         if (r != null && r.confidence >= 0.9f) return r
-        if (cloud.enabled) cloud.parse(text, context)?.let { if (it.tool != Tools.HELP) return it }
+        if (cloud.enabled) cloud.parse(text, context)?.let { if (it.tool != Tools.HELP || !it.args["reply"].isNullOrBlank()) return it }
         return r ?: ParsedIntent(Tools.HELP)
     }
 }

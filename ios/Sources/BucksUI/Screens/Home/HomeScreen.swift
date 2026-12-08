@@ -11,6 +11,7 @@ struct HomeScreen: View {
     @Environment(Router.self) private var router
     @Environment(\.scenePhase) private var scenePhase
     @State private var showOnline = false
+    @State private var showAi = false
     /// The sheet's handle row: shows the Recommended layer's rows under the search pill.
     @State private var expanded = false
     @Environment(\.openBucksMenu) private var openMenu
@@ -68,14 +69,15 @@ struct HomeScreen: View {
         }
         .onDisappear { d.mapHidden() }
         .sheet(isPresented: $showOnline) { OnlineSheet(onEarnings: { router.push(.vehicleStats) }) }
+        .sheet(isPresented: $showAi) { AskAiSheet() }
         .sheet(item: $rec.postsFor) { p in PlacePostsSheet(place: p) }
         .task(id: recommended ? rec.loadKey : "off") { if recommended { await rec.load(cmds) } }
     }
 
-    /// You (my initials; opens the You tab, where the old side menu now lives) and Inbox (Messages + Alerts, with the unread dot).
+    /// You (my initials; opens the Stitch You hub) and Inbox (Messages + Alerts, with the unread dot).
     private var topCapsules: some View {
         HStack {
-            Button { router.select(.account) } label: {
+            Button { router.select(.account, accountTab: "hub") } label: {
                 Text(myInitials).font(.bucks(.labelLarge)).foregroundStyle(BucksColor.onSurface)
                     .frame(width: 36, height: 36).background(Circle().fill(BucksColor.surfaceVariant))
                     .frame(width: 48, height: 48).bucksGlass(.regular, in: Circle()).contentShape(Circle())
@@ -158,22 +160,35 @@ struct HomeScreen: View {
         .padding(.horizontal, BucksSpace.s).padding(.bottom, BucksSpace.s)
     }
 
-    /// The search pill: opens Search (places, On Bucks, people). Without the server it opens the destination flow, as before.
+    /// The search pill: opens Search (places, On Bucks, people) plus a trailing Ask AI capsule powered by `ai-assist`.
     private var searchPill: some View {
-        Button {
-            if session.cloud { session.discover.useService(nil); router.push(.search) } else { session.startRide(); router.push(.destination) }
-        } label: {
-            HStack(spacing: BucksSpace.m) {
-                Image(systemName: "magnifyingglass").font(.system(size: 20, weight: .semibold)).foregroundStyle(BucksColor.onSurface)
-                Text("Search a place").bucks(.bodyLarge).fontWeight(.semibold).foregroundStyle(BucksColor.glassMuted).lineLimit(1)
-                Spacer(minLength: 0)
+        HStack(spacing: BucksSpace.s) {
+            Button {
+                if session.cloud { session.discover.useService(nil); router.push(.search) } else { session.startRide(); router.push(.destination) }
+            } label: {
+                HStack(spacing: BucksSpace.m) {
+                    Image(systemName: "magnifyingglass").font(.system(size: 20, weight: .semibold)).foregroundStyle(BucksColor.onSurface)
+                    Text("Search a place").bucks(.bodyLarge).fontWeight(.semibold).foregroundStyle(BucksColor.glassMuted).lineLimit(1)
+                    Spacer(minLength: 0)
+                }
+                .padding(.leading, 20).padding(.trailing, 8).frame(maxWidth: .infinity, minHeight: 60)
+                .contentShape(Rectangle())
             }
-            .padding(.horizontal, 20).frame(maxWidth: .infinity, minHeight: 60)
-            .background(Capsule(style: .continuous).fill(BucksColor.surface).shadow(color: .black.opacity(0.1), radius: 12, y: 8))
-            .overlay(Capsule(style: .continuous).strokeBorder(BucksColor.onSurface.opacity(0.08), lineWidth: 1))
-            .contentShape(Capsule())
+            .buttonStyle(.plain).accessibilityLabel("Search a place")
+            Button { showAi = true } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "sparkles").font(.system(size: 13, weight: .bold))
+                    Text("Ask AI").font(.bucks(.labelMedium)).fontWeight(.bold)
+                }
+                .foregroundStyle(BucksColor.onPrimary)
+                .padding(.horizontal, 12).frame(minHeight: 38)
+                .background(Capsule().fill(BucksColor.primary))
+            }
+            .buttonStyle(.plain).padding(.trailing, 10)
+            .accessibilityLabel("Ask Bucks AI")
         }
-        .buttonStyle(.plain).accessibilityLabel("Search a place")
+        .background(Capsule(style: .continuous).fill(BucksColor.surface).shadow(color: .black.opacity(0.1), radius: 12, y: 8))
+        .overlay(Capsule(style: .continuous).strokeBorder(BucksColor.onSurface.opacity(0.08), lineWidth: 1))
     }
 
     /// Drivers: "Go online" with a switch that shows the state; it opens the online sheet (vehicle switch, earnings, QR) as the round

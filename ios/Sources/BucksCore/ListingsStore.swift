@@ -10,17 +10,19 @@ enum ListingsAPI {
         if ids.isEmpty { return [] }
         return try await db.select("listings", filters: [.isIn("id", ids.map(\.listingId))])
     }
-    static func createListing(me: String, kind: String, title: String, category: String, description: String, area: String, at: LatLng?, details: JSONValue, service: String?) async throws -> ListingRow {
+    static func createListing(me: String, kind: String, title: String, category: String, description: String, area: String, at: LatLng?, details: JSONValue, service: String?, typeKey: String? = nil) async throws -> ListingRow {
         var body: [String: Any?] = ["kind": kind, "owner_id": me, "title": title, "category": category, "description": description, "area": area, "details": details.any]
         if let service { body["service"] = service }
+        if let typeKey { body["type_key"] = typeKey }
         if let at { body["location"] = Backend.point(at) }
         return try await db.insert("listings", body)
     }
-    /// `service` is only sent when it changes (the server refuses a change once the listing is live); `at` nil keeps the saved location.
-    static func updateListing(id: String, title: String, category: String, description: String, area: String, at: LatLng?, details: JSONValue, service: String?) async throws {
+    /// `service` and `type_key` are only sent when they change (the server refuses a change once the listing is live); `at` nil keeps the saved location.
+    static func updateListing(id: String, title: String, category: String, description: String, area: String, at: LatLng?, details: JSONValue, service: String?, typeKey: String? = nil) async throws {
         var body: [String: Any?] = ["title": title, "category": category, "description": description, "area": area, "details": details.any]
         if let at { body["location"] = Backend.point(at) }
         if let service { body["service"] = service }
+        if let typeKey { body["type_key"] = typeKey }
         try await db.update("listings", body, filters: [.eq("id", id)])
     }
     static func setOnline(id: String, online: Bool) async throws { try await db.update("listings", ["online": online], filters: [.eq("id", id)]) }
@@ -201,11 +203,11 @@ public final class ListingsStore {
     /// Creates a listing at `at`, a real location fix (the form only offers Save once it has one; the map's default centre would place the shop
     /// in Jayanagar and nobody at the real shop could recommend it). The photo, if any, goes to listing-media/<listing id>/ afterwards; the listing
     /// exists by then, so a failed upload is reported, not retried through the form, or Save again would create a second listing.
-    public func createListing(kind: String, title: String, category: String, description: String, area: String, at: LatLng, details: JSONValue, photo: Picked?, service: String? = nil, onDone: @escaping (ListingRow) -> Void) {
+    public func createListing(kind: String, title: String, category: String, description: String, area: String, at: LatLng, details: JSONValue, photo: Picked?, service: String? = nil, typeKey: String? = nil, onDone: @escaping (ListingRow) -> Void) {
         go { [self] in
             guard let p = me else { return }
             busy = true; defer { busy = false }
-            var row = try await ListingsAPI.createListing(me: p.id, kind: kind, title: title, category: category, description: description, area: area, at: at, details: details, service: service)
+            var row = try await ListingsAPI.createListing(me: p.id, kind: kind, title: title, category: category, description: description, area: area, at: at, details: details, service: service, typeKey: typeKey)
             var photoFailed = false
             if let photo {
                 do { let url = try await uploadListingPhoto(row.id, photo); try await Backend.shared.setListingPhoto(id: row.id, url: url); row.photoUrl = url } catch { photoFailed = true }
@@ -215,10 +217,10 @@ public final class ListingsStore {
         }
     }
     /// `at` nil keeps the saved location.
-    public func updateListing(id: String, title: String, category: String, description: String, area: String, at: LatLng?, details: JSONValue, photo: Picked?, service: String? = nil, onDone: @escaping () -> Void) {
+    public func updateListing(id: String, title: String, category: String, description: String, area: String, at: LatLng?, details: JSONValue, photo: Picked?, service: String? = nil, typeKey: String? = nil, onDone: @escaping () -> Void) {
         go { [self] in
             busy = true; defer { busy = false }
-            try await ListingsAPI.updateListing(id: id, title: title, category: category, description: description, area: area, at: at, details: details, service: service)
+            try await ListingsAPI.updateListing(id: id, title: title, category: category, description: description, area: area, at: at, details: details, service: service, typeKey: typeKey)
             if let photo { try await Backend.shared.setListingPhoto(id: id, url: try await uploadListingPhoto(id, photo)) }
             session.toast("Saved."); refresh(); onDone()
         }

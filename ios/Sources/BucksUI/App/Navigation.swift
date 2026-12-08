@@ -14,7 +14,7 @@ public enum Route: Hashable {
     // Commerce
     case cart, order(String), myOrders, vendorOrders(String), deliveryTrack(String)
     // Studio (my listings)
-    case myListings, studio(String), listingEdit(id: String?, kind: String, service: String?), listingDocs(String), staffReview, itemEdit(listing: String, item: String?)
+    case myListings, studio(String), listingEdit(id: String?, kind: String, service: String?, type: String? = nil), listingDocs(String), staffReview, itemEdit(listing: String, item: String?)
     case members(String), recommendShow(String), recommendScan
     // Jobs
     case listingJobs(String), job(String), jobNew(String), myApplications, jobsNear
@@ -52,7 +52,7 @@ public final class Router {
     public var tab: BottomTab = .home
     /// The "Bucks Pro" side menu.
     public var menuOpen = false
-    /// Which part of the You tab opens: "profile" (my public profile), "activity" or "settings" (Android's account?tab=…).
+    /// Which part of the You tab opens: "profile" (my personal profile from bottom nav) or "hub" (You Pro hub from top profile icon), "activity" or "settings".
     public var accountTab = "profile"
     public init() {}
     public func push(_ r: Route) { path.append(r) }

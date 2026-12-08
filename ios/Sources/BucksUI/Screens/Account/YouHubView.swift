@@ -1,0 +1,286 @@
+import SwiftUI
+import BucksCore
+
+/// Stitch "You" hub: Bucks Pro ID card with scannable QR and public-profile switch, 3-tile quick grid (My listings, Orders,
+/// Payment QR), "Earn with 0% commission" Pro onboarding card, and grouped shortcuts for vehicles, skills, business, jobs,
+/// invites, local recommendations, and account activity.
+struct YouHubView: View {
+    @Environment(AppSession.self) private var session
+    @Environment(Router.self) private var router
+    var onPublicProfile: () -> Void
+    var onActivity: () -> Void
+    var onSettings: () -> Void
+
+    @State private var licences: [LicenceRow] = []
+    @State private var pickingType = false
+    @State private var logoutAsk = false
+
+    private var name: String {
+        session.me.flatMap { $0.name.isEmpty ? nil : $0.name } ?? session.user?.name ?? "You"
+    }
+    private var area: String {
+        session.me.flatMap { $0.area.isEmpty ? nil : $0.area } ?? session.user?.area ?? ""
+    }
+    private var primaryLicence: LicenceRow? {
+        licences.first { !$0.lapsed } ?? licences.first
+    }
+
+    var body: some View {
+        ScrollView {
+            ContentColumn {
+                VStack(alignment: .leading, spacing: BucksSpace.m) {
+                    header
+                    if let me = session.me { idCard(me) }
+                    quickTiles
+                    earnCard
+                    menuList
+                    accountFooter
+                }
+                .padding(.horizontal, Gutter)
+                .padding(.top, BucksSpace.s)
+                .padding(.bottom, 28)
+            }
+        }
+        .bucksBackground()
+        .bucksHideNavigationBar()
+        .task(id: session.me?.id) {
+            guard session.me != nil else { return }
+            if session.listings.listings.isEmpty && session.listings.vehicles.isEmpty { session.listings.refresh() }
+            licences = (try? await Backend.shared.myLicences()) ?? licences
+        }
+        .sheet(isPresented: $pickingType) {
+            PageTypePickerSheet(
+                selected: nil,
+                onPick: { t in
+                    pickingType = false
+                    router.push(.listingEdit(id: nil, kind: "BUSINESS", service: t.service, type: t.key))
+                },
+                onPickSkill: {
+                    pickingType = false
+                    router.push(.listingEdit(id: nil, kind: "SKILL", service: nil))
+                },
+                onDismiss: { pickingType = false }
+            )
+            .presentationDetents([.large]).presentationDragIndicator(.visible)
+        }
+        .bucksConfirm(isPresented: $logoutAsk, title: "Log out?", message: "You can sign back in any time with your mobile number.", confirmTitle: "Log out") {
+            Task { await session.logout() }
+        }
+    }
+
+    private var header: some View {
+        HStack {
+            Text("You").glass(.title).foregroundStyle(BucksColor.onSurface)
+            Spacer(minLength: 0)
+            GlassIconButton("gearshape", label: "Settings", action: onSettings)
+        }
+    }
+
+    private func idCard(_ me: ProfileRow) -> some View {
+        let info = BucksIdCardInfo.of(me.idIssuedAt)
+        let expired = info?.expired == true
+        let statusText: String = {
+            if let lic = primaryLicence { return "\(lic.planLabel) · \(lic.state.capitalized)" }
+            if expired { return "Expired" }
+            if info?.renewable == true { return "Renew soon" }
+            return "Active"
+        }()
+        let validText = primaryLicence.map { LicenceRow.day($0.validTill) } ?? info?.validTill ?? "–"
+        let sub = primaryLicence.map { "\($0.planLabel) · \(area.isEmpty ? "Bucks Pro" : area)" }
+            ?? (area.isEmpty ? "Bucks ID" : area)
+
+        return VStack(alignment: .leading, spacing: BucksSpace.m) {
+                HStack(alignment: .top, spacing: 12) {
+                    Text(initials(name).isEmpty ? "?" : initials(name))
+                        .font(.bucks(.titleMedium)).fontWeight(.heavy)
+                        .foregroundStyle(BucksColor.ink)
+                        .frame(width: 46, height: 46)
+                        .background(Circle().fill(Color.white))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(name).font(.bucks(.titleMedium)).fontWeight(.bold).foregroundStyle(.white).lineLimit(1)
+                        Text(sub).font(.bucks(.bodySmall)).foregroundStyle(Color.white.opacity(0.74)).lineLimit(1)
+                    }
+                    Spacer(minLength: 8)
+                    QRBox(text: BucksQr.forBucksId(me.shortCode), side: 56, label: "Bucks ID QR", padding: 4, bordered: false)
+                }
+
+                HStack(spacing: 20) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("BUCKS PRO ID").font(.bucks(.labelSmall)).tracking(0.8).foregroundStyle(Color.white.opacity(0.62))
+                        Text(BucksIdCode.pretty(me.shortCode)).font(.system(size: 14, weight: .bold, design: .monospaced)).foregroundStyle(.white)
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("VALID UNTIL").font(.bucks(.labelSmall)).tracking(0.8).foregroundStyle(Color.white.opacity(0.62))
+                        Text(validText).font(.system(size: 14, weight: .bold)).foregroundStyle(.white)
+                    }
+                    Spacer(minLength: 0)
+                }
+
+                HStack {
+                    Text(statusText)
+                        .font(.bucks(.labelMedium)).fontWeight(.semibold)
+                        .foregroundStyle(Color.white.opacity(0.92))
+                        .padding(.horizontal, 12).padding(.vertical, 6)
+                        .background(Capsule().fill(Color.white.opacity(0.14)))
+                    Spacer(minLength: 8)
+                    Button(action: onPublicProfile) {
+                        Text("Public profile")
+                            .font(.bucks(.labelLarge)).fontWeight(.bold)
+                            .foregroundStyle(BucksColor.ink)
+                            .padding(.horizontal, 16).frame(minHeight: 36)
+                            .background(Capsule().fill(Color.white))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(18)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(BucksColor.ink))
+            .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Color.white.opacity(0.10), lineWidth: 1))
+            .contentShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .onTapGesture { router.push(.bucksId) }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Bucks Pro ID card for \(name)")
+    }
+
+    private var quickTiles: some View {
+        HStack(spacing: 10) {
+            quickTile("square.grid.2x2", "My listings") { router.push(.myListings) }
+            quickTile("bag", "Orders") { router.push(.myOrders) }
+            quickTile("qrcode", "Payment QR") { router.push(.paymentQr) }
+        }
+    }
+
+    private func quickTile(_ icon: String, _ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 10) {
+                Image(systemName: icon).font(.system(size: 18, weight: .semibold)).foregroundStyle(BucksColor.onSurface)
+                Text(title).font(.bucks(.labelLarge)).fontWeight(.semibold).foregroundStyle(BucksColor.onSurface).lineLimit(1)
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, minHeight: 78, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(BucksColor.surface))
+            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(BucksColor.outlineVariant, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var earnCard: some View {
+        BucksCard {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text("Earn with 0% commission").font(.bucks(.titleMedium)).fontWeight(.bold).foregroundStyle(BucksColor.onSurface)
+                    Spacer(minLength: 8)
+                    Text("Suggested")
+                        .font(.bucks(.labelSmall)).fontWeight(.bold)
+                        .foregroundStyle(BucksColor.good)
+                        .padding(.horizontal, 10).padding(.vertical, 4)
+                        .background(Capsule().fill(BucksColor.goodTint))
+                }
+                Text("Launch a Pro profile, local storefront, or skills page.")
+                    .font(.bucks(.bodySmall)).foregroundStyle(BucksColor.onSurfaceVariant)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        Button { router.push(.myListings) } label: {
+                            Text("Onboard to Pro")
+                                .font(.bucks(.labelMedium)).fontWeight(.bold)
+                                .foregroundStyle(BucksColor.onPrimary)
+                                .padding(.horizontal, 14).frame(minHeight: 38)
+                                .background(Capsule().fill(BucksColor.primary))
+                        }.buttonStyle(.plain)
+                        earnChip("Create business or org") { pickingType = true }
+                        earnChip("Add skills") { router.push(.listingEdit(id: nil, kind: "SKILL", service: nil)) }
+                    }
+                    .padding(.top, 4)
+                }
+            }
+        }
+    }
+
+    private func earnChip(_ label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(label)
+                .font(.bucks(.labelMedium)).fontWeight(.semibold)
+                .foregroundStyle(BucksColor.onSurface)
+                .padding(.horizontal, 14).frame(minHeight: 38)
+                .background(Capsule().fill(BucksColor.glassWash))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var menuList: some View {
+        VStack(spacing: 0) {
+            hubRow("Pro License & status", badge: primaryLicence?.planLabel, badgeGood: true) { router.push(.bucksId) }
+            BucksDivider()
+            hubRow("Add a vehicle") { router.push(.vehicleEdit(nil)) }
+            BucksDivider()
+            hubRow("Add your skills") { router.push(.listingEdit(id: nil, kind: "SKILL", service: nil)) }
+            BucksDivider()
+            hubRow("Create business or org", badge: "IT, Schools, Shops") { pickingType = true }
+            BucksDivider()
+            hubRow("Jobs and applications") { router.push(.myApplications) }
+            BucksDivider()
+            hubRow("Invites", count: session.listings.pendingCount) { router.push(.invites) }
+            BucksDivider()
+            hubRow("Recommend a local") { router.push(.recommendScan) }
+            if Features.shared.isOn(.fleet) {
+                BucksDivider()
+                hubRow("Fleet dashboard") { router.push(.fleet) }
+                BucksDivider()
+                hubRow("Vehicle jobs") { router.push(.vehicleJobs) }
+            }
+            BucksDivider()
+            hubRow("Activity (rides & orders)", action: onActivity)
+        }
+        .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(BucksColor.surface))
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(BucksColor.outlineVariant, lineWidth: 1))
+    }
+
+    private var accountFooter: some View {
+        VStack(spacing: 0) {
+            hubRow("Account settings", action: onSettings)
+            BucksDivider()
+            hubRow("Help and support") { router.push(.help) }
+            BucksDivider()
+            Button { logoutAsk = true } label: {
+                HStack(spacing: 10) {
+                    Text("Log out").font(.bucks(.bodyLarge)).fontWeight(.medium).foregroundStyle(BucksColor.bad)
+                    Spacer(minLength: 8)
+                    Image(systemName: "rectangle.portrait.and.arrow.right").font(.system(size: 14, weight: .semibold)).foregroundStyle(BucksColor.bad)
+                }
+                .padding(.horizontal, 16).frame(minHeight: 54)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+        .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(BucksColor.surface))
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(BucksColor.outlineVariant, lineWidth: 1))
+    }
+
+    private func hubRow(_ title: String, badge: String? = nil, badgeGood: Bool = false, count: Int = 0, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                Text(title).font(.bucks(.bodyLarge)).fontWeight(.medium).foregroundStyle(BucksColor.onSurface)
+                Spacer(minLength: 8)
+                if let badge, !badge.isEmpty {
+                    Text(badge)
+                        .font(.bucks(.labelSmall)).fontWeight(.bold)
+                        .foregroundStyle(badgeGood ? BucksColor.good : BucksColor.onSurfaceVariant)
+                        .padding(.horizontal, 10).padding(.vertical, 4)
+                        .background(Capsule().fill(badgeGood ? BucksColor.goodTint : BucksColor.glassWash))
+                } else if count > 0 {
+                    Text("\(count)")
+                        .font(.bucks(.labelSmall)).fontWeight(.bold)
+                        .foregroundStyle(BucksColor.onSurface)
+                        .frame(minWidth: 24, minHeight: 24)
+                        .padding(.horizontal, 6)
+                        .background(Capsule().fill(BucksColor.glassWash))
+                }
+                Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(BucksColor.onSurfaceVariant)
+            }
+            .padding(.horizontal, 16).frame(minHeight: 54)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}

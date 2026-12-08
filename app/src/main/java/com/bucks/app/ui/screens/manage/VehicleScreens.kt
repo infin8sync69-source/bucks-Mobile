@@ -5,6 +5,7 @@ import com.bucks.app.data.Str
 import com.bucks.app.R
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -19,6 +20,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -64,7 +66,7 @@ fun VehiclesScreen(vm: BucksViewModel, onBack: () -> Unit, onEdit: (id: String?)
                     val owner = v.ownerId == m.me?.id; val people = m.vehicleMembers[v.id]; val docs = m.vehicleDocs[v.id].orEmpty()
                     BucksCard {
                         Row(verticalAlignment = Alignment.Top) {
-                            Avatar(icon = vehicleIcon(v.kind), size = 56)
+                            VehicleArtwork(v.kind, width = 64.dp, height = 46.dp)
                             Column(Modifier.weight(1f).padding(start = 14.dp)) {
                                 Text(v.model.ifBlank { vehicleKindLabel(v.kind) }, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Muted(stringResource(R.string.g5_acct_amount_status, vehicleKindLabel(v.kind), v.plate))
@@ -129,7 +131,10 @@ private fun VehicleForm(vm: BucksViewModel, existing: VehicleRow?, onBack: () ->
     val added = remember { mutableStateMapOf<String, Picked>() }
     var pickingFor by remember { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
+    val wizard = existing == null && GlassUi.on
+    var step by rememberSaveable { mutableIntStateOf(1) }
     val owner = existing == null || existing.ownerId == m.me?.id
+    BackHandler(enabled = wizard && step == 2) { step = 1 }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val k = pickingFor; pickingFor = null
         if (uri != null && k != null) {
@@ -152,56 +157,105 @@ private fun VehicleForm(vm: BucksViewModel, existing: VehicleRow?, onBack: () ->
         else m.updateVehicle(existing.id, kind, model.trim(), p, before, kept.toList(), added.map { it.key to it.value }) { onBack() }
     }
 
+    fun nextStep() {
+        val p = plate.trim().uppercase().replace(" ", "")
+        if (kind.isBlank()) { vm.toast(Str.get(R.string.g5_veh_pick_type)); return }
+        if (p.length < 6) { vm.toast(Str.get(R.string.g5_veh_plate_short)); return }
+        step = 2
+    }
+
     Column(Modifier.fillMaxSize()) {
         ContentColumn(Modifier.weight(1f)) {
-            BucksTopBar(stringResource(if (existing == null) R.string.g5_veh_add else R.string.g5_veh_edit), onBack = onBack)
+            if (wizard) GlassProgressHeader(step, 2, onBack = { if (step == 2) step = 1 else onBack() })
+            else BucksTopBar(stringResource(if (existing == null) R.string.g5_veh_add else R.string.g5_veh_edit), onBack = onBack)
             if (m.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = Gutter).padding(top = 8.dp, bottom = 16.dp)) {
+                if (wizard && step == 1) Text(stringResource(R.string.g5_veh_add), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(bottom = 12.dp))
                 if (!owner) Notice(stringResource(R.string.g5_veh_not_owner), Modifier.padding(bottom = 14.dp))
                 else if (existing?.status == "ACTIVE") Notice(stringResource(R.string.g5_veh_active_warn), Modifier.padding(bottom = 14.dp))
-                Label(stringResource(R.string.g5_veh_type))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { VEHICLE_KINDS.forEach { (k, l) -> Chip(l, selected = kind == k, icon = vehicleIcon(k)) { if (owner) kind = k } } }
-                // Phase 2 (switch app_fleet): every kind the server takes; new kinds go through the same staff check as a cab.
-                if (com.bucks.app.data.Features.has(com.bucks.app.data.Features.FLEET)) Row(Modifier.padding(top = 8.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    com.bucks.app.data.Phase2.KINDS.filter { it !in setOf("BIKE", "AUTO", "CAB") }.forEach { k -> Chip(vehicleKindLabel(k), selected = kind == k, icon = vehicleIcon(k)) { if (owner) kind = k } } }
-                Spacer(Modifier.height(14.dp))
-                BucksField(model, { if (owner) model = it.take(60) }, stringResource(R.string.g5_veh_model), stringResource(R.string.g5_veh_model_hint), readOnly = !owner)
-                BucksField(plate, { if (owner) plate = it.uppercase().filter { c -> c.isLetterOrDigit() }.take(12) }, stringResource(R.string.g5_veh_plate), "KA05AB1234", readOnly = !owner, keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.Characters))
-                val kinds = vehicleDocKinds(kind.ifBlank { "CAB" })
-                val requiredDone = kinds.count { dk -> dk.required && (added.containsKey(dk.key) || kept.any { it.kind == dk.key }) }; val requiredAll = kinds.count { it.required }
-                Row(Modifier.padding(top = 4.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                    SectionTitle(stringResource(R.string.g5_veh_documents), Modifier.weight(1f)); if (requiredDone == requiredAll) PillGood(stringResource(R.string.g5_veh_all_required)) else PillWarn(stringResource(R.string.g5_veh_n_of_m_required, requiredDone, requiredAll))
-                }
-                LinearProgressIndicator(progress = { requiredDone.toFloat() / requiredAll }, modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp).height(4.dp).clip(MaterialTheme.shapes.small))
-                Muted(stringResource(R.string.g5_veh_docs_note), Modifier.padding(bottom = 8.dp))
-                kinds.forEach { dk -> val k = dk.key; val label = dk.label
-                    val have = kept.firstOrNull { it.kind == k }; val new = added[k]
-                    val optional = !dk.required
-                    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(56.dp).clip(MaterialTheme.shapes.medium).background(MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
-                            when {
-                                new != null -> Icon(if (new.isImage) Icons.Rounded.Image else Icons.Rounded.PictureAsPdf, null, tint = MaterialTheme.colorScheme.primary)
-                                have != null && !have.path.endsWith(".pdf") -> SignedImage(vm, "docs", have.path, Modifier.fillMaxSize())
-                                have != null -> Icon(Icons.Rounded.PictureAsPdf, null, tint = MaterialTheme.colorScheme.primary)
-                                else -> Icon(Icons.Rounded.Description, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (!wizard || step == 1) {
+                    val allKinds = remember {
+                        val base = VEHICLE_KINDS.map { it.first }
+                        val extra = if (com.bucks.app.data.Features.has(com.bucks.app.data.Features.FLEET)) {
+                            com.bucks.app.data.Phase2.KINDS.filter { it !in base }
+                        } else emptyList()
+                        base + extra
+                    }
+                    if (owner) {
+                        DropdownField(
+                            label = stringResource(R.string.g5_veh_type),
+                            value = kind.ifBlank { null },
+                            options = allKinds,
+                            optionLabel = { k -> VEHICLE_KINDS.firstOrNull { it.first == k }?.second ?: vehicleKindLabel(k) },
+                            onPick = { kind = it },
+                            placeholder = stringResource(R.string.g5_veh_type)
+                        )
+                    } else {
+                        Label(stringResource(R.string.g5_veh_type))
+                        Text(vehicleKindLabel(kind), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 12.dp))
+                    }
+                    if (kind.isNotBlank()) {
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 14.dp)
+                                .clip(MaterialTheme.shapes.medium)
+                                .background(MaterialTheme.colorScheme.surfaceContainer)
+                                .padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            VehicleArtwork(kind, width = 80.dp, height = 56.dp)
+                            Column(Modifier.padding(start = 12.dp)) {
+                                Text(vehicleKindLabel(kind), style = MaterialTheme.typography.titleSmall)
+                                Muted(stringResource(if (kind == "BIKE") R.string.g5_veh_ready_deliveries else R.string.g5_veh_ready_rides))
                             }
                         }
-                        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                            Text(if (optional) stringResource(R.string.g5_optional_label, label) else label, style = MaterialTheme.typography.titleSmall)
-                            Muted(when { new != null -> stringResource(R.string.g5_ready_to_upload, new.name); have != null -> stringResource(R.string.g5_uploaded); else -> dk.hint })
-                        }
-                        if (owner) {
-                            if (new != null || have != null) IconButton(onClick = { added.remove(k); kept.removeAll { it.kind == k } }) { Icon(Icons.Rounded.Close, stringResource(R.string.g5_remove)) }
-                            SmallButton(stringResource(if (new != null || have != null) R.string.g5_replace else R.string.g5_add), tonal = true) { pickDoc(k) }
-                        }
                     }
-                    Divider()
+                    BucksField(model, { if (owner) model = it.take(60) }, stringResource(R.string.g5_veh_model), stringResource(R.string.g5_veh_model_hint), readOnly = !owner)
+                    BucksField(plate, { if (owner) plate = it.uppercase().filter { c -> c.isLetterOrDigit() }.take(12) }, stringResource(R.string.g5_veh_plate), "KA05AB1234", readOnly = !owner, keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.Characters))
+                }
+                if (!wizard || step == 2) {
+                    val kinds = vehicleDocKinds(kind.ifBlank { "CAB" })
+                    val requiredDone = kinds.count { dk -> dk.required && (added.containsKey(dk.key) || kept.any { it.kind == dk.key }) }; val requiredAll = kinds.count { it.required }
+                    Row(Modifier.padding(top = 4.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                        SectionTitle(stringResource(R.string.g5_veh_documents), Modifier.weight(1f)); if (requiredDone == requiredAll) PillGood(stringResource(R.string.g5_veh_all_required)) else PillWarn(stringResource(R.string.g5_veh_n_of_m_required, requiredDone, requiredAll))
+                    }
+                    LinearProgressIndicator(progress = { requiredDone.toFloat() / requiredAll }, modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp).height(4.dp).clip(MaterialTheme.shapes.small))
+                    Muted(stringResource(R.string.g5_veh_docs_note), Modifier.padding(bottom = 8.dp))
+                    kinds.forEach { dk -> val k = dk.key; val label = dk.label
+                        val have = kept.firstOrNull { it.kind == k }; val new = added[k]
+                        val optional = !dk.required
+                        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(56.dp).clip(MaterialTheme.shapes.medium).background(MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
+                                when {
+                                    new != null -> Icon(if (new.isImage) Icons.Rounded.Image else Icons.Rounded.PictureAsPdf, null, tint = MaterialTheme.colorScheme.primary)
+                                    have != null && !have.path.endsWith(".pdf") -> SignedImage(vm, "docs", have.path, Modifier.fillMaxSize())
+                                    have != null -> Icon(Icons.Rounded.PictureAsPdf, null, tint = MaterialTheme.colorScheme.primary)
+                                    else -> Icon(Icons.Rounded.Description, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                                Text(if (optional) stringResource(R.string.g5_optional_label, label) else label, style = MaterialTheme.typography.titleSmall)
+                                Muted(when { new != null -> stringResource(R.string.g5_ready_to_upload, new.name); have != null -> stringResource(R.string.g5_uploaded); else -> dk.hint })
+                            }
+                            if (owner) {
+                                if (new != null || have != null) IconButton(onClick = { added.remove(k); kept.removeAll { it.kind == k } }) { Icon(Icons.Rounded.Close, stringResource(R.string.g5_remove)) }
+                                SmallButton(stringResource(if (new != null || have != null) R.string.g5_replace else R.string.g5_add), tonal = true) { pickDoc(k) }
+                            }
+                        }
+                        Divider()
+                    }
                 }
             }
         }
-        if (owner) Column(Modifier.padding(horizontal = Gutter, vertical = 12.dp)) {
-            PrimaryButton(stringResource(if (m.busy) R.string.g5_uploading else if (existing == null) R.string.g5_veh_add else R.string.g5_save_changes), enabled = !m.busy) { save() }
-            if (existing != null) BadButton(stringResource(R.string.g5_veh_remove), Modifier.padding(top = 4.dp)) { confirmDelete = true }
+        if (owner) {
+            if (wizard) PinnedActionBar {
+                if (step == 1) PrimaryButton(stringResource(R.string.gl_step_continue_docs)) { nextStep() }
+                else PrimaryButton(stringResource(if (m.busy) R.string.g5_uploading else R.string.g5_veh_add), enabled = !m.busy) { save() }
+            } else Column(Modifier.padding(horizontal = Gutter, vertical = 12.dp)) {
+                PrimaryButton(stringResource(if (m.busy) R.string.g5_uploading else if (existing == null) R.string.g5_veh_add else R.string.g5_save_changes), enabled = !m.busy) { save() }
+                if (existing != null) BadButton(stringResource(R.string.g5_veh_remove), Modifier.padding(top = 4.dp)) { confirmDelete = true }
+            }
         }
     }
     if (confirmDelete && existing != null) ConfirmDialog(stringResource(R.string.g5_veh_remove_title, existing.model.ifBlank { vehicleKindLabel(existing.kind) }, existing.plate), stringResource(R.string.g5_veh_remove_body), stringResource(R.string.g5_remove),
@@ -233,7 +287,7 @@ fun VehicleStatsScreen(vm: BucksViewModel, onBack: () -> Unit) {
             items(rows, key = { it.vehicleId }) { s ->
                 BucksCard {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Avatar(icon = vehicleIcon(s.kind), size = 44)
+                        VehicleArtwork(s.kind, width = 56.dp, height = 40.dp)
                         Column(Modifier.weight(1f).padding(start = 12.dp)) { Text(s.model.ifBlank { vehicleKindLabel(s.kind) }, style = MaterialTheme.typography.titleMedium); Muted(s.plate) }
                         Text(Money.format(s.earnings), style = MaterialTheme.typography.titleLarge)
                     }

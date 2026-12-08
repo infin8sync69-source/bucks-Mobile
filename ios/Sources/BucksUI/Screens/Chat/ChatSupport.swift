@@ -17,44 +17,23 @@ struct ChatAttachment: Hashable {
     var isVideo: Bool { mime.hasPrefix("video/") }
 }
 
-/// Opens the screen a notification's `route` names (a route Push.safeRoute accepts). Port of the onRoute lambda in BucksAppUi.kt.
+/// Opens the screen a notification's `route` names (a route Push.safeRoute accepts), reusing PushRouting to avoid drift.
 enum NotificationRouteOpener {
     @MainActor static func open(_ raw: String, router: Router) {
         guard let r = Push.safeRoute(raw) else { return }
-        func tail(_ prefix: String) -> String { String(r.dropFirst(prefix.count)) }
-        switch r {
-        case "home", "feed": router.popToRoot()
-        case "sync": router.push(.sync)
-        case "messages": break
-        case "invites": router.push(.invites)
-        case "my/orders": router.push(.myOrders)
-        case "my/applications": router.push(.myApplications)
-        case "my/listings": router.push(.myListings)
-        case "jobs-near": router.push(.jobsNear)
-        case "bucks-id": router.push(.bucksId)
-        default:
-            if r.hasPrefix("chat/") { router.push(.chat(tail("chat/"))) }
-            else if r.hasPrefix("cloud-order/") { router.push(.order(tail("cloud-order/"))) }
-            else if r.hasPrefix("orders-for/") { router.push(.vendorOrders(tail("orders-for/"))) }
-            else if r.hasPrefix("delivery/") { router.push(.deliveryTrack(tail("delivery/"))) }
-            else if r.hasPrefix("moments/") { router.push(.moments(tail("moments/"))) }
-            else if r.hasPrefix("l/") { router.push(.listing(tail("l/"))) }
-            else if r.hasPrefix("job/") { router.push(.job(tail("job/"))) }
-            else if r.hasPrefix("jobs-of/") { router.push(.listingJobs(tail("jobs-of/"))) }
-            else if r.hasPrefix("members/") { router.push(.members(tail("members/"))) }
-            else if r.hasPrefix("studio/") { router.push(.studio(tail("studio/"))) }
-            else if r.hasPrefix("listing-docs/") { router.push(.listingDocs(tail("listing-docs/"))) }
-            else if r.hasPrefix("post/") { router.push(.post(tail("post/"))) }
-        }
+        if r == "home" || r == "feed" { router.popToRoot(); return }
+        if r == "messages" { return }
+        if let dest = PushRouting.route(forPush: r) { router.push(dest) }
     }
 }
 
 /// The icon of a notification line, by kind.
 func noteSymbol(_ kind: String) -> String {
     switch kind {
-    case "SYNC_REQUEST", "SYNC_ACCEPTED": "person.badge.plus"
+    case "SYNC_REQUEST", "SYNC_ACCEPTED", "SYNC_AUTO", "PAGE_SYNC_REQUEST", "PAGE_SYNC_ACCEPTED": "person.badge.plus"
     case "INVITE": "envelope"
     case "ORDER_NEW", "ORDER_UPDATE": "bag"
+    case "BOOKING_OFFER", "BOOKING_DECLINED", "BOOKING_CONFIRMED", "BOOKING_COMPLETED", "BOOKING_CANCELLED": "car"
     case "RECOMMENDED": "hand.thumbsup"
     case "LISTING_LIVE": "checkmark.seal"
     case "LISTING_PAUSED": "nosign"

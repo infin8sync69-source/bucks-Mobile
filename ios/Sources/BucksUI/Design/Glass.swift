@@ -128,13 +128,13 @@ public extension Text {
     func glass(_ t: GlassType) -> some View { bucks(t.style) }
 }
 
-/// The ink of the Glass theme (`#15111C`), used for icons and text on glass. White-ish in dark mode.
+/// The ink of the Glass theme (`#111318`), used for icons and text on glass. White-ish in dark mode.
 public extension BucksColor {
-    static let glassInk = Color(light: 0x15111C, dark: 0xF3F1F7)
-    /// Secondary text on glass (`#4A4458` on the boards): darker than onSurfaceVariant so it keeps 4.5:1 on Regular glass.
-    static let glassMuted = Color(light: 0x4A4458, dark: 0xC9C3D3)
-    /// The quiet fill behind segmented controls, the "Now" chip and secondary buttons (ink at 6–8%).
-    static let glassWash = Color(light: 0xECEAF0, dark: 0x2A2731)
-    /// The unread dot. A status colour: it never follows the theme.
-    static let unread = Color(light: 0xD6336C, dark: 0xF06595)
+    static let glassInk = Color(light: 0x111318, dark: 0xF2F2F5)
+    /// Secondary text on glass (`#46464B` in Stitch): keeps 4.5:1+ on Regular glass.
+    static let glassMuted = Color(light: 0x46464B, dark: 0xC6C6CB)
+    /// The quiet fill behind segmented controls, the "Now" chip and secondary buttons.
+    static let glassWash = Color(light: 0xEEEEF1, dark: 0x242426)
+    /// The unread dot (`status-sos` `#D92D4C`). A status colour: it never follows the theme.
+    static let unread = Color(light: 0xD92D4C, dark: 0xFFB4AB)
 }

@@ -218,6 +218,8 @@ begin
   end if;
   return null;
 end $$;
+drop trigger if exists note_listing_status on public.listings;
+create trigger note_listing_status after update of status on public.listings for each row execute function public.note_listing_status();
 
 -- ---------- helpers ----------
 create or replace function public.billing_ist_day(t timestamptz) returns text language sql stable set search_path = public, extensions as $$

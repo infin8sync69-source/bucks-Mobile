@@ -39,30 +39,6 @@ on conflict (key) do nothing;
 alter table public.user_settings add column if not exists sync_auto_accept boolean not null default false;
 alter table public.user_settings add column if not exists personalise boolean not null default true;
 
--- settings_of built its default row by position, which breaks as soon as user_settings gains a column. Now by name; a column added later
--- takes null here unless it is listed.
-create or replace function public.settings_of(p uuid) returns public.user_settings language sql stable security definer set search_path = public, extensions as $$
-  select coalesce((select s from user_settings s where s.profile_id = p),
-                  jsonb_populate_record(null::user_settings, jsonb_build_object(
-                    'profile_id', p, 'who_can_message', 'SYNCED', 'who_can_sync', 'EVERYONE', 'moments_audience', 'SYNCED',
-                    'read_receipts', true, 'show_online', true, 'discoverable', true, 'notify', '{}'::jsonb, 'quiet_hours', null,
-                    'app', '{}'::jsonb, 'updated_at', now(), 'sync_auto_accept', false, 'personalise', true)))
-$$;
-
--- social_safety.sql's guard, plus: a minor's auto-accept and personalised order are always off.
-create or replace function public.guard_minor_settings() returns trigger language plpgsql security definer set search_path = public, extensions as $$
-declare band text := age_band_of(new.profile_id);
-begin
-  if band in ('CHILD', 'TEEN') then
-    if new.who_can_message = 'EVERYONE' then new.who_can_message := 'SYNCED'; end if;
-    if new.moments_audience = 'LOCAL' then new.moments_audience := 'SYNCED'; end if;
-    if band = 'CHILD' then new.discoverable := false; new.who_can_sync := 'NOBODY'; end if;
-    new.sync_auto_accept := false;
-    new.personalise := false;
-  end if;
-  return new;
-end $$;
-
 -- Personalised order (D1): adults who left the switch on. Under-18s never, whatever is stored.
 create or replace function public.personalised_for(p uuid) returns boolean language sql stable security definer set search_path = public, extensions as $$
   select p is not null and not is_minor(p) and coalesce((select s.personalise from user_settings s where s.profile_id = p), true)
@@ -246,44 +222,6 @@ language sql stable security definer set search_path = public, extensions as $$
 $$;
 
 -- ---------- 4. under-18s' votes never count (§6d) ----------
--- Counters leave minors' votes out. The votes themselves are kept (a minor still sees their own arrow).
-create or replace function public.post_counts() returns trigger language plpgsql security definer set search_path = public, extensions as $$
-declare pid uuid := coalesce(new.post_id, old.post_id);
-begin
-  update posts set up = (select count(*) from post_votes where post_id = pid and vote = 1 and not is_minor(profile_id)),
-                   down = (select count(*) from post_votes where post_id = pid and vote = -1 and not is_minor(profile_id)),
-                   comments = (select count(*) from post_comments where post_id = pid) where id = pid;
-  return null;
-end $$;
-
-create or replace function public.recount_listing_trust() returns trigger language plpgsql security definer set search_path = public, extensions as $$
-declare lid uuid := coalesce(new.listing_id, old.listing_id);
-begin
-  update listings set trust_up = (select count(*) from reviews where listing_id = lid and vote > 0 and not is_minor(author_id)),
-                      trust_down = (select count(*) from reviews where listing_id = lid and vote < 0 and not is_minor(author_id))
-   where id = lid;
-  return new;
-end $$;
-
-create or replace function public.recount_profile_trust() returns trigger language plpgsql security definer set search_path = public, extensions as $$
-declare sid uuid := coalesce(new.subject_id, old.subject_id);
-begin
-  update profiles set trust_up = (select count(*) from profile_votes where subject_id = sid and vote > 0 and not is_minor(voter_id)),
-                      trust_down = (select count(*) from profile_votes where subject_id = sid and vote < 0 and not is_minor(voter_id))
-   where id = sid;
-  return null;
-end $$;
-
-create or replace function public.product_ratings_summary(p_listing uuid) returns table (product_key text, up int, down int, comments int, mine int)
-language sql stable security definer set search_path = public, extensions as $$
-  select r.product_key, (count(*) filter (where r.vote = 1 and not public.is_minor(r.profile_id)))::int,
-         (count(*) filter (where r.vote = -1 and not public.is_minor(r.profile_id)))::int,
-         (count(*) filter (where r.comment <> ''))::int, (max(r.vote) filter (where r.profile_id = public.me()))::int
-  from public.product_ratings r
-  where r.listing_id = p_listing and not public.blocked_between(public.me(), r.profile_id)
-  group by r.product_key
-$$;
-
 -- Everything one person voted on, counted again. Runs when their date of birth is first recorded (or corrected by staff).
 create or replace function public.recount_votes_of(p uuid) returns void language plpgsql security definer set search_path = public, extensions as $$
 begin

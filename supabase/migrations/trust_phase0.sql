@@ -25,15 +25,10 @@ end $$;
 create or replace function public.recount_listing_trust() returns trigger language plpgsql security definer set search_path = public, extensions as $$
 declare lid uuid := coalesce(new.listing_id, old.listing_id);
 begin
-  update listings set trust_up = (select count(*) from reviews where listing_id = lid and vote > 0),
-                      trust_down = (select count(*) from reviews where listing_id = lid and vote < 0)
+  update listings set trust_up = (select count(*) from reviews where listing_id = lid and vote > 0 and not is_minor(author_id)),
+                      trust_down = (select count(*) from reviews where listing_id = lid and vote < 0 and not is_minor(author_id))
    where id = lid;
-  if tg_op = 'UPDATE' and new.listing_id is distinct from old.listing_id then
-    update listings set trust_up = (select count(*) from reviews where listing_id = old.listing_id and vote > 0),
-                        trust_down = (select count(*) from reviews where listing_id = old.listing_id and vote < 0)
-     where id = old.listing_id;
-  end if;
-  return null;
+  return new;
 end $$;
 create or replace trigger reviews_recount after insert or update of vote, listing_id or delete on public.reviews for each row execute function public.recount_listing_trust();
 
@@ -45,7 +40,7 @@ $$;
 
 -- ---------- 2. direct listing votes ----------
 do $$ begin
-  if not exists (select 1 from pg_proc where proname = 'rate_listing_v0') then
+  if to_regprocedure('public.rate_listing(uuid, int, text)') is not null and not exists (select 1 from pg_proc where proname = 'rate_listing_v0') then
     alter function public.rate_listing(uuid, int, text) rename to rate_listing_v0;
     revoke execute on function public.rate_listing_v0(uuid, int, text) from public, anon, authenticated;
   end if;
@@ -72,38 +67,12 @@ begin
 end $$;
 grant execute on function public.rate_listing(uuid, int, text, text) to authenticated;
 
-create or replace function public.clear_listing_rating(p_listing uuid) returns void
-language plpgsql security definer set search_path = public, extensions as $$
-begin
-  -- the recount trigger takes the vote back off the listing
-  delete from reviews where listing_id = p_listing and author_id = me() and task_id is null and order_id is null;
-end $$;
-
 -- ---------- 3. verified reviews after a completed order or trip ----------
 do $$ begin
-  if not exists (select 1 from pg_proc where proname = 'review_v0') then
+  if to_regprocedure('public.review(uuid, uuid, uuid, int, text)') is not null and not exists (select 1 from pg_proc where proname = 'review_v0') then
     alter function public.review(uuid, uuid, uuid, int, text) rename to review_v0;
     revoke execute on function public.review_v0(uuid, uuid, uuid, int, text) from public, anon, authenticated;
   end if;
-end $$;
-create or replace function public.review(p_listing uuid, p_task uuid, p_order uuid, p_vote int, p_comment text, p_reason text default null) returns void
-language plpgsql security definer set search_path = public, extensions as $$
-declare l listings; ok boolean := false;
-begin
-  if p_vote not in (1, -1) then raise exception 'choose recommend or not recommend'; end if;
-  select * into l from listings where id = p_listing;
-  if p_task is not null then
-    select exists (select 1 from tasks t where t.id = p_task and t.requester_id = me() and t.status in ('COMPLETED', 'PAID') and l.kind = 'DRIVER' and l.owner_id = t.driver_id) into ok;
-  elsif p_order is not null then
-    select exists (select 1 from orders o where o.id = p_order and o.buyer_id = me() and o.status = 'DELIVERED' and o.listing_id = p_listing) into ok;
-  end if;
-  if not ok then raise exception 'you can review after a completed trip or order'; end if;
-  if l.owner_id = me() or listing_role(p_listing) is not null then raise exception 'you cannot review your own listing'; end if;
-  if p_vote < 0 and coalesce(p_reason, '') not in ('LATE', 'QUALITY', 'PRICE', 'BEHAVIOUR', 'SAFETY', 'OTHER') then raise exception 'pick what went wrong'; end if;
-  if p_task is not null and exists (select 1 from reviews r where r.author_id = me() and r.task_id = p_task) then raise exception 'you already reviewed this trip'; end if;
-  if p_task is null and exists (select 1 from reviews r where r.author_id = me() and r.order_id = p_order) then raise exception 'you already reviewed this order'; end if;
-  insert into reviews (listing_id, author_id, task_id, order_id, vote, comment, reason)
-  values (p_listing, me(), p_task, p_order, p_vote, left(btrim(coalesce(p_comment, '')), 500), case when p_vote < 0 then p_reason end);
 end $$;
 grant execute on function public.review(uuid, uuid, uuid, int, text, text) to authenticated;
 
@@ -114,41 +83,16 @@ $$;
 grant execute on function public.my_order_review(uuid) to authenticated;
 
 -- ---------- 4. product votes: same age gate and daily flip limit ----------
-do $$ begin
-  if not exists (select 1 from pg_proc where proname = 'rate_product_v0') then
-    alter function public.rate_product(uuid, text, int, text) rename to rate_product_v0;
-    revoke execute on function public.rate_product_v0(uuid, text, int, text) from public, anon, authenticated;
-  end if;
-end $$;
-create or replace function public.rate_product(p_listing uuid, p_key text, p_vote int, p_comment text default '') returns void
-language plpgsql security definer set search_path = public, extensions as $$
-declare c text := btrim(coalesce(p_comment, '')); n int; old public.product_ratings; who text;
-begin
-  if public.me() is null then raise exception 'sign in first'; end if;
-  if p_vote not in (1, -1) then raise exception 'choose recommend or not recommend'; end if;
-  if length(c) > 500 then raise exception 'keep the comment under 500 characters'; end if;
-  if not exists (select 1 from public.listings l where l.id = p_listing and l.status = 'LIVE') then raise exception 'this store is not open for feedback'; end if;
-  if public.can_manage_listing(p_listing) then raise exception 'you cannot rate your own product'; end if;
-  if not exists (select 1 from public.items i where i.listing_id = p_listing and public.item_product_key(i.details, i.id) = p_key) then raise exception 'that product is not in this store'; end if;
-  if not public.vote_age_ok() then raise exception 'new accounts can recommend after a few days on Bucks'; end if;
-  select count(*) into n from public.product_ratings where profile_id = public.me() and updated_at > now() - interval '1 hour';
-  if n >= 30 then raise exception 'too many ratings this hour, try again later'; end if;
-  select * into old from public.product_ratings where listing_id = p_listing and product_key = p_key and profile_id = public.me();
-  if found and old.vote <> p_vote and old.updated_at > now() - interval '24 hours' then raise exception 'you can change your vote again tomorrow'; end if;
-  insert into public.product_ratings (listing_id, product_key, profile_id, vote, comment) values (p_listing, p_key, public.me(), p_vote::smallint, c)
-  on conflict (listing_id, product_key, profile_id) do update set vote = excluded.vote, comment = excluded.comment, updated_at = now();
-  if c <> '' and c is distinct from old.comment then
-    select name into who from public.profiles where id = public.me();
-    perform public.push_note_team(p_listing, 'PRODUCT_FEEDBACK', coalesce(who, 'Someone') || ' ' || case when p_vote = 1 then 'recommends' else 'does not recommend' end || ' a product', left(c, 140), 'studio/' || p_listing);
-  end if;
-end $$;
+-- rate_product itself (with the age gate and the daily flip limit) is defined in product_feedback.sql, which runs before this file.
+-- This file used to rename the old version to rate_product_v0 first; with one definition per function that rename caught the new
+-- version on a fresh database and left no rate_product. The live project keeps the rate_product_v0 it already has.
 grant execute on function public.rate_product(uuid, text, int, text) to authenticated;
 
 -- ---------- 5. post votes ----------
 alter table public.post_votes add column if not exists created_at timestamptz not null default now();
 -- Definer helper so the policy can read posts without leaning on the caller's grants.
 create or replace function public.can_vote_post(p_post uuid) returns boolean language sql stable security definer set search_path = public, extensions as $$
-  select exists (select 1 from posts p where p.id = p_post and p.author_id <> me() and can_see_post(p))
+  select exists (select 1 from posts p where p.id = p_post and can_see_post(p))
 $$;
 alter policy votes_self on public.post_votes using (profile_id = me()) with check (profile_id = me() and public.can_vote_post(post_id));
 create or replace function public.post_vote_rate() returns trigger language plpgsql security definer set search_path = public, extensions as $$
@@ -184,8 +128,8 @@ grant select on public.profile_votes to authenticated;
 create or replace function public.recount_profile_trust() returns trigger language plpgsql security definer set search_path = public, extensions as $$
 declare sid uuid := coalesce(new.subject_id, old.subject_id);
 begin
-  update profiles set trust_up = (select count(*) from profile_votes where subject_id = sid and vote > 0),
-                      trust_down = (select count(*) from profile_votes where subject_id = sid and vote < 0)
+  update profiles set trust_up = (select count(*) from profile_votes where subject_id = sid and vote > 0 and not is_minor(voter_id)),
+                      trust_down = (select count(*) from profile_votes where subject_id = sid and vote < 0 and not is_minor(voter_id))
    where id = sid;
   return null;
 end $$;

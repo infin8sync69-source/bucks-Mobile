@@ -1,6 +1,7 @@
 package com.bucks.app.ui.screens.manage
 
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -9,6 +10,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.res.stringResource
@@ -199,56 +201,74 @@ private fun ListingForm(vm: BucksViewModel, kind: String, existing: ListingRow?,
     if (pickCategory) CategoryPickerSheet(kind, category, onPick = { c -> category = c; if (kind == "BUSINESS" && type.isShop && !serviceLocked) service = knownServiceForCategory(c) ?: initialService?.takeIf { it in BUSINESS_SERVICES } ?: "SHOPPING"; pickCategory = false }, onDismiss = { pickCategory = false })
     if (pickType) PageTypePickerSheet(initialGroup = type.group, selected = typeKey, onPick = { picked -> typeKey = picked.key; if (picked.isShop && !serviceLocked) service = knownServiceForCategory(category) ?: service; pickType = false }, onDismiss = { pickType = false })
 
+    val wizard = existing == null && kind == "BUSINESS" && GlassUi.on
+    var step by rememberSaveable { mutableIntStateOf(1) }
+    BackHandler(enabled = wizard && step == 2) { step = 1 }
+    fun nextStep() {
+        val t = title.trim()
+        if (social.me?.name.isNullOrBlank()) { vm.toast(Str.get(R.string.g4_le_need_name)); return }
+        if (t.isBlank()) { vm.toast(if (orgPage) Str.get(R.string.g4_le_need_page_name) else Str.get(R.string.g4_le_need_business_name)); return }
+        if (category.isBlank()) { vm.toast(Str.get(R.string.g4_le_need_category)); return }
+        step = 2
+    }
+
     Column(Modifier.fillMaxSize()) {
         ContentColumn(Modifier.weight(1f)) {
-            BucksTopBar(screenTitle, onBack = onBack)
+            if (wizard) GlassProgressHeader(step, 2, onBack = { if (step == 2) step = 1 else onBack() })
+            else BucksTopBar(screenTitle, onBack = onBack)
             if (m.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = Gutter).padding(top = 8.dp, bottom = 16.dp)) {
+                if (wizard && step == 1) Text(screenTitle, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(bottom = 12.dp))
                 when (kind) {
                     "BUSINESS" -> {
-                        PageTypeCard(type, locked = serviceLocked) { pickType = true }
-                        BucksField(title, { title = it.take(80) }, if (orgPage) stringResource(R.string.g4_le_page_name) else stringResource(R.string.g4_le_business_name), pageNamePlaceholder(type))
-                        Label(pageCategoryLabel(type))
-                        CategoryField(category, if (orgPage) stringResource(R.string.g4_le_pick_one) else stringResource(R.string.g4_le_pick_type)) { pickCategory = true }
-                        Muted(if (orgPage) (if (serviceLocked) stringResource(R.string.g4_le_shows_under_org_locked, PageTypes.group(type.group)?.label ?: stringResource(R.string.g4_tab_services)) else stringResource(R.string.g4_le_shows_under_org, PageTypes.group(type.group)?.label ?: stringResource(R.string.g4_tab_services)))
-                              else (if (serviceLocked) stringResource(R.string.g4_le_shows_under_shop_locked, serviceDef(service)!!.label) else stringResource(R.string.g4_le_shows_under_shop, serviceDef(service)!!.label)), Modifier.padding(top = 6.dp, bottom = 4.dp))
-                        Spacer(Modifier.height(14.dp))
-                        BucksField(description, { description = it.take(600) }, if (orgPage) stringResource(R.string.g4_le_about_page) else stringResource(R.string.g4_le_about_business), if (orgPage) stringResource(R.string.g4_le_about_page_hint) else stringResource(R.string.g4_le_about_business_hint), singleLine = false, minLines = 3)
-                        BucksField(hours, { hours = it.take(80) }, if (orgPage) stringResource(R.string.g4_le_timings) else stringResource(R.string.g4_le_opening_hours), if (orgPage) stringResource(R.string.g4_le_timings_hint) else stringResource(R.string.g4_le_hours_hint))
-                        BucksField(area, { area = it.take(60) }, stringResource(R.string.g4_le_area), "Jayanagar")
-                        CatalogueTabEditor(kind, catType, catLabel, catEffective, onLabel = { catLabel = it }, onKinds = { catKinds = it })
-                        if (orgPage) {
-                            SectionTitle(stringResource(R.string.g4_le_contact_registration), Modifier.padding(top = 6.dp, bottom = 4.dp))
-                            BucksField(registration, { registration = it.take(40) }, stringResource(R.string.g4_le_optional_field, pageRegistrationLabel(type)), if (type.key == "SCHOOL_COLLEGE") stringResource(R.string.g4_le_affiliation_hint) else stringResource(R.string.g4_le_registration_hint))
-                            BucksField(website, { website = it.trim().take(120) }, stringResource(R.string.g4_le_website), "www.example.org", keyboard = KeyboardOptions(keyboardType = KeyboardType.Uri))
-                            BucksField(email, { email = it.trim().take(120) }, stringResource(R.string.g4_le_email), "hello@example.org", keyboard = KeyboardOptions(keyboardType = KeyboardType.Email))
-                            Muted(stringResource(R.string.g4_le_contact_note), Modifier.padding(bottom = 8.dp))
-                        } else {
-                            SectionTitle(stringResource(R.string.g4_le_delivery_payment), Modifier.padding(top = 6.dp, bottom = 4.dp))
-                            SwitchRow(stringResource(R.string.g4_le_free_delivery), stringResource(R.string.g4_le_free_delivery_note), freeDelivery) { freeDelivery = it }
-                            BucksField(radius, { radius = it.filter { c -> c.isDigit() }.take(2) }, stringResource(R.string.g4_le_radius), "3", keyboard = KeyboardOptions(keyboardType = KeyboardType.Number))
-                            Label(stringResource(R.string.g7_dtime_label))
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                DeliveryTimes.Option.entries.forEach { o -> Chip(o.label, selected = deliveryTime == o, icon = Icons.Rounded.Timer) { deliveryTime = if (deliveryTime == o) null else o } }
-                            }
-                            Muted(stringResource(R.string.g7_dtime_note), Modifier.padding(top = 6.dp, bottom = 10.dp))
-                            BucksField(deliverySlot, { deliverySlot = it.take(DeliveryTimes.SLOT_MAX) }, stringResource(R.string.g7_dtime_slot), stringResource(R.string.g7_dtime_slot_hint))
-                            SwitchRow(stringResource(R.string.g4_prov_cod), stringResource(R.string.g4_le_cod_note), cod) { cod = it }
-                            // Bucks riders never carry cash, so without a store rider or courier shipping nobody can offer it.
-                            if (cod && !ships && riderCount == 0) Text(stringResource(R.string.g4_le_cod_hidden), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(bottom = 6.dp))
-                            // A new shop has no riders of its own, and Bucks delivery agents may not be near it yet: say so while it is being set up.
-                            if (riderCount == 0) {
-                                LaunchedEffect(Unit) { vm.commerce.loadDeliveryRadius() }
-                                Notice(stringResource(R.string.g7_rd_edit_note), Modifier.padding(top = 4.dp))
-                                Muted(stringResource(R.string.g7_rd_needs, vm.commerce.deliveryRadiusLabel), Modifier.padding(top = 6.dp, bottom = 8.dp))
-                            }
-                            SectionTitle(stringResource(R.string.g4_le_ship_india), Modifier.padding(top = 14.dp, bottom = 4.dp))
-                            SwitchRow(stringResource(R.string.g4_le_ship_courier), stringResource(R.string.g4_le_ship_courier_note), ships) { ships = it }
-                            if (ships) {
-                                BucksField(shipFee, { shipFee = it.filter { c -> c.isDigit() }.take(5) }, stringResource(R.string.g4_le_ship_fee, Money.symbol), stringResource(R.string.g4_le_ship_fee_hint), keyboard = KeyboardOptions(keyboardType = KeyboardType.Number))
-                                BucksField(freeAbove, { freeAbove = it.filter { c -> c.isDigit() }.take(6) }, stringResource(R.string.g4_le_free_above, Money.symbol), stringResource(R.string.g4_le_free_above_hint), keyboard = KeyboardOptions(keyboardType = KeyboardType.Number))
-                                BucksField(dispatch, { dispatch = it.take(30) }, stringResource(R.string.g4_le_ships_in), stringResource(R.string.g4_le_ships_in_hint))
-                                Muted(stringResource(R.string.g4_le_ship_payment_note), Modifier.padding(bottom = 8.dp))
+                        if (!wizard || step == 1) {
+                            PageTypeCard(type, locked = serviceLocked) { pickType = true }
+                            BucksField(title, { title = it.take(80) }, if (orgPage) stringResource(R.string.g4_le_page_name) else stringResource(R.string.g4_le_business_name), pageNamePlaceholder(type))
+                            Label(pageCategoryLabel(type))
+                            CategoryField(category, if (orgPage) stringResource(R.string.g4_le_pick_one) else stringResource(R.string.g4_le_pick_type)) { pickCategory = true }
+                            Muted(if (orgPage) (if (serviceLocked) stringResource(R.string.g4_le_shows_under_org_locked, PageTypes.group(type.group)?.label ?: stringResource(R.string.g4_tab_services)) else stringResource(R.string.g4_le_shows_under_org, PageTypes.group(type.group)?.label ?: stringResource(R.string.g4_tab_services)))
+                                  else (if (serviceLocked) stringResource(R.string.g4_le_shows_under_shop_locked, serviceDef(service)!!.label) else stringResource(R.string.g4_le_shows_under_shop, serviceDef(service)!!.label)), Modifier.padding(top = 6.dp, bottom = 4.dp))
+                            Spacer(Modifier.height(14.dp))
+                            BucksField(description, { description = it.take(600) }, if (orgPage) stringResource(R.string.g4_le_about_page) else stringResource(R.string.g4_le_about_business), if (orgPage) stringResource(R.string.g4_le_about_page_hint) else stringResource(R.string.g4_le_about_business_hint), singleLine = false, minLines = 3)
+                            BucksField(hours, { hours = it.take(80) }, if (orgPage) stringResource(R.string.g4_le_timings) else stringResource(R.string.g4_le_opening_hours), if (orgPage) stringResource(R.string.g4_le_timings_hint) else stringResource(R.string.g4_le_hours_hint))
+                            BucksField(area, { area = it.take(60) }, stringResource(R.string.g4_le_area), "Jayanagar")
+                        }
+                        if (!wizard || step == 2) {
+                            if (wizard && fix == null) Notice(if (st.locationGranted) stringResource(R.string.g4_le_waiting_location) else stringResource(R.string.g4_le_turn_on_location), Modifier.padding(bottom = 10.dp))
+                            CatalogueTabEditor(kind, catType, catLabel, catEffective, onLabel = { catLabel = it }, onKinds = { catKinds = it })
+                            if (orgPage) {
+                                SectionTitle(stringResource(R.string.g4_le_contact_registration), Modifier.padding(top = 6.dp, bottom = 4.dp))
+                                BucksField(registration, { registration = it.take(40) }, stringResource(R.string.g4_le_optional_field, pageRegistrationLabel(type)), if (type.key == "SCHOOL_COLLEGE") stringResource(R.string.g4_le_affiliation_hint) else stringResource(R.string.g4_le_registration_hint))
+                                BucksField(website, { website = it.trim().take(120) }, stringResource(R.string.g4_le_website), "www.example.org", keyboard = KeyboardOptions(keyboardType = KeyboardType.Uri))
+                                BucksField(email, { email = it.trim().take(120) }, stringResource(R.string.g4_le_email), "hello@example.org", keyboard = KeyboardOptions(keyboardType = KeyboardType.Email))
+                                Muted(stringResource(R.string.g4_le_contact_note), Modifier.padding(bottom = 8.dp))
+                            } else {
+                                SectionTitle(stringResource(R.string.g4_le_delivery_payment), Modifier.padding(top = 6.dp, bottom = 4.dp))
+                                SwitchRow(stringResource(R.string.g4_le_free_delivery), stringResource(R.string.g4_le_free_delivery_note), freeDelivery) { freeDelivery = it }
+                                BucksField(radius, { radius = it.filter { c -> c.isDigit() }.take(2) }, stringResource(R.string.g4_le_radius), "3", keyboard = KeyboardOptions(keyboardType = KeyboardType.Number))
+                                Label(stringResource(R.string.g7_dtime_label))
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    DeliveryTimes.Option.entries.forEach { o -> Chip(o.label, selected = deliveryTime == o, icon = Icons.Rounded.Timer) { deliveryTime = if (deliveryTime == o) null else o } }
+                                }
+                                Muted(stringResource(R.string.g7_dtime_note), Modifier.padding(top = 6.dp, bottom = 10.dp))
+                                BucksField(deliverySlot, { deliverySlot = it.take(DeliveryTimes.SLOT_MAX) }, stringResource(R.string.g7_dtime_slot), stringResource(R.string.g7_dtime_slot_hint))
+                                SwitchRow(stringResource(R.string.g4_prov_cod), stringResource(R.string.g4_le_cod_note), cod) { cod = it }
+                                // Bucks riders never carry cash, so without a store rider or courier shipping nobody can offer it.
+                                if (cod && !ships && riderCount == 0) Text(stringResource(R.string.g4_le_cod_hidden), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(bottom = 6.dp))
+                                // A new shop has no riders of its own, and Bucks delivery agents may not be near it yet: say so while it is being set up.
+                                if (riderCount == 0) {
+                                    LaunchedEffect(Unit) { vm.commerce.loadDeliveryRadius() }
+                                    Notice(stringResource(R.string.g7_rd_edit_note), Modifier.padding(top = 4.dp))
+                                    Muted(stringResource(R.string.g7_rd_needs, vm.commerce.deliveryRadiusLabel), Modifier.padding(top = 6.dp, bottom = 8.dp))
+                                }
+                                SectionTitle(stringResource(R.string.g4_le_ship_india), Modifier.padding(top = 14.dp, bottom = 4.dp))
+                                SwitchRow(stringResource(R.string.g4_le_ship_courier), stringResource(R.string.g4_le_ship_courier_note), ships) { ships = it }
+                                if (ships) {
+                                    BucksField(shipFee, { shipFee = it.filter { c -> c.isDigit() }.take(5) }, stringResource(R.string.g4_le_ship_fee, Money.symbol), stringResource(R.string.g4_le_ship_fee_hint), keyboard = KeyboardOptions(keyboardType = KeyboardType.Number))
+                                    BucksField(freeAbove, { freeAbove = it.filter { c -> c.isDigit() }.take(6) }, stringResource(R.string.g4_le_free_above, Money.symbol), stringResource(R.string.g4_le_free_above_hint), keyboard = KeyboardOptions(keyboardType = KeyboardType.Number))
+                                    BucksField(dispatch, { dispatch = it.take(30) }, stringResource(R.string.g4_le_ships_in), stringResource(R.string.g4_le_ships_in_hint))
+                                    Muted(stringResource(R.string.g4_le_ship_payment_note), Modifier.padding(bottom = 8.dp))
+                                }
                             }
                         }
                     }
@@ -302,8 +322,18 @@ private fun ListingForm(vm: BucksViewModel, kind: String, existing: ListingRow?,
                     }
                     else -> {
                         BucksCard(Modifier.padding(bottom = 14.dp), padding = 12) { Muted(stringResource(R.string.g4_le_shown_to_riders)); Text(driverTitle, style = MaterialTheme.typography.titleMedium) }
-                        Label(stringResource(R.string.g4_le_what_you_drive)); Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { VEHICLE_KINDS.forEach { (k, l) -> Chip(l, selected = vehicleKind == k, icon = vehicleIcon(k)) { vehicleKind = k } } }
-                        Muted(if (vehicleKind == "BIKE") stringResource(R.string.g4_le_bike_note) else stringResource(R.string.g4_le_passenger_note), Modifier.padding(top = 6.dp, bottom = 14.dp))
+                        DropdownField(
+                            label = stringResource(R.string.g4_le_what_you_drive),
+                            value = vehicleKind.ifBlank { null },
+                            options = VEHICLE_KINDS.map { it.first },
+                            optionLabel = { k -> VEHICLE_KINDS.firstOrNull { it.first == k }?.second ?: vehicleKindLabel(k) },
+                            onPick = { vehicleKind = it },
+                            placeholder = stringResource(R.string.g4_le_what_you_drive)
+                        )
+                        Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                            VehicleArtwork(vehicleKind, width = 72.dp, height = 50.dp)
+                            Muted(if (vehicleKind == "BIKE") stringResource(R.string.g4_le_bike_note) else stringResource(R.string.g4_le_passenger_note), Modifier.padding(start = 12.dp))
+                        }
                         BucksField(model, { model = it.take(60) }, stringResource(R.string.g4_le_vehicle_model), "Bajaj RE, Maruti Dzire")
                         Label(stringResource(R.string.g4_le_languages)); FlowChips(LANGUAGES, languages) { languages = if (it in languages) languages - it else languages + it }
                         Spacer(Modifier.height(14.dp))
@@ -311,19 +341,24 @@ private fun ListingForm(vm: BucksViewModel, kind: String, existing: ListingRow?,
                         BucksField(area, { area = it.take(60) }, stringResource(R.string.g4_le_home_area), "Jayanagar")
                     }
                 }
-                if (kind == "BUSINESS" || kind == "SKILL") SwitchRow(stringResource(R.string.g4_le_show_call), stringResource(R.string.g4_le_show_call_note), showPhone) { showPhone = it }
-                PhotoField(when (kind) { "BUSINESS" -> stringResource(R.string.g4_le_cover_photo); "ASSET" -> stringResource(R.string.g4_le_cover_photo); else -> stringResource(R.string.g4_le_profile_photo) }, existing?.photoUrl, preview, when (kind) { "BUSINESS" -> type.icon; "ASSET" -> assetIcon(category); else -> Icons.Rounded.Person }, onPick = pick, onClear = { photo = null; preview = null })
-                Label(stringResource(R.string.g4_prov_location))
-                when {
-                    existing == null && fix != null -> Muted(if (kind == "ASSET") stringResource(R.string.g4_le_saved_here_asset, areaOf(st.hereLabel) ?: stringResource(R.string.g4_le_your_current_location)) else stringResource(R.string.g4_le_saved_here, areaOf(st.hereLabel) ?: stringResource(R.string.g4_le_your_current_location)))
-                    existing == null -> Notice(if (st.locationGranted) stringResource(R.string.g4_le_waiting_location)
-                                               else stringResource(R.string.g4_le_turn_on_location))
-                    fix != null -> SwitchRow(stringResource(R.string.g4_le_move_here), stringResource(R.string.g4_le_move_here_note, areaOf(st.hereLabel) ?: stringResource(R.string.g4_le_your_current_location)), moveHere) { moveHere = it }
-                    else -> Muted(if (st.locationGranted) stringResource(R.string.g4_le_stays_waiting) else stringResource(R.string.g4_le_stays_turn_on))
+                if ((!wizard || step == 1) && (kind == "BUSINESS" || kind == "SKILL")) SwitchRow(stringResource(R.string.g4_le_show_call), stringResource(R.string.g4_le_show_call_note), showPhone) { showPhone = it }
+                if (!wizard || step == 1) {
+                    PhotoField(when (kind) { "BUSINESS" -> stringResource(R.string.g4_le_cover_photo); "ASSET" -> stringResource(R.string.g4_le_cover_photo); else -> stringResource(R.string.g4_le_profile_photo) }, existing?.photoUrl, preview, when (kind) { "BUSINESS" -> type.icon; "ASSET" -> assetIcon(category); else -> Icons.Rounded.Person }, onPick = pick, onClear = { photo = null; preview = null })
+                    Label(stringResource(R.string.g4_prov_location))
+                    when {
+                        existing == null && fix != null -> Muted(if (kind == "ASSET") stringResource(R.string.g4_le_saved_here_asset, areaOf(st.hereLabel) ?: stringResource(R.string.g4_le_your_current_location)) else stringResource(R.string.g4_le_saved_here, areaOf(st.hereLabel) ?: stringResource(R.string.g4_le_your_current_location)))
+                        existing == null -> Notice(if (st.locationGranted) stringResource(R.string.g4_le_waiting_location)
+                                                   else stringResource(R.string.g4_le_turn_on_location))
+                        fix != null -> SwitchRow(stringResource(R.string.g4_le_move_here), stringResource(R.string.g4_le_move_here_note, areaOf(st.hereLabel) ?: stringResource(R.string.g4_le_your_current_location)), moveHere) { moveHere = it }
+                        else -> Muted(if (st.locationGranted) stringResource(R.string.g4_le_stays_waiting) else stringResource(R.string.g4_le_stays_turn_on))
+                    }
                 }
             }
         }
-        Column(Modifier.padding(horizontal = Gutter, vertical = 12.dp)) {
+        if (wizard) PinnedActionBar {
+            if (step == 1) PrimaryButton(stringResource(R.string.gl_step_continue)) { nextStep() }
+            else PrimaryButton(if (m.busy) stringResource(R.string.g4_saving) else stringResource(R.string.g4_fb_save), enabled = !m.busy && fix != null) { save() }
+        } else Column(Modifier.padding(horizontal = Gutter, vertical = 12.dp)) {
             PrimaryButton(if (m.busy) stringResource(R.string.g4_saving) else if (existing == null) stringResource(R.string.g4_fb_save) else stringResource(R.string.g4_le_save_changes), enabled = !m.busy && (existing != null || fix != null)) { save() }
             if (existing != null && kind != "DRIVER" && m.canManage(existing.id)) SmallButton(stringResource(R.string.g4_le_documents), Modifier.padding(bottom = 6.dp), tonal = true) { onDocs(existing.id) }
             if (existing != null && owner) BadButton(stringResource(R.string.g4_le_delete_kind, kindLabel(kind).lowercase()), Modifier.padding(top = 4.dp)) { confirmDelete = true }

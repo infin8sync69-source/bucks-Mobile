@@ -12,6 +12,7 @@ struct VehicleJobsScreen: View {
     @State private var completing: VehicleBooking?
     @State private var waitMin = ""
     @State private var tolls = ""
+    @State private var drivers: [String: String] = [:]
 
     var body: some View {
         ScrollView {
@@ -25,7 +26,12 @@ struct VehicleJobsScreen: View {
         }
         .safeAreaInset(edge: .top, spacing: 0) { GlassHeader("Vehicle jobs", onBack: { router.pop() }).background(BucksColor.background.opacity(0.92).ignoresSafeArea(edges: .top)) }
         .bucksBackground().bucksHideNavigationBar()
-        .task { await load() }
+        .task {
+            await load()
+            if session.listings.vehicles.isEmpty { session.listings.refresh() }
+            else { session.listings.loadAllVehicleMembers() }
+        }
+        .onChange(of: session.listings.vehicles.count) { _, n in if n > 0 { session.listings.loadAllVehicleMembers() } }
         .refreshable { await load() }
         .sheet(item: $completing) { j in
             VStack(alignment: .leading, spacing: BucksSpace.m) {
@@ -47,14 +53,24 @@ struct VehicleJobsScreen: View {
             }
             Muted([j.customerName, j.pickupLabel, j.dropLabel.isEmpty ? nil : "→ \(j.dropLabel)", j.km > 0 ? String(format: "%.0f km", j.km) : nil].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "), maxLines: 3)
             if !j.notes.isEmpty { Text(j.notes).bucks(.bodySmall).foregroundStyle(BucksColor.onSurface) }
+            let members = session.listings.vehicleMembers[j.vehicleId] ?? []
+            if j.status == "OFFERED" && members.count > 1 {
+                DropdownField("Driver",
+                              options: members.map { m in
+                                  let n = session.names[m.profileId] ?? ""
+                                  return (value: m.profileId, label: n.isEmpty ? "Driver" : n)
+                              },
+                              selection: Binding<String?>(get: { drivers[j.id] ?? session.me?.id }, set: { if let v = $0 { drivers[j.id] = v } }))
+            }
             HStack(spacing: 8) {
                 switch j.status {
                 case "OFFERED":
-                    SmallButton("Accept and drive") { act(j) { try await Backend.shared.respondBooking(j.id, accept: true) } }.fixedSize()
+                    SmallButton("Accept") { act(j) { try await Backend.shared.respondBooking(j.id, accept: true, driver: drivers[j.id] ?? session.me?.id) } }.fixedSize()
                     SmallButton("Decline", tonal: true) { act(j) { try await Backend.shared.respondBooking(j.id, accept: false) } }.fixedSize()
                 case "BOOKED":
                     if j.driverId == session.me?.id { SmallButton("Start") { act(j) { try await Backend.shared.startBooking(j.id) } }.fixedSize() }
                     else { Muted("Booked") }
+                    SmallButton("Call", tonal: true) { callCustomer(j) }.fixedSize()
                 case "IN_PROGRESS":
                     if j.driverId == session.me?.id { SmallButton("Complete") { waitMin = ""; tolls = ""; completing = j }.fixedSize() } else { Muted("On the way") }
                 default: Muted(j.status == "COMPLETED" ? "Done" : j.status.capitalized)
@@ -70,6 +86,16 @@ struct VehicleJobsScreen: View {
     }
 
     private func load() async { rows = (try? await Backend.shared.vehicleBookings()) ?? rows ?? [] }
+
+    private func callCustomer(_ j: VehicleBooking) {
+        Task {
+            if let phone = try? await Backend.shared.contactForBooking(j.id), !phone.trimmingCharacters(in: .whitespaces).isEmpty {
+                dial(phone)
+            } else {
+                session.toast("No contact number available yet.")
+            }
+        }
+    }
 }
 
 /// Board "Add a vehicle", step 2: what the vehicle is used for, where it runs, and the owner's own price per use and area.
@@ -84,6 +110,7 @@ struct VehicleRatesScreen: View {
     @State private var editing: String? // use being edited
     @State private var radiusKm = "15"
     @State private var scope = "CITY"
+    @State private var currency = "INR"
 
     var body: some View {
         ScrollView {
@@ -121,7 +148,7 @@ struct VehicleRatesScreen: View {
         .bucksBackground().bucksHideNavigationBar()
         .task(id: vehicleId) { await load() }
         .sheet(item: Binding(get: { editing.map(UseBox.init) }, set: { editing = $0?.use })) { box in
-            RateEditor(vehicleId: vehicleId, use: box.use, existing: rates.first { $0.use == box.use && $0.areaId == nil }) { editing = nil; Task { await load() } }
+            RateEditor(vehicleId: vehicleId, use: box.use, currency: currency, existing: rates.first { $0.use == box.use && $0.areaId == nil }) { editing = nil; Task { await load() } }
                 .bucksSheet(.large)
         }
     }
@@ -141,6 +168,7 @@ struct VehicleRatesScreen: View {
     private func load() async {
         areas = (try? await Backend.shared.vehicleAreas(vehicleId)) ?? areas
         rates = (try? await Backend.shared.vehicleRates(vehicleId)) ?? rates
+        if let c = (try? await Backend.shared.countriesList())?.first?.currency, !c.isEmpty { currency = c }
         if uses.isEmpty, let v = try? await Backend.shared.fleetVehicles().first(where: { $0.id == vehicleId }) { uses = Set(v.uses) }
     }
 
@@ -155,7 +183,7 @@ struct VehicleRatesScreen: View {
 
 /// One use's rate card: base and per km (people and goods) or per hour and day (rent and equipment hire), then the optional charges.
 private struct RateEditor: View {
-    let vehicleId: String, use: String
+    let vehicleId: String, use: String, currency: String
     let existing: VehicleRate?
     var onDone: () -> Void
     @Environment(AppSession.self) private var session
@@ -176,15 +204,15 @@ private struct RateEditor: View {
             VStack(alignment: .leading, spacing: BucksSpace.m) {
                 Text("Your price · \(BookingUse(rawValue: use)?.label ?? use)").glass(.section).foregroundStyle(BucksColor.onSurface)
                 HStack(spacing: 10) {
-                    BucksField($base, label: "Base (₹)", placeholder: "150", keyboard: .decimal)
-                    if timed { BucksField($perHour, label: "Per hour (₹)", placeholder: "400", keyboard: .decimal) }
-                    else { BucksField($perKm, label: "Per km (₹)", placeholder: "18", keyboard: .decimal) }
+                    BucksField($base, label: "Base (\(activeCurrency))", placeholder: "150", keyboard: .decimal)
+                    if timed { BucksField($perHour, label: "Per hour (\(activeCurrency))", placeholder: "400", keyboard: .decimal) }
+                    else { BucksField($perKm, label: "Per km (\(activeCurrency))", placeholder: "18", keyboard: .decimal) }
                 }
-                if timed { BucksField($perDay, label: "Per day (₹, optional)", placeholder: "3000", keyboard: .decimal) }
+                if timed { BucksField($perDay, label: "Per day (\(activeCurrency), optional)", placeholder: "3000", keyboard: .decimal) }
                 GlassSectionLabel("More charges (optional)")
                 HStack(spacing: 10) {
-                    BucksField($minFare, label: "Minimum fare (₹)", placeholder: "250", keyboard: .decimal)
-                    BucksField($waitPerMin, label: "Waiting, per min (₹)", placeholder: "3", keyboard: .decimal)
+                    BucksField($minFare, label: "Minimum fare (\(activeCurrency))", placeholder: "250", keyboard: .decimal)
+                    BucksField($waitPerMin, label: "Waiting, per min (\(activeCurrency))", placeholder: "3", keyboard: .decimal)
                 }
                 if !timed {
                     HStack(spacing: 10) {
@@ -207,15 +235,17 @@ private struct RateEditor: View {
 
     private func d(_ t: String) -> Double { Double(t.replacingOccurrences(of: ",", with: ".")) ?? 0 }
 
+    private var activeCurrency: String { existing?.currency ?? currency }
+
     /// A worked example, as on the board ("10 km trip: ₹330"); the server's preview_rate prices real trips.
     private var example: String? {
-        if timed { let h = d(base) + d(perHour) * 4; return h > 0 ? "4 hours: \(Money.format(max(h, d(minFare)), currency: "INR"))" : nil }
+        if timed { let h = d(base) + d(perHour) * 4; return h > 0 ? "4 hours: \(Money.format(max(h, d(minFare)), currency: activeCurrency))" : nil }
         let t = d(base) + d(perKm) * 10
-        return t > 0 ? "10 km trip: \(Money.format(max(t, d(minFare)), currency: "INR"))" : nil
+        return t > 0 ? "10 km trip: \(Money.format(max(t, d(minFare)), currency: activeCurrency))" : nil
     }
 
     private func save() {
-        let rate: [String: Any] = ["use": use, "currency": "INR", "base": d(base), "per_km": d(perKm), "per_hour": d(perHour), "per_day": d(perDay),
+        let rate: [String: Any] = ["use": use, "currency": activeCurrency, "base": d(base), "per_km": d(perKm), "per_hour": d(perHour), "per_day": d(perDay),
                                    "min_fare": d(minFare), "wait_per_min": d(waitPerMin), "night_pct": d(nightPct), "empty_return_pct": d(emptyReturnPct),
                                    "tolls_to_customer": tolls, "active": true]
         Task {
@@ -231,18 +261,27 @@ struct FleetScreen: View {
     @Environment(Router.self) private var router
     @State private var vehicles: [FleetVehicle]?
     @State private var drivers: [FleetDriver] = []
+    @State private var jobs: [FleetJob] = []
     @State private var payouts: [FleetPayout] = []
     @State private var tab = "vehicles"
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: BucksSpace.m) {
-                SegmentedControl([(value: "vehicles", label: "Vehicles"), (value: "drivers", label: "Drivers"), (value: "money", label: "This month")], selection: $tab)
+                SegmentedControl([(value: "vehicles", label: "Vehicles"), (value: "drivers", label: "Drivers"), (value: "jobs", label: "Jobs"), (value: "money", label: "Collected")], selection: $tab)
                 switch tab {
                 case "drivers":
                     if drivers.isEmpty { StateView(icon: "person.2", title: "No drivers yet", message: "Invite drivers from a vehicle's page.") }
                     ForEach(drivers) { dr in
                         ListRow(dr.name.isEmpty ? "Driver" : dr.name, subtitle: "\(dr.plate) · \(dr.jobs30d) jobs · \(Money.totals(dr.earned30d))\(dr.online ? " · online" : "")", leading: { RowInitials(dr.name) })
+                    }
+                case "jobs":
+                    if jobs.isEmpty { StateView(icon: "doc.plaintext", title: "No jobs yet", message: "Completed and active rides and bookings show here.") }
+                    ForEach(jobs) { j in
+                        let sub = [j.driverName, j.km.map { String(format: "%.0f km", $0) }, String(j.at.prefix(10))].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+                        ListRow("\(j.plate) · \(j.status)", subtitle: sub, leading: { RowIcon(j.source == "BOOKING" ? "calendar" : "car") }) {
+                            if let a = j.amount { Text(Money.format(a, currency: j.currency)).bucks(.titleSmall).foregroundStyle(BucksColor.onSurface) }
+                        }
                     }
                 case "money":
                     Muted("What each vehicle and driver collected this month, per currency. Customers pay owners directly; Bucks holds nothing.")
@@ -272,6 +311,7 @@ struct FleetScreen: View {
         .task {
             vehicles = (try? await Backend.shared.fleetVehicles()) ?? []
             drivers = (try? await Backend.shared.fleetDrivers()) ?? []
+            jobs = (try? await Backend.shared.fleetJobs()) ?? []
             payouts = (try? await Backend.shared.fleetPayouts()) ?? []
         }
     }

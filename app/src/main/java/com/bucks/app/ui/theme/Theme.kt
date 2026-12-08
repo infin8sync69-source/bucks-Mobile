@@ -30,10 +30,10 @@ val PurpleDeep = Color(0xFF4A0AA6)
 val PurpleTint = Color(0xFFEFE6FE)
 /** Vivid brand purple from the Home design: wordmark, badges, selected navigation. */
 val Brand = Purple
-val Ink = Color(0xFF15111C)
-val Good = Color(0xFF117A47)
+val Ink = Color(0xFF111318)
+val Good = Color(0xFF18985B)
 val GoodTint = Color(0xFFE6F4EC)
-val Bad = Color(0xFFB42323)
+val Bad = Color(0xFFD92D4C)
 val BadTint = Color(0xFFFBEAEA)
 val Warn = Color(0xFF9A6A12)
 val WarnTint = Color(0xFFFBF3E2)
@@ -41,7 +41,7 @@ val WarnTint = Color(0xFFFBF3E2)
 /** Good / warn / bad for text and icons, and their tints for pill fills; dark mode gets deep tints with lighter foregrounds. */
 @Immutable data class StatusColors(val good: Color, val goodTint: Color, val warn: Color, val warnTint: Color, val bad: Color, val badTint: Color)
 private val LightStatus = StatusColors(Good, GoodTint, Warn, WarnTint, Bad, BadTint)
-private val DarkStatus = StatusColors(Color(0xFF6FD39B), Color(0xFF12301F), Color(0xFFE8B962), Color(0xFF3A2E12), Color(0xFFF09393), Color(0xFF3A1717))
+private val DarkStatus = StatusColors(Color(0xFF6FD39B), Color(0xFF12301F), Color(0xFFE8B962), Color(0xFF3A2E12), Color(0xFFFFB4AB), Color(0xFF3A1717))
 val LocalStatus = staticCompositionLocalOf { LightStatus }
 val MaterialTheme.status: StatusColors @Composable @ReadOnlyComposable get() = LocalStatus.current
 
@@ -101,18 +101,26 @@ private val RubyDark = Dark.copy(
     surfaceVariant = Color(0xFF26191D), onSurfaceVariant = Color(0xFFBFABB2), outline = Color(0xFF38282D), outlineVariant = Color(0xFF2D1F24), surfaceContainer = Color(0xFF23171B), surfaceContainerHigh = Color(0xFF2C1D22), surfaceContainerLow = Color(0xFF1F1317), onError = Color(0xFF1C1115),
 )
 /**
- * Glass, the neutral default (handoff section 1): ink #15111C on clear glass, no brand colour. Every screen draws with this scheme whatever
- * theme is chosen; the chosen theme only reaches the selected tab, the one commit button per screen and the user's own map pin, through
- * [LocalAccent]. Text pairs: ink on #FAF9FC and #4A4458 on white are above 7:1; #B2ABBF on #15111C is above 7:1.
+ * Glass, the neutral default (Stitch Liquid Glass design system): ink #111318 on #F8F9FA/#FFFFFF, no brand colour. Every screen draws
+ * with this scheme whatever theme is chosen; the chosen theme only reaches the selected tab, the one commit button per screen and the
+ * user's own map pin, through [LocalAccent]. Dark mode aligns with Stitch dark surface #141314 and on-surface #F2F2F5.
  */
 private val GraphiteLight = Light.copy(
-    primary = Ink, onPrimary = Color.White, primaryContainer = Color(0xFFE9E6EE), onPrimaryContainer = Ink,
-    secondary = Ink, onSecondary = Color.White, secondaryContainer = Color(0xFFE9E6EE), onSecondaryContainer = Ink,
-    surfaceVariant = Color(0xFFF3F1F7), onSurfaceVariant = Color(0xFF4A4458),
+    primary = Ink, onPrimary = Color.White, primaryContainer = Color(0xFFEEEEF1), onPrimaryContainer = Ink,
+    secondary = Color(0xFF5E5E61), onSecondary = Color.White, secondaryContainer = Color(0xFFEEEEF1), onSecondaryContainer = Color(0xFF1C1B1C),
+    background = Color(0xFFF8F9FA), onBackground = Ink, surface = Color(0xFFFFFFFF), onSurface = Ink,
+    surfaceVariant = Color(0xFFEDEEF1), onSurfaceVariant = Color(0xFF46464B), outline = Color(0xFFC6C6CB), outlineVariant = Color(0xFFD8D9DF),
+    surfaceContainerLowest = Color(0xFFFFFFFF), surfaceContainerLow = Color(0xFFF4F5F7), surfaceContainer = Color(0xFFEDEEF1),
+    surfaceContainerHigh = Color(0xFFE4E5E9), surfaceContainerHighest = Color(0xFFD8D9DF),
 )
 private val GraphiteDark = Dark.copy(
-    primary = Color(0xFFEFEBF6), onPrimary = Ink, primaryContainer = Color(0xFF2A2733), onPrimaryContainer = Color(0xFFEFEBF6),
-    secondary = Color(0xFFEFEBF6), onSecondary = Ink, secondaryContainer = Color(0xFF2A2733), onSecondaryContainer = Color(0xFFEFEBF6),
+    primary = Color(0xFFE2E2E9), onPrimary = Ink, primaryContainer = Color(0xFF2E3036), onPrimaryContainer = Color(0xFFF0F0F7),
+    secondary = Color(0xFFC7C6C9), onSecondary = Color(0xFF1C1B1C), secondaryContainer = Color(0xFF303033), onSecondaryContainer = Color(0xFFE4E2E5),
+    background = Color(0xFF0E0E0E), onBackground = Color(0xFFF2F2F5), surface = Color(0xFF141314), onSurface = Color(0xFFF2F2F5),
+    surfaceVariant = Color(0xFF1C1C1C), onSurfaceVariant = Color(0xFFC6C6CB), outline = Color(0xFF46464B), outlineVariant = Color(0xFF2E2E32),
+    surfaceContainerLowest = Color(0xFF0E0E0E), surfaceContainerLow = Color(0xFF1C1C1C), surfaceContainer = Color(0xFF242426),
+    surfaceContainerHigh = Color(0xFF2E2E32), surfaceContainerHighest = Color(0xFF3A3A3F),
+    error = Color(0xFFFFB4AB), onError = Color(0xFF690005), errorContainer = Color(0xFF93000A), onErrorContainer = Color(0xFFFFDAD6),
 )
 
 /**

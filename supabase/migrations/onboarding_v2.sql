@@ -37,22 +37,5 @@ begin
   return band;
 end $$;
 
-create or replace function public.record_terms(p_version text) returns void
-language plpgsql security definer set search_path = public, extensions as $$
-declare my uuid := me();
-begin
-  if my is null then raise exception 'not signed in'; end if;
-  update profiles set terms_version = left(coalesce(p_version, ''), 40), terms_accepted_at = now() where id = my;
-end $$;
-
-create or replace function public.set_my_locale(p_country text, p_language text) returns void
-language plpgsql security definer set search_path = public, extensions as $$
-declare my uuid := me();
-begin
-  if my is null then raise exception 'not signed in'; end if;
-  update profiles set country = coalesce(upper(nullif(btrim(p_country), '')), country), language = coalesce(nullif(btrim(p_language), ''), language)
-   where id = my;
-end $$;
-
-revoke execute on function public.record_terms(text), public.set_my_locale(text, text) from public, anon;
-grant execute on function public.record_terms(text), public.set_my_locale(text, text) to authenticated;
+revoke execute on function public.set_birth_date(date) from public, anon;
+grant execute on function public.set_birth_date(date) to authenticated;
