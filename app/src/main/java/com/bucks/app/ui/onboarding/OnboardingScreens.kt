@@ -78,10 +78,24 @@ private fun OnboardingFrame(title: String, hint: String?, onBack: (() -> Unit)?,
 
 /** 1. Language: every language in its own script, the phone's preselected. Tapping one redraws the app in it at once. */
 @Composable
-fun LanguageScreen(onContinue: () -> Unit) {
+fun LanguageScreen(onContinue: () -> Unit, inSettings: Boolean = false) {
     val current = remember { AppLanguages.current() }
+    // From Settings it is a settings page (back arrow, no sign-up logo, no "change it later in Settings"), and it says why only
+    // English is listed while Voice language offers more (QA BUG-024).
+    if (inSettings) {
+        ContentColumn(Modifier.fillMaxHeight()) {
+            BucksTopBar(stringResource(R.string.g2_set_language), onBack = onContinue)
+            Muted(stringResource(if (AppLanguages.all.size > 1) R.string.gl_language_settings_hint else R.string.gl_language_only_english), Modifier.padding(horizontal = Gutter).padding(bottom = 16.dp))
+            Box(Modifier.weight(1f).padding(horizontal = Gutter)) { LanguageGrid(current) }
+        }
+        return
+    }
     OnboardingFrame(stringResource(R.string.onb_language_title), stringResource(R.string.onb_language_hint), onBack = null,
-        bottom = { PrimaryButton(stringResource(R.string.onb_continue)) { Prefs.chooseLanguage(current.tag); onContinue() } }) {
+        bottom = { PrimaryButton(stringResource(R.string.onb_continue)) { Prefs.chooseLanguage(current.tag); onContinue() } }) { LanguageGrid(current) }
+}
+
+@Composable
+private fun LanguageGrid(current: com.bucks.app.data.AppLanguage) {
         LazyVerticalGrid(GridCells.Adaptive(150.dp), Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 12.dp)) {
             items(AppLanguages.all, key = { it.tag }) { l ->
                 val on = l.tag == current.tag
@@ -99,7 +113,6 @@ fun LanguageScreen(onContinue: () -> Unit) {
                 }
             }
         }
-    }
 }
 
 /** 2. Phone: country (from the SIM) + number, and "I agree to the Terms". One button. */

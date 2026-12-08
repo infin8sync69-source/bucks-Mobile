@@ -66,7 +66,8 @@ import com.bucks.app.ui.theme.*
 /** The screen edge (Glass token: 16). */
 val Gutter: androidx.compose.ui.unit.Dp get() = if (GlassUi.on) 16.dp else 20.dp
 
-fun initials(n: String) = n.split(" ").filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() }
+/** Up to two initials from the words that start with a letter or digit: "TEST - Bucks QA Shop" gives "TB", never "T-" (QA BUG-018). */
+fun initials(n: String) = n.split(Regex("\\s+")).mapNotNull { w -> w.firstOrNull { it.isLetterOrDigit() } }.take(2).joinToString("") { it.uppercase() }
 
 /* ---------- icons for domain objects (no emojis anywhere) ---------- */
 val VehicleKind.icon: ImageVector get() = when (this) { VehicleKind.BIKE -> Icons.Rounded.TwoWheeler; VehicleKind.AUTO -> Icons.Rounded.ElectricRickshaw; VehicleKind.CAB -> Icons.Rounded.LocalTaxi }

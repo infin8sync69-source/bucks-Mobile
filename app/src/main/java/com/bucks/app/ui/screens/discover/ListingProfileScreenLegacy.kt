@@ -80,10 +80,10 @@ private fun kindRows(p: ListingProfile, k: String): List<ItemRow> = when (k) { "
  * where the type says so. SKILL: Services, Feed, About, Reviews. DRIVER: About, Reviews, plus Book.
  */
 @Composable
-fun ListingProfileScreenLegacy(vm: BucksViewModel, id: String, onBack: () -> Unit, onOpenChat: (String) -> Unit, onCart: () -> Unit, onJobs: (String) -> Unit, onBook: (VehicleKind) -> Unit, onOpenListing: (String) -> Unit, onMap: () -> Unit = {}, onShowcaseDocs: (String) -> Unit = {}) {
+fun ListingProfileScreenLegacy(vm: BucksViewModel, id: String, onBack: () -> Unit, onOpenChat: (String) -> Unit, onCart: () -> Unit, onJobs: (String) -> Unit, onBook: (VehicleKind) -> Unit, onOpenListing: (String) -> Unit, onMap: () -> Unit = {}, onShowcaseDocs: (String) -> Unit = {}, asCustomer: Boolean = false) {
     val d = vm.discover; val social = vm.social; val ctx = LocalContext.current
     LaunchedEffect(id) { d.open(id) }
-    val p = d.profiles[id]
+    val p = d.profiles[id]?.let { if (asCustomer) it.copy(myRole = null) else it }
     if (p == null) { ProfilePlaceholder(vm, id, onBack); return }
     val l = p.listing
     /** The page type of a business; null for a pro, an asset or a driver. */
@@ -152,6 +152,7 @@ fun ListingProfileScreenLegacy(vm: BucksViewModel, id: String, onBack: () -> Uni
                 }
                 if (!p.mine && l.kind == "BUSINESS") Muted(if (synced) stringResource(R.string.g3_lp_synced_note, l.title) else stringResource(R.string.g3_lp_sync_note, l.title), Modifier.padding(top = 6.dp))
                 if (p.mine) Notice(stringResource(R.string.g3_lp_mine_note), Modifier.padding(top = 12.dp))
+                if (asCustomer) Notice(stringResource(R.string.gl_lp_customer_view), Modifier.padding(top = 12.dp))
                 else {
                     // The page's own action: Book, Get a quote, Volunteer, Join, Directions... A shop has none here; its cart lives in Products.
                     if (type != null && !type.isShop && type.cta != "CART" && (type.cta != "DIRECTIONS" || p.at != null)) PrimaryButton(type.ctaLabel, Modifier.padding(top = 12.dp), enabled = type.cta == "DIRECTIONS" || !d.chatStarting) {

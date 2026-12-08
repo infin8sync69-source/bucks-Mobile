@@ -79,7 +79,7 @@ private fun tabsFor(l: ListingRow, manage: Boolean): List<Pair<DashTab, String>>
 @Composable
 fun ListingDashboardScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onEdit: (kind: String, id: String) -> Unit, onItem: (listingId: String, itemId: String?) -> Unit,
                            onDocs: (String) -> Unit, onMembers: (String) -> Unit, onRecommend: (String) -> Unit, onOrders: (String) -> Unit, onJobs: (String) -> Unit,
-                           onOpenProfile: (String) -> Unit, onPaymentQr: () -> Unit, onVehicles: () -> Unit, onShowcaseDocs: (String) -> Unit = {}) {
+                           onOpenProfile: (String) -> Unit, onPreview: (String) -> Unit = onOpenProfile, onPaymentQr: () -> Unit, onVehicles: () -> Unit, onShowcaseDocs: (String) -> Unit = {}) {
     val m = vm.myListings
     LaunchedEffect(id) { if (!m.loaded) m.refresh(); m.loadCounts(id) }
     val l = m.listing(id)
@@ -99,7 +99,7 @@ fun ListingDashboardScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, o
 
     Column(Modifier.fillMaxSize()) {
         BucksTopBar(l.title, onBack = onBack, actions = {
-            IconButton(onClick = { onOpenProfile(id) }) { Icon(Icons.Rounded.Visibility, stringResource(R.string.g7_cd_dash_customer_view)) }
+            IconButton(onClick = { onPreview(id) }) { Icon(Icons.Rounded.Visibility, stringResource(R.string.g7_cd_dash_customer_view)) }
             IconButton(onClick = { shareText(ctx, listOfNotNull(l.category.ifBlank { null }, l.area.ifBlank { null }).joinToString(", ").let { if (it.isBlank()) Str.get(R.string.g7_dash_share_text, l.title) else Str.get(R.string.g7_dash_share_text_detail, l.title, it) }) }) { Icon(Icons.Rounded.IosShare, stringResource(R.string.g7_cd_share)) }
             if (manage) Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.g7_cd_more)) }

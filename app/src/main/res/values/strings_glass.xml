@@ -304,4 +304,12 @@
     <!-- Global -->
     <string name="gl_prices_in">Prices in %1$s</string>
     <string name="gl_currency">Currency</string>
+    <string name="gl_services_all_quiet">%1$d available here, but nobody is online right now</string>
+    <string name="gl_services_open_quiet">%1$d open now · %2$d with nobody online right now</string>
+    <string name="gl_lp_customer_view">This is how customers see your page.</string>
+    <string name="gl_language_only_english">Bucks is in English for now. Other languages appear here as each translation is finished. Voice search already understands more: see Voice language.</string>
+    <string name="gl_language_settings_hint">Tap a language to switch the app to it straight away.</string>
+    <string name="gl_ride_popular">Popular places</string>
+    <string name="gl_vehicle_checking">Bucks is still checking your %1$s (%2$s). You can take rides once it\'s active.</string>
+    <string name="gl_home_offline_chip_page">You\'re offline · Go online for your page</string>
 </resources>

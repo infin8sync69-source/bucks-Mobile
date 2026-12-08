@@ -96,7 +96,15 @@ private fun ListingForm(vm: BucksViewModel, kind: String, existing: ListingRow?,
     var website by remember { mutableStateOf(d.str("website")) }
     var email by remember { mutableStateOf(d.str("email")) }
     var description by remember { mutableStateOf(existing?.description ?: "") }
-    var area by remember { mutableStateOf(existing?.area?.ifBlank { null } ?: social.me?.area?.substringBefore(',')?.ifBlank { null } ?: areaOf(st.hereLabel) ?: "") }
+    // The area is a neighbourhood or town, filled in once from the location and never while someone is typing in it: filling it from
+    // the street address after the field was focused spliced the two together ("ParkwJayanagaray", QA BUG-015).
+    var area by remember { mutableStateOf(existing?.area?.ifBlank { null } ?: social.me?.area?.substringBefore(',')?.ifBlank { null } ?: "") }
+    var areaTyped by remember { mutableStateOf(false) }
+    val setArea: (String) -> Unit = { areaTyped = true; area = it.take(60) }
+    LaunchedEffect(fix?.let { (it.lat * 200).toInt() to (it.lng * 200).toInt() }) {
+        val at = fix ?: return@LaunchedEffect
+        if (existing == null && area.isBlank() && !areaTyped) com.bucks.app.data.MapServices.areaName(at)?.let { if (area.isBlank() && !areaTyped) area = it.take(60) }
+    }
     var hours by remember { mutableStateOf(d.str("hours")) }
     var freeDelivery by remember { mutableStateOf(d.bool("free_delivery")) }
     var radius by remember { mutableStateOf(d.int("delivery_radius_km")?.toString() ?: "3") }
@@ -231,7 +239,7 @@ private fun ListingForm(vm: BucksViewModel, kind: String, existing: ListingRow?,
                             Spacer(Modifier.height(14.dp))
                             BucksField(description, { description = it.take(600) }, if (orgPage) stringResource(R.string.g4_le_about_page) else stringResource(R.string.g4_le_about_business), if (orgPage) stringResource(R.string.g4_le_about_page_hint) else stringResource(R.string.g4_le_about_business_hint), singleLine = false, minLines = 3)
                             BucksField(hours, { hours = it.take(80) }, if (orgPage) stringResource(R.string.g4_le_timings) else stringResource(R.string.g4_le_opening_hours), if (orgPage) stringResource(R.string.g4_le_timings_hint) else stringResource(R.string.g4_le_hours_hint))
-                            BucksField(area, { area = it.take(60) }, stringResource(R.string.g4_le_area), "Jayanagar")
+                            BucksField(area, setArea, stringResource(R.string.g4_le_area), "Jayanagar")
                         }
                         if (!wizard || step == 2) {
                             if (wizard && fix == null) LocationNeeded(vm, if (st.locationGranted) stringResource(R.string.g4_le_waiting_location) else stringResource(R.string.g4_le_turn_on_location), Modifier.padding(bottom = 10.dp))
@@ -282,7 +290,7 @@ private fun ListingForm(vm: BucksViewModel, kind: String, existing: ListingRow?,
                         Label(stringResource(R.string.g4_le_languages)); FlowChips(LANGUAGES, languages) { languages = if (it in languages) languages - it else languages + it }
                         Spacer(Modifier.height(14.dp))
                         BucksField(description, { description = it.take(600) }, stringResource(R.string.g4_le_about_work), stringResource(R.string.g4_le_about_work_hint), singleLine = false, minLines = 3)
-                        BucksField(area, { area = it.take(60) }, stringResource(R.string.g4_le_area_work), "Jayanagar")
+                        BucksField(area, setArea, stringResource(R.string.g4_le_area_work), "Jayanagar")
                         CatalogueTabEditor(kind, null, catLabel, catEffective, onLabel = { catLabel = it }, onKinds = { catKinds = it })
                     }
                     "ASSET" -> {
@@ -317,7 +325,7 @@ private fun ListingForm(vm: BucksViewModel, kind: String, existing: ListingRow?,
                         if (category in RESIDENTIAL_TYPES || category in setOf("Office", "Shop", "Commercial space")) { Label(stringResource(R.string.g4_le_furnishing)); ChipRow(FURNISHING, furnishing.ifBlank { null }, Modifier.padding(bottom = 14.dp)) { furnishing = if (furnishing == it) "" else it } }
                         if (mode != "SELL") BucksField(availableFrom, { availableFrom = it.take(40) }, stringResource(R.string.g4_le_available_from), stringResource(R.string.g4_le_available_from_hint))
                         BucksField(description, { description = it.take(600) }, stringResource(R.string.g4_le_description), stringResource(R.string.g4_le_description_hint), singleLine = false, minLines = 3)
-                        BucksField(area, { area = it.take(60) }, stringResource(R.string.g4_le_area_locality), "Jayanagar 4th Block")
+                        BucksField(area, setArea, stringResource(R.string.g4_le_area_locality), "Jayanagar 4th Block")
                         Muted(stringResource(R.string.g4_le_more_photos), Modifier.padding(bottom = 10.dp))
                     }
                     else -> {
@@ -338,7 +346,7 @@ private fun ListingForm(vm: BucksViewModel, kind: String, existing: ListingRow?,
                         Label(stringResource(R.string.g4_le_languages)); FlowChips(LANGUAGES, languages) { languages = if (it in languages) languages - it else languages + it }
                         Spacer(Modifier.height(14.dp))
                         BucksField(description, { description = it.take(600) }, stringResource(R.string.g4_le_about_you), stringResource(R.string.g4_le_about_you_hint), singleLine = false, minLines = 3)
-                        BucksField(area, { area = it.take(60) }, stringResource(R.string.g4_le_home_area), "Jayanagar")
+                        BucksField(area, setArea, stringResource(R.string.g4_le_home_area), "Jayanagar")
                     }
                 }
                 if ((!wizard || step == 1) && (kind == "BUSINESS" || kind == "SKILL")) SwitchRow(stringResource(R.string.g4_le_show_call), stringResource(R.string.g4_le_show_call_note), showPhone) { showPhone = it }

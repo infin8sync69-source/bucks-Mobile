@@ -80,11 +80,12 @@ private fun kindRows(p: ListingProfile, k: String): List<ItemRow> = when (k) { "
  * where the type says so. SKILL: Services, Feed, About, Reviews. DRIVER: About, Reviews, plus Book.
  */
 @Composable
-fun ListingProfileScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onOpenChat: (String) -> Unit, onCart: () -> Unit, onJobs: (String) -> Unit, onBook: (VehicleKind) -> Unit, onOpenListing: (String) -> Unit, onMap: () -> Unit = {}, onShowcaseDocs: (String) -> Unit = {}) {
-    if (!GlassUi.on) { ListingProfileScreenLegacy(vm = vm, id = id, onBack = onBack, onOpenChat = onOpenChat, onCart = onCart, onJobs = onJobs, onBook = onBook, onOpenListing = onOpenListing, onMap = onMap, onShowcaseDocs = onShowcaseDocs); return }
+fun ListingProfileScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onOpenChat: (String) -> Unit, onCart: () -> Unit, onJobs: (String) -> Unit, onBook: (VehicleKind) -> Unit, onOpenListing: (String) -> Unit, onMap: () -> Unit = {}, onShowcaseDocs: (String) -> Unit = {}, asCustomer: Boolean = false) {
+    if (!GlassUi.on) { ListingProfileScreenLegacy(vm = vm, id = id, asCustomer = asCustomer, onBack = onBack, onOpenChat = onOpenChat, onCart = onCart, onJobs = onJobs, onBook = onBook, onOpenListing = onOpenListing, onMap = onMap, onShowcaseDocs = onShowcaseDocs); return }
     val d = vm.discover; val social = vm.social; val ctx = LocalContext.current
     LaunchedEffect(id) { d.open(id) }
-    val p = d.profiles[id]
+    // "See it as customers do" from the dashboard: the owner's page with every owner control taken away (QA BUG-017).
+    val p = d.profiles[id]?.let { if (asCustomer) it.copy(myRole = null) else it }
     if (p == null) { ProfilePlaceholder(vm, id, onBack); return }
     val l = p.listing
     /** The page type of a business; null for a pro, an asset or a driver. */
@@ -183,6 +184,7 @@ fun ListingProfileScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onO
                     docCount?.takeIf { it > 0 }?.let { n -> Chip(pluralStringResource(R.plurals.g3_lp_documents, n, n), icon = Icons.Rounded.Description) { tab = ProfileTab.MEDIA } }
                     if (!p.mine && l.kind == "BUSINESS") Muted(if (synced) stringResource(R.string.g3_lp_synced_note, l.title) else stringResource(R.string.g3_lp_sync_note, l.title))
                     if (p.mine) Notice(stringResource(R.string.g3_lp_mine_note))
+                    if (asCustomer) Notice(stringResource(R.string.gl_lp_customer_view))
                     // Global (switch app_countries): prices are in the page's currency; the owner sets it before the first order.
                     if (com.bucks.app.data.Features.has(com.bucks.app.data.Features.COUNTRIES)) ListingCurrency(vm, l, p.mine)
                     // Phase 1b B4: the page's sync requests and approval mode (owners and admins).

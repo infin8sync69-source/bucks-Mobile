@@ -156,7 +156,7 @@ private fun AccentPicker() {
 @Composable
 fun AppearanceScreenLegacy(onBack: () -> Unit) {
     ContentColumn(Modifier.fillMaxHeight()) { BucksTopBar(stringResource(R.string.g1_set_appearance), onBack = onBack)
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(Gutter)) {
+        Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(Gutter).padding(bottom = 24.dp)) {
             ChoiceGroupLegacy(stringResource(R.string.g1_app_theme), null, Prefs.Theme.entries.map { it to it.label }, Prefs.theme) { Prefs.chooseTheme(it) }
             AccentPicker()
             ChoiceGroupLegacy(stringResource(R.string.g1_app_text_size), null, Prefs.TextSize.entries.map { it to it.label }, Prefs.textSize) { Prefs.chooseTextSize(it) }

@@ -73,8 +73,9 @@ fun StudioScreen(vm: BucksViewModel, onBack: () -> Unit, onOpen: (listingId: Str
                 IconButton(onClick = onInvites) { BadgedBox(badge = { if (m.pendingCount > 0) Badge { Text("${m.pendingCount}") } }) { Icon(Icons.Rounded.MailOutline, stringResource(R.string.g1_cd_invites)) } }
             })
             if (m.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+            // The list ends clear of the Create button, which sits above the navigation bar (QA BUG-020).
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-                LazyVerticalGrid(GridCells.Adaptive(300.dp), Modifier.widthIn(max = 1200.dp).fillMaxSize(), contentPadding = PaddingValues(start = Gutter, end = Gutter, top = 4.dp, bottom = 96.dp),
+                LazyVerticalGrid(GridCells.Adaptive(300.dp), Modifier.widthIn(max = 1200.dp).fillMaxSize(), contentPadding = PaddingValues(start = Gutter, end = Gutter, top = 4.dp, bottom = 112.dp + androidx.compose.foundation.layout.WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()),
                     horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     full {
                         Column {

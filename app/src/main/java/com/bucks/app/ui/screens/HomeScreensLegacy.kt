@@ -226,7 +226,7 @@ fun HomeScreenLegacy(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> U
             vm.waitingVehicle?.takeIf { !showFab }?.let { v -> Column(Modifier.padding(bottom = 12.dp)) {
                 val vName = v.model.ifBlank { stringResource(R.string.g3_vehicle_generic) }
                 Notice(if (v.status == "SUSPENDED") stringResource(R.string.g3_vehicle_suspended, vName, v.plate)
-                       else stringResource(R.string.g3_vehicle_checking, vName, v.plate))
+                       else stringResource(R.string.gl_vehicle_checking, vName, v.plate))
                 SmallButton(stringResource(R.string.g3_menu_manage_listings), Modifier.padding(top = 8.dp), tonal = true, onClick = onListings) } }
             if (cloud) RecommendedSheetContent(vm, rec, s.me, onListing = onListing, onPlace = onPlace, onPost = onPost)
             val hint = stringResource(R.string.g3_home_search_hint)
@@ -251,7 +251,7 @@ fun HomeScreenLegacy(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> U
                 MapFooter(Modifier.padding(horizontal = Gutter, vertical = 8.dp), shops = shopPins.isNotEmpty())
                 Sheet(Modifier.weight(1f, fill = false), scrollable = true) { panel()
                     // A shop or pro owner who is offline gets this small chip; a driver with a checked vehicle has the button instead.
-                    if (vm.canGoOnline && !showFab) Box(Modifier.padding(top = 6.dp)) { Chip(stringResource(R.string.g3_home_offline_chip), icon = Icons.Rounded.PowerSettingsNew) { showOnline = true } }
+                    if (vm.canGoOnline && !showFab) Box(Modifier.padding(top = 6.dp)) { Chip(stringResource(if (vm.waitingVehicle != null) R.string.gl_home_offline_chip_page else R.string.g3_home_offline_chip), icon = Icons.Rounded.PowerSettingsNew) { showOnline = true } }
                     Spacer(Modifier.height(24.dp)) }
             }
             // While I'm online as anything, and always for a driver with a checked vehicle (as on tablets and iOS): going online is one tap,
@@ -343,8 +343,7 @@ fun ServicesScreenLegacy(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () 
     ContentColumn(Modifier.fillMaxHeight()) { BucksTopBar(stringResource(R.string.g3_services_title), onMenu = onMenu, unread = vm.unreadCount(chats), onChat = onMessages)
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = Gutter).padding(bottom = 24.dp)) {
             if (vm.social.enabled) {
-                val open = SERVICE_CATALOG.count { vm.services.state(it.key)?.usable == true }
-                Muted(if (s.me == null) stringResource(R.string.g3_services_need_location) else stringResource(R.string.g3_services_open_count, open, SERVICE_CATALOG.size), Modifier.padding(top = 4.dp, bottom = 12.dp))
+                Muted(if (s.me == null) stringResource(R.string.g3_services_need_location) else servicesOpenText(vm), Modifier.padding(top = 4.dp, bottom = 12.dp))
             }
             // Locked tiles open a sheet saying what unlocks them here; open ones go straight in; quiet ones go in with a word about nobody online.
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { SERVICE_CATALOG.chunked(4).forEach { row ->
