@@ -72,9 +72,11 @@ public enum MapServices {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard q.count >= 3 else { return [] }
         if !token.isEmpty {
-            let m = await get("https://api.mapbox.com/search/geocode/v6/forward?q=\(enc(q))&proximity=\(near.lng),\(near.lat)&limit=8&language=en&access_token=\(token)") as? [String: Any]
-            let hits = (m?["features"] as? [[String: Any]])?.compactMap(mapboxHit) ?? []
-            if !hits.isEmpty { return deduped(hits) }   // Mapbox already ranks by relevance and proximity
+            // Mapbox answered: its answer stands, even with no places (it already ranks by relevance and proximity). Only an unreachable
+            // Mapbox falls through to the public servers, which don't allow an app's production traffic.
+            if let m = await get("https://api.mapbox.com/search/geocode/v6/forward?q=\(enc(q))&proximity=\(near.lng),\(near.lat)&limit=8&language=en&access_token=\(token)") as? [String: Any] {
+                return deduped((m["features"] as? [[String: Any]])?.compactMap(mapboxHit) ?? [])
+            }
         }
         let photon = await get("https://photon.komoot.io/api/?q=\(enc(q))&lat=\(near.lat)&lon=\(near.lng)&limit=8&lang=en") as? [String: Any]
         let a = (photon?["features"] as? [[String: Any]])?.compactMap(hit(of:))
@@ -89,17 +91,17 @@ public enum MapServices {
     /// A short name for the point: "12th Main, Indiranagar" or a landmark; nil when offline. Mapbox when a token is built in (the public
     /// Photon server is only a fallback: it is not meant for an app's traffic, and this runs every time a pick-up pin settles).
     public static func label(at: LatLng) async -> String? {
-        var found: PlaceHit? = nil
-        if !token.isEmpty { found = await mapboxPlace(at: at) }
-        if found == nil { found = await photonPlace(at: at) }
+        let found: PlaceHit?
+        if !token.isEmpty, let places = await mapboxPlaces(at: at) { found = places.first } else { found = await photonPlace(at: at) }
         guard let h = found else { return nil }
         let area = h.detail.components(separatedBy: ", ").first { !$0.isEmpty }
         return [h.name, area.flatMap { $0 != h.name ? $0 : nil }].compactMap { $0 }.joined(separator: ", ")
     }
-    private static func mapboxPlace(at: LatLng) async -> PlaceHit? {
+    /// Mapbox's places at `at` (empty: nothing there); nil only when Mapbox couldn't be reached.
+    private static func mapboxPlaces(at: LatLng) async -> [PlaceHit]? {
         let url = "https://api.mapbox.com/search/geocode/v6/reverse?longitude=\(at.lng)&latitude=\(at.lat)&types=address,street,neighborhood,locality,place&language=en&access_token=\(token)"
-        guard let o = await get(url) as? [String: Any], let fs = o["features"] as? [[String: Any]] else { return nil }
-        return fs.lazy.compactMap { mapboxHit($0) }.first
+        guard let o = await get(url) as? [String: Any] else { return nil }
+        return (o["features"] as? [[String: Any]])?.compactMap(mapboxHit) ?? []
     }
     private static func photonPlace(at: LatLng) async -> PlaceHit? {
         guard let o = await get("https://photon.komoot.io/reverse?lat=\(at.lat)&lon=\(at.lng)&limit=1&lang=en") as? [String: Any],
@@ -111,8 +113,9 @@ public enum MapServices {
     /// (the caller draws a straight line instead).
     public static func route(from: LatLng, to: LatLng, profile: String = "driving") async -> RoadRoute? {
         let xy = "\(from.lng),\(from.lat);\(to.lng),\(to.lat)"
-        if !token.isEmpty, let r = parseRoute(await get("https://api.mapbox.com/directions/v5/mapbox/\(profile)/\(xy)?overview=full&geometries=geojson&steps=true&language=en&access_token=\(token)") as? [String: Any], from: from, to: to) {
-            return r
+        // No route from Mapbox: the caller draws a straight line, OSRM isn't asked. Only an unreachable Mapbox falls through.
+        if !token.isEmpty, let m = await get("https://api.mapbox.com/directions/v5/mapbox/\(profile)/\(xy)?overview=full&geometries=geojson&steps=true&language=en&access_token=\(token)") as? [String: Any] {
+            return parseRoute(m, from: from, to: to)
         }
         let host = profile.hasPrefix("cycling") ? "https://routing.openstreetmap.de/routed-bike" : profile.hasPrefix("walking") ? "https://routing.openstreetmap.de/routed-foot" : "https://router.project-osrm.org"
         return parseRoute(await get("\(host)/route/v1/driving/\(xy)?overview=full&geometries=geojson&steps=true") as? [String: Any], from: from, to: to)
