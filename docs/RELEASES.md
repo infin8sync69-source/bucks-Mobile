@@ -46,6 +46,7 @@ Android release run. iOS: the iOS release run number. They don't need to match e
 | 1.1.4 | `3e40e0a` (tag `ios-v1.1.4`) | — | Failed (7 Dec, run 17): `PageTypes.swift` called `JSONValue.sBool`, which doesn't exist. Never uploaded | iOS only |
 | 1.1.5 | `e79a81b` (tag `ios-v1.1.5`) | — | **18** (7 Dec): vehicle artwork, dropdowns, page creation (IT, non-IT, school, organisation) and the You hub; fixes the 1.1.4 build | iOS only |
 | 1.1.6 | `1b01133` (tag `ios-v1.1.6`) | — | **19** (7 Dec): the You tab opens your own profile; the top avatar opens the You hub | iOS only. Android stayed on 1.1.0 |
+| **1.1.7** | **`bfe3d88`** (tag `release-v1.1.7`) | **1010715** (9 Dec): QA fixes from the bug tracker, maps fall back to public servers only when Mapbox can't be reached, App Check and Crashlytics on iOS, `ride_completed` event | Not uploaded (9 Dec, run 20): the release stopped because the signed build had no `appattest-environment`; App Attest isn't turned on for `com.bucksios.app`. Turn it on, then re-run the failed job (it keeps build 20) | Android and iOS from one tag; first Android build since 1.1.0 |
 
 ## Where things stand (14 November 2026)
 
