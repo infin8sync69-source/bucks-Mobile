@@ -39,6 +39,13 @@ Android release run. iOS: the iOS release run number. They don't need to match e
 | **1.0.7** | **`cbe506f`** (tag `release-v1.0.7`) | **1000711** (15 Nov): same app code as 1.0.4 | **10** (15 Nov): Help shows what iOS answered to push registration; the release checks the signed App Store build has aps-environment production (it does) | Diagnostic build for the reCAPTCHA fallback in phone sign-in |
 | **1.0.8** | **`e297e63`** (tag `release-v1.0.8`) | **1000812** (16 Nov): feedback board without force-unwraps; otherwise as 1.0.7 | **11** (16 Nov): Feedback board; Settings in Android's groups, order and wording, log out asks first; the unused For you screen removed | Parity and hygiene audit (PR 11). Both apps from one tag |
 | **1.0.9** | **`55740f4`** (tag `release-v1.0.9`) | **1000913** (16 Nov): same app code as 1.0.8 | **12** (16 Nov): phone sign-in sends one code request at a time (a second tap on Send code, or Resend while the first request was still in Firebase's check, sent a second SMS and a second reCAPTCHA page and voided the first code) | The APNs key in Firebase was replaced on 16 Nov: the old one (`M872P4JNWM`) was Sandbox-only, so Apple refused every TestFlight push (`BadEnvironmentKeyInToken`); the new one allows Sandbox & Production |
+| **1.1.0** | **`21d2e08`** (tag `release-v1.1.0`) | **1010014** (3 Dec): Android glass redesign (Phase 1a, 1b and 2), new screens behind server switches | **13** (3 Dec): built from the same tag | Both apps from one tag |
+| 1.1.1 | `7d61a1f` (tag `ios-v1.1.1`) | — | Failed (6 Dec, run 14): `Phase2Owner.swift` used `ListingsStore.names`, which doesn't exist. Never uploaded | iOS only |
+| 1.1.2 | `36c1a06` (tag `ios-v1.1.2`) | — | **15** (6 Dec): Liquid Glass tokens, parity fixes, iOS 27 SDK, push routing; fixes the 1.1.1 build | iOS only |
+| 1.1.3 | `f596774` (tag `ios-v1.1.3`) | — | **16** (6 Dec): You hub screen; Ask AI on Home and Search | iOS only |
+| 1.1.4 | `3e40e0a` (tag `ios-v1.1.4`) | — | Failed (7 Dec, run 17): `PageTypes.swift` called `JSONValue.sBool`, which doesn't exist. Never uploaded | iOS only |
+| 1.1.5 | `e79a81b` (tag `ios-v1.1.5`) | — | **18** (7 Dec): vehicle artwork, dropdowns, page creation (IT, non-IT, school, organisation) and the You hub; fixes the 1.1.4 build | iOS only |
+| 1.1.6 | `1b01133` (tag `ios-v1.1.6`) | — | **19** (7 Dec): the You tab opens your own profile; the top avatar opens the You hub | iOS only. Android stayed on 1.1.0 |
 
 ## Where things stand (14 November 2026)
 

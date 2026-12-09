@@ -7,7 +7,7 @@ Items marked **MOCK** are placeholders: replace them after legal review (see the
 
 | Field | Value |
 |---|---|
-| App name | Bucks |
+| App name | Bucks: SuperApp |
 | Default language | English (India), en-IN |
 | App or game | App |
 | Free or paid | Free |
@@ -15,7 +15,7 @@ Items marked **MOCK** are placeholders: replace them after legal review (see the
 
 ## Store listing (Grow → Store presence → Main store listing)
 
-**App name (30 max):** `bucks: Hyper Local Super App`
+**App name (30 max):** `Bucks: SuperApp` (the label under the icon stays `Bucks`, so phones don't cut it off)
 
 **Short description (80 max):**
 `Find trusted shops, pros and rides near you, recommended by people you know.`

@@ -7,7 +7,7 @@ are in `store/PLAY_CONSOLE.md`; both stores use the same name and description. B
 
 | Field | Value |
 |---|---|
-| Name (30 max) | `bucks: Hyper Local Super App` (the Play name) |
+| Name (30 max) | `Bucks: SuperApp` (the Play name; the label under the icon stays `Bucks`) |
 | Subtitle (30 max) | `Trusted shops, pros and rides` |
 | Bundle ID | `com.bucksios.app` |
 | SKU | `bucks-ios` (any unique text) |
