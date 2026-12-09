@@ -163,7 +163,7 @@ jobs:
           echo "aps-environment its profile allows: $(plutil -extract Entitlements.aps-environment raw "$RUNNER_TEMP/profile.plist" 2>/dev/null || echo none)"
           aps="$(plutil -extract aps-environment raw "$RUNNER_TEMP/ents.plist" 2>/dev/null || true)"
           [ "$aps" = "production" ] || { echo "::error::the App Store build has aps-environment '${aps:-missing}', not production: iOS gives it no push token, so phone sign-in shows the reCAPTCHA page and no notification arrives. Turn on Push Notifications for com.bucksios.app in the Apple Developer account (Identifiers)"; exit 1; }
-          attest="$(plutil -extract com.apple.developer.devicecheck.appattest-environment raw "$RUNNER_TEMP/ents.plist" 2>/dev/null || true)"
+          attest="$(/usr/libexec/PlistBuddy -c "Print :com.apple.developer.devicecheck.appattest-environment" "$RUNNER_TEMP/ents.plist" 2>/dev/null || true)"
           [ "$attest" = "production" ] || { echo "::error::the App Store build has appattest-environment '${attest:-missing}', not production: App Check can't attest it, and once enforced sign-in fails. Turn on App Attest for com.bucksios.app in the Apple Developer account (Identifiers)"; exit 1; }
           rm -rf "$RUNNER_TEMP/inspect" "$RUNNER_TEMP/ipa" "$RUNNER_TEMP/ents.plist" "$RUNNER_TEMP/profile.plist"
       - name: Upload to App Store Connect
