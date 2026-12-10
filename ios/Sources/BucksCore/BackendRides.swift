@@ -8,7 +8,7 @@ extension Backend {
         try await rpc("ensure_profile", ["p_name": name, "p_phone": phone])
     }
     /// The columns the API may read from profiles; `home` is withheld, so `select *` would be refused.
-    private static let profileColumns = "id,short_code,name,bio,area,photo_url,trust_up,trust_down,id_issued_at"
+    private static let profileColumns = "id,short_code,name,bio,area,photo_url,cover_url,trust_up,trust_down,id_issued_at"
     public func profiles(_ ids: [String]) async throws -> [ProfileRow] {
         ids.isEmpty ? [] : try await select("profiles", columns: Self.profileColumns, filters: [.isIn("id", ids)])
     }

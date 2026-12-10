@@ -90,7 +90,7 @@ struct AskAiSheet: View {
     private var header: some View {
         HStack(spacing: 10) {
             Image(systemName: "sparkles").font(.system(size: 16, weight: .bold)).foregroundStyle(BucksColor.primary)
-            Text("Ask Bucks AI").glass(.section).foregroundStyle(BucksColor.onSurface)
+            Text("Ask Bucks").glass(.section).foregroundStyle(BucksColor.onSurface)
             if let assistant {
                 // "N of 5 left today" for Cloud AI; tap for the consent and quota screen.
                 let q = assistant.cloud

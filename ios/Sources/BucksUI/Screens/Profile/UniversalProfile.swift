@@ -54,16 +54,19 @@ struct UniversalProfile<Extra: View, Content: View>: View {
     let actions: [ProfileAction]
     let tabs: [(key: String, label: String)]
     @Binding var tab: String
+    /// My own profile: a small camera button on the photo and on the cover opens these (QA BUG-038 / BUG-069). Nil hides them.
+    let onEditPhoto: (() -> Void)?
+    let onEditCover: (() -> Void)?
     let extra: Extra
     let content: (String) -> Content
 
     init(coverPhoto: URL? = nil, onBack: (() -> Void)? = nil, coverButtons: [ProfileCoverButton] = [], initials: String, photo: URL? = nil, square: Bool = false,
          name: String, line: String, verified: Bool = false, trust: ProfileTrust? = nil, stats: [ProfileStat], actions: [ProfileAction],
-         tabs: [(key: String, label: String)], tab: Binding<String>,
+         tabs: [(key: String, label: String)], tab: Binding<String>, onEditPhoto: (() -> Void)? = nil, onEditCover: (() -> Void)? = nil,
          @ViewBuilder extra: () -> Extra, @ViewBuilder content: @escaping (String) -> Content) {
         self.coverPhoto = coverPhoto; self.onBack = onBack; self.coverButtons = coverButtons; self.initials = initials; self.photo = photo; self.square = square
         self.name = name; self.line = line; self.verified = verified; self.trust = trust; self.stats = stats; self.actions = actions
-        self.tabs = tabs; self._tab = tab; self.extra = extra(); self.content = content
+        self.tabs = tabs; self._tab = tab; self.onEditPhoto = onEditPhoto; self.onEditCover = onEditCover; self.extra = extra(); self.content = content
     }
 
     /// The open tab; an unknown key (a hidden type tab) falls back to the first.
@@ -79,6 +82,15 @@ struct UniversalProfile<Extra: View, Content: View>: View {
                     content(current)
                     Spacer(minLength: 24)
                 }
+                // Swipe sideways to the next or previous tab, as well as tapping the strip (QA BUG-039).
+                .contentShape(Rectangle())
+                .simultaneousGesture(DragGesture(minimumDistance: 24).onEnded { v in
+                    let dx = v.translation.width
+                    guard abs(dx) > 60, abs(dx) > abs(v.translation.height) * 2,
+                          let i = tabs.firstIndex(where: { $0.key == current }) else { return }
+                    let j = dx < 0 ? i + 1 : i - 1
+                    if tabs.indices.contains(j) { withAnimation(.easeOut(duration: 0.2)) { tab = tabs[j].key } }
+                })
             }
             .scrollBounceBehavior(.basedOnSize)
             .ignoresSafeArea(edges: .top)
@@ -103,12 +115,17 @@ struct UniversalProfile<Extra: View, Content: View>: View {
             .frame(maxHeight: .infinity, alignment: .top)
             .accessibilityHidden(true)
             HStack(spacing: BucksSpace.s) {
-                if let onBack { GlassIconButton("chevron.left", label: "Back", action: onBack) }
+                if let onBack { GlassIconButton("arrow.left", label: "Back", action: onBack) }
                 Spacer()
                 ForEach(Array(coverButtons.enumerated()), id: \.offset) { _, b in GlassIconButton(b.systemImage, label: b.label, action: b.action) }
             }
             .padding(.horizontal, Gutter).padding(.top, top + BucksSpace.s)
             .frame(maxHeight: .infinity, alignment: .top)
+            if let onEditCover {
+                HStack { Spacer(); CameraBadge(label: coverPhoto == nil ? "Add a cover photo" : "Change cover photo", action: onEditCover) }
+                    .padding(.trailing, Gutter - 7).padding(.bottom, 36)
+                    .frame(maxHeight: .infinity, alignment: .bottom)
+            }
             ZStack {
                 shape.fill(BucksColor.secondary)
                 // Sized before it is clipped: a photo filling its own (tall or wide) frame spilled over the name and the back button.
@@ -117,8 +134,11 @@ struct UniversalProfile<Extra: View, Content: View>: View {
             .frame(width: 84, height: 84)
             .clipShape(shape)
             .padding(4).background(shape.fill(BucksColor.surfaceVariant))
-            .padding(.leading, Gutter)
             .accessibilityHidden(true)
+            .overlay(alignment: .bottomTrailing) {
+                if let onEditPhoto { CameraBadge(label: photo == nil ? "Add a profile photo" : "Change profile photo", action: onEditPhoto).offset(x: 12, y: 10) }
+            }
+            .padding(.leading, Gutter)
         }
         .frame(height: 176 + top)
     }
@@ -217,7 +237,7 @@ struct ProfileTabStrip: View {
             HStack(spacing: 18) {
                 ForEach(tabs, id: \.key) { t in
                     let on = t.key == current
-                    Button { onSelect(t.key) } label: {
+                    Button { withAnimation(.easeOut(duration: 0.2)) { onSelect(t.key) } } label: {
                         VStack(spacing: 0) {
                             Spacer(minLength: 0)
                             Text(t.label).font(.bucks(.labelLarge)).fontWeight(on ? .heavy : .semibold).foregroundStyle(on ? BucksColor.onSurface : BucksColor.onSurfaceVariant).lineLimit(1)
@@ -230,5 +250,21 @@ struct ProfileTabStrip: View {
             .padding(.horizontal, Gutter)
         }
         .overlay(alignment: .bottom) { Rectangle().fill(BucksColor.outlineVariant).frame(height: 1) }
+    }
+}
+
+/// The small round camera button on a profile's photo and cover: 30 pt to look at, 44 pt to tap.
+private struct CameraBadge: View {
+    let label: String
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "camera.fill").font(.system(size: 13, weight: .semibold)).foregroundStyle(BucksColor.onSurface)
+                .frame(width: 30, height: 30)
+                .background(Circle().fill(BucksColor.surface))
+                .overlay(Circle().stroke(BucksColor.outline, lineWidth: 1))
+                .padding(7).contentShape(Circle())
+        }
+        .buttonStyle(.plain).accessibilityLabel(label)
     }
 }

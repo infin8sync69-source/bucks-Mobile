@@ -33,7 +33,6 @@ import com.bucks.app.data.FeedRow
 import com.bucks.app.data.ProfileRow
 import com.bucks.app.ui.BucksViewModel
 import com.bucks.app.ui.components.*
-import com.bucks.app.ui.screens.MyFilesTab
 import com.bucks.app.ui.screens.MyMediaTab
 import com.bucks.app.ui.screens.ProfileMediaHeader
 import com.bucks.app.ui.screens.ProfileKind
@@ -85,7 +84,7 @@ fun MeScreen(vm: BucksViewModel, onEditProfile: () -> Unit, onSettings: () -> Un
             }
             if (vm.safety.isMinor) SafetyNote(stringResource(R.string.g4_profile_teen_note))
             TabRow(selectedTabIndex = tab, containerColor = MaterialTheme.colorScheme.background) {
-                listOf(R.string.g4_profile_tab_posts, R.string.g4_profile_tab_media, R.string.g4_profile_tab_files).forEachIndexed { i, l -> Tab(selected = tab == i, onClick = { tab = i }, text = { Text(stringResource(l)) }) }
+                listOf(R.string.g4_profile_tab_posts, R.string.g4_profile_tab_media).forEachIndexed { i, l -> Tab(selected = tab == i, onClick = { tab = i }, text = { Text(stringResource(l)) }) }
             }
         }
         when (tab) {
@@ -101,7 +100,6 @@ fun MeScreen(vm: BucksViewModel, onEditProfile: () -> Unit, onSettings: () -> Un
                 else items(rows, key = { it.id }) { p -> SocialPostCard(vm, p, onVote = { v -> scope.launch { posts.vote(p, v) } }, onComments = { comments = p.id }, onDelete = { social.deletePost(p.id); posts.rows = rows.filterNot { it.id == p.id } }) }
             }
             1 -> item { MyMediaTab(vm) }
-            else -> item { MyFilesTab(vm) }
         }
     }
     comments?.let { id -> CommentsSheet(vm, id) { comments = null } }

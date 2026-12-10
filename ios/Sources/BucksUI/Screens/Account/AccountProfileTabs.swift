@@ -92,63 +92,6 @@ struct AccountMediaTab: View {
     }
 }
 
-/// Files and photos shared in my chats, sent or received; tap opens it.
-struct AccountFilesTab: View {
-    @Environment(AppSession.self) private var session
-    @State private var files: [MessageRow]?
-    @State private var failed = false
-    @State private var viewing: OpenFile?
-
-    var body: some View {
-        Group {
-            if files == nil && !failed { BucksLoader().frame(maxWidth: .infinity).padding(.top, 40) }
-            else if failed { Muted("Couldn't load your files. Check your connection and open this tab again.").padding(Gutter) }
-            else if (files ?? []).isEmpty {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("No files yet").bucks(.titleMedium).foregroundStyle(BucksColor.onSurface)
-                    Muted("Photos, videos and documents you send or receive in chats collect here.")
-                }.padding(Gutter).frame(maxWidth: .infinity, alignment: .leading)
-            } else {
-                VStack(spacing: 0) { ForEach(files ?? []) { m in if let a = m.attachment { row(m, a) } } }
-            }
-        }
-        .task(id: session.me?.id) { await load() }
-        .bucksFullScreenCover(isPresented: Binding(get: { viewing != nil }, set: { if !$0 { viewing = nil } })) {
-            if let o = viewing { AccountAttachmentViewer(bucket: o.bucket, path: o.path, mime: o.mime) { viewing = nil } }
-        }
-    }
-
-    private func row(_ m: MessageRow, _ a: JSONValue) -> some View {
-        let path = a["path"]?.string ?? "", mime = a["mime"]?.string ?? ""
-        let name = (a["name"]?.string).flatMap { $0.isEmpty ? nil : $0 } ?? "File"
-        let size = a["size"]?.int ?? a["size"]?.string.flatMap(Int.init) ?? 0
-        let mine = m.senderId == session.me?.id
-        let sub = [size > 0 ? accountHumanBytes(size) : nil, mine ? "Sent by you" : "From \(session.names[m.senderId] ?? "")", accountAgo(m.createdAt)].compactMap { $0 }.joined(separator: " · ")
-        let icon = mime.hasPrefix("image/") ? "photo" : mime.hasPrefix("video/") ? "video.fill" : mime == "application/pdf" ? "doc.richtext.fill" : "doc.fill"
-        return VStack(spacing: 0) {
-            ListRow(name, subtitle: sub, onTap: { open(path: path, mime: mime, name: name) }, leading: { Avatar(systemImage: icon, size: 40) })
-            BucksDivider()
-        }
-    }
-
-    private func open(path: String, mime: String, name: String) {
-        if mime.hasPrefix("image/") || mime.hasPrefix("video/") { viewing = OpenFile(bucket: "chat", path: path, mime: mime); return }
-        session.toast("Opening…")
-        Task {
-            guard let url = try? await Backend.shared.signedURL(bucket: "chat", path: path) else { session.toast("No app on this phone can open that file, or the download failed."); return }
-            openSystemURL(url.absoluteString) { ok in if !ok { session.toast("No app on this phone can open that file, or the download failed.") } }
-        }
-    }
-
-    private func load() async {
-        do {
-            let rows = try await Backend.shared.accountChatFiles()
-            let missing = Array(Set(rows.map(\.senderId)).filter { session.names[$0] == nil })
-            if !missing.isEmpty, let ps = try? await Backend.shared.profiles(missing) { for p in ps { session.names[p.id] = p.name } }
-            files = rows; failed = false
-        } catch { if files == nil { failed = true } }
-    }
-}
 
 /// Recommendations: locals I recommended, reviews I gave, and how many people recommended my own listings.
 struct AccountRecommendationsTab: View {

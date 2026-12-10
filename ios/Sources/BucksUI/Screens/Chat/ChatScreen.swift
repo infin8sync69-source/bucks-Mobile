@@ -355,7 +355,7 @@ private struct ChatTopBar<Actions: View>: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            Button(action: onBack) { Image(systemName: "chevron.left").font(.system(size: 20, weight: .semibold)).foregroundStyle(BucksColor.onSurface).frame(width: 44, height: 44).contentShape(Rectangle()) }
+            Button(action: onBack) { Image(systemName: "arrow.left").font(.system(size: 20, weight: .semibold)).foregroundStyle(BucksColor.onSurface).frame(width: 44, height: 44).contentShape(Rectangle()) }
                 .buttonStyle(.plain).accessibilityLabel("Back")
             let label = VStack(alignment: .leading, spacing: 0) {
                 Text(title).bucks(.titleLarge).foregroundStyle(BucksColor.onSurface).lineLimit(1)

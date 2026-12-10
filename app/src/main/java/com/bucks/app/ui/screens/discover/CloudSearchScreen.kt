@@ -76,7 +76,7 @@ fun CloudSearchScreen(vm: BucksViewModel, onBack: () -> Unit, onOpenListing: (St
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { d.search() }),
                 decorationBox = { inner -> Box { if (d.query.isEmpty()) Text(if (voice.listening) voice.partial.ifBlank { stringResource(R.string.g1_search_listening) } else stringResource(R.string.g1_search_hint), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1); inner() } })
             if (d.query.isNotEmpty()) IconButton({ d.clear() }) { Icon(Icons.Rounded.Close, stringResource(R.string.g1_cd_clear_search), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
-            else IconButton(onClick = listen) { Icon(if (voice.listening) Icons.Rounded.GraphicEq else Icons.Rounded.Mic, stringResource(R.string.g1_cd_voice_search), tint = if (voice.listening) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant) }
+            else IconButton(onClick = listen) { if (voice.listening) com.bucks.app.ui.components.ListeningIcon(stringResource(R.string.ai_stop_listening)) else Icon(Icons.Rounded.Mic, stringResource(R.string.g1_cd_voice_search), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = Gutter, end = Gutter, top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             // Opened from a Services tile: that service is the first chip; tapping it widens the search to everything.

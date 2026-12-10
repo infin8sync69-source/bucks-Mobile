@@ -135,7 +135,8 @@ private fun CloudPersonalProfile(vm: BucksViewModel, onEditProfile: () -> Unit, 
             }
             ProfileTab.ABOUT -> PersonAbout(area, me?.shortCode, bio)
             // Media holds photos and videos, then files (Files moved into Media).
-            ProfileTab.MEDIA -> { MyMediaTab(vm); SectionTitle(stringResource(R.string.gl_media_files), Modifier.padding(start = Gutter, end = Gutter, top = 16.dp)); MyFilesTab(vm) }
+            // Files from private chats never show on a profile (QA BUG-040); the Media tab is what was posted.
+            ProfileTab.MEDIA -> MyMediaTab(vm)
             else -> MyRecommendationsTab(vm, onOpen)
         }
         Spacer(Modifier.height(24.dp))

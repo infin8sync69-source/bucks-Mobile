@@ -178,13 +178,32 @@ public struct VoiceInputButton: View {
             Haptics.tap()
             recognizer.toggle(lang: settings.lang, onResult: onResult, onError: { session.toast($0) })
         } label: {
+            // Listening shows: the waveform moves and a ring pulses behind it, so it is clear the phone is hearing (QA BUG-045).
             Image(systemName: listening ? "waveform" : "mic.fill")
                 .font(.system(size: 20))
                 .foregroundStyle(listening ? BucksColor.primary : BucksColor.onSurfaceVariant)
-                .frame(width: 48, height: 48).contentShape(Rectangle())
+                .symbolEffect(.variableColor.iterative, isActive: listening)
+                .frame(width: 48, height: 48)
+                .background { if listening { ListeningPulse() } }
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Speak")
+        .accessibilityLabel(listening ? "Listening. Tap to stop" : "Speak")
         .onDisappear { recognizer.cancel() }
+    }
+}
+
+/// A soft ring that grows and fades on repeat behind the mic while it listens. Still (just the ring) with Reduce Motion on.
+struct ListeningPulse: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var on = false
+    var body: some View {
+        ZStack {
+            Circle().fill(BucksColor.primary.opacity(0.12)).frame(width: 40, height: 40)
+            Circle().stroke(BucksColor.primary.opacity(on ? 0 : 0.45), lineWidth: 2)
+                .frame(width: 40, height: 40).scaleEffect(on ? 1.35 : 0.85)
+        }
+        .onAppear { if !reduceMotion { withAnimation(.easeOut(duration: 1.1).repeatForever(autoreverses: false)) { on = true } } }
+        .accessibilityHidden(true)
     }
 }

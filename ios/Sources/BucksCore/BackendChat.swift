@@ -99,7 +99,7 @@ extension Backend {
 
     /// Someone by their Bucks ID (8 characters); nil when nobody has it.
     public func profileByCode(_ code: String) async throws -> ProfileRow? {
-        try await selectOne("profiles", columns: "id,short_code,name,bio,area,photo_url,trust_up,trust_down,id_issued_at", filters: [.eq("short_code", code.trimmingCharacters(in: .whitespaces).uppercased())])
+        try await selectOne("profiles", columns: "id,short_code,name,bio,area,photo_url,cover_url,trust_up,trust_down,id_issued_at", filters: [.eq("short_code", code.trimmingCharacters(in: .whitespaces).uppercased())])
     }
     public func mySyncs() async throws -> [SyncRow] { try await select("syncs") }
     /// Returns PENDING, or ACCEPTED when they had already asked to sync with me.

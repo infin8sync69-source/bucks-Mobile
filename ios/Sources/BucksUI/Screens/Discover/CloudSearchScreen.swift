@@ -44,7 +44,7 @@ struct CloudSearchScreen: View {
         ContentColumn {
             VStack(spacing: 0) {
                 HStack(spacing: 10) {
-                    GlassIconButton("chevron.left", label: "Back") { router.pop() }
+                    GlassIconButton("arrow.left", label: "Back") { router.pop() }
                     field(query: $d.query)
                 }
                 .padding(.horizontal, Gutter).padding(.top, 8).padding(.bottom, 12)

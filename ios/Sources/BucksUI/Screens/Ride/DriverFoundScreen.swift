@@ -29,7 +29,7 @@ struct DriverFoundScreen: View {
                 .ignoresSafeArea()
             HStack {
                 // Back to Home: the ride stays open there ("Ride in progress").
-                GlassIconButton("chevron.left", label: "Back to Home") { router.popToRoot() }
+                GlassIconButton("arrow.left", label: "Back to Home") { router.popToRoot() }
                 Spacer()
                 SosAction(taskId: r.id, here: { session.mePos }, pill: true)
             }

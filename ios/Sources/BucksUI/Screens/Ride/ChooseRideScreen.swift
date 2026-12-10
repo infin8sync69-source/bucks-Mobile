@@ -30,7 +30,7 @@ struct ChooseRideScreen: View {
             BucksMap(pins: pins, route: MapServices.RoadRoute.line(road, me, dest.at))
                 .ignoresSafeArea()
             HStack(alignment: .top, spacing: 8) {
-                GlassIconButton("chevron.left", label: "Back") { router.pop() }
+                GlassIconButton("arrow.left", label: "Back") { router.pop() }
                 // The route: tap to change the destination (adding stops or swapping is not supported yet).
                 Button { router.pop() } label: {
                     VStack(alignment: .leading, spacing: 0) {

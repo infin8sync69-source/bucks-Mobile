@@ -30,21 +30,23 @@ public struct ProfileRow: Codable, Hashable, Sendable, Identifiable {
     public var bio: String
     public var area: String
     public var photoUrl: String?
+    /// The cover photo over the profile header (profile_media.sql), like photoUrl a public link into avatars/<id>/.
+    public var coverUrl: String?
     public var trustUp: Int
     public var trustDown: Int
     /// When the current Bucks ID card was issued; valid for a year.
     public var idIssuedAt: String?
-    public init(id: String, shortCode: String, name: String = "", bio: String = "", area: String = "", photoUrl: String? = nil, trustUp: Int = 0, trustDown: Int = 0, idIssuedAt: String? = nil) {
-        self.id = id; self.shortCode = shortCode; self.name = name; self.bio = bio; self.area = area; self.photoUrl = photoUrl; self.trustUp = trustUp; self.trustDown = trustDown; self.idIssuedAt = idIssuedAt
+    public init(id: String, shortCode: String, name: String = "", bio: String = "", area: String = "", photoUrl: String? = nil, coverUrl: String? = nil, trustUp: Int = 0, trustDown: Int = 0, idIssuedAt: String? = nil) {
+        self.id = id; self.shortCode = shortCode; self.name = name; self.bio = bio; self.area = area; self.photoUrl = photoUrl; self.coverUrl = coverUrl; self.trustUp = trustUp; self.trustDown = trustDown; self.idIssuedAt = idIssuedAt
     }
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: Keys.self)
         id = try c.decode(String.self, forKey: .id); shortCode = try c.decodeIfPresent(String.self, forKey: .shortCode) ?? ""
         name = try c.decodeIfPresent(String.self, forKey: .name) ?? ""; bio = try c.decodeIfPresent(String.self, forKey: .bio) ?? ""; area = try c.decodeIfPresent(String.self, forKey: .area) ?? ""
         photoUrl = try c.decodeIfPresent(String.self, forKey: .photoUrl); trustUp = try c.decodeIfPresent(Int.self, forKey: .trustUp) ?? 0; trustDown = try c.decodeIfPresent(Int.self, forKey: .trustDown) ?? 0
-        idIssuedAt = try c.decodeIfPresent(String.self, forKey: .idIssuedAt)
+        idIssuedAt = try c.decodeIfPresent(String.self, forKey: .idIssuedAt); coverUrl = try? c.decodeIfPresent(String.self, forKey: .coverUrl)
     }
-    private enum Keys: String, CodingKey { case id, shortCode, name, bio, area, photoUrl, trustUp, trustDown, idIssuedAt }
+    private enum Keys: String, CodingKey { case id, shortCode, name, bio, area, photoUrl, coverUrl, trustUp, trustDown, idIssuedAt }
     public var trust: Trust { Trust(up: trustUp, down: trustDown) }
 }
 

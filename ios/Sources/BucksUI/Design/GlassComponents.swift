@@ -57,11 +57,11 @@ public struct GlassHeader<Trailing: View>: View {
                 Text(title).glass(.title).foregroundStyle(BucksColor.onSurface).lineLimit(2).minimumScaleFactor(0.8)
                     .frame(maxWidth: .infinity, alignment: .leading).accessibilityAddTraits(.isHeader)
             case .back:
-                if let onBack { GlassIconButton("chevron.left", label: "Back", action: onBack) }
+                if let onBack { GlassIconButton("arrow.left", label: "Back", action: onBack) }
                 Text(title).glass(.section).foregroundStyle(BucksColor.onSurface).lineLimit(2)
                     .frame(maxWidth: .infinity, alignment: .leading).accessibilityAddTraits(.isHeader)
             case .progress(let step, let total):
-                if let onBack { GlassIconButton("chevron.left", label: "Back", action: onBack) }
+                if let onBack { GlassIconButton("arrow.left", label: "Back", action: onBack) }
                 ProgressBar(value: total > 0 ? Double(step) / Double(total) : 0)
                 Text("\(step) of \(total)").glass(.caption).foregroundStyle(BucksColor.glassMuted).fixedSize()
             }

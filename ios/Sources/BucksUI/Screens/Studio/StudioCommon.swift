@@ -10,7 +10,7 @@ struct PageHeader: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Button(action: onBack) {
-                Image(systemName: "chevron.left").font(.system(size: 20, weight: .semibold)).foregroundStyle(BucksColor.onSurface).frame(width: 44, height: 44).contentShape(Rectangle())
+                Image(systemName: "arrow.left").font(.system(size: 20, weight: .semibold)).foregroundStyle(BucksColor.onSurface).frame(width: 44, height: 44).contentShape(Rectangle())
             }.buttonStyle(.plain).accessibilityLabel("Back")
             Text(title).bucks(.headlineSmall).foregroundStyle(BucksColor.onSurface).padding(.leading, 12).padding(.top, 6).padding(.bottom, 16)
         }

@@ -23,6 +23,13 @@ struct AccountProfileView: View {
     /// Phase 1b (B5): my own "% recommend", only when the server says `shown`.
     @State private var trust: PersonTrust?
     @State private var pickingType = false
+    /// Changing my profile photo or cover (QA BUG-038): which one, the picker or camera, and whether an upload is running.
+    @State private var mediaSlot: ProfileMediaSlot?
+    /// The slot the open picker or camera is for; kept apart from mediaSlot, which the dialog clears as it closes.
+    @State private var target: ProfileMediaSlot = .photo
+    @State private var choosingPhoto = false
+    @State private var takingPhoto = false
+    @State private var mediaBusy = false
 
     private var name: String { session.me.flatMap { $0.name.isEmpty ? nil : $0.name } ?? session.user?.name ?? "" }
     private var area: String { session.me.flatMap { $0.area.isEmpty ? nil : $0.area } ?? session.user?.area ?? "" }
@@ -37,9 +44,10 @@ struct AccountProfileView: View {
 
     var body: some View {
         UniversalProfile(
+            coverPhoto: session.me?.coverUrl.flatMap { URL(string: $0) },
             coverButtons: [ProfileCoverButton(systemImage: "gearshape", label: "Settings", action: onSettings)]
                 + (onHub.map { [ProfileCoverButton(systemImage: "square.grid.2x2", label: "Bucks Pro hub", action: $0)] } ?? []),
-            initials: initials(name), name: name,
+            initials: initials(name), photo: session.me?.photoUrl.flatMap { URL(string: $0) }, name: name,
             line: [area.isEmpty ? nil : area, session.me.map { "Bucks ID \(BucksIdCode.pretty($0.shortCode))" }].compactMap { $0 }.joined(separator: " · "),
             stats: [ProfileStat(value: "\(model.syncedCount)", label: model.syncedCount == 1 ? "Sync" : "Syncs", go: { router.push(.sync) }),
                     ProfileStat(value: contactCount.map { "\($0)" } ?? "Add", label: "Contacts", go: { router.push(.contacts) })]
@@ -48,6 +56,7 @@ struct AccountProfileView: View {
                       ProfileAction(systemImage: "plus", label: "Create a post") { router.push(.createPost) },
                       ProfileAction(systemImage: "square.and.arrow.up", label: "Share", share: shareText)],
             tabs: ProfileTabs.of(kind: "PERSON", hasProducts: false, hasServices: false, hasJobs: false), tab: $tab,
+            onEditPhoto: session.me == nil || mediaBusy ? nil : { mediaSlot = .photo }, onEditCover: session.me == nil || mediaBusy ? nil : { mediaSlot = .cover },
             extra: {
                 VStack(alignment: .leading, spacing: BucksSpace.s) {
                     if !bio.isEmpty { Text(bio).glass(.body).foregroundStyle(BucksColor.onSurface).fixedSize(horizontal: false, vertical: true) }
@@ -60,9 +69,8 @@ struct AccountProfileView: View {
                 case "media":
                     AccountMediaTab(posts: posts, failed: failed, emptyText: "Photos and videos you add to posts collect here.", part: .visual)
                 case "files":
+                    // Only documents from posts: files from private chats never show on a profile (QA BUG-040).
                     AccountMediaTab(posts: posts, failed: failed, emptyText: "Documents you attach to posts collect here.", part: .files)
-                    GlassSectionLabel("Files from your chats").padding(.horizontal, Gutter)
-                    AccountFilesTab()
                 case "recommendations": AccountRecommendationsTab()
                 default: feedTab
                 }
@@ -71,6 +79,14 @@ struct AccountProfileView: View {
         .bucksConfirm(isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), title: "Delete this post?", confirmTitle: "Delete", destructive: true) {
             if let p = deleting { Task { await delete(p) } }
         }
+        .confirmationDialog(mediaSlot == .cover ? "Cover photo" : "Profile photo", isPresented: Binding(get: { mediaSlot != nil }, set: { if !$0 { mediaSlot = nil } }), titleVisibility: .visible) {
+            Button("Choose from photos") { target = mediaSlot ?? .photo; choosingPhoto = true }
+            Button("Take a photo") { target = mediaSlot ?? .photo; takingPhoto = true }
+            if let slot = mediaSlot, current(slot) != nil { Button("Remove", role: .destructive) { Task { await clearPicture(slot) } } }
+            Button("Cancel", role: .cancel) {}
+        }
+        .bucksPhotoPicker(isPresented: $choosingPhoto) { picked in if let p = picked.first { let slot = target; Task { await setPicture(slot, p) } } }
+        .bucksCamera(isPresented: $takingPhoto) { p in let slot = target; Task { await setPicture(slot, p) } }
         .sheet(isPresented: $pickingType) {
             PageTypePickerSheet(
                 selected: nil,
@@ -160,6 +176,27 @@ struct AccountProfileView: View {
             VStack(spacing: BucksSpace.s) { ForEach(0..<2, id: \.self) { _ in SkeletonBox(radius: BucksCorner.card).frame(height: 120) } }
                 .padding(Gutter).accessibilityElement(children: .ignore).accessibilityLabel("Loading your posts")
         }
+    }
+
+    private func current(_ slot: ProfileMediaSlot) -> String? { slot == .photo ? session.me?.photoUrl : session.me?.coverUrl }
+
+    private func setPicture(_ slot: ProfileMediaSlot, _ picked: Picked) async {
+        guard let me = session.me else { return }
+        mediaBusy = true; defer { mediaBusy = false }
+        do {
+            let url = try await Backend.shared.setMyPicture(profileId: me.id, slot: slot, picked: picked, previous: current(slot))
+            if slot == .photo { session.me?.photoUrl = url } else { session.me?.coverUrl = url }
+            session.toast(slot == .photo ? "Profile photo updated" : "Cover photo updated")
+        } catch { session.toast("Couldn't save the photo. Check your connection and try again.") }
+    }
+
+    private func clearPicture(_ slot: ProfileMediaSlot) async {
+        guard let me = session.me else { return }
+        mediaBusy = true; defer { mediaBusy = false }
+        do {
+            try await Backend.shared.clearMyPicture(profileId: me.id, slot: slot, previous: current(slot))
+            if slot == .photo { session.me?.photoUrl = nil } else { session.me?.coverUrl = nil }
+        } catch { session.toast("Couldn't remove the photo. Check your connection and try again.") }
     }
 
     private func load() async {

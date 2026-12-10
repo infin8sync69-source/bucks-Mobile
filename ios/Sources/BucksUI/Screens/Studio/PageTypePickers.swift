@@ -70,7 +70,7 @@ struct PageTypePickerSheet: View {
     private var header: some View {
         HStack(spacing: 12) {
             if activeGroup != nil {
-                GlassIconButton("chevron.left", label: "All groups") { groupKey = nil }
+                GlassIconButton("arrow.left", label: "All groups") { groupKey = nil }
             }
             Text(activeGroup?.label ?? "What are you creating?")
                 .glass(.section)

@@ -2,8 +2,7 @@ import SwiftUI
 import BucksCore
 
 /// The Feed tab (glass board "Feed"): large title with New post on glass, the Moments row, then the posts. With the feed_v2 switch on
-/// (Phase 1b, B1–B2) the Feed is synced-only, with the sort (Newest, Most recommended) and kind (Videos, Images, Files) chips; the
-/// server does the sorting and filtering. With it off, or when feed_v2 fails, today's Feed shows without chips.
+/// (Phase 1b, B1–B2) the Feed is synced-only, newest first. The sort and kind chips above the Moments row were removed (QA BUG-074).
 struct FeedScreen: View {
     @Environment(AppSession.self) private var session
     @Environment(Router.self) private var router
@@ -19,7 +18,6 @@ struct FeedScreen: View {
             GlassHeader(large: "Feed") {
                 GlassIconButton("plus", label: "New post") { compose = true }
             }
-            if feed.syncedOnly { filters }
             ScrollView {
                 LazyVStack(spacing: 0) {
                     MomentsTray(tray: feed.tray, myName: session.me?.name ?? "You",
@@ -56,30 +54,6 @@ struct FeedScreen: View {
                       confirmTitle: "Mute") {
             if let t = muteFor { Task { await feed.muteMoments(t.authorId, on: true) } }
         }
-    }
-}
-
-extension FeedScreen {
-    /// Phase 1b chips: one sort and one kind at a time, each answered by feed_v2 on the server (never a client-side stand-in).
-    fileprivate var filters: some View {
-        VStack(alignment: .leading, spacing: BucksSpace.s) {
-            Text("From people and pages you sync with").glass(.caption).foregroundStyle(BucksColor.onSurfaceVariant).padding(.horizontal, Gutter)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: BucksSpace.s) {
-                    ForEach(FeedSort.allCases, id: \.self) { o in
-                        BucksChip(o.label, selected: feed.sort == o) { feed.sort = o; Task { await feed.refreshFeed() } }
-                            .accessibilityAddTraits(feed.sort == o ? .isSelected : [])
-                    }
-                    ForEach(FeedKind.allCases.filter { $0 != .all }, id: \.self) { k in
-                        BucksChip(k.label, selected: feed.kind == k) { feed.kind = feed.kind == k ? .all : k; Task { await feed.refreshFeed() } }
-                            .accessibilityAddTraits(feed.kind == k ? .isSelected : [])
-                    }
-                }
-                .padding(.horizontal, Gutter)
-            }
-        }
-        .padding(.bottom, BucksSpace.xs)
-        .accessibilityElement(children: .contain).accessibilityLabel("Filter feed")
     }
 }
 

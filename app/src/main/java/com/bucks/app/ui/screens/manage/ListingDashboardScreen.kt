@@ -446,7 +446,7 @@ private fun FeedManageTab(vm: BucksViewModel, l: ListingRow) {
                         IconButton(onClick = { deleting = p }) { Icon(Icons.Rounded.DeleteOutline, stringResource(R.string.g7_cd_dash_delete_post)) }
                     }
                     if (p.body.isNotBlank()) Text(p.body, style = MaterialTheme.typography.bodyMedium)
-                    (p.media.firstOrNull() as? JsonObject)?.str("path")?.takeIf { it.isNotBlank() }?.let { path -> SignedImage(vm, "posts", path, Modifier.padding(top = 8.dp).fillMaxWidth().height(220.dp).clip(MaterialTheme.shapes.medium)) }
+                    com.bucks.app.ui.screens.PostMedia(vm, p.media) // opens full screen when tapped (QA BUG-042)
                     Muted(stringResource(R.string.g7_dash_post_stats, p.up.toString(), p.down.toString(), p.comments.toString()), Modifier.padding(top = 6.dp))
                 }
                 Divider()
