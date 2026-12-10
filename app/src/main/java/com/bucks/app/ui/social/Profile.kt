@@ -157,7 +157,8 @@ fun PersonScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onOpenChat:
             }
             val rows = posts.rows
             when (tab) {
-                ProfileTab.ABOUT -> item { PersonAbout(p?.area.orEmpty(), p?.shortCode, p?.bio.orEmpty()) }
+                // About is their professional profile, as far as they share it (QA BUG-058).
+                ProfileTab.ABOUT -> item { com.bucks.app.ui.screens.pro.ProAboutTab(vm, id, p?.area.orEmpty(), p?.shortCode, p?.bio.orEmpty(), onOpenListing = { vm.open(com.bucks.app.ui.nav.Routes.listing(it)) }, onAddService = {}, onOpenChat = onOpenChat) }
                 ProfileTab.RECS -> item { Muted(stringResource(R.string.gl_recs_person_note), Modifier.padding(horizontal = Gutter).padding(top = 12.dp)); com.bucks.app.ui.screens.MyRecommendationsTab(vm, { vm.open(it) }, personId = id) }
                 else -> {
                     // Media = their posts that carry photos, videos or files.

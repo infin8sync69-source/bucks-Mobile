@@ -13,7 +13,7 @@ struct AccountProfileView: View {
     var onSettings: () -> Void = {}
     /// Returns to the You hub screen.
     var onHub: (() -> Void)? = nil
-    @State private var tab = "feed"
+    @State private var tab = PreviewHooks.profileTab ?? "feed"
     @State private var posts: [PostRow]?
     @State private var failed = false
     @State private var votes: [String: Int] = [:]
@@ -65,7 +65,7 @@ struct AccountProfileView: View {
             },
             content: { key in
                 switch key {
-                case "about": PersonAboutTab(name: name, area: area, bio: bio, code: session.me?.shortCode)
+                case "about": ProAboutTab(profileId: session.me?.id, name: name, area: area, bio: bio, code: session.me?.shortCode, mine: true)
                 case "media":
                     AccountMediaTab(posts: posts, failed: failed, emptyText: "Photos and videos you add to posts collect here.", part: .visual)
                 case "files":

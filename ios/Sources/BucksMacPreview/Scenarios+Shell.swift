@@ -15,5 +15,6 @@ func scenarioShell(_ session: AppSession, _ router: Router) async {
     router.popToRoot(); router.push(.messages); await Scenarios.pause(2); Scenarios.snap("sh09-messages")
     router.popToRoot(); router.select(.account, accountTab: "hub"); await Scenarios.pause(2.5); Scenarios.snap("sh10-you-hub")
     router.push(.proOnboard); await Scenarios.pause(1.5); Scenarios.snap("sh11-pro-onboarding")
+    router.popToRoot(); PreviewHooks.profileTab = "about"; router.select(.account, accountTab: "profile"); await Scenarios.pause(2.5); Scenarios.snap("sh12-profile-about"); PreviewHooks.profileTab = nil
 }
 #endif

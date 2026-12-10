@@ -51,9 +51,11 @@ final class PreviewDelegate: NSObject, NSApplicationDelegate {
         session.configure(BackendConfig(url: "https://preview.supabase.co", anonKey: "anon"), auth: FakePhoneSignIn(signedIn: signedIn))
         if let i = args.firstIndex(of: "--auth-step"), i + 1 < args.count { RootView.previewAuthStep = Int(args[i + 1]) ?? 0 }
 
-        let host = NSHostingController(rootView: RootView(session: session, router: router).frame(width: 390, height: 844))
+        // --height N: a taller window, to see a long screen in one snapshot.
+        let height: CGFloat = args.firstIndex(of: "--height").flatMap { $0 + 1 < args.count ? Double(args[$0 + 1]) : nil }.map { CGFloat($0) } ?? 844
+        let host = NSHostingController(rootView: RootView(session: session, router: router).frame(width: 390, height: height))
         let w = NSWindow(contentViewController: host)
-        w.title = "Bucks preview"; w.styleMask = [.titled, .closable]; w.setContentSize(NSSize(width: 390, height: 844)); w.center()
+        w.title = "Bucks preview"; w.styleMask = [.titled, .closable]; w.setContentSize(NSSize(width: 390, height: height)); w.center()
         NSApp.setActivationPolicy(.regular); w.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true)
         window = w
 

@@ -42,7 +42,25 @@ import kotlinx.coroutines.withContext
  * and shows only what their visibility settings let me see (the server decides: pro_profile.sql). [profileId] null: mine.
  */
 @Composable
-fun ProProfileScreen(vm: BucksViewModel, profileId: String?, onBack: () -> Unit, onOpenListing: (String) -> Unit, onAddService: () -> Unit, onOpenChat: (String) -> Unit) {
+fun ProProfileScreen(vm: BucksViewModel, profileId: String?, onBack: () -> Unit, onOpenListing: (String) -> Unit, onAddService: () -> Unit, onOpenChat: (String) -> Unit) =
+    ProProfileBody(vm, profileId, embedded = false, onBack = onBack, onOpenListing = onOpenListing, onAddService = onAddService, onOpenChat = onOpenChat)
+
+/**
+ * A profile's About tab (QA BUG-058): the same professional profile, LinkedIn style, under the profile header and tabs. The person's
+ * area, Bucks ID and bio come first; then headline, experience, education, skills, certifications, services and preferences. On my own
+ * profile every section can be edited right here. The parent scrolls; nothing here does.
+ */
+@Composable
+fun ProAboutTab(vm: BucksViewModel, profileId: String?, area: String, code: String?, bio: String, onOpenListing: (String) -> Unit, onAddService: () -> Unit, onOpenChat: (String) -> Unit) {
+    Column {
+        com.bucks.app.ui.screens.PersonAbout(area, code, bio)
+        Column(Modifier.padding(top = 4.dp)) { ProProfileBody(vm, profileId, embedded = true, onBack = {}, onOpenListing = onOpenListing, onAddService = onAddService, onOpenChat = onOpenChat) }
+    }
+}
+
+/** The Pro profile: a full screen with its own top bar, or [embedded] in a profile's About tab (no top bar, no scrolling of its own). */
+@Composable
+private fun ProProfileBody(vm: BucksViewModel, profileId: String?, embedded: Boolean, onBack: () -> Unit, onOpenListing: (String) -> Unit, onAddService: () -> Unit, onOpenChat: (String) -> Unit) {
     val social = vm.social; val me = social.me; val ctx = LocalContext.current; val scope = rememberCoroutineScope()
     val id = profileId ?: me?.id
     val mine = id != null && id == me?.id
@@ -80,8 +98,8 @@ fun ProProfileScreen(vm: BucksViewModel, profileId: String?, onBack: () -> Unit,
     val photo = if (mine) me?.photoUrl else person?.photoUrl
     val area = if (mine) me?.area.orEmpty() else person?.area.orEmpty()
 
-    ContentColumn(Modifier.fillMaxHeight()) {
-        BucksTopBar(if (mine) stringResource(R.string.g7_pp_my_title) else stringResource(R.string.g7_pp_title), onBack = onBack, actions = {
+    ContentColumn(if (embedded) Modifier else Modifier.fillMaxHeight()) {
+        if (!embedded) BucksTopBar(if (mine) stringResource(R.string.g7_pp_my_title) else stringResource(R.string.g7_pp_title), onBack = onBack, actions = {
             if (mine && p != null) IconButton({ sheet = ProSheet.Visibility }) { Icon(Icons.Rounded.Visibility, stringResource(R.string.g7_cd_pp_who_sees)) }
             if (p != null) IconButton({ shareText(ctx, proShareText(name, p, area)) }) { Icon(Icons.Rounded.IosShare, stringResource(R.string.g7_cd_share)) }
         })
@@ -90,11 +108,14 @@ fun ProProfileScreen(vm: BucksViewModel, profileId: String?, onBack: () -> Unit,
             id == null -> Muted(stringResource(R.string.g7_pp_sign_in), Modifier.padding(Gutter))
             d == null && failed -> Column(Modifier.padding(Gutter)) { Muted(stringResource(R.string.g7_pp_load_failed)); SmallButton(stringResource(R.string.g7_pp_try_again), Modifier.padding(top = 10.dp)) { reload() } }
             d == null -> Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-            mine && vm.safety.isMinor -> Notice(stringResource(R.string.g7_pp_adults_only), Modifier.padding(Gutter))
+            mine && vm.safety.isMinor -> if (!embedded) Notice(stringResource(R.string.g7_pp_adults_only), Modifier.padding(Gutter))
             p == null && mine -> StartCard(name, photo) { sheet = ProSheet.Intro }
+            // Someone with no Pro profile (or one I may not see): the About tab already shows what they share.
+            p == null && embedded -> {}
             p == null -> Column(Modifier.padding(Gutter)) { Text(name.ifBlank { stringResource(R.string.g7_pp_this_person) }, style = MaterialTheme.typography.titleLarge); Muted(stringResource(R.string.g7_pp_not_shared), Modifier.padding(top = 4.dp)) }
-            else -> Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = Gutter).padding(bottom = 32.dp)) {
-                Header(name, photo, area, p, mine, d, onEditIntro = { sheet = ProSheet.Intro }, onMessage = { if (id != null) social.openDirect(id, onOpenChat) })
+            else -> Column((if (embedded) Modifier else Modifier.verticalScroll(rememberScrollState())).padding(horizontal = Gutter).padding(bottom = 32.dp)) {
+                if (embedded) CompactHeader(area, p, mine, d, photo != null, onEditIntro = { sheet = ProSheet.Intro }, onVisibility = { sheet = ProSheet.Visibility })
+                else Header(name, photo, area, p, mine, d, onEditIntro = { sheet = ProSheet.Intro }, onMessage = { if (id != null) social.openDirect(id, onOpenChat) })
                 val hidden = p.hidden.toSet()
                 fun shown(key: String) = mine || key !in hidden
 
@@ -230,6 +251,30 @@ private fun Header(name: String, photo: String?, area: String, p: ProProfileRow,
             tip?.let { Muted(it, Modifier.padding(top = 6.dp)) }
         }
     } else Row(Modifier.padding(top = 12.dp)) { SmallButton(stringResource(R.string.g7_pp_message), tonal = true, onClick = onMessage) }
+}
+
+/** The About tab's top: the profile header above already shows my photo and name, so only headline, years, what I'm open to, and
+ *  on mine how complete it is, with Edit intro and who can see it. */
+@Composable
+private fun CompactHeader(area: String, p: ProProfileRow, mine: Boolean, d: ProBundle, hasPhoto: Boolean, onEditIntro: () -> Unit, onVisibility: () -> Unit) {
+    BucksCard(Modifier.fillMaxWidth().padding(top = 6.dp), tint = true) {
+        if (p.headline.isNotBlank()) Text(p.headline, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.semantics { heading() })
+        else if (mine) Muted(stringResource(R.string.g7_pp_about_empty))
+        val facts = listOfNotNull(p.years?.let { pluralStringResource(R.plurals.g7_pp_years, it, it) }, area.ifBlank { null }, p.languages.takeIf { it.isNotEmpty() }?.joinToString(", "))
+        if (facts.isNotEmpty()) Muted(facts.joinToString(" · "), Modifier.padding(top = 2.dp))
+        if (p.openTo.isNotEmpty()) FlowRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            p.openTo.forEach { PillGood(ProText.openTo(it)) } }
+        if (mine) {
+            val (pct, tip) = ProText.completeness(p, d, hasPhoto)
+            Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.g7_pp_complete, pct), style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+                IconButton(onVisibility) { Icon(Icons.Rounded.Visibility, stringResource(R.string.g7_cd_pp_who_sees)) }
+                TextButton(onEditIntro) { Text(stringResource(R.string.g7_pp_edit_intro)) }
+            }
+            LinearProgressIndicator(progress = { pct / 100f }, modifier = Modifier.fillMaxWidth())
+            tip?.let { Muted(it, Modifier.padding(top = 6.dp)) }
+        }
+    }
 }
 
 @Composable
