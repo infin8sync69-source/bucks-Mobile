@@ -113,18 +113,27 @@ fun ListingProfileScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onO
     val meId = vm.social.me?.id
     val myDirect = p.reviews.firstOrNull { it.authorId == meId && !it.verified }
     var rateVote by remember { mutableStateOf<Int?>(null) }
-    rateVote?.let { v -> RecommendSheet(vm, l, myDirect, v, onDone = { rateVote = null; tab = ProfileTab.RECS; d.open(id) }, onDismiss = { rateVote = null }) }
+    // "Did they help?" (HelpAsk): a vote chosen on Home opens the sheet ready; a page already rated is never asked about.
+    var askQuery by remember(id) { mutableStateOf<String?>(null) }
+    LaunchedEffect(id) { com.bucks.app.data.HelpAsk.takeVote(id)?.let { a -> askQuery = a.queryId; rateVote = a.vote } }
+    LaunchedEffect(id, myDirect != null) { if (myDirect != null) com.bucks.app.data.HelpAsk.rated(id) }
+    // Contact counts for the search it came from (DiscoveryLog), and from 12 hours later Home asks whether the page helped (HelpAsk).
+    fun contacted(kind: String) { com.bucks.app.data.DiscoveryLog.acted(kind, id); if (!p.mine && myDirect == null) com.bucks.app.data.HelpAsk.contacted(id, l.title, com.bucks.app.data.DiscoveryLog.queryFor(id)) }
+    rateVote?.let { v -> RecommendSheet(vm, l, myDirect, v, onDone = { voted ->
+        val q = askQuery ?: com.bucks.app.data.HelpAsk.queryFor(id) ?: com.bucks.app.data.DiscoveryLog.queryFor(id)
+        com.bucks.app.data.HelpAsk.rated(id); com.bucks.app.data.DiscoveryLog.voted(id, voted, q); rateVote = null; tab = ProfileTab.RECS; d.open(id) }, onDismiss = { rateVote = null }) }
     val vk = if (l.kind == "DRIVER") driverKind(l.details, l.category) else null
     val cartCount = vm.commerce.count
     val cartHere = cartCount > 0
     val distance = p.at?.let { formatDistance(Geo.distanceKm(social.here, it) * 1000) }
     val synced = d.isSynced(id)
-    fun share() = shareText(ctx, listOfNotNull(l.category.ifBlank { null }, l.area.ifBlank { null }).joinToString(", ").let { if (it.isBlank()) Str.get(R.string.g3_lp_share, l.title) else Str.get(R.string.g3_lp_share_details, l.title, it) })
-    fun message() = d.startListingChat(id, onOpenChat)
+    fun share() { com.bucks.app.data.DiscoveryLog.acted("SHARE", id); shareText(ctx, listOfNotNull(l.category.ifBlank { null }, l.area.ifBlank { null }).joinToString(", ").let { if (it.isBlank()) Str.get(R.string.g3_lp_share, l.title) else Str.get(R.string.g3_lp_share_details, l.title, it) }) }
+    // What is done here after opening the page from search counts for that search (DiscoveryLog, adults with usage statistics on).
+    fun message() { contacted("MESSAGE"); d.startListingChat(id, onOpenChat) }
     // Shown only when the owner turned calls on; the number is fetched, never part of the page.
     var phone by remember(id) { mutableStateOf<String?>(null) }
     LaunchedEffect(id, l.details) { phone = if (!p.mine && l.details["show_phone"]?.toString()?.trim('"') == "true") Backend.listingPhone(id) else null }
-    fun directions() { p.at?.let { at -> com.bucks.app.ui.screens.MapsPick.place = com.bucks.app.data.MapServices.PlaceHit(l.title, l.area, at); onMap() } }
+    fun directions() { contacted("DIRECTIONS"); p.at?.let { at -> com.bucks.app.ui.screens.MapsPick.place = com.bucks.app.data.MapServices.PlaceHit(l.title, l.area, at); onMap() } }
 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
@@ -165,20 +174,20 @@ fun ListingProfileScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onO
                 actions = if (p.mine) null else ({
                     // A page that approves by hand shows Requested; tapping it again withdraws the request (Phase 1b, app_page_sync).
                     val pending = d.isPending(id)
-                    SyncTile(when { synced -> "SYNCED"; pending -> "SENT"; else -> "NONE" }, Modifier.weight(1f), busy = id in d.syncing, enabled = true) { d.syncListing(id, !(synced || pending)) }
+                    SyncTile(when { synced -> "SYNCED"; pending -> "SENT"; else -> "NONE" }, Modifier.weight(1f), busy = id in d.syncing, enabled = true) { if (!synced) com.bucks.app.data.DiscoveryLog.acted("SYNC", id); d.syncListing(id, !(synced || pending)) }
                     ActionTile(Icons.Rounded.ChatBubbleOutline, stringResource(R.string.gl_message), Modifier.weight(1f), enabled = !d.chatStarting) { message() }
                     ActionTile(Icons.Rounded.IosShare, stringResource(R.string.gl_share), Modifier.weight(1f)) { share() }
                     // The one type action: the business type's own (Book, Get a quote...), else Cart or Directions; Enquire for a skill or a space.
                     when {
                         l.kind == "BUSINESS" && type != null && !type.isShop && type.cta != "CART" && type.cta != "DIRECTIONS" ->
-                            ActionTile(Icons.Rounded.EventAvailable, type.ctaLabel, Modifier.weight(1f), enabled = !d.chatStarting) { d.startListingChat(id, onOpenChat, PageTypes.ctaMessage(type, l.title)) }
+                            ActionTile(Icons.Rounded.EventAvailable, type.ctaLabel, Modifier.weight(1f), enabled = !d.chatStarting) { contacted(if (type.cta in setOf("BOOK", "HIRE")) "BOOK" else "MESSAGE"); d.startListingChat(id, onOpenChat, PageTypes.ctaMessage(type, l.title)) }
                         sellsProducts && cartHere && l.online -> BadgedBox(badge = { Badge { Text("$cartCount") } }, modifier = Modifier.weight(1f)) { ActionTile(Icons.Rounded.ShoppingBag, stringResource(R.string.gl_cart), Modifier.fillMaxWidth(), on = true, onClick = onCart) }
                         l.kind == "BUSINESS" && p.at != null -> ActionTile(Icons.Rounded.NearMe, stringResource(R.string.g3_home_directions), Modifier.weight(1f)) { directions() }
-                        l.kind == "SKILL" -> ActionTile(Icons.Rounded.QuestionAnswer, stringResource(R.string.gl_enquire), Modifier.weight(1f), enabled = !d.chatStarting) { d.startListingChat(id, onOpenChat, Str.get(R.string.g3_lp_msg_know_more, l.title, l.category.ifBlank { l.title })) }
-                        l.kind == "ASSET" -> ActionTile(Icons.Rounded.QuestionAnswer, stringResource(R.string.gl_enquire), Modifier.weight(1f), enabled = !d.chatStarting) { d.startListingChat(id, onOpenChat, Str.get(R.string.g3_lp_msg_interested, l.title)) }
+                        l.kind == "SKILL" -> ActionTile(Icons.Rounded.QuestionAnswer, stringResource(R.string.gl_enquire), Modifier.weight(1f), enabled = !d.chatStarting) { contacted("MESSAGE"); d.startListingChat(id, onOpenChat, Str.get(R.string.g3_lp_msg_know_more, l.title, l.category.ifBlank { l.title })) }
+                        l.kind == "ASSET" -> ActionTile(Icons.Rounded.QuestionAnswer, stringResource(R.string.gl_enquire), Modifier.weight(1f), enabled = !d.chatStarting) { contacted("MESSAGE"); d.startListingChat(id, onOpenChat, Str.get(R.string.g3_lp_msg_interested, l.title)) }
                         else -> {}
                     }
-                    phone?.let { num -> ActionTile(Icons.Rounded.Call, stringResource(R.string.g3_cd_call), Modifier.weight(1f)) { com.bucks.app.ui.dial(ctx, num) } }
+                    phone?.let { num -> ActionTile(Icons.Rounded.Call, stringResource(R.string.g3_cd_call), Modifier.weight(1f)) { contacted("CALL"); com.bucks.app.ui.dial(ctx, num) } }
                 }),
                 extra = {
                     val docCount by rememberShowcaseCount(id)
@@ -261,7 +270,7 @@ private fun RateButton(up: Boolean, mine: Boolean, modifier: Modifier, onClick: 
 /** Comment box that opens on a recommend / not recommend tap; the vote and comment land in the Reviews tab. Works for shops, pros, assets and drivers. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun RecommendSheet(vm: BucksViewModel, l: ListingRow, mine: ReviewRow?, initial: Int, onDone: () -> Unit, onDismiss: () -> Unit) {
+private fun RecommendSheet(vm: BucksViewModel, l: ListingRow, mine: ReviewRow?, initial: Int, onDone: (Int) -> Unit, onDismiss: () -> Unit) {
     var vote by remember { mutableStateOf(initial) }
     var text by remember { mutableStateOf(mine?.comment.orEmpty()) }; var reason by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -278,10 +287,10 @@ private fun RecommendSheet(vm: BucksViewModel, l: ListingRow, mine: ReviewRow?, 
             OutlinedTextField(text, { text = it.take(500) }, Modifier.padding(top = 12.dp).fillMaxWidth(), placeholder = { Text(if (vote > 0) stringResource(R.string.g3_lp_rec_liked) else stringResource(R.string.g3_lp_rec_more)) }, minLines = 3, maxLines = 6, supportingText = { Text("${text.length}/500") })
             Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button({ scope.launch { busy = true
-                    runCatching { Backend.rateListing(l.id, vote, text.trim(), if (vote < 0) reason else null) }.onSuccess { vm.toast(Str.get(R.string.g3_lp_rec_posted)); onDone() }.onFailure { vm.toast(friendly(it)) }
+                    runCatching { Backend.rateListing(l.id, vote, text.trim(), if (vote < 0) reason else null) }.onSuccess { vm.toast(Str.get(R.string.g3_lp_rec_posted)); onDone(vote) }.onFailure { vm.toast(friendly(it)) }
                     busy = false } }, Modifier.heightIn(min = 48.dp), enabled = !busy) { Text(if (busy) stringResource(R.string.g3_sending) else if (mine != null) stringResource(R.string.g3_lp_update) else stringResource(R.string.g3_lp_submit)) }
                 if (mine != null) TextButton({ scope.launch { busy = true
-                    runCatching { Backend.clearListingRating(l.id) }.onSuccess { vm.toast(Str.get(R.string.g3_lp_rec_removed)); onDone() }.onFailure { vm.toast(friendly(it)) }
+                    runCatching { Backend.clearListingRating(l.id) }.onSuccess { vm.toast(Str.get(R.string.g3_lp_rec_removed)); onDone(0) }.onFailure { vm.toast(friendly(it)) }
                     busy = false } }, Modifier.heightIn(min = 48.dp), enabled = !busy) { Text(stringResource(R.string.g3_lp_remove_mine), color = st.bad) }
             }
         }
