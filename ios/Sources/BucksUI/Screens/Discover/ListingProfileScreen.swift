@@ -63,8 +63,11 @@ struct ListingProfileScreen: View {
                 extra: { PageExtra(profile: p, synced: synced, onBook: { startRide(session, router, kind: $0) }) },
                 content: { key in tabContent(key, p, myDirect: myDirect, cartCount: cartCount) })
             .sheet(isPresented: Binding(get: { rateVote != nil }, set: { if !$0 { rateVote = nil } })) {
-                RecommendSheet(listing: l, mine: myDirect, initial: rateVote ?? 1) { rateVote = nil; tab = "recommendations"; d.open(id) }
-                    .bucksSheet(.medium)
+                // The ↑ or ↓ saved is the outcome of the search the page came from (DiscoveryLog.voted; 0 = the review was removed).
+                RecommendSheet(listing: l, mine: myDirect, initial: rateVote ?? 1) { voted in
+                    DiscoveryLog.shared.voted(id, vote: voted, queryId: DiscoveryLog.shared.queryFor(id)); rateVote = nil; tab = "recommendations"; d.open(id)
+                }
+                .bucksSheet(.medium)
             }
             if l.kind == "BUSINESS" && l.online && cartCount > 0 && current == "products" {
                 DarkButton("View cart · \(plural(cartCount, "item"))") { router.push(.cart) }.padding(Gutter)
@@ -116,14 +119,16 @@ struct ListingProfileScreen: View {
     /// My own page: Share and Edit.
     private func actions(_ p: ListingProfile, synced: Bool, cartCount: Int) -> [ProfileAction] {
         let l = p.listing
-        let share = ProfileAction(systemImage: "square.and.arrow.up", label: "Share", share: shareText(l))
+        // The share tile's action runs alongside the share sheet (UniversalProfile): it counts the share for the search.
+        let share = ProfileAction(systemImage: "square.and.arrow.up", label: "Share", share: shareText(l)) { DiscoveryLog.shared.acted("SHARE", listingId: l.id) }
         if p.mine { return [share, ProfileAction(systemImage: "square.and.pencil", label: "Edit") { router.push(.studio(l.id)) }] }
         let pending = d.pendingSyncs.contains(l.id)
-        var out = [
+        var out: [ProfileAction] = [
             pending
                 // Phase 1b (B4): this page approves syncs by hand and hasn't answered yet; tapping withdraws the request.
                 ? ProfileAction(systemImage: "clock", label: "Requested", on: true, busy: d.syncing.contains(l.id)) { d.withdrawSyncRequest(l.id) }
                 : ProfileAction(systemImage: synced ? "checkmark" : "arrow.triangle.2.circlepath", label: synced ? "Synced" : "Sync", on: synced, busy: d.syncing.contains(l.id)) {
+                    if !synced { DiscoveryLog.shared.acted("SYNC", listingId: l.id) }
                     d.syncListing(l.id, on: !synced)
                 },
             ProfileAction(systemImage: "message", label: "Message", busy: d.chatStarting, action: message),
@@ -134,15 +139,20 @@ struct ListingProfileScreen: View {
             out.append(ProfileAction(systemImage: "bag", label: "Cart · \(cartCount)", on: true) { router.push(.cart) })
         case "SKILL":
             out.append(ProfileAction(systemImage: "paperplane", label: "Enquire", busy: d.chatStarting) {
+                DiscoveryLog.shared.acted("MESSAGE", listingId: l.id)
                 d.startListingChat(l.id, firstLine: "Hi, I'd like to ask about your \(l.category.isEmpty ? "services" : l.category.lowercased()). Are you available?") { router.push(.chat($0)) }
             })
         default:
-            if let at = p.at { out.append(ProfileAction(systemImage: "location", label: "Directions") { openMapsTo(router, name: l.title, detail: l.area, at: at) }) }
+            if let at = p.at {
+                out.append(ProfileAction(systemImage: "location", label: "Directions") { DiscoveryLog.shared.acted("DIRECTIONS", listingId: l.id); openMapsTo(router, name: l.title, detail: l.area, at: at) })
+            }
         }
         return out
     }
 
-    private func message() { d.startListingChat(id) { router.push(.chat($0)) } }
+    // What is done here after opening the page from search counts for that search (DiscoveryLog, adults with usage statistics on):
+    // Message (here and in Products), Enquire, Sync, Share, Directions and the recommend sheet's vote, as on Android.
+    private func message() { DiscoveryLog.shared.acted("MESSAGE", listingId: id); d.startListingChat(id) { router.push(.chat($0)) } }
 
     private func shareText(_ l: ListingRow) -> String {
         let extra = [l.category, l.area].filter { !$0.isEmpty }.joined(separator: ", ")
@@ -218,6 +228,7 @@ private struct PageExtra: View {
                 .padding(12).background(RoundedRectangle(cornerRadius: BucksRadius.small, style: .continuous).fill(BucksColor.surface))
                 .accessibilityElement(children: .combine)
                 PrimaryButton(l.details.str("mode") == "SELL" ? "Enquire about buying" : "Enquire about renting", enabled: !d.chatStarting) {
+                    DiscoveryLog.shared.acted("MESSAGE", listingId: l.id)
                     d.startListingChat(l.id, firstLine: "Hi, I'm interested in \(l.title). Is it still available?") { router.push(.chat($0)) }
                 }
             }
@@ -256,7 +267,8 @@ private struct RecommendSheet: View {
     let listing: ListingRow
     let mine: ReviewRow?
     let initial: Int
-    var onDone: () -> Void
+    /// The vote that was saved: 1 or -1, or 0 when the review was removed.
+    var onDone: (Int) -> Void
     @Environment(AppSession.self) private var session
     @State private var vote = 1
     @State private var text = ""
@@ -295,14 +307,14 @@ private struct RecommendSheet: View {
     private func submit() {
         Task {
             busy = true; defer { busy = false }
-            do { try await Backend.shared.rateListing(listing.id, vote: vote, comment: text.trimmingCharacters(in: .whitespacesAndNewlines)); session.toast("Thanks, your review is posted."); onDone() }
+            do { try await Backend.shared.rateListing(listing.id, vote: vote, comment: text.trimmingCharacters(in: .whitespacesAndNewlines)); session.toast("Thanks, your review is posted."); onDone(vote) }
             catch { session.toast(friendlyError(error)) }
         }
     }
     private func remove() {
         Task {
             busy = true; defer { busy = false }
-            do { try await Backend.shared.clearListingRating(listing.id); session.toast("Your review was removed."); onDone() }
+            do { try await Backend.shared.clearListingRating(listing.id); session.toast("Your review was removed."); onDone(0) }
             catch { session.toast(friendlyError(error)) }
         }
     }

@@ -141,11 +141,13 @@ prompt). Submit a build that has them.
 | Purchases | Purchase History | Orders |
 | Financial Info | Payment Info | UPI ID or payment QR of drivers and shops |
 | Other Data | Other Data Types | Date of birth |
+| Search History | Search History | Searches on Bucks, adults with Help improve Bucks on only (DiscoveryLog); purposes Analytics and App Functionality; off deletes them |
+| Usage Data | Product Interaction | The result opened from a search and what is done on that page (message, sync, share, directions, cart, order, ↑/↓); same switch and purposes |
 | Diagnostics | Crash Data | Crash reports (Firebase Crashlytics). **Not linked** to the person: no user ID is attached |
 
-Not collected by the iOS app: health, browsing history, search history (searches aren't stored), sensitive info, audio (voice is turned into
-text on the phone), usage data and other diagnostics (the iOS app has crash reporting but no analytics yet). Crash Data was added with Crashlytics:
-answer it in App Store Connect for the first build that includes it.
+Not collected by the iOS app: health, browsing history, sensitive info, audio (voice is turned into text on the phone), other usage data
+and other diagnostics (the iOS app has crash reporting and search measurement but no analytics yet). Crash Data, Search History and
+Product Interaction are new: answer them in App Store Connect for the first build that includes them.
 
 ## Submitting
 
