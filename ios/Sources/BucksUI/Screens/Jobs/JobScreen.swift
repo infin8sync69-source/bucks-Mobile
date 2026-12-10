@@ -135,6 +135,7 @@ private struct ApplicationCard: View {
     @Binding var confirm: JobConfirm?
     @Environment(AppSession.self) private var session
     @Environment(Router.self) private var router
+    @Environment(\.openPerson) private var openPerson
 
     var body: some View {
         let jobs = session.jobs, a = application, name = jobs.nameOf(a.applicantId), busy = jobs.busy
@@ -175,6 +176,8 @@ private struct ApplicationCard: View {
                         }
                     }
                     SmallButton("Message", tonal: true, enabled: !busy) { jobs.message(a.id) { router.push(.chat($0)) } }
+                    // Their profile goes with the application (QA BUG-059): About (their professional profile) and their posts.
+                    if let openPerson { SmallButton("View profile", tonal: true) { openPerson(a.applicantId) } }
                     if a.status == "APPLIED" || a.status == "SHORTLISTED" {
                         SmallButton("Reject", tonal: true, enabled: !busy) {
                             confirm = JobConfirm(title: "Turn down \(name)?", text: "They'll see \"Not selected\". You can still shortlist them later if you change your mind.", button: "Turn down", destructive: true) { jobs.setApplicationStatus(a.id, "REJECTED") }
@@ -259,7 +262,6 @@ private struct ApplySheet: View {
     var body: some View {
         let jobs = session.jobs
         let skills = jobs.mySkills
-        let noteBlank = note.allSatisfy(\.isWhitespace)
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 Text("Apply: \(job.title)").bucks(.titleLarge).foregroundStyle(BucksColor.onSurface)
@@ -273,10 +275,11 @@ private struct ApplySheet: View {
                     }
                 }
                 BucksField($note, label: "Note to the business", placeholder: "When you can start, experience, what you'd like to know", singleLine: false, minLines: 3).padding(.top, 14)
-                PrimaryButton(jobs.busy ? "Sending…" : "Send application", enabled: !jobs.busy && (!selected.isEmpty || !noteBlank)) {
+                // Your profile always goes with it, so a skill profile and a note are extras (QA BUG-059).
+                Notice("Your profile goes with your application: the business sees your About (experience, education, skills) and your posts, but not your phone number.").padding(.top, 14)
+                PrimaryButton(jobs.busy ? "Sending…" : "Send application", enabled: !jobs.busy) {
                     jobs.apply(job.id, skillIds: skills.map(\.id).filter { selected.contains($0) }, note: note); onDismiss()
-                }
-                if selected.isEmpty && noteBlank { Muted("Pick a skill profile or write a line about yourself.").padding(.top, 8) }
+                }.padding(.top, 12)
             }.padding(Gutter).padding(.bottom, 24)
         }
         .background(BucksColor.surface.ignoresSafeArea())

@@ -94,7 +94,8 @@ fun ListingProfileScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onO
     val cat = PageTypes.catalogue(l)
     // Only a business page takes orders (the server checks the same: orders_module_guard).
     val sellsProducts = l.kind == "BUSINESS" && cat.sellsProducts
-    // Universal profile tabs (UniversalProfile.kt): Feed · About · Media · [Products · Services · Jobs | Services] · Recommendations.
+    // Universal profile tabs (UniversalProfile.kt): Feed · About · Media · [Products · Services · Jobs] · Recommendations; a skill profile
+    // is Feed · About · Services · Jobs · Recommendations.
     // A type tab with nothing in it is hidden (an owner still sees it, to fill it). Programs and events, a driver's fare and a space's
     // terms keep their own tab under the page's catalogue name, just before Recommendations.
     val pkind = when (l.kind) { "BUSINESS" -> ProfileKind.BUSINESS; "SKILL" -> ProfileKind.SKILL; else -> ProfileKind.OTHER }
@@ -200,12 +201,15 @@ fun ListingProfileScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onO
             when (tabKey) {
                 ProfileTab.FEED -> FeedTab(vm, p)
                 ProfileTab.ABOUT -> { LaunchedEffect(p.listing.id) { vm.services.loadBadges(p.listing.id) }; AboutTab(p, type, vk, distance, onOpenListing, vm.services.badges[p.listing.id].orEmpty())
-                    if (l.kind == "BUSINESS" && (p.members >= 2 || p.mine) && type?.tabs?.contains("team") != false) { SectionTitle(stringResource(R.string.g3_lp_stat_team), Modifier.padding(start = Gutter, end = Gutter, top = 8.dp)); TeamTab(vm, p) } }
+                    if (l.kind == "BUSINESS" && (p.members >= 2 || p.mine) && type?.tabs?.contains("team") != false) { SectionTitle(stringResource(R.string.g3_lp_stat_team), Modifier.padding(start = Gutter, end = Gutter, top = 8.dp)); TeamTab(vm, p) }
+                    // A skill profile has no Media tab (QA BUG-060): its photos and files close About.
+                    if (l.kind == "SKILL") { SectionTitle(stringResource(R.string.gl_skill_photos_files), Modifier.padding(start = Gutter, end = Gutter, top = 8.dp)); GalleryTab(vm, l, p.mine); ShowcaseDocsSection(vm, id, p.mine, onManage = { onShowcaseDocs(id) }) } }
                 // Media = the gallery, then the showcase files (Files live inside Media).
                 ProfileTab.MEDIA -> { GalleryTab(vm, l, p.mine); ShowcaseDocsSection(vm, id, p.mine, onManage = { onShowcaseDocs(id) }) }
                 ProfileTab.PRODUCTS -> StoreProducts(vm, p, onMessage = { message() }, onCart = onCart)
                 ProfileTab.SERVICES -> ServicesTab(vm, p, type, onOpenChat)
-                ProfileTab.JOBS -> JobsTab(p, volunteer = type?.key == "NGO_CHARITY") { onJobs(id) }
+                ProfileTab.JOBS -> if (l.kind == "SKILL") SkillJobsTab(vm, p, onEnquire = { d.startListingChat(id, onOpenChat, Str.get(R.string.g3_lp_msg_know_more, l.title, l.category.ifBlank { l.title })) })
+                    else JobsTab(p, volunteer = type?.key == "NGO_CHARITY") { onJobs(id) }
                 ProfileTab.MORE -> if (l.kind == "ASSET" || l.kind == "DRIVER") CatalogueTab(vm, p, type, cat, sellsProducts, vk, onMessage = { message() }, onCart = onCart, onOpenChat = onOpenChat, onBook = onBook)
                     else moreKinds.forEach { k -> if (moreKinds.size > 1) SectionTitle(PageTypes.kindPlural(k), Modifier.padding(start = Gutter, end = Gutter, top = 12.dp)); ProgramsTab(vm, p, type, k, onOpenChat) }
                 else -> ReviewsTab(vm, p, myDirect) { rateVote = it }
@@ -287,6 +291,41 @@ private fun RecommendSheet(vm: BucksViewModel, l: ListingRow, mine: ReviewRow?, 
 /* ---------- BUSINESS: Products and Jobs ---------- */
 
 /** Open jobs, or volunteer roles on an NGO page ([volunteer]); the card opens the listing's jobs. */
+/**
+ * Jobs on a skill profile (QA BUG-059, BUG-060). The owner sees the jobs they applied to with this profile and where each stands, and a
+ * way to find more; a business they apply to sees this profile and their personal profile (About, posts). Anyone else sees how to offer work.
+ */
+@Composable
+private fun SkillJobsTab(vm: BucksViewModel, p: ListingProfile, onEnquire: () -> Unit) = Column(Modifier.padding(Gutter), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    val l = p.listing
+    if (!p.mine) {
+        BucksCard {
+            Text(stringResource(R.string.gl_skill_jobs_offer_title, l.title), style = MaterialTheme.typography.titleMedium)
+            Muted(stringResource(R.string.gl_skill_jobs_offer_body), Modifier.padding(top = 4.dp))
+            SmallButton(stringResource(R.string.gl_enquire), Modifier.padding(top = 12.dp), tonal = true, onClick = onEnquire)
+        }
+        return@Column
+    }
+    val jobs = vm.jobs
+    var withThis by remember(l.id) { mutableStateOf<Set<String>?>(null) }
+    LaunchedEffect(l.id) { jobs.refreshMyApplications(); withThis = runCatching { Backend.applicationsWithSkill(l.id) }.getOrDefault(emptyList()).toSet() }
+    val rows = withThis?.let { ids -> jobs.myApplications.filter { it.id in ids } }
+    Muted(stringResource(R.string.gl_skill_jobs_shared))
+    when {
+        rows == null || (jobs.loadingMine && rows.isEmpty()) -> com.bucks.app.ui.screens.manage.CenteredLoading()
+        rows.isEmpty() -> Muted(stringResource(R.string.gl_skill_jobs_none))
+        else -> rows.forEach { a ->
+            BucksCard(onClick = { vm.open(com.bucks.app.ui.nav.Routes.job(a.jobId)) }) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) { Text(a.jobTitle, style = MaterialTheme.typography.titleMedium); Muted(listOf(a.listingTitle, a.area).filter { it.isNotBlank() }.joinToString(" · "), maxLines = 1) }
+                    Muted(com.bucks.app.ui.Jobs.statusLabel(a.status))
+                }
+            }
+        }
+    }
+    SecondaryButton(stringResource(R.string.gl_skill_jobs_find)) { vm.open(com.bucks.app.ui.nav.Routes.JOBS_NEAR) }
+}
+
 @Composable
 private fun JobsTab(p: ListingProfile, volunteer: Boolean = false, onJobs: () -> Unit) = Column(Modifier.padding(Gutter)) {
     BucksCard(onClick = onJobs) {

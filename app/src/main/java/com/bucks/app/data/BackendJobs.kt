@@ -38,6 +38,12 @@ suspend fun Backend.jobPage(jobId: String): JobPageRow? =
 suspend fun Backend.jobsNear(at: LatLng, radiusM: Int = 15_000): List<JobNearRow> =
     client.postgrest.rpc("jobs_near", buildJsonObject { put("lat", at.lat); put("lng", at.lng); put("radius_m", radiusM) }).decodeList()
 suspend fun Backend.myApplications(): List<MyApplicationRow> = client.postgrest.rpc("my_applications").decodeList()
+@Serializable private data class AppId(val id: String)
+/** Ids of the applications sent with skill profile [skillId]; only its owner can apply with it, so these are the owner's own. */
+suspend fun Backend.applicationsWithSkill(skillId: String): List<String> {
+    return client.postgrest.from("applications").select(io.github.jan.supabase.postgrest.query.Columns.list("id")) {
+        filter { filter("skill_listing_ids", io.github.jan.supabase.postgrest.query.filter.FilterOperator.CS, "{$skillId}") } }.decodeList<AppId>().map { it.id }
+}
 /** Applications on a job, oldest first. Row-level security returns them all to a manager and only mine otherwise. */
 suspend fun Backend.jobApplications(jobId: String): List<JobApplicationRow> =
     client.postgrest.from("applications").select { filter { eq("job_id", jobId) }; order("created_at", Order.ASCENDING) }.decodeList()
