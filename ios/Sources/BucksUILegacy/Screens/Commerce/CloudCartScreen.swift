@@ -210,6 +210,11 @@ struct CloudCartScreen: View {
                 if codAllowed { BucksChip("Cash on delivery", selected: payment == "COD", systemImage: "banknote") { payments[shop.id] = "COD" } }
             }
             Muted(payNote(mode: mode, payment: payment, freeDelivery: freeDelivery)).padding(.top, 8)
+            // Each shop is its own cart (QA BUG-062/063): with more than one, any shop can be checked out on its own; the rest stay here.
+            if stores.count > 1 {
+                GhostButton(commerce.placing ? "Placing…" : "Check out \(shop.title) only · \(rupees(st.amount + (mode == "SHIP" ? shipFee(st) : 0)))", enabled: canPlace(st)) { place(only: st) }
+                    .padding(.top, 14)
+            }
             if index < stores.count - 1 { BucksDivider().padding(.top, 20) }
         }.padding(.bottom, 20)
     }
@@ -261,13 +266,23 @@ struct CloudCartScreen: View {
             && (!needsAddress || address != nil)
     }
 
-    private func place() {
+    /// One shop's checkout can go when that shop can be reached and has what its own delivery mode needs.
+    private func canPlace(_ st: CommerceStore.StoreCart) -> Bool {
+        let m = modeOf(st)
+        return !commerce.placing && !blocked(st)
+            && (!["MARKETPLACE", "STORE_RIDER"].contains(m) || (!dropLabel.trimmingCharacters(in: .whitespaces).isEmpty && here != nil))
+            && (m != "SHIP" || address != nil)
+    }
+
+    /// Places every shop's order, or with `only` just that shop's; its order page then opens over the cart, which keeps the other shops.
+    private func place(only: CommerceStore.StoreCart? = nil) {
         var choices: [String: CommerceStore.Choice] = [:]
-        for st in stores {
+        for st in stores where only == nil || only?.id == st.id {
             let m = modeOf(st)
             choices[st.listing.id] = CommerceStore.Choice(mode: m, payment: paymentOf(st), dropLabel: m == "PICKUP" ? st.listing.area : dropLabel, address: m == "SHIP" ? address : nil)
         }
         commerce.checkoutAll(choices: choices, drop: here) { ids in
+            if only != nil, let id = ids.first { router.push(.order(id)); return }
             // The cart page is replaced by the order (or, for several shops, My orders), so back goes to where the cart was opened from.
             router.path.removeAll { $0 == .cart }
             router.push(ids.count == 1 ? .order(ids[0]) : .myOrders)

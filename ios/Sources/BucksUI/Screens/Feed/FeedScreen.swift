@@ -77,7 +77,7 @@ struct MomentsTray: View {
             HStack(alignment: .top, spacing: 14) {
                 VStack(spacing: 4) {
                     ZStack(alignment: .bottomTrailing) {
-                        MomentRing(unseen: false, has: mine != nil) { Avatar(initials: initials(myName), size: 56) }
+                        MomentStack(initials: initials(myName), count: mine?.moments ?? 0, unseen: false)
                             .contentShape(Rectangle()).onTapGesture { if let mine { onOpen(mine.authorId) } else { onNew() } }
                         Button(action: onNew) {
                             Image(systemName: "plus").font(.system(size: 11, weight: .bold)).foregroundStyle(BucksColor.onPrimary)
@@ -89,7 +89,7 @@ struct MomentsTray: View {
                 }.frame(width: 68)
                 ForEach(others) { t in
                     VStack(spacing: 4) {
-                        MomentRing(unseen: t.unseen > 0, has: true) { Avatar(initials: initials(t.authorName), size: 56) }
+                        MomentStack(initials: initials(t.listingTitle ?? t.authorName), count: t.moments, unseen: t.unseen > 0)
                         Text(t.listingTitle ?? t.authorName.split(separator: " ").first.map(String.init) ?? t.authorName).bucks(.labelSmall).foregroundStyle(BucksColor.onSurface).lineLimit(1)
                     }
                     .frame(width: 68).contentShape(Rectangle())
@@ -108,6 +108,37 @@ struct MomentsTray: View {
             }
             .padding(.horizontal, Gutter).padding(.vertical, 10)
         }
+    }
+}
+
+/// One person's moments as a small square card (QA BUG-071): a card peeks out behind it for each further moment, up to two, and a
+/// count shows when there is more than one. Unseen ones get the bright edge; seen ones a plain outline; none yet (my "add" card) no edge.
+private struct MomentStack: View {
+    let initials: String
+    let count: Int
+    let unseen: Bool
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        ZStack(alignment: .topLeading) {
+            ForEach(Array((1...max(1, min(count - 1, 2))).reversed()), id: \.self) { i in
+                if count - 1 >= i {
+                    shape.fill(BucksColor.surfaceContainerHigh).overlay(shape.strokeBorder(BucksColor.outline, lineWidth: 1))
+                        .frame(width: 52, height: 52).offset(x: CGFloat(6 + 5 * i), y: CGFloat(6 - 5 * i))
+                }
+            }
+            ZStack {
+                if unseen { shape.fill(LinearGradient(colors: [BucksColor.primary, Color(hex: 0xFF4D8D)], startPoint: .topLeading, endPoint: .bottomTrailing)) }
+                else if count > 0 { shape.fill(BucksColor.outline) }
+                RoundedRectangle(cornerRadius: 12, style: .continuous).fill(BucksColor.surface).padding(count > 0 || unseen ? 2.5 : 0)
+                RoundedRectangle(cornerRadius: 11, style: .continuous).fill(BucksColor.primaryContainer).padding(count > 0 || unseen ? 4.5 : 2)
+                Text(initials).bucks(.titleMedium).foregroundStyle(BucksColor.onPrimaryContainer)
+            }.frame(width: 52, height: 52).offset(x: 6, y: 6)
+            if count > 1 {
+                Text("\(count)").bucks(.labelSmall).foregroundStyle(BucksColor.surface)
+                    .padding(.horizontal, 6).padding(.vertical, 1).background(Capsule().fill(BucksColor.onSurface)).padding(.top, 2)
+                    .accessibilityLabel("\(count) moments")
+            }
+        }.frame(width: 64, height: 64, alignment: .topLeading)
     }
 }
 
@@ -168,7 +199,28 @@ struct PostCard: View {
     let onComments: () -> Void
     let onDelete: () -> Void
 
+    @Environment(\.openPerson) private var openPerson
+    @State private var confirmDelete = false
+
     private var mine: Bool { post.authorId == session.me?.id }
+    private var shareText: String { "\(post.authorName) on Bucks: \(post.body)" }
+
+    /// The post's ⋯ menu (QA BUG-052): share and copy for every post; delete, after a confirm, on mine; profile, report and block on others'.
+    @ViewBuilder private var menuItems: some View {
+        ShareLink(item: shareText) { Label("Share", systemImage: "square.and.arrow.up") }
+        if !post.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            Button("Copy text", systemImage: "doc.on.doc") { copyToClipboard(post.body); session.toast("Copied.") }
+        }
+        if mine {
+            Button("Delete post", systemImage: "trash", role: .destructive) { confirmDelete = true }
+        } else {
+            if let openPerson { Button("View profile", systemImage: "person") { openPerson(post.authorId) } }
+            Button("Report post", systemImage: "flag", role: .destructive, action: report)
+            Button("Block \(post.authorName.split(separator: " ").first.map(String.init) ?? post.authorName)", systemImage: "nosign", role: .destructive) {
+                session.social.block(post.authorId); Task { await session.feed.refreshFeed() }
+            }
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -182,7 +234,10 @@ struct PostCard: View {
                 InlineCommentBox { t in Task { await session.feed.comment(post.id, t) } }.padding(.top, 2)
             }
             .padding(.horizontal, Gutter).padding(.vertical, 14)
-            .contextMenu { if mine { Button("Delete post", role: .destructive, action: onDelete) } else { Button("Report post", role: .destructive, action: report) } }
+            .contextMenu { menuItems }
+            .confirmationDialog("Delete this post?", isPresented: $confirmDelete, titleVisibility: .visible) {
+                Button("Delete", role: .destructive, action: onDelete)
+            } message: { Text("It's removed from everyone's feed and your profile. This can't be undone.") }
             BucksDivider()
         }
     }
@@ -198,15 +253,9 @@ struct PostCard: View {
                 Muted([feedAgo(post.createdAt), post.area.isEmpty ? nil : post.area, post.visibility == "SYNCED" ? "Synced only" : (post.visibility == "PUBLIC" ? "Public" : nil)].compactMap { $0 }.joined(separator: " · "))
             }.frame(maxWidth: .infinity, alignment: .leading)
             }.opensProfile(post.authorId, name: post.authorName)
-            if mine {
-                Menu { Button("Delete post", role: .destructive, action: onDelete) } label: {
-                    Image(systemName: "ellipsis").font(.system(size: 18)).foregroundStyle(BucksColor.onSurface).frame(width: 44, height: 44).contentShape(Rectangle())
-                }.accessibilityLabel("More")
-            } else {
-                Menu { Button("Report post", role: .destructive, action: report) } label: {
-                    Image(systemName: "ellipsis").font(.system(size: 18)).foregroundStyle(BucksColor.onSurface).frame(width: 44, height: 44).contentShape(Rectangle())
-                }.accessibilityLabel("More")
-            }
+            Menu { menuItems } label: {
+                Image(systemName: "ellipsis").font(.system(size: 18)).foregroundStyle(BucksColor.onSurface).frame(width: 44, height: 44).contentShape(Rectangle())
+            }.menuIndicator(.hidden).buttonStyle(.plain).fixedSize().accessibilityLabel("More")
         }
     }
 
