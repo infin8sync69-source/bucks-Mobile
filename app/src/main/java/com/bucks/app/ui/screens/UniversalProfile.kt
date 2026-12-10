@@ -45,7 +45,8 @@ import com.bucks.app.ui.nav.Routes
  *           "% recommend" line with ↑ n / ↓ n (pages only; no person % until person trust exists), stats (synced · posts · one type stat),
  *           actions (Sync · Message · Share + one type action), and for a person the "My pages" row.
  *   Tabs:   always Feed · About · Media first and Recommendations last; the middle is the type's: business Products · Services · Jobs,
- *           skill Services, person none. A type tab with nothing in it is hidden. Files live inside Media.
+ *           person none. A type tab with nothing in it is hidden. Files live inside Media. A skill profile is fixed at Feed · About ·
+ *           Services · Jobs · Recommendations, with its photos and files at the end of About.
  *   Recommendations: on a person, what they recommended; on a page, what others say about it (↑ / ↓ with comments).
  */
 
@@ -60,13 +61,15 @@ enum class ProfileKind { PERSON, BUSINESS, SKILL, OTHER }
  */
 @Composable
 fun universalTabs(kind: ProfileKind, products: Boolean = false, services: Boolean = false, jobs: Boolean = false, more: String? = null): List<Pair<String, String>> {
-    val tabs = mutableListOf(ProfileTab.FEED to stringResource(R.string.gl_tab_feed), ProfileTab.ABOUT to stringResource(R.string.gl_tab_about), ProfileTab.MEDIA to stringResource(R.string.gl_tab_media))
+    val tabs = mutableListOf(ProfileTab.FEED to stringResource(R.string.gl_tab_feed), ProfileTab.ABOUT to stringResource(R.string.gl_tab_about))
+    // A skill profile keeps exactly Feed · About · Services · Jobs · Recommendations (QA BUG-060); its photos and files sit at the end of About.
+    if (kind == ProfileKind.SKILL) return tabs + listOf(ProfileTab.SERVICES to stringResource(R.string.gl_tab_services), ProfileTab.JOBS to stringResource(R.string.gl_tab_jobs), ProfileTab.RECS to stringResource(R.string.gl_tab_recs))
+    tabs += ProfileTab.MEDIA to stringResource(R.string.gl_tab_media)
     if (kind == ProfileKind.BUSINESS) {
         if (products) tabs += ProfileTab.PRODUCTS to stringResource(R.string.gl_tab_products)
         if (services) tabs += ProfileTab.SERVICES to stringResource(R.string.gl_tab_services)
         if (jobs) tabs += ProfileTab.JOBS to stringResource(R.string.gl_tab_jobs)
     }
-    if (kind == ProfileKind.SKILL && services) tabs += ProfileTab.SERVICES to stringResource(R.string.gl_tab_services)
     if (more != null) tabs += ProfileTab.MORE to more
     tabs += ProfileTab.RECS to stringResource(R.string.gl_tab_recs)
     return tabs

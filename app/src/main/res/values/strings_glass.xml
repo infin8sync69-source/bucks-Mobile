@@ -336,4 +336,12 @@
     <string name="pro_menu_become_sub">Offer your skills, run a shop or drive</string>
     <string name="pro_menu_licence">Pro licence</string>
     <string name="pro_menu_licence_more">%1$s · and %2$d more</string>
+    <string name="gl_skill_photos_files">Photos and files</string>
+    <string name="gl_skill_jobs_offer_title">Work for %1$s?</string>
+    <string name="gl_skill_jobs_offer_body">Send a message with what you need, where and when. Businesses hiring can also post a job on their page.</string>
+    <string name="gl_skill_jobs_shared">Jobs you applied to with this profile. The business sees this profile and your own profile: About and your posts.</string>
+    <string name="gl_skill_jobs_none">You haven\'t applied to a job with this profile yet.</string>
+    <string name="gl_skill_jobs_find">Find jobs near you</string>
+    <string name="gl_job_view_profile">View profile</string>
+    <string name="gl_job_profile_goes">Your profile goes with your application: the business sees your About (experience, education, skills) and your posts, but not your phone number.</string>
 </resources>

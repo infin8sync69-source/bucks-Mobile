@@ -15,8 +15,8 @@ public enum ProfileTabs {
             if hasServices { middle.append(("services", "Services")) }
             middle.append(("jobs", "Jobs"))
         case "SKILL":
-            middle.append(("media", "Media"))
-            if hasServices { middle.append(("services", "Services")) }
+            // Fixed at Feed · About · Services · Jobs · Recommendations (QA BUG-060); its photos and files close About.
+            middle += [("services", "Services"), ("jobs", "Jobs")]
         case "PERSON":
             middle += [("media", "Media"), ("files", "Files")]
         default:

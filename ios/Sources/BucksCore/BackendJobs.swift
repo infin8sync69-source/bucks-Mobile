@@ -144,6 +144,11 @@ public extension Backend {
         try await rpcList("jobs_near", ["lat": at.lat, "lng": at.lng, "radius_m": radiusM])
     }
     func myApplications() async throws -> [MyApplicationRow] { try await rpcList("my_applications") }
+    /// Ids of the applications sent with skill profile [skillId]; only its owner can apply with it, so these are the owner's own.
+    func applicationsWithSkill(_ skillId: String) async throws -> [String] {
+        struct Row: Decodable { let id: String }
+        return (try await select("applications", columns: "id", filters: [.raw("skill_listing_ids", "cs.{\(skillId)}")]) as [Row]).map(\.id)
+    }
     /// Applications on a job, oldest first. Row-level security returns them all to a manager and only mine otherwise.
     func jobApplications(_ jobId: String) async throws -> [JobApplicationRow] {
         try await select("applications", filters: [.eq("job_id", jobId)], order: "created_at", ascending: true)

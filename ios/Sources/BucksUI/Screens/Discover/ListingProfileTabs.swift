@@ -26,6 +26,59 @@ struct JobsTab: View {
     }
 }
 
+/// Jobs on a skill profile (QA BUG-059, BUG-060). The owner sees the jobs they applied to with this profile and where each stands, and a
+/// way to find more; a business they apply to sees this profile and their personal profile (About, posts). Anyone else sees how to offer work.
+struct SkillJobsTab: View {
+    let profile: ListingProfile
+    var onEnquire: () -> Void
+    @Environment(AppSession.self) private var session
+    @Environment(Router.self) private var router
+    @State private var withThis: Set<String>?
+
+    var body: some View {
+        let p = profile, l = p.listing
+        VStack(alignment: .leading, spacing: 10) {
+            if !p.mine {
+                BucksCard {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Work for \(l.title)?").bucks(.titleMedium).foregroundStyle(BucksColor.onSurface)
+                        Muted("Send a message with what you need, where and when. Businesses hiring can also post a job on their page.")
+                        SmallButton("Enquire", tonal: true, action: onEnquire).padding(.top, 8)
+                    }
+                }
+            } else {
+                let jobs = session.jobs
+                let rows = withThis.map { ids in jobs.myApplications.filter { ids.contains($0.id) } }
+                Muted("Jobs you applied to with this profile. The business sees this profile and your own profile: About and your posts.")
+                if rows == nil || (jobs.loadingMine && rows?.isEmpty == true) {
+                    ProgressView().frame(maxWidth: .infinity).padding(.vertical, 16)
+                } else if let rows, rows.isEmpty {
+                    Muted("You haven't applied to a job with this profile yet.")
+                } else if let rows {
+                    ForEach(rows, id: \.id) { a in
+                        BucksCard(onTap: { router.push(.job(a.jobId)) }) {
+                            HStack(spacing: 8) {
+                                VStack(alignment: .leading, spacing: 0) {
+                                    Text(a.jobTitle).bucks(.titleMedium).foregroundStyle(BucksColor.onSurface)
+                                    Muted([a.listingTitle, a.area].filter { !$0.isEmpty }.joined(separator: " · "), maxLines: 1)
+                                }.frame(maxWidth: .infinity, alignment: .leading)
+                                Muted(JobsStore.statusLabel(a.status))
+                            }
+                        }
+                    }
+                }
+                GhostButton("Find jobs near you") { router.push(.jobsNear) }
+            }
+        }
+        .padding(Gutter)
+        .task(id: l.id) {
+            guard p.mine else { return }
+            await session.jobs.refreshMyApplications().value
+            withThis = Set((try? await Backend.shared.applicationsWithSkill(l.id)) ?? [])
+        }
+    }
+}
+
 // MARK: - SKILL: Services and Feed
 
 struct ServicesTab: View {

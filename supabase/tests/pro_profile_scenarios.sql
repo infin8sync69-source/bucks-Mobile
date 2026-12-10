@@ -52,6 +52,18 @@ reset role; insert into syncs (requester_id, addressee_id, status) values (pg_te
 select pg_temp.check('synced: visible', (select count(*) from pro_profiles where profile_id = pg_temp.pid('pa')) = 1);
 select pg_temp.as_user('pc');
 select pg_temp.check('another, not synced: hidden', (select count(*) from pro_profiles where profile_id = pg_temp.pid('pa')) = 0);
+-- Applying to a job opens a SYNCED profile to that business's owners and admins while the application stands (QA BUG-059).
+insert into listings (kind, owner_id, title, category, area, location) values ('BUSINESS', me(), 'Chitra Electricals', 'Electrical', 'JP Nagar', geo(12.9063, 77.5857));
+reset role; update listings set status = 'LIVE' where title = 'Chitra Electricals'; set role authenticated;
+insert into jobs (listing_id, created_by, title, job_type) select id, me(), 'Site electrician', 'FULL_TIME' from listings where title = 'Chitra Electricals';
+select pg_temp.as_user('pa');
+insert into applications (job_id, applicant_id, skill_listing_ids, note) select id, me(), '{}', 'My profile has the details.' from jobs where title = 'Site electrician';
+select pg_temp.as_user('pc');
+select pg_temp.check('a business I applied to sees my SYNCED profile', (select count(*) from pro_profiles where profile_id = pg_temp.pid('pa')) = 1);
+select pg_temp.check('and its sections', (select count(*) from pro_experience where profile_id = pg_temp.pid('pa')) = 2);
+select pg_temp.as_user('pa'); update applications set status = 'WITHDRAWN' where applicant_id = me();
+select pg_temp.as_user('pc');
+select pg_temp.check('withdrawn: hidden again', (select count(*) from pro_profiles where profile_id = pg_temp.pid('pa')) = 0);
 select pg_temp.as_user('pa'); update pro_profiles set visibility = 'EVERYONE' where profile_id = me();
 insert into blocks (blocker_id, blocked_id) values (me(), pg_temp.pid('pc'));
 select pg_temp.as_user('pc');

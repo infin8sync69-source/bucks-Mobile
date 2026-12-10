@@ -32,11 +32,15 @@ create table if not exists public.pro_profiles (
 
 -- True when I may see person [p]'s Pro profile (and, with [section], that section): always my own; someone else's while it exists, they
 -- are an active adult, neither of us blocked the other, its visibility lets me in, and the section isn't hidden.
+-- Applying to a job shares it with the people who run that business (QA BUG-059): a SYNCED profile opens to the owners and admins of a
+-- listing they applied to while the application stands (not withdrawn). ONLY_ME stays closed to everyone.
 create or replace function public.can_see_pro(p uuid, section text default null) returns boolean language sql stable security definer set search_path = public, extensions as $$
   select public.me() is not null and (p = public.me() or exists (
     select 1 from public.pro_profiles x join public.profiles pr on pr.id = x.profile_id
     where x.profile_id = p and pr.status = 'ACTIVE' and not public.blocked_between(public.me(), p) and public.age_band_of(p) not in ('CHILD', 'TEEN')
-      and (x.visibility = 'EVERYONE' or (x.visibility = 'SYNCED' and public.synced(public.me(), p)))
+      and (x.visibility = 'EVERYONE' or (x.visibility = 'SYNCED' and (public.synced(public.me(), p) or exists (
+            select 1 from public.applications a join public.jobs j on j.id = a.job_id join public.listing_members m on m.listing_id = j.listing_id
+            where a.applicant_id = p and a.status <> 'WITHDRAWN' and m.profile_id = public.me() and m.role in ('OWNER', 'ADMIN')))))
       and (section is null or not (section = any (x.hidden_sections)))))
 $$;
 

@@ -5,6 +5,7 @@ import androidx.compose.ui.res.pluralStringResource
 import com.bucks.app.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -117,9 +118,10 @@ private fun statusRank(s: String) = when (s) { "HIRED" -> 0; "SHORTLISTED" -> 1;
 
 @Composable
 private fun ApplicationCard(vm: BucksViewModel, a: JobApplicationRow, onOpenListing: (String) -> Unit, onOpenChat: (String) -> Unit, onConfirm: (Confirm) -> Unit) {
-    val jobs = vm.jobs; val name = jobs.nameOf(a.applicantId)
+    val jobs = vm.jobs; val name = jobs.nameOf(a.applicantId); val openPerson = com.bucks.app.ui.social.LocalOpenPerson.current
     BucksCard(Modifier.padding(top = 10.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        // The applicant's profile goes with the application (QA BUG-059): a tap opens it, About (their professional profile) and their posts.
+        Row(Modifier.clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = stringResource(R.string.gl_job_view_profile)) { openPerson(a.applicantId) }, verticalAlignment = Alignment.CenterVertically) {
             Avatar(initials(name.ifBlank { "?" }), size = 40)
             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) { Text(name, style = MaterialTheme.typography.titleMedium); Muted(stringResource(R.string.g1_job_applied_ago, timeSince(a.createdAt))) }
             ApplicationStatusPill(a.status)
@@ -138,6 +140,7 @@ private fun ApplicationCard(vm: BucksViewModel, a: JobApplicationRow, onOpenList
             if (a.status == "APPLIED" || a.status == "REJECTED") SmallButton(stringResource(R.string.g1_job_shortlist), tonal = true, enabled = !busy) { jobs.setApplicationStatus(a.id, "SHORTLISTED") }
             if (a.status != "HIRED") SmallButton(stringResource(R.string.g1_job_hire), enabled = !busy) { onConfirm(Confirm(Str.get(R.string.g1_job_hire_title, name), Str.get(R.string.g1_job_hire_body), Str.get(R.string.g1_job_hire)) { jobs.setApplicationStatus(a.id, "HIRED") }) }
             SmallButton(stringResource(R.string.g1_job_message), tonal = true, enabled = !busy) { jobs.message(a.id, onOpenChat) }
+            SmallButton(stringResource(R.string.gl_job_view_profile), tonal = true) { openPerson(a.applicantId) }
             if (a.status == "APPLIED" || a.status == "SHORTLISTED") SmallButton(stringResource(R.string.g1_job_reject), tonal = true, enabled = !busy) { onConfirm(Confirm(Str.get(R.string.g1_job_reject_title, name), Str.get(R.string.g1_job_reject_body), Str.get(R.string.g1_job_turn_down), destructive = true) { jobs.setApplicationStatus(a.id, "REJECTED") }) }
         }
     }
@@ -190,9 +193,10 @@ private fun ApplySheet(vm: BucksViewModel, job: JobPageRow, onDismiss: () -> Uni
         if (skills.isEmpty()) Notice(stringResource(R.string.g1_job_no_skill_notice))
         else FlowChips(skills.map { it.title }, selected = skills.filter { it.id in selected }.map { it.title }.toSet()) { title -> skills.firstOrNull { it.title == title }?.let { s -> selected = if (s.id in selected) selected - s.id else selected + s.id } }
         BucksField(note, { note = it.take(500) }, stringResource(R.string.g1_job_note_label), stringResource(R.string.g1_job_note_hint), modifier = Modifier.padding(top = 14.dp), singleLine = false, minLines = 3, keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences))
-        PrimaryButton(if (jobs.busy) stringResource(R.string.g1_job_sending) else stringResource(R.string.g1_job_send), enabled = !jobs.busy && (selected.isNotEmpty() || note.isNotBlank())) {
+        // Your profile always goes with it, so a skill profile and a note are extras (QA BUG-059).
+        Notice(stringResource(R.string.gl_job_profile_goes))
+        PrimaryButton(if (jobs.busy) stringResource(R.string.g1_job_sending) else stringResource(R.string.g1_job_send), enabled = !jobs.busy) {
             jobs.apply(job.id, selected.toList(), note); onDismiss()
         }
-        if (selected.isEmpty() && note.isBlank()) Muted(stringResource(R.string.g1_job_pick_hint), Modifier.padding(top = 8.dp))
     } }
 }

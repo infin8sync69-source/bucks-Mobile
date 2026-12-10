@@ -4,7 +4,7 @@ import BucksCore
 /// A business, skill, space or driver page on the universal profile (`UniversalProfile`, board "Universal profile system"): the shared
 /// header (cover, photo, name and one line, "% recommend" with ↑ n / ↓ n on `rate_listing`, stats, Sync · Message · Share + one type
 /// action), then the tabs from `ProfileTabs.of`: a business has Feed · About · Products · Services · Jobs · Recommendations (its photos at
-/// the top of About, no Media tab), a skill page Feed · About · Media · Services · Recommendations; empty Products and Services are hidden. Recommendations is what others say (the ↑ / ↓ and comments that were the Reviews tab).
+/// the top of About, no Media tab), a skill page Feed · About · Services · Jobs · Recommendations (its photos at the end of About); a business's empty Products and Services are hidden. Recommendations is what others say (the ↑ / ↓ and comments that were the Reviews tab).
 struct ListingProfileScreen: View {
     let id: String
     @Environment(AppSession.self) private var session
@@ -77,11 +77,20 @@ struct ListingProfileScreen: View {
         switch key {
         case "products": StoreProducts(profile: p, onMessage: message, onCart: { router.push(.cart) }); Spacer().frame(height: cartCount > 0 ? 96 : 0)
         case "services": ServicesTab(profile: p) { line in d.startListingChat(id, firstLine: line) { router.push(.chat($0)) } }
-        case "jobs": JobsTab(profile: p) { router.push(.listingJobs(id)) }
+        case "jobs":
+            if l.kind == "SKILL" { SkillJobsTab(profile: p) { message() } } else { JobsTab(profile: p) { router.push(.listingJobs(id)) } }
         case "about":
             // A business has no Media tab: its own photos lead its About.
             if l.kind == "BUSINESS" && !l.gallery.isEmpty { GalleryTab(listing: l).padding(.top, BucksSpace.m) }
             AboutTab(profile: p, onOpenListing: { router.push(.listing($0)) }).task(id: l.id) { session.services.loadBadges(l.id) }
+            // A skill profile has no Media tab (QA BUG-060): its photos and what its posts carry close About.
+            if l.kind == "SKILL" {
+                SectionTitle("Photos and files").padding(.horizontal, Gutter).padding(.top, BucksSpace.m)
+                if !l.gallery.isEmpty { GalleryTab(listing: l) }
+                if l.gallery.isEmpty || p.posts.contains(where: { !$0.media.isEmpty }) {
+                    AccountMediaTab(posts: p.posts, failed: false, emptyText: "\(l.title) hasn't added photos, videos or files yet.")
+                }
+            }
         case "media":
             // Gallery (the page's own photos, a skill's portfolio) first, then what its posts carry.
             if !l.gallery.isEmpty { GalleryTab(listing: l).padding(.top, BucksSpace.m) }
