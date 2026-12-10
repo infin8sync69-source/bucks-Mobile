@@ -45,6 +45,9 @@ class BucksMessagingService : FirebaseMessagingService() {
         val title = d["title"] ?: message.notification?.title ?: return
         val body = d["body"] ?: message.notification?.body ?: ""
         Push.show(this, type = d["type"] ?: "social", title = title, body = body, route = Push.safeRoute(d["route"]), quiet = d["quiet"] == "true")
+        // A chat message reached this phone: the sender's second tick. FCM runs this on its own background thread and waits for it,
+        // so a short blocking call is fine; the app need not be open.
+        if (d["type"] == "messages" && Backend.enabled) runCatching { kotlinx.coroutines.runBlocking { kotlinx.coroutines.withTimeout(8_000) { Backend.markChatsDelivered() } } }
         Push.arrivals.tryEmit(d["type"] ?: "social")
     }
 }

@@ -789,8 +789,12 @@ create table if not exists public.conversation_members (
   last_read_at    timestamptz not null default 'epoch',
   muted_until     timestamptz,
   archived        boolean not null default false,
+  last_delivered_at timestamptz not null default 'epoch',  -- how far this person's phone has fetched (the second tick)
   primary key (conversation_id, profile_id)
 );
+-- Databases from before delivery receipts: add the column, and count everything already read as delivered.
+alter table public.conversation_members add column if not exists last_delivered_at timestamptz not null default 'epoch';
+update public.conversation_members set last_delivered_at = last_read_at where last_delivered_at < last_read_at;
 create index if not exists conv_members_profile_idx on public.conversation_members (profile_id);
 create table if not exists public.messages (
   id              uuid primary key default public.uuid_v7(),
@@ -825,7 +829,8 @@ end $$;
 create or replace function public.touch_conversation() returns trigger language plpgsql security definer set search_path = public, extensions as $$
 begin
   update conversations set last_message_at = new.created_at where id = new.conversation_id;
-  update conversation_members set last_read_at = new.created_at where conversation_id = new.conversation_id and profile_id = new.sender_id;
+  update conversation_members set last_read_at = new.created_at, last_delivered_at = greatest(last_delivered_at, new.created_at)
+    where conversation_id = new.conversation_id and profile_id = new.sender_id;
   return new;
 end $$;
 drop trigger if exists message_touch on public.messages;
@@ -842,15 +847,40 @@ end $$;
 drop trigger if exists message_guard on public.messages;
 create trigger message_guard before update on public.messages for each row execute function public.guard_message();
 
--- Mark read. Read receipts: the other side's last_read_at is only exposed if both have receipts on.
+-- Receipts. A message is sent when it is stored, delivered when the other person's phone has fetched it (the app calls
+-- mark_chats_delivered when it loads the inbox or a chat push arrives), and read when they open the chat (mark_read). Reading also
+-- delivers. Delivered is always shown; read only when both people have read receipts on (Settings > Privacy), as before.
 create or replace function public.mark_read(p_conv uuid) returns void language sql security definer set search_path = public, extensions as $$
-  update conversation_members set last_read_at = now() where conversation_id = p_conv and profile_id = me()
+  update conversation_members set last_read_at = now(), last_delivered_at = now() where conversation_id = p_conv and profile_id = me()
+$$;
+create or replace function public.mark_chats_delivered() returns void language sql security definer set search_path = public, extensions as $$
+  update conversation_members m set last_delivered_at = now() from conversations c
+  where m.profile_id = me() and c.id = m.conversation_id and m.last_delivered_at < c.last_message_at
 $$;
 create or replace function public.seen_up_to(p_conv uuid) returns timestamptz language sql stable security definer set search_path = public, extensions as $$
   select case when (select read_receipts from settings_of(me())) then
     (select min(o.last_read_at) from conversation_members o where o.conversation_id = p_conv and o.profile_id <> me() and (select read_receipts from settings_of(o.profile_id)))
   end where is_member(p_conv)
 $$;
+-- Both ticks for the chat screen: my messages up to delivered_up_to reached everyone else, up to seen_up_to were read (null when
+-- receipts are off on my side, or nobody else shares them). Nothing for someone who isn't in the chat.
+create or replace function public.chat_receipts(p_conv uuid) returns table (delivered_up_to timestamptz, seen_up_to timestamptz)
+language sql stable security definer set search_path = public, extensions as $$
+  select (select min(o.last_delivered_at) from conversation_members o where o.conversation_id = p_conv and o.profile_id <> me()),
+         public.seen_up_to(p_conv)
+  where is_member(p_conv)
+$$;
+-- Message info: who in the chat has my message. Only the sender asks; read is null for a person when either side has receipts off.
+create or replace function public.message_receipts(p_msg uuid) returns table (profile_id uuid, delivered boolean, read boolean)
+language sql stable security definer set search_path = public, extensions as $$
+  select o.profile_id, o.last_delivered_at >= m.created_at,
+         case when (select read_receipts from settings_of(me())) and (select read_receipts from settings_of(o.profile_id)) then o.last_read_at >= m.created_at end
+  from messages m join conversation_members o on o.conversation_id = m.conversation_id and o.profile_id <> m.sender_id
+  where m.id = p_msg and m.sender_id = me() and m.deleted_at is null
+  order by 3 desc nulls last, 2 desc, o.profile_id
+$$;
+revoke execute on function public.mark_chats_delivered(), public.chat_receipts(uuid), public.message_receipts(uuid) from public, anon;
+grant execute on function public.mark_chats_delivered(), public.chat_receipts(uuid), public.message_receipts(uuid) to authenticated;
 
 -- ---------- feed ----------
 

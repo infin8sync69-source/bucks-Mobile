@@ -92,7 +92,8 @@ public struct AttachmentViewer: View {
 
     private var topBar: some View {
         HStack(spacing: 0) {
-            Button("Save") { Task { await save() } }.buttonStyle(.plain).bucksFont(.labelLarge).foregroundStyle(.white).padding(.horizontal, 12).frame(minHeight: 44)
+            // Save puts a photo or video into Photos; a PDF or other document goes out through Share (Save to Files is there).
+            if isImage || isVideo { Button("Save") { Task { await save() } }.buttonStyle(.plain).bucksFont(.labelLarge).foregroundStyle(.white).padding(.horizontal, 12).frame(minHeight: 44) }
             iconButton("square.and.arrow.up", "Share") { Task { await share() } }
             iconButton("xmark", "Close") { if let onClose { onClose() } else { dismiss() } }
         }.padding(.horizontal, 4)

@@ -554,43 +554,95 @@ private fun ChatTopBar(title: String, subtitle: String?, onBack: () -> Unit, onT
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+/** One row of the chat list: a date pill, the "New messages" line, or a message with its place in a run from one sender. */
+private sealed interface ChatEntry { val key: String
+    data class Day(val day: java.time.LocalDate) : ChatEntry { override val key = "day-$day" }
+    data object Unread : ChatEntry { override val key = "unread" }
+    data class Msg(val m: MessageRow, val first: Boolean, val last: Boolean) : ChatEntry { override val key = m.id }
+}
+/** A run: the same sender, the same day, at most five minutes apart. */
+private fun chatEntries(msgs: List<MessageRow>, unreadFrom: String?): List<ChatEntry> {
+    val out = ArrayList<ChatEntry>(msgs.size + 8)
+    fun sameRun(a: MessageRow?, b: MessageRow?): Boolean { if (a == null || b == null || a.senderId != b.senderId) return false
+        val ta = chatInstant(a.createdAt); val tb = chatInstant(b.createdAt); if (ta == null || tb == null) return false
+        return chatDay(a.createdAt) == chatDay(b.createdAt) && kotlin.math.abs(tb.epochSecond - ta.epochSecond) <= 300 }
+    msgs.forEachIndexed { i, m -> val prev = msgs.getOrNull(i - 1); val next = msgs.getOrNull(i + 1)
+        val day = chatDay(m.createdAt); if (day != null && (prev == null || chatDay(prev.createdAt) != day)) out += ChatEntry.Day(day)
+        val unread = m.id == unreadFrom; if (unread) out += ChatEntry.Unread
+        out += ChatEntry.Msg(m, first = unread || !sameRun(prev, m), last = next?.id == unreadFrom || !sameRun(m, next))
+    }
+    return out
+}
+
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun CloudChatScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onOpenListing: (String) -> Unit) {
     val social = vm.social; val ctx = LocalContext.current; val scope = rememberCoroutineScope()
-    var msgs by remember { mutableStateOf<List<MessageRow>>(emptyList()) }; var text by remember { mutableStateOf("") }; var seen by remember { mutableStateOf<String?>(null) }
-    var editing by remember { mutableStateOf<MessageRow?>(null) }; var menuFor by remember { mutableStateOf<MessageRow?>(null) }
-    var viewing by remember { mutableStateOf<Triple<String, String, String>?>(null) }   // attachment open in the viewer: path, mime, name
+    var msgs by remember { mutableStateOf<List<MessageRow>>(emptyList()) }; var text by remember { mutableStateOf("") }
+    var receipts by remember { mutableStateOf<ChatReceipts?>(null) }
+    var editing by remember { mutableStateOf<MessageRow?>(null) }; var replyTo by remember { mutableStateOf<MessageRow?>(null) }
+    var actionsFor by remember { mutableStateOf<MessageRow?>(null) }; var infoFor by remember { mutableStateOf<MessageRow?>(null) }
+    var viewing by remember { mutableStateOf<Triple<String, String, String>?>(null) }   // photo or video open in the viewer: path, mime, name
+    var reading by remember { mutableStateOf<Pair<String, String>?>(null) }             // PDF open in the reader: path, name
     var conv by remember { mutableStateOf<ConversationRow?>(null) }; var members by remember { mutableStateOf<List<ConversationMemberRow>>(emptyList()) }; var showMembers by remember { mutableStateOf(false) }
+    var loaded by remember { mutableStateOf(false) }; var sending by remember { mutableStateOf(false) }
     val listState = rememberLazyListState(); val meId = social.me?.id
     val reportMsg = com.bucks.app.ui.social.LocalReporter.current
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     val inboxRow = social.inbox.firstOrNull { it.conversationId == id }
-    // The conversation row is the source of truth for kind and title; the inbox row fills in until it loads (and names the other person in a DM).
+    // How many were unread when the chat opened: the "New messages" line goes above the first of them.
+    val unreadAtOpen = remember(id) { inboxRow?.unread ?: 0 }
     val kind = conv?.kind ?: inboxRow?.kind ?: "DIRECT"
     val listingTitle = conv?.title ?: inboxRow?.title ?: stringResource(R.string.g2_listing)
-    // A listing chat is named after the shop or pro; the people who run it see the customer's name instead.
-    // Until the members load, the inbox row names the customer (the server fills other_name only for the people who run the listing).
     val customer = if (kind == "LISTING" && members.any { it.profileId == meId && it.role == "ADMIN" }) members.firstOrNull { it.role == "MEMBER" }?.let { social.nameOf(it.profileId) }
         else if (kind == "LISTING" && members.isEmpty()) inboxRow?.otherName else null
     val title = when (kind) { "DIRECT" -> inboxRow?.title ?: stringResource(R.string.g2_chat); "LISTING" -> customer ?: listingTitle; else -> conv?.title ?: inboxRow?.title ?: stringResource(R.string.g2_group) }
-    LaunchedEffect(id) { conv = runCatching { social.conversation(id) }.getOrNull(); msgs = runCatching { social.messages(id) }.getOrDefault(emptyList()); social.markRead(id); seen = runCatching { social.seenUpTo(id) }.getOrNull() }
+    val unreadFrom = remember(id, loaded) { if (!loaded || unreadAtOpen <= 0) null else msgs.filter { it.senderId != meId }.takeLast(unreadAtOpen).firstOrNull()?.id }
+    val entries = remember(msgs, unreadFrom) { chatEntries(msgs, unreadFrom) }
+    val byId = remember(msgs) { msgs.associateBy { it.id } }
+    val youLabel = stringResource(R.string.chat_you)
+    fun senderLabel(m: MessageRow) = if (m.senderId == meId) youLabel else social.nameOf(m.senderId)
+
+    LaunchedEffect(id) {
+        conv = runCatching { social.conversation(id) }.getOrNull(); msgs = runCatching { social.messages(id) }.getOrDefault(emptyList()); loaded = true
+        social.markRead(id); receipts = social.receipts(id)
+    }
     LaunchedEffect(id, kind) { if (kind != "DIRECT") members = runCatching { social.members(id) }.getOrDefault(emptyList()) }
+    // Ticks move while the chat is open; a small check every few seconds (realtime carries new messages, not receipts).
+    LaunchedEffect(id) { while (true) { delay(4_000); social.receipts(id)?.let { receipts = it } } }
     DisposableEffect(id) {
         val (channel, flow) = Backend.liveMessages(id)
         val job = scope.launch { runCatching { flow.collect { m -> if (msgs.none { it.id == m.id }) { social.namesFor(listOf(m.senderId)); msgs = msgs + m; if (m.senderId != meId) social.markRead(id) } } } }
         onDispose { job.cancel(); Backend.releaseChannel(channel) }
     }
-    LaunchedEffect(msgs.size) { if (msgs.isNotEmpty()) listState.animateScrollToItem(msgs.size - 1) }
-    // Photos and videos from the gallery; a file that can't be read (or is over 25 MB) says so instead of doing nothing.
+    // Opening: start at "New messages" when there are some, else at the bottom. Afterwards follow new messages only when already at the bottom (or I sent one).
+    var positioned by remember(id) { mutableStateOf(false) }
+    val atBottom by remember { derivedStateOf { val info = listState.layoutInfo; val last = info.visibleItemsInfo.lastOrNull(); last == null || last.index >= info.totalItemsCount - 2 } }
+    var unseenBelow by remember { mutableIntStateOf(0) }
+    LaunchedEffect(entries.size, loaded) {
+        if (!loaded || entries.isEmpty()) return@LaunchedEffect
+        if (!positioned) { positioned = true; val i = entries.indexOfFirst { it is ChatEntry.Unread }; listState.scrollToItem(if (i >= 0) i else entries.size - 1); return@LaunchedEffect }
+        val newest = msgs.lastOrNull()
+        if (atBottom || newest?.senderId == meId) { listState.animateScrollToItem(entries.size - 1); unseenBelow = 0 } else unseenBelow++
+    }
+    LaunchedEffect(atBottom) { if (atBottom) unseenBelow = 0 }
+    fun jumpTo(messageId: String) { val i = entries.indexOfFirst { it.key == messageId }; if (i >= 0) scope.launch { listState.animateScrollToItem(i) } }
+
     fun sendPicked(u: Uri) { val f = Upload.read(ctx, u); when { f == null -> vm.toast(Str.get(R.string.g2_chat_file_open_failed)); f.bytes.size > 25 * 1024 * 1024 -> vm.toast(Str.get(R.string.g2_chat_file_limit)); else -> social.sendFile(id, f) } }
     val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let { sendPicked(it) } }
     val camera = com.bucks.app.ui.rememberCamera(onError = { vm.toast(it) }, onPhoto = { sendPicked(it) }, onVideo = { sendPicked(it) })
-    var cameraMenu by remember { mutableStateOf(false) }
     val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { sendPicked(it) } }
+    var attachMenu by remember { mutableStateOf(false) }
     val listingId = conv?.listingId
+    fun submit() { val t = text.trim(); if (t.isEmpty() || sending) return
+        editing?.let { e -> social.editMessage(e.id, t); msgs = msgs.map { if (it.id == e.id) it.copy(body = t, editedAt = "now") else it }; editing = null; text = ""; return }
+        val reply = replyTo?.id; sending = true
+        scope.launch { val m = social.sendNow(id, t, reply); sending = false
+            if (m != null) { if (msgs.none { it.id == m.id }) msgs = msgs + m; text = ""; replyTo = null } }
+    }
+
     Column(Modifier.fillMaxSize().imePadding()) {
         when (kind) {
-            // The name at the top opens the other person's profile.
             "DIRECT" -> { val openPerson = com.bucks.app.ui.social.LocalOpenPerson.current
                 ChatTopBar(title, if (inboxRow?.otherId != null) stringResource(R.string.r1_tap_for_profile) else null, onBack, onTitle = inboxRow?.otherId?.let { o -> { openPerson(o) } }, actions = {}) }
             "LISTING" -> ChatTopBar(title, when { customer != null -> stringResource(R.string.g2_chat_customer_about, listingTitle); listingId != null -> stringResource(R.string.g2_chat_shop_tap); else -> null }, onBack, onTitle = listingId?.let { l -> { onOpenListing(l) } },
@@ -598,48 +650,94 @@ fun CloudChatScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onOpenLi
             else -> ChatTopBar(title, if (members.isEmpty()) stringResource(R.string.g2_group) else pluralStringResource(R.plurals.g2_members_tap, members.size, members.size), onBack, onTitle = { showMembers = true },
                 actions = { IconButton({ showMembers = true }) { Icon(Icons.Rounded.Group, stringResource(R.string.g2_cd_members)) } })
         }
-        if (msgs.isEmpty()) Muted(stringResource(when (kind) { "GROUP" -> R.string.g2_chat_empty_group; "LISTING" -> R.string.g2_chat_empty_listing; else -> R.string.g2_chat_empty }), Modifier.padding(Gutter))
-        LazyColumn(Modifier.weight(1f).padding(horizontal = 20.dp), state = listState, contentPadding = PaddingValues(vertical = 12.dp)) {
-            items(msgs, key = { it.id }) { m -> val mine = m.senderId == meId
-                Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
-                    Column(Modifier.widthIn(max = 320.dp).clip(MaterialTheme.shapes.large).background(if (mine) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainer).combinedClickable(onClick = {}, onLongClickLabel = if (mine) stringResource(R.string.g2_edit_or_delete) else if (reportMsg != null) stringResource(R.string.g2_report) else null, onLongClick = { if (m.deletedAt != null) Unit else if (mine) menuFor = m else reportMsg?.invoke(com.bucks.app.ui.social.ReportTarget("MESSAGE", m.id, m.senderId, social.nameOf(m.senderId))) }).padding(4.dp)) {
+        Box(Modifier.weight(1f)) {
+            if (loaded && msgs.isEmpty()) Muted(stringResource(when (kind) { "GROUP" -> R.string.g2_chat_empty_group; "LISTING" -> R.string.g2_chat_empty_listing; else -> R.string.g2_chat_empty }), Modifier.padding(Gutter).align(Alignment.Center), align = TextAlign.Center)
+            LazyColumn(Modifier.fillMaxSize().padding(horizontal = 12.dp), state = listState, contentPadding = PaddingValues(vertical = 8.dp)) {
+                items(entries, key = { it.key }) { e -> when (e) {
+                    is ChatEntry.Day -> DaySeparator(e.day)
+                    ChatEntry.Unread -> UnreadDivider()
+                    is ChatEntry.Msg -> { val m = e.m; val mine = m.senderId == meId
+                        val bubbleColor = if (mine) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh
                         val fg = if (mine) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
-                        // Groups and listing inboxes have several people on the other side, so every bubble that isn't mine carries its sender.
-                        if (!mine && kind != "DIRECT") Text(social.nameOf(m.senderId), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 10.dp, top = 6.dp).opensProfile(m.senderId, social.nameOf(m.senderId)))
-                        m.attachment?.let { a -> val path = a.s("path"); val mime = a.s("mime")
-                            // Photos and videos open inside Bucks; documents open with the phone's own viewer. Nothing goes to a browser.
-                            if (mime.startsWith("image/")) SignedImage(vm, "chat", path, Modifier.size(220.dp).clip(MaterialTheme.shapes.medium).clickable { viewing = Triple(path, mime, a.s("name")) })
-                            else Row(Modifier.clip(MaterialTheme.shapes.medium).background(fg.copy(alpha = .12f)).clickable {
-                                if (mime.startsWith("video/")) viewing = Triple(path, mime, a.s("name"))
-                                else scope.launch { vm.toast(Str.get(R.string.g2_opening)); if (!com.bucks.app.ui.FileOpener.open(ctx, social, "chat", path, a.s("name"), mime)) vm.toast(Str.get(R.string.g2_file_cant_open)) } }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Icon(if (mime.startsWith("video/")) Icons.Rounded.Videocam else Icons.Rounded.Description, null, tint = fg); Column(Modifier.padding(start = 10.dp)) { Text(a.s("name"), style = MaterialTheme.typography.titleSmall, color = fg, maxLines = 1); Text(humanSize(a.s("size").toLongOrNull() ?: 0), style = MaterialTheme.typography.labelSmall, color = fg.copy(alpha = .8f)) } } }
-                        if (m.deletedAt != null) Text(stringResource(R.string.g2_message_deleted), style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Normal), color = fg.copy(alpha = .7f), modifier = Modifier.padding(10.dp, 8.dp))
-                        else if (m.body.isNotBlank()) Text(m.body, style = MaterialTheme.typography.bodyMedium, color = fg, modifier = Modifier.padding(10.dp, 8.dp))
-                        Text(listOfNotNull(ago(m.createdAt), if (m.editedAt != null) stringResource(R.string.g2_edited) else null).joinToString(" · "), style = MaterialTheme.typography.labelSmall, color = fg.copy(alpha = .7f), modifier = Modifier.padding(start = 10.dp, end = 10.dp, bottom = 6.dp).align(Alignment.End))
+                        val accent = if (mine) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary
+                        Row(Modifier.fillMaxWidth().padding(top = if (e.first) 6.dp else 2.dp), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
+                            Column(Modifier.widthIn(max = 300.dp).clip(bubbleShape(mine, e.first, e.last)).background(bubbleColor)
+                                .combinedClickable(onClick = {}, onLongClickLabel = stringResource(R.string.chat_reply), onLongClick = { if (m.deletedAt == null) actionsFor = m }).padding(3.dp)) {
+                                if (!mine && kind != "DIRECT" && e.first) Text(social.nameOf(m.senderId), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 9.dp, top = 5.dp, end = 9.dp).opensProfile(m.senderId, social.nameOf(m.senderId)))
+                                m.replyTo?.let { r -> val orig = byId[r]
+                                    ReplyQuote(orig?.let { senderLabel(it) } ?: "", orig?.let { messageSummary(it) } ?: stringResource(R.string.chat_original_gone), fg, accent, onClick = orig?.let { { jumpTo(it.id) } }) }
+                                if (m.deletedAt == null) m.attachment?.let { a -> val path = a.s("path"); val mime = a.s("mime"); val name = a.s("name")
+                                    when {
+                                        mime.startsWith("image/") -> SignedImage(vm, "chat", path, Modifier.size(240.dp).clip(RoundedCornerShape(16.dp)).clickable { viewing = Triple(path, mime, name) })
+                                        isPdf(a) -> PdfCard(vm, "chat", path, name, humanSize(a.s("size").toLongOrNull() ?: 0), fg) { reading = path to name }
+                                        else -> Row(Modifier.clip(RoundedCornerShape(14.dp)).background(fg.copy(alpha = .10f)).clickable {
+                                            if (mime.startsWith("video/")) viewing = Triple(path, mime, name)
+                                            else scope.launch { vm.toast(Str.get(R.string.g2_opening)); if (!com.bucks.app.ui.FileOpener.open(ctx, social, "chat", path, name, mime)) vm.toast(Str.get(R.string.g2_file_cant_open)) } }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(if (mime.startsWith("video/")) Icons.Rounded.PlayCircle else Icons.Rounded.Description, null, tint = fg, modifier = Modifier.size(28.dp))
+                                            Column(Modifier.padding(start = 10.dp)) { Text(name, style = MaterialTheme.typography.titleSmall, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis); Text(humanSize(a.s("size").toLongOrNull() ?: 0), style = MaterialTheme.typography.labelSmall, color = fg.copy(alpha = .8f)) } }
+                                    } }
+                                if (m.deletedAt != null) Text(stringResource(R.string.g2_message_deleted), style = MaterialTheme.typography.bodyMedium.copy(fontStyle = androidx.compose.ui.text.font.FontStyle.Italic), color = fg.copy(alpha = .7f), modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp))
+                                else if (m.body.isNotBlank()) Text(m.body, style = MaterialTheme.typography.bodyLarge, color = fg, modifier = Modifier.padding(start = 9.dp, end = 9.dp, top = 5.dp))
+                                // Time, "edited" and, on my messages, the ticks: bottom right of the bubble.
+                                Row(Modifier.align(Alignment.End).padding(start = 9.dp, end = 7.dp, bottom = 3.dp, top = 1.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Text(listOfNotNull(if (m.editedAt != null) stringResource(R.string.g2_edited) else null, chatClock(ctx, m.createdAt)).joinToString(" · "), style = MaterialTheme.typography.labelSmall, color = fg.copy(alpha = .7f))
+                                    if (mine && m.deletedAt == null) { Spacer(Modifier.width(4.dp)); TickMark(tickFor(m.createdAt, receipts), fg, group = kind != "DIRECT") }
+                                }
+                            }
+                        }
                     }
+                } }
+            }
+            // Scrolled up: a button back to the newest message, with how many arrived meanwhile.
+            androidx.compose.animation.AnimatedVisibility(!atBottom && entries.isNotEmpty(), Modifier.align(Alignment.BottomEnd).padding(16.dp)) {
+                BadgedBox(badge = { if (unseenBelow > 0) Badge { Text("$unseenBelow") } }) {
+                    SmallFloatingActionButton(onClick = { scope.launch { listState.animateScrollToItem(entries.size - 1) } }, containerColor = MaterialTheme.colorScheme.surfaceContainerHighest) {
+                        Icon(Icons.Rounded.KeyboardArrowDown, stringResource(R.string.chat_jump_latest)) }
                 }
             }
-            val lastMine = msgs.lastOrNull { it.senderId == meId }
-            if (lastMine != null && seen != null && seen!! >= lastMine.createdAt) item { Text(stringResource(R.string.g2_seen), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.fillMaxWidth(), textAlign = androidx.compose.ui.text.style.TextAlign.End) }
         }
         if (social.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-        editing?.let { e -> Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) { Muted(stringResource(R.string.g2_editing), Modifier.weight(1f)); IconButton({ editing = null; text = "" }) { Icon(Icons.Rounded.Close, stringResource(R.string.g2_cd_cancel_edit)) } } }
-        Surface(tonalElevation = 1.dp) { Row(Modifier.fillMaxWidth().padding(12.dp, 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton({ pickImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) }, enabled = !social.busy) { Icon(Icons.Rounded.Image, stringResource(R.string.g2_cd_photo_or_video), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
-            Box { IconButton({ cameraMenu = true }, enabled = !social.busy) { Icon(Icons.Rounded.PhotoCamera, stringResource(R.string.g2_camera), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
-                DropdownMenu(cameraMenu, { cameraMenu = false }) { DropdownMenuItem({ Text(stringResource(R.string.g2_take_photo)) }, { cameraMenu = false; camera.takePhoto() }); DropdownMenuItem({ Text(stringResource(R.string.g2_record_video)) }, { cameraMenu = false; camera.recordVideo() }) } }
-            IconButton({ pickFile.launch(arrayOf("*/*")) }, enabled = !social.busy) { Icon(Icons.Rounded.AttachFile, stringResource(R.string.g2_cd_file), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
-            OutlinedTextField(text, { text = it }, placeholder = { Text(stringResource(R.string.g2_message)) }, modifier = Modifier.weight(1f), shape = MaterialTheme.shapes.medium, maxLines = 4)
-            Spacer(Modifier.width(8.dp))
-            FilledIconButton(onClick = { val t = text.trim(); if (t.isEmpty()) return@FilledIconButton
-                editing?.let { e -> social.editMessage(e.id, t); msgs = msgs.map { if (it.id == e.id) it.copy(body = t, editedAt = "now") else it }; editing = null } ?: social.send(id, t); text = "" }, enabled = text.isNotBlank()) { Icon(Icons.AutoMirrored.Rounded.Send, stringResource(R.string.g2_cd_send)) }
+        // Above the composer: what I'm replying to, or that I'm editing.
+        replyTo?.let { r -> Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).padding(start = 16.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) { ReplyQuote(stringResource(R.string.chat_replying_to, senderLabel(r)), messageSummary(r), MaterialTheme.colorScheme.onSurface, MaterialTheme.colorScheme.primary, null) }
+            IconButton({ replyTo = null }) { Icon(Icons.Rounded.Close, stringResource(R.string.chat_cancel_reply)) } } }
+        editing?.let { _ -> Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.Edit, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp)); Muted(stringResource(R.string.g2_editing), Modifier.weight(1f).padding(start = 8.dp))
+            IconButton({ editing = null; text = "" }) { Icon(Icons.Rounded.Close, stringResource(R.string.g2_cd_cancel_edit)) } } }
+        Surface(tonalElevation = 2.dp) { Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.Bottom) {
+            Box { IconButton({ attachMenu = true }, enabled = !social.busy && editing == null) { Icon(Icons.Rounded.AddCircleOutline, stringResource(R.string.chat_attach), tint = MaterialTheme.colorScheme.primary) }
+                DropdownMenu(attachMenu, { attachMenu = false }) {
+                    DropdownMenuItem({ Text(stringResource(R.string.chat_attach_gallery)) }, { attachMenu = false; pickImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) }, leadingIcon = { Icon(Icons.Rounded.Image, null) })
+                    DropdownMenuItem({ Text(stringResource(R.string.g2_take_photo)) }, { attachMenu = false; camera.takePhoto() }, leadingIcon = { Icon(Icons.Rounded.PhotoCamera, null) })
+                    DropdownMenuItem({ Text(stringResource(R.string.g2_record_video)) }, { attachMenu = false; camera.recordVideo() }, leadingIcon = { Icon(Icons.Rounded.Videocam, null) })
+                    DropdownMenuItem({ Text(stringResource(R.string.chat_attach_document)) }, { attachMenu = false; pickFile.launch(arrayOf("application/pdf", "*/*")) }, leadingIcon = { Icon(Icons.Rounded.Description, null) })
+                } }
+            TextField(text, { text = it }, placeholder = { Text(stringResource(R.string.g2_message)) }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(24.dp), maxLines = 5,
+                colors = TextFieldDefaults.colors(focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent, disabledIndicatorColor = Color.Transparent,
+                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest, unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest))
+            Spacer(Modifier.width(6.dp))
+            FilledIconButton(onClick = { submit() }, enabled = text.isNotBlank() && !sending, modifier = Modifier.size(52.dp)) {
+                Icon(if (editing != null) Icons.Rounded.Check else Icons.AutoMirrored.Rounded.Send, stringResource(R.string.g2_cd_send)) }
         } }
     }
     viewing?.let { (path, mime, _) -> com.bucks.app.ui.AttachmentViewer(vm, "chat", path, mime) { viewing = null } }
-    menuFor?.let { m -> AlertDialog(onDismissRequest = { menuFor = null }, title = { Text(stringResource(R.string.g2_your_message)) }, text = { Column {
-        if (m.body.isNotBlank()) TextButton({ editing = m; text = m.body; menuFor = null }) { Text(stringResource(R.string.g2_edit)) }
-        TextButton({ social.deleteMessage(m.id); msgs = msgs.map { if (it.id == m.id) it.copy(body = "", attachment = null, deletedAt = "now") else it }; menuFor = null }) { Text(stringResource(R.string.g2_delete_for_everyone), color = MaterialTheme.colorScheme.error) }
-    } }, confirmButton = { TextButton({ menuFor = null }) { Text(stringResource(R.string.g2_close)) } }) }
+    reading?.let { (path, name) -> PdfReader(vm, "chat", path, name) { reading = null } }
+    infoFor?.let { m -> MessageInfoSheet(vm, m) { infoFor = null } }
+    // Long press: one sheet with everything that can be done to a message.
+    actionsFor?.let { m -> val mine = m.senderId == meId
+        ModalBottomSheet(onDismissRequest = { actionsFor = null }, dragHandle = { SheetCloseHandle { actionsFor = null } }) { Column(Modifier.padding(bottom = 24.dp)) {
+            Text(messageSummary(m), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
+            @Composable fun action(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, danger: Boolean = false, onClick: () -> Unit) =
+                ListItem(headlineContent = { Text(label, color = if (danger) MaterialTheme.colorScheme.error else Color.Unspecified) }, leadingContent = { Icon(icon, null, tint = if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant) },
+                    modifier = Modifier.clickable { actionsFor = null; onClick() })
+            action(Icons.Rounded.Reply, stringResource(R.string.chat_reply)) { editing = null; replyTo = m }
+            if (m.body.isNotBlank()) action(Icons.Rounded.ContentCopy, stringResource(R.string.chat_copy)) { clipboard.setText(androidx.compose.ui.text.AnnotatedString(m.body)); vm.toast(Str.get(R.string.chat_copied)) }
+            if (mine) action(Icons.Rounded.Info, stringResource(R.string.chat_info)) { infoFor = m }
+            if (mine && m.body.isNotBlank()) action(Icons.Rounded.Edit, stringResource(R.string.g2_edit)) { replyTo = null; editing = m; text = m.body }
+            if (mine) action(Icons.Rounded.Delete, stringResource(R.string.g2_delete_for_everyone), danger = true) { social.deleteMessage(m.id); msgs = msgs.map { if (it.id == m.id) it.copy(body = "", attachment = null, deletedAt = "now") else it } }
+            if (!mine && reportMsg != null) action(Icons.Rounded.Flag, stringResource(R.string.g2_report), danger = true) { reportMsg(com.bucks.app.ui.social.ReportTarget("MESSAGE", m.id, m.senderId, social.nameOf(m.senderId))) }
+        } }
+    }
     if (showMembers) MembersSheet(vm, id, kind, title, members, onReload = { scope.launch { members = runCatching { social.members(id) }.getOrDefault(emptyList()) } },
         onRenamed = { conv = conv?.copy(title = it) }, onLeft = { showMembers = false; onBack() }, onOpenListing = listingId?.let { l -> { onOpenListing(l) } }, onDismiss = { showMembers = false })
 }
