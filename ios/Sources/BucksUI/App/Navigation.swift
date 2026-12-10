@@ -19,7 +19,7 @@ public enum Route: Hashable {
     // Jobs
     case listingJobs(String), job(String), jobNew(String), myApplications, jobsNear
     // Social
-    case messages, notifications, person(String), chat(String), newGroup, sync, moments(String), momentNew, post(String), createPost, contacts, bucksId
+    case messages, notifications, person(String), chat(String), newGroup, sync, moments(String), momentNew, post(String), createPost, contacts, bucksId, proOnboard
     // Settings
     case cloudAi, settingsPrivacy, settingsNotifications, settingsAppearance, settingsBlocked, settingsCloseFriends, help, feedback, settingsSafety, staffSos
     // Maps

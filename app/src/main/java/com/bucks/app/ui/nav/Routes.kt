@@ -51,7 +51,7 @@ object Routes {
     /** Installed build and every published test build; switch to a newer one (ui/screens/AppVersionsScreen.kt). */
     const val APP_VERSIONS = "settings/app-versions"
     /** My Pro profile (editable), and someone else's (ui/screens/pro/ProProfileScreen.kt). */
-    const val PRO_PROFILE = "pro"; const val PRO_PERSON = "pro/{id}"; fun proPerson(id: String) = "pro/${Uri.encode(id)}"
+    const val PRO_PROFILE = "pro"; const val PRO_ONBOARD = "pro-start"; const val PRO_PERSON = "pro/{id}"; fun proPerson(id: String) = "pro/${Uri.encode(id)}"
     const val LANGUAGE = "onboarding/language"; const val NAME = "onboarding/name"; const val GUARDIAN = "onboarding/guardian"
     /** The last onboarding step: a picture, gender and a line about me, every one optional (ui/onboarding/OnboardingScreens.kt). */
     const val ABOUT = "onboarding/about"
