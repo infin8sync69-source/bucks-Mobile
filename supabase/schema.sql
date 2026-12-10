@@ -880,7 +880,7 @@ language sql stable security definer set search_path = public, extensions as $$
   order by 3 desc nulls last, 2 desc, o.profile_id
 $$;
 revoke execute on function public.mark_chats_delivered(), public.chat_receipts(uuid), public.message_receipts(uuid) from public, anon;
-grant execute on function public.mark_chats_delivered(), public.chat_receipts(uuid), public.message_receipts(uuid) to authenticated;
+grant execute on function public.mark_chats_delivered(), public.chat_receipts(uuid), public.message_receipts(uuid) to authenticated, service_role;
 
 -- ---------- feed ----------
 
