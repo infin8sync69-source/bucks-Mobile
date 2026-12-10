@@ -26,11 +26,17 @@ public extension View {
 public struct AttachmentViewer: View {
     let bucket: String, path: String, name: String, mime: String
     var onClose: (() -> Void)?
+    /// Inside another viewer (Explore) that draws the black and handles swipe-to-close itself; `onZoom` tells it when a photo is zoomed.
+    var embedded = false
+    var onZoom: ((Bool) -> Void)?
     @Environment(AppSession.self) private var session
     @Environment(\.dismiss) private var dismiss
 
     public init(bucket: String, path: String, name: String = "", mime: String, onClose: (() -> Void)? = nil) {
         self.bucket = bucket; self.path = path; self.name = name; self.mime = mime; self.onClose = onClose
+    }
+    init(bucket: String, path: String, name: String = "", mime: String, embedded: Bool, onZoom: ((Bool) -> Void)? = nil, onClose: (() -> Void)? = nil) {
+        self.init(bucket: bucket, path: path, name: name, mime: mime, onClose: onClose); self.embedded = embedded; self.onZoom = onZoom
     }
 
     @State private var url: URL?
@@ -46,14 +52,17 @@ public struct AttachmentViewer: View {
     private var isPDF: Bool { mime == "application/pdf" || path.lowercased().hasSuffix(".pdf") }
 
     public var body: some View {
-        ZStack(alignment: .topTrailing) {
-            Color.black.ignoresSafeArea()
+        let viewer = ZStack(alignment: .topTrailing) {
             content.frame(maxWidth: .infinity, maxHeight: .infinity)
             topBar
         }
         .preferredColorScheme(.dark)
         .task(id: path) { await load() }
+        .onChange(of: scale > 1.01) { _, zoomed in onZoom?(zoomed) }
+        // Swipe down to close, as in Photos. Not on a zoomed photo (the drag pans it) or a PDF (the drag turns its pages).
+        if embedded { viewer } else { viewer.swipeToDismiss(enabled: scale <= 1.01 && !isPDF) { close() } }
     }
+    private func close() { if let onClose { onClose() } else { dismiss() } }
 
     @ViewBuilder private var content: some View {
         if failed {
@@ -95,7 +104,7 @@ public struct AttachmentViewer: View {
             // Save puts a photo or video into Photos; a PDF or other document goes out through Share (Save to Files is there).
             if isImage || isVideo { Button("Save") { Task { await save() } }.buttonStyle(.plain).bucksFont(.labelLarge).foregroundStyle(.white).padding(.horizontal, 12).frame(minHeight: 44) }
             iconButton("square.and.arrow.up", "Share") { Task { await share() } }
-            iconButton("xmark", "Close") { if let onClose { onClose() } else { dismiss() } }
+            iconButton("xmark", "Close") { close() }
         }.padding(.horizontal, 4)
     }
     private func iconButton(_ systemImage: String, _ label: String, _ action: @escaping () -> Void) -> some View {

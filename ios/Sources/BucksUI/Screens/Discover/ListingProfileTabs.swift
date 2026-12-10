@@ -413,7 +413,13 @@ private struct PhotoViewer: View {
                 }
             }
             if !ph.caption.isEmpty { Text(ph.caption).bucks(.bodyMedium).foregroundStyle(.white).padding(Gutter).frame(maxWidth: .infinity, alignment: .leading) }
-        }.background(Color.black.ignoresSafeArea())
+        }
+        // Sideways to the next photo; down (or up) to close, as in Photos.
+        .gesture(DragGesture(minimumDistance: 40).onEnded { v in
+            guard abs(v.translation.width) > abs(v.translation.height) else { return }
+            if v.translation.width < -60, index < photos.count - 1 { onIndex(index + 1) } else if v.translation.width > 60, index > 0 { onIndex(index - 1) }
+        })
+        .swipeToDismiss(onDismiss: onClose)
     }
     private func arrow(_ name: String, _ label: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) { Image(systemName: name).font(.system(size: 20, weight: .semibold)).foregroundStyle(.white).frame(width: 48, height: 48).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityLabel(label)

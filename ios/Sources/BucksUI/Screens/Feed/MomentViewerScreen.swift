@@ -26,7 +26,6 @@ struct MomentViewerScreen: View {
 
     var body: some View {
         ZStack {
-            Color.black.ignoresSafeArea()
             if let cur {
                 Group {
                     media(cur)
@@ -37,6 +36,8 @@ struct MomentViewerScreen: View {
             } else { BucksLoader(color: .white) }
             if let list = viewers { viewersDialog(list) }
         }
+        // Swipe down to close, as in other apps' stories; not while typing a reply or reading who viewed it.
+        .swipeToDismiss(enabled: !replyFocused && viewers == nil, revealsBehind: false) { close() }
         .preferredColorScheme(.dark)
         .navigationBarBackButtonHidden(true)
         .bucksHideNavigationBar()

@@ -146,7 +146,6 @@ struct AccountAttachmentViewer: View {
 
     var body: some View {
         ZStack(alignment: .topTrailing) {
-            Color.black.ignoresSafeArea()
             Group {
                 if let url {
                     if mime.hasPrefix("video/") { VideoPlayer(player: AVPlayer(url: url)) }
@@ -170,5 +169,6 @@ struct AccountAttachmentViewer: View {
         .task(id: path) {
             do { url = try await Backend.shared.signedURL(bucket: bucket, path: path) } catch { failed = true }
         }
+        .swipeToDismiss(onDismiss: onClose)
     }
 }

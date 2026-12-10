@@ -426,6 +426,7 @@ private struct ExploreViewer: View {
     let onVote: (FeedRow, Int) -> Void
     let onClose: () -> Void
     @State private var i: Int
+    @State private var zoomed = false
 
     init(items: [Flat], start: Int, votes: @escaping (String) -> FeedRow?, onVote: @escaping (FeedRow, Int) -> Void, onClose: @escaping () -> Void) {
         self.items = items; self.votes = votes; self.onVote = onVote; self.onClose = onClose; _i = State(initialValue: start)
@@ -435,7 +436,8 @@ private struct ExploreViewer: View {
         let f = items[i]
         let post = votes(f.post.id) ?? f.post
         ZStack {
-            AttachmentViewer(bucket: "posts", path: f.item.path, name: post.who, mime: f.item.isVideo ? "video/mp4" : (f.item.mime.isEmpty ? "image/jpeg" : f.item.mime), onClose: onClose)
+            AttachmentViewer(bucket: "posts", path: f.item.path, name: post.who, mime: f.item.isVideo ? "video/mp4" : (f.item.mime.isEmpty ? "image/jpeg" : f.item.mime),
+                             embedded: true, onZoom: { zoomed = $0 }, onClose: onClose)
                 .id(f.item.path)
             HStack {
                 if i > 0 { stepButton("chevron.left", "Previous") { i -= 1 } }
@@ -453,8 +455,12 @@ private struct ExploreViewer: View {
             }
         }
         .gesture(DragGesture(minimumDistance: 40).onEnded { v in
+            guard !zoomed, abs(v.translation.width) > abs(v.translation.height) else { return }
             if v.translation.width < -60, i < items.count - 1 { i += 1 } else if v.translation.width > 60, i > 0 { i -= 1 }
         })
+        .onChange(of: i) { _, _ in zoomed = false }
+        // Swipe down to close, as in Photos; sideways still moves to the next post.
+        .swipeToDismiss(enabled: !zoomed, onDismiss: onClose)
     }
 
     private func stepButton(_ icon: String, _ label: String, _ action: @escaping () -> Void) -> some View {
