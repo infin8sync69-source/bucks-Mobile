@@ -266,7 +266,7 @@ fun NameScreen(vm: BucksViewModel, onDone: (band: String, created: Boolean) -> U
                 }
             } else Result.success("ADULT")
             busy = false
-            r.onSuccess { band -> vm.safety.refresh(); val fresh = !existing && !returning; if (fresh) vm.createProfile(name.trim(), "", "", home = s.me); onDone(band, fresh) }
+            r.onSuccess { band -> vm.safety.refresh(); val fresh = !existing && !returning; if (fresh) vm.createProfile(name.trim(), "", "", home = s.me) else if (returning) vm.social.me?.let(vm::adoptCloudProfile); onDone(band, fresh) }
                 .onFailure { e ->
                     // The sentence check is only for a database that doesn't send codes yet (before this version of set_birth_date is applied).
                     if (com.bucks.app.data.errorCode(e) == "BK_NOT_ELIGIBLE" || e.message?.contains("not eligible") == true) { Prefs.ageBlocked = true; onBlocked() } else error = com.bucks.app.data.friendlyError(e)

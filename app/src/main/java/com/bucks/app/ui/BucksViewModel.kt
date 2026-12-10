@@ -189,6 +189,30 @@ class BucksViewModel(val repo: BucksRepository) : ViewModel() {
         _s.update { it.copy(user = it.user?.copy(phone = it.tempPhone.ifBlank { it.user.phone }, verified = it.user.verified + VerificationLevel.PHONE)) }; persist()
         if (dispatch.enabled) dispatch.startDriversFeed()
         if (Backend.enabled) { social.signedIn(s.user?.name ?: "", s.tempPhone.ifBlank { s.user?.phone ?: "" }); dispatch.resume() } }
+    /**
+     * After the code on a device with no saved profile (a fresh install): if this number already has a Bucks account with a name and a
+     * date of birth, keep that account on this device and return true, so sign-in goes straight to Home instead of the new-account
+     * Name screen (QA BUG-010) and a restart stays signed in (QA BUG-012). False for a new account, or when it can't be told yet.
+     */
+    suspend fun restoreCloudAccount(): Boolean {
+        if (s.user != null) return true
+        if (!Backend.enabled) return false
+        // Sign-in loads (or creates) my profile row in the background; wait for it a little.
+        var waited = 0
+        while (social.me == null && waited < 12_000) { kotlinx.coroutines.delay(300); waited += 300 }
+        val p = social.me ?: return false
+        if (p.name.isBlank()) return false
+        val known = runCatching { com.bucks.app.data.BackendSafety.mySafety() }.getOrNull() ?: return false
+        if (!known.birthDateSet) return false
+        adoptCloudProfile(p)
+        return true
+    }
+    /** Keeps my account's profile from the server as the profile on this device (nothing is written to the server). */
+    fun adoptCloudProfile(p: com.bucks.app.data.ProfileRow) {
+        if (s.user != null) return
+        _s.update { it.copy(user = User(p.name, p.area, p.bio, it.tempPhone, email = it.tempEmail, id = safeId(), verified = if (it.tempPhone.isNotBlank()) setOf(VerificationLevel.PHONE) else emptySet())) }
+        persist(); safety.refresh()
+    }
     /** Quietly sets where I'm based from my first location fix (onboarding no longer asks for an area). */
     fun setHomeArea(area: String, at: LatLng) { val u = s.user ?: return
         _s.update { it.copy(user = u.copy(area = area)) }; persist(); social.profileSaved(u.name, area, u.bio, at) }
