@@ -68,3 +68,9 @@ public final class Router {
     /// Shows the ride screen for `r`, replacing the booking screens and any earlier ride screen.
     public func showRide(_ r: Route) { path = path.filter { !$0.isRide } + [r] }
 }
+
+/// Starting points the Mac preview sets before a snapshot; nil in the app.
+@MainActor public enum PreviewHooks {
+    /// The tab my profile opens on (for the About tab snapshot).
+    public static var profileTab: String?
+}

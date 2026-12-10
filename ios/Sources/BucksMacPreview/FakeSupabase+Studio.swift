@@ -31,6 +31,20 @@ enum StudioFakes {
 func fakeStudio(_ method: String, _ path: String, _ query: String, _ params: [String: Any]) -> (Int, Any)? {
     func eq(_ col: String) -> String? { query.components(separatedBy: "&").first { $0.hasPrefix(col + "=eq.") }.map { String($0.dropFirst(col.count + 4)) } }
     switch (method, path) {
+    // The Pro profile on my About tab (ProAboutTab).
+    case ("GET", "/rest/v1/pro_profiles") where eq("profile_id") == "me":
+        return (200, [["profile_id": "me", "headline": "Tailor and fashion designer · bridal wear", "summary": "I make bridal and party wear to measure, and do alterations in a day. Home visits in Jayanagar and Basavanagudi.",
+                       "open_to": ["GIGS"], "years_experience": 9, "languages": ["Kannada", "Hindi", "English"], "visibility": "EVERYONE", "hidden_sections": []]])
+    case ("GET", "/rest/v1/pro_experience") where eq("profile_id") == "me":
+        return (200, [["id": "x1", "profile_id": "me", "title": "Owner, Asha's Tailoring", "org": "Self-employed", "location": "Jayanagar", "start_month": "2019-06-01", "description": "Bridal and party wear to measure."],
+                      ["id": "x2", "profile_id": "me", "title": "Senior tailor", "org": "Kala Boutique", "location": "Basavanagudi", "start_month": "2015-03-01", "end_month": "2019-05-01", "description": ""]])
+    case ("GET", "/rest/v1/pro_education") where eq("profile_id") == "me":
+        return (200, [["id": "e1", "profile_id": "me", "course": "Diploma in Fashion Design", "institute": "JD Institute, Bengaluru", "start_year": 2012, "end_year": 2014, "grade": "First class"]])
+    case ("GET", "/rest/v1/pro_skills") where eq("profile_id") == "me":
+        return (200, [["id": "s1", "profile_id": "me", "name": "Bridal blouses", "level": "EXPERT", "years": 9], ["id": "s2", "profile_id": "me", "name": "Alterations", "level": "EXPERT"],
+                      ["id": "s3", "profile_id": "me", "name": "Embroidery", "level": "INTERMEDIATE", "years": 4]])
+    case ("GET", "/rest/v1/pro_certifications") where eq("profile_id") == "me":
+        return (200, [["id": "c1", "profile_id": "me", "name": "Skill India: Sewing Machine Operator", "issuer": "NSDC", "issued_on": "2016-02-01", "credential_id": ""]])
     case ("GET", "/rest/v1/listing_members") where eq("profile_id") == "me":
         return (200, StudioFakes.all.map { ["listing_id": $0["id"] as? String ?? "", "profile_id": "me", "role": "OWNER"] })
     case ("GET", "/rest/v1/listings") where query.contains("id=in.") && query.contains("S-"): return (200, StudioFakes.all)
