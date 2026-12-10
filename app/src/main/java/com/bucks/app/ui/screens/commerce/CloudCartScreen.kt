@@ -37,7 +37,7 @@ import com.bucks.app.ui.components.*
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun CloudCartScreen(vm: BucksViewModel, onBack: () -> Unit, onPlaced: (List<String>) -> Unit) {
+fun CloudCartScreen(vm: BucksViewModel, onBack: () -> Unit, onPlaced: (List<String>) -> Unit, onPlacedOne: (String) -> Unit = { onPlaced(listOf(it)) }) {
     val commerce = vm.commerce; val social = vm.social; val s by vm.state.collectAsState()
     val stores = commerce.stores
     val modes = remember { mutableStateMapOf<String, String>() }; val payments = remember { mutableStateMapOf<String, String>() }
@@ -174,6 +174,15 @@ fun CloudCartScreen(vm: BucksViewModel, onBack: () -> Unit, onPlaced: (List<Stri
                         mode == "MARKETPLACE" && !freeDelivery -> stringResource(R.string.g7_cart_upi_note_rider)
                         else -> stringResource(R.string.g7_cart_upi_note)
                     }, Modifier.padding(top = 8.dp))
+                    // Each shop is its own cart (QA BUG-062/063): with more than one, any shop can be checked out on its own; the rest stay here.
+                    if (stores.size > 1) {
+                        val oneTotal = st.amount + if (mode == "SHIP") shipFee(st) else (localFee(st) ?: 0)
+                        val canOne = !commerce.placing && !blocked(st) && (mode !in setOf("MARKETPLACE", "STORE_RIDER") || (dropLabel.isNotBlank() && here != null)) && (mode != "SHIP" || address != null)
+                        GhostButton(if (commerce.placing) stringResource(R.string.g7_cart_placing) else stringResource(R.string.gl_cart_checkout_one, shop.title, rupees(oneTotal)), Modifier.padding(top = 14.dp), enabled = canOne) {
+                            val choice = Commerce.Choice(mode, payment, if (mode == "PICKUP") shop.area else dropLabel, if (mode == "SHIP") address else null)
+                            commerce.checkoutAll(mapOf(shop.id to choice), here) { ids -> ids.firstOrNull()?.let(onPlacedOne) }
+                        }
+                    }
                     if (index < stores.lastIndex) HorizontalDivider(Modifier.padding(top = 20.dp), color = MaterialTheme.colorScheme.outlineVariant)
                 }
             }

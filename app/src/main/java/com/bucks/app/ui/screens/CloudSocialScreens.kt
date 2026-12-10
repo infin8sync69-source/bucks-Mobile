@@ -216,18 +216,38 @@ fun MomentsTray(tray: List<TrayRow>, myName: String, onOpen: (String) -> Unit, o
     LazyRow(contentPadding = PaddingValues(horizontal = Gutter, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         item { Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(68.dp)) {
             Box(Modifier.size(64.dp).clickable { if (mine != null) onOpen(mine.authorId) else onNew() }, contentAlignment = Alignment.Center) {
-                MomentRing(unseen = false, has = mine != null) { Avatar(initials(myName), size = 56) }
+                MomentStack(initials(myName), count = mine?.moments ?: 0, unseen = false)
                 Box(Modifier.align(Alignment.BottomEnd).size(22.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary).border(2.dp, MaterialTheme.colorScheme.surface, CircleShape).clickable(onClick = onNew), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Add, stringResource(R.string.g2_cd_add_moment), Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onPrimary) }
             }
             Text(stringResource(if (mine != null) R.string.g2_your_moment else R.string.g2_add_moment), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp)) } }
         items(others, key = { it.authorId }) { t -> Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(68.dp).combinedClickable(onClick = { onOpen(t.authorId) }, onLongClick = { onMute?.invoke(t) })) {
-            MomentRing(unseen = t.unseen > 0, has = true) { Avatar(initials(t.authorName), size = 56) }
+            MomentStack(initials(t.listingTitle ?: t.authorName), count = t.moments, unseen = t.unseen > 0)
             Text(t.listingTitle ?: t.authorName.substringBefore(' '), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp)) } }
         if (onMore != null) item { Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(68.dp).clickable(onClick = onMore)) {
             MomentRing(unseen = false, has = false) { Avatar(icon = Icons.Rounded.MoreHoriz, size = 56, tinted = false) }
             Text(stringResource(R.string.g2_more), style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 4.dp)) } }
     }
 }
+/**
+ * One person's moments as a small square card (QA BUG-071): a card peeks out behind it for each further moment, up to two, and a
+ * count shows when there is more than one. Unseen ones get the bright edge; seen ones a plain outline; none yet (my "add" card) no edge.
+ */
+@Composable
+private fun MomentStack(initials: String, count: Int, unseen: Boolean) {
+    val shape = RoundedCornerShape(14.dp); val back = MaterialTheme.colorScheme.surfaceContainerHighest
+    val edge = when { unseen -> Brush.linearGradient(listOf(MaterialTheme.colorScheme.primary, Color(0xFFFF4D8D))); count > 0 -> Brush.linearGradient(listOf(MaterialTheme.colorScheme.outline, MaterialTheme.colorScheme.outline)); else -> null }
+    Box(Modifier.size(64.dp)) {
+        // The cards behind, farthest first, each nudged up and right so the stack reads at a glance.
+        for (i in minOf(count - 1, 2) downTo 1) Box(Modifier.size(52.dp).offset(x = (6 + 5 * i).dp, y = (6 - 5 * i).dp).clip(shape).background(back).border(1.dp, MaterialTheme.colorScheme.outline, shape))
+        Box(Modifier.size(52.dp).offset(x = 6.dp, y = 6.dp).clip(shape).then(if (edge != null) Modifier.background(edge).padding(2.5.dp) else Modifier).background(MaterialTheme.colorScheme.surface, shape).padding(2.dp).clip(RoundedCornerShape(11.dp)).background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) {
+            Text(initials, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
+        }
+        if (count > 1) Box(Modifier.align(Alignment.TopStart).padding(top = 2.dp).clip(CircleShape).background(MaterialTheme.colorScheme.inverseSurface).padding(horizontal = 6.dp, vertical = 1.dp)) {
+            Text("$count", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.inverseOnSurface)
+        }
+    }
+}
+
 @Composable
 private fun MomentRing(unseen: Boolean, has: Boolean, content: @Composable () -> Unit) {
     val ring = when { unseen -> Brush.sweepGradient(listOf(MaterialTheme.colorScheme.primary, Color(0xFFFF4D8D), MaterialTheme.colorScheme.primary)); has -> Brush.linearGradient(listOf(MaterialTheme.colorScheme.outline, MaterialTheme.colorScheme.outline)); else -> null }
@@ -251,13 +271,28 @@ fun MutedMomentsSheet(vm: BucksViewModel, onDismiss: () -> Unit) {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun CloudPostCard(vm: BucksViewModel, p: FeedRow, onVote: (Int) -> Unit, onComments: () -> Unit, onShare: () -> Unit, onDelete: () -> Unit) {
-    val mine = p.authorId == vm.social.me?.id; var menu by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth().combinedClickable(onClick = {}, onLongClick = { if (mine) menu = true }).padding(horizontal = Gutter, vertical = 14.dp)) {
+    val mine = p.authorId == vm.social.me?.id; var menu by remember { mutableStateOf(false) }; var confirmDelete by remember { mutableStateOf(false) }
+    val report = com.bucks.app.ui.social.LocalReporter.current; val openPerson = com.bucks.app.ui.social.LocalOpenPerson.current; val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    if (confirmDelete) AlertDialog(onDismissRequest = { confirmDelete = false }, title = { Text(stringResource(R.string.g1_home_delete_title)) }, text = { Text(stringResource(R.string.g1_home_delete_body)) },
+        confirmButton = { TextButton({ confirmDelete = false; onDelete() }) { Text(stringResource(R.string.g1_action_delete), color = MaterialTheme.colorScheme.error) } },
+        dismissButton = { TextButton({ confirmDelete = false }) { Text(stringResource(R.string.g1_action_cancel)) } })
+    Column(Modifier.fillMaxWidth().combinedClickable(onClick = {}, onLongClick = { menu = true }).padding(horizontal = Gutter, vertical = 14.dp)) {
         // Picture and name open the author's profile.
         Row(verticalAlignment = Alignment.CenterVertically) { Box(Modifier.opensProfile(p.authorId, p.authorName)) { Avatar(initials(p.authorName), size = 40, photoUrl = vm.social.photoOf(p.authorId)) }
             Column(Modifier.padding(start = 10.dp).weight(1f).opensProfile(p.authorId, p.authorName)) { Row(verticalAlignment = Alignment.CenterVertically) { Text(p.listingTitle ?: p.authorName, style = MaterialTheme.typography.titleMedium); if (mine) Muted("  ·  " + stringResource(R.string.g2_you)) else if (p.synced) Muted("  ·  " + stringResource(R.string.g2_synced)) }
                 Muted(listOfNotNull(ago(p.createdAt), p.area.ifBlank { null }, when (p.visibility) { "SYNCED" -> stringResource(R.string.g2_visibility_synced); "PUBLIC" -> stringResource(R.string.g2_visibility_public); else -> null }).joinToString(" · ")) }
-            if (mine) Box { IconButton({ menu = true }) { Icon(Icons.Rounded.MoreHoriz, stringResource(R.string.g2_more)) }; DropdownMenu(menu, { menu = false }) { DropdownMenuItem({ Text(stringResource(R.string.g2_delete_post)) }, { menu = false; onDelete() }) } } }
+            // Every post has a ⋯ menu (QA BUG-052): share and copy for all; delete (after a confirm) on mine; profile, report and block on others'.
+            Box { IconButton({ menu = true }) { Icon(Icons.Rounded.MoreHoriz, stringResource(R.string.g2_more)) }
+                DropdownMenu(menu, { menu = false }) {
+                    DropdownMenuItem({ Text(stringResource(R.string.chat_share)) }, { menu = false; onShare() }, leadingIcon = { Icon(Icons.Rounded.IosShare, null) })
+                    if (p.body.isNotBlank()) DropdownMenuItem({ Text(stringResource(R.string.chat_copy)) }, { menu = false; clipboard.setText(androidx.compose.ui.text.AnnotatedString(p.body)) }, leadingIcon = { Icon(Icons.Rounded.ContentCopy, null) })
+                    if (mine) DropdownMenuItem({ Text(stringResource(R.string.g2_delete_post), color = MaterialTheme.colorScheme.error) }, { menu = false; confirmDelete = true }, leadingIcon = { Icon(Icons.Rounded.DeleteOutline, null, tint = MaterialTheme.colorScheme.error) })
+                    else {
+                        DropdownMenuItem({ Text(stringResource(R.string.g1_home_view_profile)) }, { menu = false; openPerson(p.authorId) }, leadingIcon = { Icon(Icons.Rounded.Person, null) })
+                        if (report != null) DropdownMenuItem({ Text(stringResource(R.string.g1_home_report_post)) }, { menu = false; report(com.bucks.app.ui.social.ReportTarget("POST", p.id, p.authorId, p.authorName)) }, leadingIcon = { Icon(Icons.Rounded.OutlinedFlag, null) })
+                        DropdownMenuItem({ Text(stringResource(R.string.g1_home_block, p.authorName.substringBefore(' '))) }, { menu = false; vm.social.block(p.authorId); vm.social.refreshFeed() }, leadingIcon = { Icon(Icons.Rounded.Block, null) })
+                    }
+                } } }
         if (p.body.isNotBlank()) Text(p.body, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 10.dp))
         // The same one-tap vote in the full-screen viewer as on the arrows below the post.
         PostMedia(vm, p.media, vote = com.bucks.app.ui.ViewerVote(p.up, p.down, p.myVote ?: 0, onVote = onVote))
