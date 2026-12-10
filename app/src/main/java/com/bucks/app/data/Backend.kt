@@ -285,6 +285,13 @@ object Backend {
     suspend fun deleteMessage(id: String) { db.from("messages").update({ set("deleted_at", "now()") }) { filter { eq("id", id) } } }
     suspend fun markRead(conversationId: String) { db.rpc("mark_read", buildJsonObject { put("p_conv", conversationId) }) }
     suspend fun seenUpTo(conversationId: String): String? = db.rpc("seen_up_to", buildJsonObject { put("p_conv", conversationId) }).data.trim().trim('"').takeIf { it.isNotEmpty() && it != "null" }
+    /** This phone has fetched every chat up to now: the senders' second tick (schema.sql "Receipts"). */
+    suspend fun markChatsDelivered() { db.rpc("mark_chats_delivered") }
+    /** How far my messages in [conversationId] reached everyone else, and how far they were read (null with read receipts off). */
+    suspend fun chatReceipts(conversationId: String): ChatReceipts? =
+        db.rpc("chat_receipts", buildJsonObject { put("p_conv", conversationId) }).decodeList<ChatReceipts>().firstOrNull()
+    /** Message info for one of my messages: each other member, delivered or not, read or not (null when receipts are off). */
+    suspend fun messageReceipts(messageId: String): List<MessageReceipt> = db.rpc("message_receipts", buildJsonObject { put("p_msg", messageId) }).decodeList()
     suspend fun mute(conversationId: String, me: String, untilIso: String?) {
         db.from("conversation_members").update({ set("muted_until", untilIso) }) { filter { eq("conversation_id", conversationId); eq("profile_id", me) } }
     }
@@ -442,6 +449,8 @@ data class FileRef(val path: String, val name: String, val mime: String, val siz
 @Serializable data class MessageRow(val id: String, @SerialName("conversation_id") val conversationId: String, @SerialName("sender_id") val senderId: String, val body: String = "",
     val attachment: JsonObject? = null, @SerialName("reply_to") val replyTo: String? = null, @SerialName("moment_id") val momentId: String? = null,
     @SerialName("created_at") val createdAt: String, @SerialName("edited_at") val editedAt: String? = null, @SerialName("deleted_at") val deletedAt: String? = null)
+@Serializable data class ChatReceipts(@SerialName("delivered_up_to") val deliveredUpTo: String? = null, @SerialName("seen_up_to") val seenUpTo: String? = null)
+@Serializable data class MessageReceipt(@SerialName("profile_id") val profileId: String, val delivered: Boolean = false, val read: Boolean? = null)
 @Serializable data class FeedRow(val id: String, @SerialName("author_id") val authorId: String, @SerialName("author_name") val authorName: String, @SerialName("author_code") val authorCode: String,
     @SerialName("listing_id") val listingId: String? = null, @SerialName("listing_title") val listingTitle: String? = null, val body: String = "",
     val media: kotlinx.serialization.json.JsonArray = kotlinx.serialization.json.JsonArray(emptyList()), val visibility: String, val area: String = "", val up: Int = 0, val down: Int = 0,

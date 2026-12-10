@@ -89,9 +89,9 @@ class Social(private val scope: CoroutineScope, private val repo: BucksRepositor
         repo.clearDemoSocial()
         refreshInbox(); refreshSyncs(); refreshLinks()
         // The badge on the messages icon stays fresh while the app is open: one small check a minute.
-        poller?.cancel(); poller = scope.launch { while (true) { kotlinx.coroutines.delay(60_000); runCatching { inbox = Backend.inbox(); notes = Backend.notifications() } } }
+        poller?.cancel(); poller = scope.launch { while (true) { kotlinx.coroutines.delay(60_000); runCatching { inbox = Backend.inbox(); notes = Backend.notifications(); Backend.markChatsDelivered() } } }
         // A push that lands while the app is open (a sync request, a message, an order) shows in the badges and lists at once, not at the next check.
-        arrivals?.cancel(); arrivals = scope.launch { Push.arrivals.collect { runCatching { inbox = Backend.inbox(); notes = Backend.notifications() }; refreshSyncs() } }
+        arrivals?.cancel(); arrivals = scope.launch { Push.arrivals.collect { runCatching { inbox = Backend.inbox(); notes = Backend.notifications(); Backend.markChatsDelivered() }; refreshSyncs() } }
     }
     /** Which of my pictures is uploading (the header shows a spinner on it), or null. */
     var mediaBusy by mutableStateOf<com.bucks.app.data.ProfileMedia.Slot?>(null); private set
@@ -155,7 +155,7 @@ class Social(private val scope: CoroutineScope, private val repo: BucksRepositor
     fun saveSettings(row: SettingsRow) = go { Backend.saveSettings(row); settings = row; toast(Str.get(R.string.g5_saved)) }
 
     // ---------- inbox and chat ----------
-    fun refreshInbox() = go { inbox = Backend.inbox(); notes = runCatching { Backend.notifications() }.getOrDefault(notes) }
+    fun refreshInbox() = go { inbox = Backend.inbox(); notes = runCatching { Backend.notifications() }.getOrDefault(notes); runCatching { Backend.markChatsDelivered() } }
     fun markNoteRead(id: String) { notes = notes.map { if (it.id == id && it.readAt == null) it.copy(readAt = "now") else it }; scope.launch { runCatching { Backend.markNotificationsRead(listOf(id)) } } }
     fun markAllNotesRead() = go { notes = notes.map { if (it.readAt == null) it.copy(readAt = "now") else it }; Backend.markNotificationsRead() }
     fun deleteNote(id: String) = go { notes = notes.filterNot { it.id == id }; Backend.deleteNotification(id) }
@@ -166,6 +166,14 @@ class Social(private val scope: CoroutineScope, private val repo: BucksRepositor
         try { val path = "$conv/${f.objectName()}"; Backend.upload("chat", path, f.bytes); Backend.send(conv, p.id, "", FileRef(path, f.name, f.mime, f.bytes.size.toLong())) } finally { busy = false } }
     fun markRead(conv: String) = go { Backend.markRead(conv); inbox = inbox.map { if (it.conversationId == conv) it.copy(unread = 0) else it } }
     suspend fun seenUpTo(conv: String) = Backend.seenUpTo(conv)
+    /** Both ticks. Until the database has chat_receipts (schema.sql "Receipts"), "seen" alone, as before. */
+    suspend fun receipts(conv: String): com.bucks.app.data.ChatReceipts? = runCatching { Backend.chatReceipts(conv) }
+        .recoverCatching { com.bucks.app.data.ChatReceipts(seenUpTo = Backend.seenUpTo(conv)) }.getOrNull()
+    suspend fun messageReceipts(id: String): List<com.bucks.app.data.MessageReceipt>? = runCatching { Backend.messageReceipts(id).also { r -> namesFor(r.map { it.profileId }) } }.getOrNull()
+    /** Sends with a reply; the stored row (so the chat shows it at once), or null after a failure (already toasted). */
+    suspend fun sendNow(conv: String, body: String, replyTo: String?): MessageRow? { val p = me ?: return null
+        return try { Backend.send(conv, p.id, body, replyTo = replyTo).also { com.bucks.app.data.Analytics.log(com.bucks.app.data.Analytics.MESSAGE_SENT) } }
+            catch (e: Exception) { toast(friendly(e)); null } }
     fun editMessage(id: String, body: String) = go { Backend.editMessage(id, body) }
     fun deleteMessage(id: String) = go { Backend.deleteMessage(id) }
     fun mute(conv: String, on: Boolean) = go { val p = me ?: return@go; Backend.mute(conv, p.id, if (on) "2999-01-01T00:00:00Z" else null); refreshInbox() }

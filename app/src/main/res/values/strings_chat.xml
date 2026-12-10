@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Chat screen v2: receipts, message info, replies, PDF preview (CloudChatScreen and ChatKit.kt). English only for now; other languages fall back to it. -->
+<resources>
+    <string name="chat_today">Today</string>
+    <string name="chat_yesterday">Yesterday</string>
+    <string name="chat_new_messages">New messages</string>
+    <string name="chat_jump_latest">Jump to latest</string>
+    <string name="chat_tick_sent">Sent</string>
+    <string name="chat_tick_delivered">Delivered</string>
+    <string name="chat_tick_read">Read</string>
+    <string name="chat_tick_read_all">Read by everyone</string>
+    <string name="chat_tick_delivered_all">Delivered to everyone</string>
+    <string name="chat_reply">Reply</string>
+    <string name="chat_copy">Copy text</string>
+    <string name="chat_copied">Copied.</string>
+    <string name="chat_info">Message info</string>
+    <string name="chat_replying_to">Replying to %1$s</string>
+    <string name="chat_you">You</string>
+    <string name="chat_cancel_reply">Cancel reply</string>
+    <string name="chat_original_gone">Original message not loaded</string>
+    <string name="chat_attachment">Attachment</string>
+    <string name="chat_photo">Photo</string>
+    <string name="chat_video">Video</string>
+    <string name="chat_attach">Attach</string>
+    <string name="chat_attach_gallery">Photo or video</string>
+    <string name="chat_attach_document">Document or PDF</string>
+    <string name="chat_info_sent_at">Sent %1$s</string>
+    <string name="chat_info_read_by">Read by</string>
+    <string name="chat_info_delivered_to">Delivered to</string>
+    <string name="chat_info_waiting">Waiting</string>
+    <string name="chat_info_receipts_off">Read receipts are off, so read isn\'t shown.</string>
+    <string name="chat_info_nobody">Nobody yet</string>
+    <string name="chat_info_failed">Couldn\'t load message info.</string>
+    <string name="chat_info_receipts_note">Delivered means it reached their phone. Read shows only when both of you have read receipts on (Settings, Privacy).</string>
+    <string name="chat_pdf">PDF</string>
+    <plurals name="chat_pdf_pages">
+        <item quantity="one">%d page</item>
+        <item quantity="other">%d pages</item>
+    </plurals>
+    <string name="chat_pdf_page_of">%1$d of %2$d</string>
+    <string name="chat_pdf_loading">Loading PDF…</string>
+    <string name="chat_pdf_failed">This PDF couldn\'t be opened here. Try Open with.</string>
+    <string name="chat_open_with">Open with</string>
+    <string name="chat_share">Share</string>
+    <string name="chat_close">Close</string>
+    <string name="chat_cd_status">Status: %1$s</string>
+</resources>

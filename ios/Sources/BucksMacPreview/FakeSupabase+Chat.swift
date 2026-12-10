@@ -10,6 +10,11 @@ enum FakeChat {
             msg("m3", "c1", "u2", "", "2026-09-30T09:05:00+00:00", attachment: ["path": "c1/receipt.pdf", "name": "receipt.pdf", "mime": "application/pdf", "size": 183_000]),
             msg("m4", "c1", "u2", "That one was sent by mistake", "2026-09-30T09:06:00+00:00", deleted: true),
             msg("m5", "c1", "me", "Thanks, see you soon", "2026-09-30T09:10:00+00:00", edited: true),
+            // Today: a reply, a run of messages, and a PDF, so the screen shows the date pills, the ticks (read, then delivered) and a quote.
+            msg("m6", "c1", "me", "Sure, I'll wait at the gate", iso(-3000), replyTo: "m1"),
+            msg("m7", "c1", "u2", "Perfect", iso(-2900)),
+            msg("m8", "c1", "me", "Sending the invoice now", iso(-120)),
+            msg("m9", "c1", "me", "", iso(-110), attachment: ["path": "c1/invoice.pdf", "name": "Invoice-1042.pdf", "mime": "application/pdf", "size": 96_000]),
         ],
         "g1": [msg("g1m1", "g1", "u3", "Match on Sunday at 7?", "2026-09-30T08:00:00+00:00"), msg("g1m2", "g1", "me", "I'm in", "2026-09-30T08:05:00+00:00")],
     ]
@@ -30,8 +35,9 @@ enum FakeChat {
     ]
 
     static func iso(_ offset: TimeInterval) -> String { let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime]; return f.string(from: Date().addingTimeInterval(offset)) }
-    static func msg(_ id: String, _ conv: String, _ sender: String, _ body: String, _ at: String, attachment: [String: Any]? = nil, deleted: Bool = false, edited: Bool = false) -> [String: Any] {
+    static func msg(_ id: String, _ conv: String, _ sender: String, _ body: String, _ at: String, attachment: [String: Any]? = nil, deleted: Bool = false, edited: Bool = false, replyTo: String? = nil) -> [String: Any] {
         var m: [String: Any] = ["id": id, "conversation_id": conv, "sender_id": sender, "body": body, "created_at": at]
+        if let replyTo { m["reply_to"] = replyTo }
         if let attachment { m["attachment"] = attachment }
         if deleted { m["deleted_at"] = at }
         if edited { m["edited_at"] = at }
@@ -60,6 +66,9 @@ enum FakeChat {
             let id = "g\(2 + extraGroups.count)"; extraGroups.append((id, params["p_title"] as? String ?? "Group")); return (200, id)
         case ("POST", "/rest/v1/rpc/mark_read"): return (204, [:])
         case ("POST", "/rest/v1/rpc/seen_up_to"): return (200, iso(-300))
+        case ("POST", "/rest/v1/rpc/mark_chats_delivered"): return (204, [:])
+        case ("POST", "/rest/v1/rpc/chat_receipts"): return (200, [["delivered_up_to": iso(-60), "seen_up_to": iso(-300)]])
+        case ("POST", "/rest/v1/rpc/message_receipts"): return (200, [["profile_id": "u2", "delivered": true, "read": true]])
         case ("POST", "/rest/v1/rpc/add_group_members"): return (200, (params["p_members"] as? [String])?.count ?? 0)
         case ("POST", "/rest/v1/rpc/remove_group_member"): return (204, [:])
         case ("POST", "/rest/v1/rpc/request_sync"): return (200, "PENDING")

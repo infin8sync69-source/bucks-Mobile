@@ -63,6 +63,31 @@ extension DispatchTests {
         #expect(try await Backend.shared.seenUpTo("c1") == nil)
     }
 
+    @Test func receiptCallsUseTheServersNames() async throws {
+        boot { path, _, _ -> (Int, Any) in
+            switch path {
+            case "/rest/v1/rpc/mark_chats_delivered": return (204, [:])
+            case "/rest/v1/rpc/chat_receipts": return (200, [["delivered_up_to": "2026-09-30T10:05:00+00:00", "seen_up_to": NSNull()]])
+            case "/rest/v1/rpc/message_receipts": return (200, [["profile_id": "u2", "delivered": true, "read": true], ["profile_id": "u3", "delivered": true, "read": NSNull()], ["profile_id": "u4", "delivered": false, "read": false]])
+            default: return (404, ["message": "no stub for \(path)"])
+            }
+        }
+        let b = Backend.shared
+        try await b.markChatsDelivered()
+        #expect(calls("/rest/v1/rpc/mark_chats_delivered").count == 1)
+        let r = try #require(try await b.chatReceipts("c1"))
+        #expect(r.deliveredUpTo == "2026-09-30T10:05:00+00:00"); #expect(r.seenUpTo == nil)
+        #expect(calls("/rest/v1/rpc/chat_receipts").first?.body as NSDictionary? == ["p_conv": "c1"] as NSDictionary)
+        let info = try await b.messageReceipts("m1")
+        #expect(info.map(\.profileId) == ["u2", "u3", "u4"]); #expect(info.map(\.read) == [true, nil, false]); #expect(info.map(\.delivered) == [true, true, false])
+        #expect(calls("/rest/v1/rpc/message_receipts").first?.body as NSDictionary? == ["p_msg": "m1"] as NSDictionary)
+    }
+
+    @Test func receiptsAreNilForAChatImNotIn() async throws {
+        boot { path, _, _ -> (Int, Any) in if path == "/rest/v1/rpc/chat_receipts" { return (200, [Any]()) }; return (404, ["message": "no stub"]) }
+        #expect(try await Backend.shared.chatReceipts("c9") == nil)
+    }
+
     @Test func editAndDeleteAreUpdatesNotDeletes() async throws {
         boot { path, _, _ -> (Int, Any) in if path == "/rest/v1/messages" { return (204, [String: Any]()) }; return (404, ["message": "no stub"]) }
         try await Backend.shared.editMessage("m1", body: "fixed")

@@ -35,7 +35,7 @@ public final class ChatStore {
                 guard let self else { return }
                 if let id = self.session.me?.id {
                     if signedInAs != id { signedInAs = id; tick = 0; self.session.social.signedIn(); await self.refreshInboxNow() }
-                    else if tick % 30 == 0 { self.inbox = (try? await Backend.shared.inbox()) ?? self.inbox; self.notes = (try? await Backend.shared.notifications()) ?? self.notes }
+                    else if tick % 30 == 0 { self.inbox = (try? await Backend.shared.inbox()) ?? self.inbox; self.notes = (try? await Backend.shared.notifications()) ?? self.notes; try? await Backend.shared.markChatsDelivered() }
                     tick += 1
                 } else if signedInAs != nil { signedInAs = nil; self.signedOut(); self.session.social.signedOut() }
                 try? await Task.sleep(nanoseconds: 2_000_000_000)
@@ -57,6 +57,8 @@ public final class ChatStore {
     func refreshInboxNow() async {
         do { inbox = try await Backend.shared.inbox() } catch is CancellationError { return } catch { session.toast(friendlyError(error)); return }
         if let n = try? await Backend.shared.notifications() { notes = n }
+        // The inbox is on this phone now: every sender's message counts as delivered (their second tick).
+        try? await Backend.shared.markChatsDelivered()
     }
     public func markNoteRead(_ id: String) {
         notes = notes.map { var n = $0; if n.id == id, n.readAt == nil { n.readAt = "now" }; return n }
@@ -80,9 +82,9 @@ public final class ChatStore {
         return rows
     }
     /// Sends a text message; the stored row, or nil after a failure (already toasted).
-    public func send(_ conv: String, body: String) async -> MessageRow? {
+    public func send(_ conv: String, body: String, replyTo: String? = nil) async -> MessageRow? {
         guard let p = me else { return nil }
-        do { return try await Backend.shared.send(conv, me: p.id, body: body) } catch is CancellationError { return nil } catch { session.toast(friendlyError(error)); return nil }
+        do { return try await Backend.shared.send(conv, me: p.id, body: body, replyTo: replyTo) } catch is CancellationError { return nil } catch { session.toast(friendlyError(error)); return nil }
     }
     /// Uploads the file to the `chat` bucket and sends it as an attachment.
     public func sendFile(_ conv: String, _ f: Picked) async -> MessageRow? {
@@ -98,6 +100,20 @@ public final class ChatStore {
         go { try await Backend.shared.markRead(conv); self.inbox = self.inbox.map { var r = $0; if r.conversationId == conv { r.unread = 0 }; return r } }
     }
     public func seenUpTo(_ conv: String) async -> String? { (try? await Backend.shared.seenUpTo(conv)) ?? nil }
+    /// Both ticks for a chat; nil when they couldn't be fetched (the screen keeps what it had).
+    /// Until the database has chat_receipts (schema.sql "Receipts"), "seen" alone, as before.
+    public func receipts(_ conv: String) async -> ChatReceipts? {
+        do { return try await Backend.shared.chatReceipts(conv) } catch {
+            guard let seen = try? await Backend.shared.seenUpTo(conv) else { return nil }
+            return ChatReceipts(seenUpTo: seen)
+        }
+    }
+    /// Message info for one of my messages, with the names loaded; nil after a failure.
+    public func messageReceipts(_ id: String) async -> [MessageReceipt]? {
+        guard let rows = try? await Backend.shared.messageReceipts(id) else { return nil }
+        await session.social.namesFor(rows.map(\.profileId))
+        return rows
+    }
     public func editMessage(_ id: String, body: String) { go { try await Backend.shared.editMessage(id, body: body) } }
     public func deleteMessage(_ id: String) { go { try await Backend.shared.deleteMessage(id) } }
     public func mute(_ conv: String, on: Bool) {

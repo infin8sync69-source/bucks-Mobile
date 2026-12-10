@@ -2,6 +2,39 @@ import SwiftUI
 import BucksCore
 
 /// One conversation: a direct chat, a group or a listing inbox. Messages load once, then stay current through Realtime plus a light poll.
+/// One row of the chat list: a date pill, the "New messages" line, or a message with its place in a run from one sender.
+private enum ChatEntry: Identifiable {
+    case day(Date), unread, msg(MessageRow, first: Bool, last: Bool)
+    var id: String {
+        switch self {
+        case .day(let d): "day-\(Int(d.timeIntervalSince1970))"
+        case .unread: "unread"
+        case .msg(let m, _, _): m.id
+        }
+    }
+}
+
+/// A run: the same sender, the same day, at most five minutes apart.
+private func chatEntries(_ msgs: [MessageRow], unreadFrom: String?) -> [ChatEntry] {
+    let cal = Calendar.current
+    func day(_ m: MessageRow) -> Date? { chatDate(m.createdAt).map { cal.startOfDay(for: $0) } }
+    func sameRun(_ a: MessageRow?, _ b: MessageRow?) -> Bool {
+        guard let a, let b, a.senderId == b.senderId, let ta = chatDate(a.createdAt), let tb = chatDate(b.createdAt) else { return false }
+        return cal.isDate(ta, inSameDayAs: tb) && abs(tb.timeIntervalSince(ta)) <= 300
+    }
+    var out: [ChatEntry] = []
+    for (i, m) in msgs.enumerated() {
+        let prev = i > 0 ? msgs[i - 1] : nil, next = i + 1 < msgs.count ? msgs[i + 1] : nil
+        if let d = day(m), prev.flatMap(day) != d { out.append(.day(d)) }
+        let unread = m.id == unreadFrom
+        if unread { out.append(.unread) }
+        out.append(.msg(m, first: unread || !sameRun(prev, m), last: next?.id == unreadFrom || !sameRun(m, next)))
+    }
+    return out
+}
+
+/// One conversation: a direct chat, a group or a listing inbox. Messages load once, then stay current through Realtime plus a light poll
+/// that also moves the ticks (sent, delivered, read).
 struct ChatScreen: View {
     @Environment(\.openPerson) private var openPerson
     let id: String
@@ -9,10 +42,13 @@ struct ChatScreen: View {
     @Environment(Router.self) private var router
 
     @State private var msgs: [MessageRow] = []
+    @State private var loaded = false
     @State private var text = ""
-    @State private var seen: String?
+    @State private var receipts: ChatReceipts?
     @State private var editing: MessageRow?
-    @State private var menuFor: MessageRow?
+    @State private var replyTo: MessageRow?
+    @State private var actionsFor: MessageRow?
+    @State private var infoFor: MessageRow?
     @State private var viewing: AttachmentRef?
     @State private var conv: ConversationRow?
     @State private var members: [ConversationMemberRow] = []
@@ -21,6 +57,12 @@ struct ChatScreen: View {
     @State private var pickFile = false
     @State private var takePhoto = false
     @State private var recordVideo = false
+    @State private var sending = false
+    @State private var unreadAtOpen = 0
+    @State private var atBottom = true
+    @State private var unseenBelow = 0
+    @State private var positioned = false
+    @FocusState private var composing: Bool
 
     private var chat: ChatStore { session.chat }
     private var meId: String? { session.me?.id }
@@ -43,26 +85,35 @@ struct ChatScreen: View {
         }
     }
     private var listingId: String? { conv?.listingId }
+    /// The first message that was unread when the chat opened: the "New messages" line goes above it.
+    private var unreadFrom: String? {
+        guard loaded, unreadAtOpen > 0 else { return nil }
+        return msgs.filter { $0.senderId != meId }.suffix(unreadAtOpen).first?.id
+    }
+    private var entries: [ChatEntry] { chatEntries(msgs, unreadFrom: unreadFrom) }
+    private func senderLabel(_ m: MessageRow) -> String { m.senderId == meId ? "You" : session.social.nameOf(m.senderId) }
 
     var body: some View {
         VStack(spacing: 0) {
             topBar
-            if msgs.isEmpty {
-                Muted(kind == "GROUP" ? "No messages yet. Say hello to the group." : kind == "LISTING" ? "No messages yet. Ask about prices, timings or availability." : "No messages yet. Say hello.").padding(Gutter)
-            }
             messageList
             if chat.uploading { ProgressView().progressViewStyle(.linear).tint(BucksColor.primary) }
+            if let r = replyTo { replyBanner(r) }
             if editing != nil { editBanner }
             composer
         }
         .bucksBackground().bucksHideNavigationBar()
         .task(id: id) {
+            // SwiftUI can reuse this screen's state when one chat opens straight after another: start each chat clean.
+            msgs = []; loaded = false; positioned = false; receipts = nil; replyTo = nil; editing = nil; text = ""; unseenBelow = 0; atBottom = true; conv = nil; members = []
+            unreadAtOpen = inboxRow?.unread ?? 0
             conv = await chat.conversation(id)
             if let rows = try? await chat.messages(id) { msgs = rows }
+            loaded = true
             chat.markRead(id)
-            seen = await chat.seenUpTo(id)
+            receipts = await chat.receipts(id)
         }
-        .task(id: kind) { if kind != "DIRECT" { members = await chat.members(id) } }
+        .task(id: "\(id)/\(kind)") { if kind != "DIRECT" { members = await chat.members(id) } }
         .task(id: id) { await live() }
         .task(id: id) { await poll() }
         .bucksPhotoPicker(isPresented: $pickPhoto, maxCount: 1, allowVideo: true) { picked in sendPicked(picked.first) }
@@ -70,14 +121,21 @@ struct ChatScreen: View {
         .bucksCamera(isPresented: $takePhoto, video: false) { sendPicked($0) }
         .bucksCamera(isPresented: $recordVideo, video: true) { sendPicked($0) }
         .bucksAttachmentViewer(item: $viewing)
-        .confirmationDialog(menuFor?.senderId == meId ? "Your message" : "Message", isPresented: Binding(get: { menuFor != nil }, set: { if !$0 { menuFor = nil } }), titleVisibility: .visible, presenting: menuFor) { m in
+        // Long press: everything that can be done to a message.
+        .confirmationDialog(actionsFor.map(messageSummary) ?? "Message", isPresented: Binding(get: { actionsFor != nil }, set: { if !$0 { actionsFor = nil } }), titleVisibility: .visible, presenting: actionsFor) { m in
+            Button("Reply") { editing = nil; replyTo = m; composing = true }
+            if !m.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { Button("Copy text") { copy(m.body) } }
             if m.senderId == meId {
-                if !m.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { Button("Edit") { editing = m; text = m.body } }
+                Button("Message info") { infoFor = m }
+                if !m.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { Button("Edit") { replyTo = nil; editing = m; text = m.body; composing = true } }
                 Button("Delete for everyone", role: .destructive) { delete(m) }
             } else {
                 Button("Report message", role: .destructive) { session.reportTarget = ReportTarget(kind: "MESSAGE", targetId: m.id, ownerId: m.senderId, ownerName: session.social.nameOf(m.senderId)) }
             }
             Button("Close", role: .cancel) {}
+        }
+        .sheet(item: Binding(get: { infoFor.map { InfoItem(m: $0) } }, set: { if $0 == nil { infoFor = nil } })) { item in
+            MessageInfoSheet(m: item.m).presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $showMembers) {
             MembersSheet(conv: id, kind: kind, title: title, members: members, onReload: { Task { members = await chat.members(id) } },
@@ -86,6 +144,7 @@ struct ChatScreen: View {
                 .presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
         }
     }
+    private struct InfoItem: Identifiable { let m: MessageRow; var id: String { m.id } }
 
     // MARK: top bar
 
@@ -116,88 +175,133 @@ struct ChatScreen: View {
 
     private var messageList: some View {
         ScrollViewReader { proxy in
-            ScrollView {
-                LazyVStack(spacing: 0) {
-                    ForEach(msgs) { m in
-                        MessageBubble(m: m, mine: m.senderId == meId, showSender: kind != "DIRECT", sender: session.social.nameOf(m.senderId), onSender: { openPerson?(m.senderId) },
-                                      onLongPress: { if m.deletedAt == nil { menuFor = m } }, onOpen: open)
-                            .id(m.id).padding(.bottom, 8)
-                    }
-                    if let lastMine = msgs.last(where: { $0.senderId == meId }), let seen, seen >= lastMine.createdAt {
-                        Text("Seen").bucks(.labelSmall).foregroundStyle(BucksColor.onSurfaceVariant).frame(maxWidth: .infinity, alignment: .trailing).id("seen")
-                    }
-                }.padding(.horizontal, 20).padding(.vertical, 12)
+            ZStack(alignment: .bottomTrailing) {
+                ScrollView {
+                    LazyVStack(spacing: 0) {
+                        if loaded && msgs.isEmpty {
+                            Muted(kind == "GROUP" ? "No messages yet. Say hello to the group." : kind == "LISTING" ? "No messages yet. Ask about prices, timings or availability." : "No messages yet. Say hello.")
+                                .multilineTextAlignment(.center).padding(Gutter).frame(maxWidth: .infinity)
+                        }
+                        let rows = entries
+                        let byId = Dictionary(msgs.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+                        ForEach(rows) { e in
+                            switch e {
+                            case .day(let d): DaySeparator(day: d)
+                            case .unread: UnreadDivider()
+                            case .msg(let m, let first, let last):
+                                let mine = m.senderId == meId
+                                let original = m.replyTo.flatMap { byId[$0] }
+                                MessageBubble(m: m, mine: mine, first: first, last: last, showSender: kind != "DIRECT" && first, sender: session.social.nameOf(m.senderId),
+                                              tick: mine ? tickFor(m.createdAt, receipts) : nil, group: kind != "DIRECT",
+                                              quote: m.replyTo.map { _ in (original.map(senderLabel) ?? "", original.map(messageSummary) ?? "Original message not loaded") },
+                                              onQuote: original.map { o in { withAnimation { proxy.scrollTo(o.id, anchor: .center) } } },
+                                              onSender: { openPerson?(m.senderId) }, onLongPress: { if m.deletedAt == nil { actionsFor = m } }, onOpen: open)
+                                    .id(m.id).padding(.top, first ? 6 : 2)
+                            }
+                        }
+                        // Seen while the newest message is on screen: new ones then scroll into view on their own.
+                        Color.clear.frame(height: 1).id("bottom").onAppear { atBottom = true; unseenBelow = 0 }.onDisappear { atBottom = false }
+                    }.padding(.horizontal, 12).padding(.vertical, 8)
+                }
+                .scrollDismissesKeyboard(.interactively)
+                .onChange(of: msgs.count) { old, new in
+                    guard loaded else { return }
+                    if !positioned { positioned = true; DispatchQueue.main.async { proxy.scrollTo(unreadFrom != nil ? "unread" : "bottom", anchor: unreadFrom != nil ? .top : .bottom) }; return }
+                    if new > old { if atBottom || msgs.last?.senderId == meId { withAnimation { proxy.scrollTo("bottom", anchor: .bottom) } } else { unseenBelow += new - old } }
+                }
+                .onChange(of: loaded) { _, isLoaded in if isLoaded && !positioned && !msgs.isEmpty { positioned = true; DispatchQueue.main.async { proxy.scrollTo(unreadFrom != nil ? "unread" : "bottom", anchor: unreadFrom != nil ? .top : .bottom) } } }
+                if !atBottom && !msgs.isEmpty {
+                    Button { withAnimation { proxy.scrollTo("bottom", anchor: .bottom) } } label: {
+                        Image(systemName: "chevron.down").font(.system(size: 16, weight: .semibold)).foregroundStyle(BucksColor.onSurface)
+                            .frame(width: 44, height: 44).background(Circle().fill(BucksColor.surfaceContainerHigh).shadow(color: .black.opacity(0.15), radius: 4, y: 2))
+                            .overlay(alignment: .topTrailing) {
+                                if unseenBelow > 0 { Text("\(unseenBelow)").bucks(.labelSmall).foregroundStyle(BucksColor.onPrimary).padding(.horizontal, 6).padding(.vertical, 2).background(Capsule().fill(BucksColor.primary)).offset(x: 4, y: -4) }
+                            }
+                    }.buttonStyle(.plain).padding(16).accessibilityLabel(unseenBelow > 0 ? "Jump to latest, \(unseenBelow) new" : "Jump to latest").transition(.scale.combined(with: .opacity))
+                }
             }
-            .defaultScrollAnchor(.bottom)
-            .onChange(of: msgs.count) { _, _ in withAnimation { proxy.scrollTo(msgs.last?.id, anchor: .bottom) } }
-            .scrollDismissesKeyboard(.interactively)
         }.frame(maxHeight: .infinity)
     }
 
-    /// Photos and videos open inside Bucks; documents open with the phone's own viewer. Nothing goes to a browser.
+    /// Photos, videos and PDFs open inside Bucks; other documents open with the phone's own viewer. Nothing goes to a browser.
     private func open(_ a: ChatAttachment) {
-        if a.isImage || a.isVideo { viewing = AttachmentRef(bucket: "chat", path: a.path, name: a.name, mime: a.mime); return }
+        if a.isImage || a.isVideo || a.isPDF { viewing = AttachmentRef(bucket: "chat", path: a.path, name: a.name, mime: a.isPDF ? "application/pdf" : a.mime); return }
         session.toast("Opening…")
         Task {
             if let f = try? await FileOpener.download(bucket: "chat", path: a.path, name: a.name) { FileOpener.present(f) }
             else { session.toast("No app on this phone can open that file, or the download failed.") }
         }
     }
+    private func copy(_ s: String) {
+        #if canImport(UIKit)
+        UIPasteboard.general.string = s
+        #else
+        NSPasteboard.general.clearContents(); NSPasteboard.general.setString(s, forType: .string)
+        #endif
+        session.toast("Copied.")
+    }
 
     // MARK: composer
 
+    private func replyBanner(_ r: MessageRow) -> some View {
+        HStack(spacing: 4) {
+            ReplyQuote(sender: "Replying to \(senderLabel(r))", text: messageSummary(r), fg: BucksColor.onSurface, accent: BucksColor.primary)
+            Button { replyTo = nil } label: { Image(systemName: "xmark").foregroundStyle(BucksColor.onSurface).frame(width: 40, height: 40).contentShape(Rectangle()) }
+                .buttonStyle(.plain).accessibilityLabel("Cancel reply")
+        }.padding(.leading, 16).padding(.trailing, 4).padding(.vertical, 6).background(BucksColor.surfaceContainer)
+    }
+
     private var editBanner: some View {
-        HStack {
-            Muted("Editing")
+        HStack(spacing: 8) {
+            Image(systemName: "pencil").foregroundStyle(BucksColor.primary)
+            Muted("Editing").frame(maxWidth: .infinity, alignment: .leading)
             Button { editing = nil; text = "" } label: { Image(systemName: "xmark").foregroundStyle(BucksColor.onSurface).frame(width: 40, height: 40).contentShape(Rectangle()) }
                 .buttonStyle(.plain).accessibilityLabel("Cancel edit")
         }.padding(.horizontal, 16).padding(.vertical, 6).background(BucksColor.surfaceContainer)
     }
 
     private var composer: some View {
-        HStack(spacing: 0) {
-            attachButton("photo", "Photo or video") { pickPhoto = true }
+        HStack(alignment: .bottom, spacing: 6) {
             Menu {
-                Button("Take photo") { takePhoto = true }
-                Button("Record video") { recordVideo = true }
-            } label: { attachIcon("camera") }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().disabled(chat.uploading).accessibilityLabel("Camera")
-            attachButton("paperclip", "File") { pickFile = true }
+                Button { pickPhoto = true } label: { Label("Photo or video", systemImage: "photo") }
+                Button { takePhoto = true } label: { Label("Take photo", systemImage: "camera") }
+                Button { recordVideo = true } label: { Label("Record video", systemImage: "video") }
+                Button { pickFile = true } label: { Label("Document or PDF", systemImage: "doc") }
+            } label: {
+                Image(systemName: "plus.circle.fill").font(.system(size: 28)).foregroundStyle(BucksColor.primary.opacity(chat.uploading || editing != nil ? 0.4 : 1))
+                    .frame(width: 44, height: 48).contentShape(Rectangle())
+            }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().disabled(chat.uploading || editing != nil).accessibilityLabel("Attach")
             TextField("", text: $text, prompt: Text("Message").foregroundStyle(BucksColor.onSurfaceVariant), axis: .vertical)
-                .textFieldStyle(.plain).lineLimit(1...4).font(.bucks(.bodyLarge)).foregroundStyle(BucksColor.onSurface)
-                .frame(maxWidth: .infinity)
-                .padding(.horizontal, 14).padding(.vertical, 14).frame(minHeight: 56)
-                .background(RoundedRectangle(cornerRadius: BucksRadius.medium, style: .continuous).fill(BucksColor.surface))
-                .overlay(RoundedRectangle(cornerRadius: BucksRadius.medium, style: .continuous).strokeBorder(BucksColor.outline, lineWidth: 1))
-                .padding(.leading, 4)
+                .textFieldStyle(.plain).lineLimit(1...5).font(.bucks(.bodyLarge)).foregroundStyle(BucksColor.onSurface).focused($composing)
+                .padding(.horizontal, 16).padding(.vertical, 12).frame(minHeight: 48)
+                .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(BucksColor.surfaceContainerHigh))
             let empty = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             Button(action: sendTapped) {
-                Image(systemName: "paperplane.fill").font(.system(size: 18)).foregroundStyle(BucksColor.onPrimary).frame(width: 48, height: 48)
-                    .background(Circle().fill(empty ? BucksColor.onSurface.opacity(0.12) : BucksColor.primary))
-            }.buttonStyle(.plain).disabled(empty).padding(.leading, 8).accessibilityLabel("Send")
+                Image(systemName: editing != nil ? "checkmark" : "paperplane.fill").font(.system(size: 18, weight: .semibold)).foregroundStyle(BucksColor.onPrimary).frame(width: 48, height: 48)
+                    .background(Circle().fill(empty || sending ? BucksColor.onSurface.opacity(0.12) : BucksColor.primary))
+            }.buttonStyle(.plain).disabled(empty || sending).accessibilityLabel(editing != nil ? "Save edit" : "Send")
         }
-        .padding(.horizontal, 12).padding(.vertical, 10)
+        .padding(.horizontal, 8).padding(.vertical, 8)
         .background(BucksColor.surfaceContainerLow.ignoresSafeArea(edges: .bottom))
-    }
-    private func attachIcon(_ symbol: String) -> some View {
-        Image(systemName: symbol).font(.system(size: 20)).foregroundStyle(BucksColor.onSurfaceVariant.opacity(chat.uploading ? 0.4 : 1)).frame(width: 44, height: 44).contentShape(Rectangle())
-    }
-    private func attachButton(_ symbol: String, _ label: String, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) { attachIcon(symbol) }.buttonStyle(.plain).disabled(chat.uploading).accessibilityLabel(label)
     }
 
     // MARK: actions
 
     private func sendTapped() {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !t.isEmpty else { return }
+        guard !t.isEmpty, !sending else { return }
         if let e = editing {
             chat.editMessage(e.id, body: t)
             msgs = msgs.map { var m = $0; if m.id == e.id { m.body = t; m.editedAt = "now" }; return m }
-            editing = nil
-        } else {
-            Task { if let m = await chat.send(id, body: t) { append(m) } }
+            editing = nil; text = ""
+            return
         }
-        text = ""
+        let reply = replyTo?.id
+        sending = true
+        Task {
+            if let m = await chat.send(id, body: t, replyTo: reply) { append(m); text = ""; replyTo = nil }
+            sending = false
+        }
     }
     private func delete(_ m: MessageRow) {
         chat.deleteMessage(m.id)
@@ -221,11 +325,12 @@ struct ChatScreen: View {
             if m.senderId != meId { chat.markRead(id) }
         }
     }
-    /// Realtime is a nudge; this keeps the chat right when it is slow, and picks up edits, deletes and read receipts.
+    /// Realtime is a nudge; this keeps the chat right when it is slow, and picks up edits, deletes and receipts.
     private func poll() async {
         while !Task.isCancelled {
-            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
             if Task.isCancelled { return }
+            if let r = await chat.receipts(id) { receipts = r }
             guard let rows = try? await chat.messages(id) else { continue }
             let newFromOthers = rows.contains { r in r.senderId != meId && !msgs.contains(where: { $0.id == r.id }) }
             // A message I sent or that Realtime delivered while this poll was on its way is newer than the page it fetched: keep it.
@@ -234,7 +339,6 @@ struct ChatScreen: View {
             let merged = rows + late
             if merged != msgs { msgs = merged }
             if newFromOthers { chat.markRead(id) }
-            seen = await chat.seenUpTo(id)
         }
     }
 }
@@ -275,61 +379,79 @@ private struct WrapMax: Layout {
     }
 }
 
+
 private struct MessageBubble: View {
     let m: MessageRow
     let mine: Bool
+    let first: Bool
+    let last: Bool
     let showSender: Bool
     let sender: String
+    let tick: Tick?
+    let group: Bool
+    let quote: (String, String)?
+    var onQuote: (() -> Void)?
     var onSender: (() -> Void)? = nil
     let onLongPress: () -> Void
     let onOpen: (ChatAttachment) -> Void
 
     var body: some View {
         let fg = mine ? BucksColor.onPrimary : BucksColor.onSurface
-        let attachment = ChatAttachment(m.attachment)
+        let accent = mine ? BucksColor.onPrimary : BucksColor.primary
+        let attachment = m.deletedAt == nil ? ChatAttachment(m.attachment) : nil
+        let shape = bubbleShape(mine: mine, first: first, last: last)
         HStack(spacing: 0) {
-            if mine { Spacer(minLength: 0) }
-            WrapMax(maxWidth: 320) {
+            if mine { Spacer(minLength: 40) }
+            WrapMax(maxWidth: 300) {
                 VStack(alignment: .trailing, spacing: 0) {
                     VStack(alignment: .leading, spacing: 0) {
-                        // Groups and listing inboxes have several people on the other side, so every bubble that isn't mine carries its sender.
+                        // Groups and listing inboxes have several people on the other side, so the first bubble of each run carries its sender.
                         if !mine && showSender {
-                            Text(sender).bucks(.labelSmall).foregroundStyle(BucksColor.primary).padding(.leading, 10).padding(.top, 6).onTapGesture { onSender?() }.accessibilityAddTraits(.isButton).accessibilityHint("Opens \(sender)'s profile")
+                            Text(sender).bucks(.labelMedium).foregroundStyle(BucksColor.primary).padding(.horizontal, 9).padding(.top, 5).onTapGesture { onSender?() }.accessibilityAddTraits(.isButton).accessibilityHint("Opens \(sender)'s profile")
                         }
+                        if let q = quote { ReplyQuote(sender: q.0, text: q.1, fg: fg, accent: accent, onTap: onQuote) }
                         if let a = attachment { attachmentView(a, fg) }
                         if m.deletedAt != nil {
-                            Text("Message deleted").font(.bucks(.bodyMedium)).fontWeight(.regular).foregroundStyle(fg.opacity(0.7)).padding(.horizontal, 10).padding(.vertical, 8)
+                            Text("Message deleted").font(.bucks(.bodyMedium)).italic().foregroundStyle(fg.opacity(0.7)).padding(.horizontal, 9).padding(.vertical, 6)
                         } else if !m.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                            Text(m.body).bucks(.bodyMedium).foregroundStyle(fg).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 10).padding(.vertical, 8)
+                            Text(m.body).bucks(.bodyLarge).foregroundStyle(fg).fixedSize(horizontal: false, vertical: true).textSelection(.enabled).padding(.horizontal, 9).padding(.top, 5)
                         }
                     }
-                    Text([feedAgo(m.createdAt), m.editedAt != nil ? "edited" : nil].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
-                        .bucks(.labelSmall).foregroundStyle(fg.opacity(0.7)).padding(.leading, 10).padding(.trailing, 10).padding(.bottom, 6)
+                    // Time, "edited" and, on my messages, the ticks: bottom right of the bubble.
+                    HStack(spacing: 4) {
+                        Text([m.editedAt != nil ? "edited" : nil, chatClock(m.createdAt)].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
+                            .bucks(.labelSmall).foregroundStyle(fg.opacity(0.7))
+                        if let tick, m.deletedAt == nil { TickMark(tick: tick, fg: fg, group: group) }
+                    }.padding(.leading, 9).padding(.trailing, 7).padding(.top, 1).padding(.bottom, 3)
                 }
-                .padding(4)
-                .background(RoundedRectangle(cornerRadius: BucksRadius.large, style: .continuous).fill(mine ? BucksColor.primary : BucksColor.surfaceContainer))
-                .contentShape(RoundedRectangle(cornerRadius: BucksRadius.large, style: .continuous))
+                .padding(3)
+                .background(shape.fill(mine ? BucksColor.primary : BucksColor.surfaceContainerHigh))
+                .contentShape(shape)
                 .onLongPressGesture { onLongPress() }
+                .accessibilityElement(children: .combine)
+                .accessibilityAction(named: "More") { onLongPress() }
             }
-            if !mine { Spacer(minLength: 0) }
+            if !mine { Spacer(minLength: 40) }
         }
     }
 
     @ViewBuilder private func attachmentView(_ a: ChatAttachment, _ fg: Color) -> some View {
         if a.isImage {
-            SignedImage(bucket: "chat", path: a.path).frame(width: 220, height: 220)
-                .clipShape(RoundedRectangle(cornerRadius: BucksRadius.medium, style: .continuous)).contentShape(Rectangle())
-                .onTapGesture { onOpen(a) }
+            SignedImage(bucket: "chat", path: a.path).frame(width: 240, height: 240)
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous)).contentShape(Rectangle())
+                .onTapGesture { onOpen(a) }.accessibilityLabel("Photo").accessibilityAddTraits(.isButton)
+        } else if a.isPDF {
+            PdfCard(a: a, fg: fg) { onOpen(a) }
         } else {
             Button { onOpen(a) } label: {
                 HStack(spacing: 10) {
-                    Image(systemName: a.isVideo ? "video.fill" : "doc.text").foregroundStyle(fg)
+                    Image(systemName: a.isVideo ? "play.circle.fill" : "doc.text").font(.system(size: 24)).foregroundStyle(fg)
                     VStack(alignment: .leading, spacing: 0) {
                         Text(a.name).bucks(.titleSmall).foregroundStyle(fg).lineLimit(1)
                         Text(humanFileSize(a.size)).bucks(.labelSmall).foregroundStyle(fg.opacity(0.8))
                     }
                 }
-                .padding(12).background(RoundedRectangle(cornerRadius: BucksRadius.medium, style: .continuous).fill(fg.opacity(0.12)))
+                .padding(12).background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(fg.opacity(0.10)))
             }.buttonStyle(.plain)
         }
     }

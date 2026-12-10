@@ -42,6 +42,32 @@ public struct ConversationMemberRow: Codable, Hashable, Sendable {
     private enum K: String, CodingKey { case conversationId, profileId, role, lastReadAt, mutedUntil, archived }
 }
 
+/// The two ticks of a chat: my messages up to `deliveredUpTo` reached everyone else, up to `seenUpTo` were read.
+public struct ChatReceipts: Codable, Hashable, Sendable {
+    public var deliveredUpTo: String?
+    public var seenUpTo: String?
+    public init(deliveredUpTo: String? = nil, seenUpTo: String? = nil) { self.deliveredUpTo = deliveredUpTo; self.seenUpTo = seenUpTo }
+    public init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: K.self)
+        deliveredUpTo = c.opt(.deliveredUpTo); seenUpTo = c.opt(.seenUpTo)
+    }
+    private enum K: String, CodingKey { case deliveredUpTo, seenUpTo }
+}
+
+/// One person in Message info: has my message reached their phone, have they read it (nil when either of us has receipts off).
+public struct MessageReceipt: Codable, Hashable, Sendable, Identifiable {
+    public var profileId: String
+    public var delivered: Bool
+    public var read: Bool?
+    public var id: String { profileId }
+    public init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: K.self)
+        profileId = try c.decode(String.self, forKey: .profileId)
+        delivered = (try? c.decodeIfPresent(Bool.self, forKey: .delivered)) ?? false; read = (try? c.decodeIfPresent(Bool.self, forKey: .read)) ?? nil
+    }
+    private enum K: String, CodingKey { case profileId, delivered, read }
+}
+
 /// Contact details I attached to a person I'm synced with (private to me; contact_links.sql).
 public struct ContactLinkRow: Codable, Hashable, Sendable {
     public var profileId: String
@@ -132,6 +158,14 @@ extension Backend {
         guard let s = v.string?.trimmingCharacters(in: .whitespaces), !s.isEmpty, s != "null" else { return nil }
         return s
     }
+    /// This phone has fetched every chat up to now: the senders' second tick (schema.sql "Receipts").
+    public func markChatsDelivered() async throws { try await rpcVoid("mark_chats_delivered") }
+    /// How far my messages reached everyone else, and how far they were read (nil with read receipts off).
+    public func chatReceipts(_ conversationId: String) async throws -> ChatReceipts? {
+        let rows: [ChatReceipts] = try await rpcList("chat_receipts", ["p_conv": conversationId]); return rows.first
+    }
+    /// Message info for one of my messages: each other member, delivered or not, read or not (nil when receipts are off).
+    public func messageReceipts(_ messageId: String) async throws -> [MessageReceipt] { try await rpcList("message_receipts", ["p_msg": messageId]) }
     public func mute(_ conversationId: String, me: String, untilIso: String?) async throws {
         try await update("conversation_members", ["muted_until": untilIso], filters: [.eq("conversation_id", conversationId), .eq("profile_id", me)])
     }
