@@ -82,6 +82,7 @@ files=(
   migrations/global_countries.sql
   migrations/intent_tier1.sql
   migrations/ai_cloud.sql
+  migrations/voice_live.sql
 )
 
 case "${1:-}" in
