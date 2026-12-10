@@ -38,6 +38,9 @@ func fakeStudio(_ method: String, _ path: String, _ query: String, _ params: [St
     case ("GET", "/rest/v1/settings") where eq("key") == "min_recommendations": return (200, [["key": "min_recommendations", "value": 7]])
     case ("GET", "/rest/v1/items") where eq("listing_id")?.hasPrefix("S-") == true: return (200, StudioFakes.items(eq("listing_id") ?? ""))
     case ("GET", "/rest/v1/invites"): return (200, [])
+    case ("POST", "/rest/v1/rpc/my_licences"):
+        return (200, [["licence_id": "lic1", "code": "SK7KQ2MP", "listing_id": "L-1", "subject": "Asha's Tailoring", "plan_code": "SKILL", "plan_label": "Skills",
+                       "state": "FOUNDING", "founding": true, "valid_till": "2027-03-10T00:00:00+05:30", "enquiries_month": 4]])
     case ("POST", "/rest/v1/rpc/my_invites"): return (200, [["id": "inv1", "listing_id": "L-x", "inviter_id": "u9", "inviter_name": "Meera Shah", "role": "ADMIN", "title": "Chai Point", "kind": "BUSINESS"]])
     case ("POST", "/rest/v1/rpc/listing_compliance"):
         return (200, [["doc_type": "FSSAI", "label": "FSSAI licence", "required": true, "status": "PENDING"], ["doc_type": "GST", "label": "GST certificate", "required": false, "status": "MISSING"]])

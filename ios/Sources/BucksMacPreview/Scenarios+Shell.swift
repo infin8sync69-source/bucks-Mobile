@@ -13,5 +13,7 @@ func scenarioShell(_ session: AppSession, _ router: Router) async {
     router.menuOpen = false; router.select(.account, accountTab: "settings"); await Scenarios.pause(2); Scenarios.snap("sh07-settings")
     router.select(.home); router.push(.search); await Scenarios.pause(2); Scenarios.snap("sh08-search")
     router.popToRoot(); router.push(.messages); await Scenarios.pause(2); Scenarios.snap("sh09-messages")
+    router.popToRoot(); router.select(.account, accountTab: "hub"); await Scenarios.pause(2.5); Scenarios.snap("sh10-you-hub")
+    router.push(.proOnboard); await Scenarios.pause(1.5); Scenarios.snap("sh11-pro-onboarding")
 }
 #endif

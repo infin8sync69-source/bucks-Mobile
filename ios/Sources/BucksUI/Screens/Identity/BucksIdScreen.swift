@@ -143,27 +143,8 @@ struct BucksIdScreen: View {
         }
     }
 
-    private func pill(_ lic: LicenceRow) -> Pill {
-        switch lic.state {
-        case "FOUNDING": return PillGood("Founding Member")
-        case "TRIAL": return PillGrey("Free")
-        case "GRACE": return PillWarn("Expired")
-        case "EXPIRED": return PillBad("Paused")
-        default: return lic.daysLeft <= 7 ? PillWarn("Ends soon") : PillGood("Active")
-        }
-    }
-
-    private func line(_ lic: LicenceRow) -> String {
-        switch lic.state {
-        case "FOUNDING", "TRIAL": return "Free till \(LicenceRow.day(lic.validTill))."
-        case "GRACE": return "Expired. It stays live until \(LicenceRow.day(lic.graceUntil))."
-        case "EXPIRED": return lic.vehicleId != nil ? "This vehicle can't go online until its licence is active again."
-                                                    : "Hidden from search until its licence is active again. Your profile and recommendations are kept."
-        default:
-            let d = max(lic.daysLeft, 0)
-            return d <= 7 ? "Valid till \(LicenceRow.day(lic.validTill)): \(d) day\(d == 1 ? "" : "s") left." : "Valid till \(LicenceRow.day(lic.validTill))."
-        }
-    }
+    private func pill(_ lic: LicenceRow) -> Pill { licencePill(lic) }
+    private func line(_ lic: LicenceRow) -> String { licenceLine(lic) }
 
     // MARK: barcode and status
 
@@ -193,5 +174,29 @@ struct BucksIdScreen: View {
         .padding(.horizontal, 14).padding(.vertical, 10)
         .background(RoundedRectangle(cornerRadius: BucksRadius.medium, style: .continuous).fill(bg))
         .padding(.top, 12)
+    }
+}
+
+/// A licence's state as a pill (Bucks ID and the You hub).
+func licencePill(_ lic: LicenceRow) -> Pill {
+    switch lic.state {
+    case "FOUNDING": return PillGood("Founding Member")
+    case "TRIAL": return PillGrey("Free")
+    case "GRACE": return PillWarn("Expired")
+    case "EXPIRED": return PillBad("Paused")
+    default: return lic.daysLeft <= 7 ? PillWarn("Ends soon") : PillGood("Active")
+    }
+}
+
+/// One sentence on where a licence stands and what happens next (Bucks ID and the You hub).
+func licenceLine(_ lic: LicenceRow) -> String {
+    switch lic.state {
+    case "FOUNDING", "TRIAL": return "Free till \(LicenceRow.day(lic.validTill))."
+    case "GRACE": return "Expired. It stays live until \(LicenceRow.day(lic.graceUntil))."
+    case "EXPIRED": return lic.vehicleId != nil ? "This vehicle can't go online until its licence is active again."
+                                                : "Hidden from search until its licence is active again. Your profile and recommendations are kept."
+    default:
+        let d = max(lic.daysLeft, 0)
+        return d <= 7 ? "Valid till \(LicenceRow.day(lic.validTill)): \(d) day\(d == 1 ? "" : "s") left." : "Valid till \(LicenceRow.day(lic.validTill))."
     }
 }

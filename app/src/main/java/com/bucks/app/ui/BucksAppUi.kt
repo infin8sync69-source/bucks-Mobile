@@ -260,6 +260,35 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, onStartRouteHandl
                             Icon(Icons.Rounded.ChevronRight, null, tint = Color.White)
                         }
                     }
+                    // My Pro licence up front (QA BUG-057): once I run a page or a vehicle, the licence that needs me soonest, its state and
+                    // date; one tap to the Bucks ID, which lists them all. Before that, the way in to becoming a Pro (QA BUG-054).
+                    if (studio && vm.social.me != null) {
+                        val licences = com.bucks.app.ui.screens.manage.rememberMyLicences(drawer.isOpen)
+                        val onboarded = m.listings.isNotEmpty() || cv != null || !licences.isNullOrEmpty()
+                        val first = licences?.minWithOrNull(compareBy({ when (it.state) { "EXPIRED" -> 0; "GRACE" -> 1; else -> 2 } }, { it.validTill ?: "9" }))
+                        if (first != null) Row(Modifier.padding(horizontal = 12.dp).padding(bottom = 8.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainer).clickable { closeMenu(); nav.navigate(Routes.BUCKS_ID) }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.WorkspacePremium, null, tint = MaterialTheme.colorScheme.primary)
+                            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(stringResource(R.string.pro_menu_licence), style = MaterialTheme.typography.titleSmall)
+                                    com.bucks.app.ui.screens.manage.LicencePill(first)
+                                }
+                                val line = com.bucks.app.ui.screens.manage.licenceLine(first, vehicle = first.vehicleId != null)
+                                Text(listOfNotNull(first.subject.ifBlank { first.planLabel }, line.ifBlank { null }).joinToString(" · ").let { if (licences.size > 1) stringResource(R.string.pro_menu_licence_more, it, licences.size - 1) else it },
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        } else if (!onboarded && !m.loading) Row(Modifier.padding(horizontal = 12.dp).padding(bottom = 8.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                            .background(MaterialTheme.colorScheme.primaryContainer).clickable { closeMenu(); nav.navigate(Routes.PRO_ONBOARD) }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.RocketLaunch, null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                                Text(stringResource(R.string.pro_menu_become), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                                Text(stringResource(R.string.pro_menu_become_sub), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                            }
+                            Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                        }
+                    }
                     // Pro profile: my professional side, one tap from the menu (adults only; the screen says so otherwise).
                     if (studio && vm.social.me != null) Row(Modifier.padding(horizontal = 12.dp).padding(bottom = 8.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp))
                         .background(MaterialTheme.colorScheme.surfaceContainer).clickable { closeMenu(); nav.navigate(Routes.PRO_PROFILE) }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -506,6 +535,8 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, onStartRouteHandl
                             composable(Routes.SETTINGS) { com.bucks.app.ui.social.SocialSettingsScreen(vm, onBack = { nav.popBackStack() }, onOpen = { nav.navigate(it) }, onEditProfile = { nav.navigate(Routes.PROFILE) }, onLogout = logout, onDeleted = { nav.navigate(Routes.LOGIN) { popUpTo(0) } }) }
                             composable(Routes.SAFETY_CENTER) { com.bucks.app.ui.social.SafetyCenterScreen(vm, onBack = { nav.popBackStack() }, onOpen = { nav.navigate(it) }) }
                             composable(Routes.HELP) { com.bucks.app.ui.social.HelpScreen(vm, onBack = { nav.popBackStack() }, onFeedback = { nav.navigate(Routes.FEEDBACK) }) }
+                            composable(Routes.PRO_ONBOARD) { com.bucks.app.ui.screens.pro.ProOnboardingScreen(vm, onBack = { nav.popBackStack() }, onProProfile = { nav.navigate(Routes.PRO_PROFILE) },
+                                onOfferSkill = { nav.navigate(Routes.listingEdit(null, "SKILL")) }, onOpenBusiness = { nav.navigate(Routes.MY_LISTINGS) }, onDrive = { nav.navigate(Routes.vehicleEdit(null)) }, onBucksId = { nav.navigate(Routes.BUCKS_ID) }) }
                             composable(Routes.PRO_PROFILE) { com.bucks.app.ui.screens.pro.ProProfileScreen(vm, null, onBack = { nav.popBackStack() }, onOpenListing = { nav.navigate(Routes.listing(it)) }, onAddService = { nav.navigate(Routes.listingEdit(null, "SKILL")) }, onOpenChat = { nav.navigate(Routes.chat(it)) }) }
                             composable(Routes.PRO_PERSON, arguments = listOf(navArgument("id") { type = NavType.StringType })) { e -> com.bucks.app.ui.screens.pro.ProProfileScreen(vm, e.arguments!!.getString("id")!!, onBack = { nav.popBackStack() }, onOpenListing = { nav.navigate(Routes.listing(it)) }, onAddService = { nav.navigate(Routes.listingEdit(null, "SKILL")) }, onOpenChat = { nav.navigate(Routes.chat(it)) }) }
                             composable(Routes.APP_VERSIONS) { AppVersionsScreen(vm, onBack = { nav.popBackStack() }) }

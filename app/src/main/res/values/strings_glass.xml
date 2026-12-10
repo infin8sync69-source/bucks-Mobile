@@ -313,4 +313,27 @@
     <string name="gl_vehicle_checking">Bucks is still checking your %1$s (%2$s). You can take rides once it\'s active.</string>
     <string name="gl_home_offline_chip_page">You\'re offline · Go online for your page</string>
     <string name="gl_cart_checkout_one">Check out %1$s only · %2$s</string>
+    <string name="pro_onb_title">Become a Pro</string>
+    <string name="pro_onb_head">Earn on Bucks as a Pro</string>
+    <string name="pro_onb_sub">Offer your skills, run a shop or drive. Three steps, and you can stop and come back at any time.</string>
+    <string name="pro_onb_s1">Build your Pro profile</string>
+    <string name="pro_onb_s1_sub">Your experience, education and skills, so people know who they\'re hiring.</string>
+    <string name="pro_onb_s1_cta">Start my Pro profile</string>
+    <string name="pro_onb_s1_edit">Edit my Pro profile</string>
+    <string name="pro_onb_s2">Choose how you\'ll earn</string>
+    <string name="pro_onb_s2_sub">Make a page for what you offer. You can add more later.</string>
+    <string name="pro_onb_skill">Offer a service</string>
+    <string name="pro_onb_skill_sub">Plumber, tutor, designer, photographer…</string>
+    <string name="pro_onb_business">Open a business page</string>
+    <string name="pro_onb_business_sub">A shop, restaurant, clinic or any place people visit</string>
+    <string name="pro_onb_drive">Drive with Bucks</string>
+    <string name="pro_onb_drive_sub">Add your auto, cab or bike and take rides and deliveries</string>
+    <string name="pro_onb_s3">Your Pro licence</string>
+    <string name="pro_onb_s3_sub">It starts when your first page or vehicle goes live. Its code and how long it\'s valid show on your Bucks ID and in this menu.</string>
+    <string name="pro_onb_s3_cta">Open my Bucks ID</string>
+    <string name="pro_onb_done">Done</string>
+    <string name="pro_menu_become">Become a Pro</string>
+    <string name="pro_menu_become_sub">Offer your skills, run a shop or drive</string>
+    <string name="pro_menu_licence">Pro licence</string>
+    <string name="pro_menu_licence_more">%1$s · and %2$d more</string>
 </resources>

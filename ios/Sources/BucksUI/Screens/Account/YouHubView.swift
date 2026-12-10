@@ -21,6 +21,37 @@ struct YouHubView: View {
     private var area: String {
         session.me.flatMap { $0.area.isEmpty ? nil : $0.area } ?? session.user?.area ?? ""
     }
+    /// I run a page or a vehicle, or hold a licence: the "become a Pro" card gives way to my licence.
+    private var onboarded: Bool { !session.listings.listings.isEmpty || !session.listings.vehicles.isEmpty || !licences.isEmpty }
+    /// The licence that needs me soonest: paused, then lapsed, then the one that ends first.
+    private var upfrontLicence: LicenceRow? {
+        licences.min { a, b in
+            let ra = a.state == "EXPIRED" ? 0 : a.state == "GRACE" ? 1 : 2, rb = b.state == "EXPIRED" ? 0 : b.state == "GRACE" ? 1 : 2
+            return ra != rb ? ra < rb : (a.validTill ?? "9") < (b.validTill ?? "9")
+        }
+    }
+
+    private func licenceCard(_ lic: LicenceRow) -> some View {
+        Button { router.push(.bucksId) } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "rosette").font(.system(size: 20)).foregroundStyle(BucksColor.primary)
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 8) {
+                        Text("Pro licence").bucks(.titleSmall).foregroundStyle(BucksColor.onSurface)
+                        licencePill(lic)
+                    }
+                    Muted([lic.subject.isEmpty ? lic.planLabel : lic.subject, licenceLine(lic)].joined(separator: " · ") + (licences.count > 1 ? " · and \(licences.count - 1) more" : ""))
+                }.frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(BucksColor.onSurfaceVariant)
+            }
+            .padding(14)
+            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(BucksColor.surface))
+            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(BucksColor.outlineVariant, lineWidth: 1))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).accessibilityElement(children: .combine).accessibilityHint("Opens your Bucks ID with all your licences")
+    }
+
     private var primaryLicence: LicenceRow? {
         licences.first { !$0.lapsed } ?? licences.first
     }
@@ -31,8 +62,10 @@ struct YouHubView: View {
                 VStack(alignment: .leading, spacing: BucksSpace.m) {
                     header
                     if let me = session.me { idCard(me) }
+                    // My Pro licence up front (QA BUG-057) once I run a page or a vehicle; until then the way in to becoming a Pro.
+                    if let lic = upfrontLicence { licenceCard(lic) }
                     quickTiles
-                    earnCard
+                    if !onboarded { earnCard }
                     menuList
                     accountFooter
                 }
@@ -181,7 +214,7 @@ struct YouHubView: View {
                     .font(.bucks(.bodySmall)).foregroundStyle(BucksColor.onSurfaceVariant)
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
-                        Button { router.push(.myListings) } label: {
+                        Button { router.push(.proOnboard) } label: {
                             Text("Onboard to Pro")
                                 .font(.bucks(.labelMedium)).fontWeight(.bold)
                                 .foregroundStyle(BucksColor.onPrimary)
