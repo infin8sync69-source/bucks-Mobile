@@ -241,9 +241,7 @@ struct FeedManageTab: View {
                     .buttonStyle(.plain).accessibilityLabel("Delete post")
             }
             if !p.body.isEmpty { Text(p.body).bucks(.bodyMedium).foregroundStyle(BucksColor.onSurface) }
-            if let path = p.media.first?["path"]?.string, !path.isEmpty {
-                SignedImage(bucket: "posts", path: path).frame(maxWidth: .infinity).frame(height: 220).clipShape(RoundedRectangle(cornerRadius: BucksRadius.medium, style: .continuous)).padding(.top, 8)
-            }
+            PostMediaView(media: p.media) // opens full screen when tapped (QA BUG-042)
             Muted("\(p.up) up · \(p.down) down · \(p.comments) comments").padding(.top, 6)
         }.padding(.horizontal, Gutter).padding(.vertical, 12)
     }

@@ -96,8 +96,8 @@ fun AssistantScreen(vm: BucksViewModel, startListening: Boolean, onBack: () -> U
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send), keyboardActions = KeyboardActions(onSend = { send(input) }),
                 decorationBox = { inner -> Box { if (input.isEmpty()) Text(if (voice.listening) voice.partial.ifBlank { stringResource(R.string.g5_listening) } else stringResource(R.string.ai_panel_hint),
                     style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant); inner() } })
-            IconButton(onClick = listen) { Icon(if (voice.listening) Icons.Rounded.GraphicEq else Icons.Rounded.Mic, stringResource(if (voice.listening) R.string.ai_stop_listening else R.string.ai_speak),
-                tint = if (voice.listening) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant) }
+            IconButton(onClick = listen) { if (voice.listening) com.bucks.app.ui.components.ListeningIcon(stringResource(R.string.ai_stop_listening))
+                else Icon(Icons.Rounded.Mic, stringResource(R.string.ai_speak), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
             IconButton(onClick = { send(input) }, enabled = input.isNotBlank()) { Icon(Icons.AutoMirrored.Rounded.Send, stringResource(R.string.ai_send)) }
         }
     }

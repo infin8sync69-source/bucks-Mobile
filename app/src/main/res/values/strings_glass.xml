@@ -141,7 +141,7 @@
     <string name="gl_step_continue">Continue</string>
     <string name="gl_step_continue_docs">Continue to documents</string>
     <string name="gl_new_search">Back to search</string>
-    <string name="gl_ask_ai">Ask Bucks AI</string>
+    <string name="gl_ask_ai">Ask Bucks</string>
     <string name="gl_ride_book">Book %1$s</string>
     <string name="gl_ride_fare_note">Fares are set by Bucks from the trip distance. Pay the driver directly.</string>
     <string name="gl_recent">Recent</string>

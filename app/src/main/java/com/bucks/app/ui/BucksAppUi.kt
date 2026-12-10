@@ -326,7 +326,9 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, onStartRouteHandl
                             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.primary).clickable(onClickLabel = stringResource(R.string.g3_cd_return_trip)) { home() }.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text(stringResource(R.string.g3_trip_in_progress), Modifier.weight(1f), color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.titleSmall)
                                 Text(stringResource(R.string.g3_return), color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.labelLarge) }
-                        Box(Modifier.weight(1f).fillMaxWidth()) {
+                        // Every screen but Home (its map and sheet handle the keyboard themselves) ends above the keyboard, so a field near the
+                        // bottom is never behind it (QA BUG-049). Screens that already pad for it get nothing extra: the inset is consumed here.
+                        Box(Modifier.weight(1f).fillMaxWidth().then(if (current == Routes.HOME) Modifier else Modifier.imePadding())) {
                         NavHost(nav, startDestination = startDest,
                             enterTransition = { fadeIn(tween(220)) + slideInVertically(tween(260, easing = FastOutSlowInEasing)) { it / 20 } }, exitTransition = { fadeOut(tween(140)) },
                             popEnterTransition = { fadeIn(tween(200)) }, popExitTransition = { fadeOut(tween(160)) + slideOutVertically(tween(220, easing = FastOutSlowInEasing)) { it / 20 } }) {

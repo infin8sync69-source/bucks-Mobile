@@ -28,7 +28,6 @@ struct AccountProfileView: View {
                     switch tab {
                     case 0: feedTab
                     case 1: AccountMediaTab(posts: posts, failed: failed)
-                    case 2: AccountFilesTab()
                     default: AccountRecommendationsTab()
                     }
                     Spacer(minLength: 24)
@@ -98,7 +97,7 @@ struct AccountProfileView: View {
     private var tabRow: some View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
-                ForEach(Array(["Feed", "Media", "Files", "Recommended"].enumerated()), id: \.offset) { i, l in
+                ForEach(Array(["Feed", "Media", "Recommended"].enumerated()), id: \.offset) { i, l in
                     Button { tab = i } label: {
                         VStack(spacing: 0) {
                             Text(l).bucks(.labelLarge).lineLimit(1).foregroundStyle(tab == i ? BucksColor.primary : BucksColor.onSurfaceVariant)

@@ -10,6 +10,7 @@ struct HomeScreen: View {
     @Environment(AppSession.self) private var session
     @Environment(Router.self) private var router
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.bucksCartAction) private var cart
     @State private var showOnline = false
     @State private var showAi = false
     /// Home's mic: the assistant opens already listening.
@@ -37,7 +38,7 @@ struct HomeScreen: View {
     }
 
     // Glass Home (design board "Main"): the map runs full-bleed under two glass capsules (You, Inbox), the map controls on the
-    // right and a floating thick-glass sheet with "Where to?" and the search pill. The tab bar floats below it.
+    // right and a floating thick-glass sheet with "Where to?". Search and the cart sit in the top row, as on Android. The tab bar floats below it.
     private var home: some View {
         ZStack {
             BucksMap(pins: pins + (recommended ? rec.pins : []), commands: cmds, onUserMove: { rec.mapMoved() }, recentre: !session.hereKnown,
@@ -60,7 +61,7 @@ struct HomeScreen: View {
                 .bucksGlass(.clear, in: Capsule(style: .continuous))
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-            .padding(.trailing, BucksSpace.edge).padding(.top, recommended ? 150 : 96)
+            .padding(.trailing, BucksSpace.edge).padding(.top, (recommended ? 150 : 96) + (d.online ? 56 : 0))
             VStack(spacing: 0) {
                 Spacer(minLength: 64)
                 homeSheet
@@ -76,16 +77,24 @@ struct HomeScreen: View {
         .task(id: recommended ? rec.loadKey : "off") { if recommended { await rec.load(cmds) } }
     }
 
-    /// You (my initials; opens the Stitch You hub) and Inbox (Messages + Alerts, with the unread dot).
+    /// You (my initials; opens the Stitch You hub), the search pill, the cart and Inbox (Messages + Alerts, with the unread dot), as on
+    /// Android: search sits at the top (QA BUG-044) and the cart is always one tap away (QA BUG-061). A driver online gets a second row.
     private var topCapsules: some View {
-        HStack {
+        VStack(spacing: BucksSpace.s) {
+        HStack(spacing: BucksSpace.s) {
             Button { router.select(.account, accountTab: "hub") } label: {
                 Text(myInitials).font(.bucks(.labelLarge)).foregroundStyle(BucksColor.onSurface)
                     .frame(width: 36, height: 36).background(Circle().fill(BucksColor.surfaceVariant))
                     .frame(width: 48, height: 48).bucksGlass(.regular, in: Circle()).contentShape(Circle())
             }
             .buttonStyle(.plain).accessibilityLabel("You")
-            Spacer(minLength: 0)
+            searchPill.layoutPriority(1)
+            if let cart {
+                GlassIconButton("cart", label: cart.count > 0 ? "Cart, \(cart.count) \(cart.count == 1 ? "item" : "items")" : "Cart", size: 48, dot: cart.count > 0, action: cart.open)
+            }
+            GlassIconButton("tray", label: inboxCount > 0 ? "Inbox, \(inboxCount) new" : "Inbox", size: 48, dot: inboxCount > 0) { router.push(.messages) }
+        }
+        HStack {
             // Driver online (board "Driver"): the status and today's earnings in one Regular-glass capsule; a tap opens the online sheet.
             if d.online {
                 Button { showOnline = true } label: {
@@ -103,7 +112,7 @@ struct HomeScreen: View {
                 .buttonStyle(.plain).accessibilityLabel("You're online. Today \(session.earningsToday) rupees").accessibilityHint("Opens your vehicle and earnings")
                 Spacer(minLength: 0)
             }
-            GlassIconButton("tray", label: inboxCount > 0 ? "Inbox, \(inboxCount) new" : "Inbox", size: 48, dot: inboxCount > 0) { router.push(.messages) }
+        }
         }
         .padding(.horizontal, BucksSpace.edge).padding(.top, BucksSpace.s)
     }
@@ -139,7 +148,6 @@ struct HomeScreen: View {
                 if showFab { goOnlinePill } else { driversNearby }
             }
             .padding(.horizontal, 6).frame(minHeight: 36)
-            searchPill
             if let r = d.ride { ActiveRideCard(ride: r) { if let route = Route.ride(for: r.status) { router.showRide(route) } } }
             // A vehicle the server hasn't activated yet: say why there is no Go online, and where to look.
             if let v = d.waitingVehicle, !showFab {
@@ -169,12 +177,12 @@ struct HomeScreen: View {
             Button {
                 if session.cloud { session.discover.useService(nil); router.push(.search) } else { session.startRide(); router.push(.destination) }
             } label: {
-                HStack(spacing: BucksSpace.m) {
-                    Image(systemName: "magnifyingglass").font(.system(size: 20, weight: .semibold)).foregroundStyle(BucksColor.onSurface)
-                    Text("Search or ask anything").bucks(.bodyLarge).fontWeight(.semibold).foregroundStyle(BucksColor.glassMuted).lineLimit(1)
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass").font(.system(size: 17, weight: .semibold)).foregroundStyle(BucksColor.onSurface)
+                    Text("Search or ask").bucks(.bodyMedium).fontWeight(.semibold).foregroundStyle(BucksColor.glassMuted).lineLimit(1).minimumScaleFactor(0.75).layoutPriority(1)
                     Spacer(minLength: 0)
                 }
-                .padding(.leading, 20).padding(.trailing, 8).frame(maxWidth: .infinity, minHeight: 60)
+                .padding(.leading, 12).frame(maxWidth: .infinity, minHeight: 48)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain).accessibilityLabel("Search or ask anything")
@@ -182,12 +190,11 @@ struct HomeScreen: View {
                 if session.cloud { session.discover.useService(nil); SearchHandoff.listen = true; router.push(.search) } else { aiListening = true; showAi = true }
             } label: {
                 Image(systemName: "mic.fill").font(.system(size: 17, weight: .semibold)).foregroundStyle(BucksColor.onSurfaceVariant)
-                    .frame(width: 48, height: 48).contentShape(Rectangle())
+                    .frame(width: 40, height: 48).contentShape(Rectangle())
             }
-            .buttonStyle(.plain).padding(.trailing, 8).accessibilityLabel("Search or ask by voice")
+            .buttonStyle(.plain).accessibilityLabel("Search or ask by voice")
         }
-        .background(Capsule(style: .continuous).fill(BucksColor.surface).shadow(color: .black.opacity(0.1), radius: 12, y: 8))
-        .overlay(Capsule(style: .continuous).strokeBorder(BucksColor.onSurface.opacity(0.08), lineWidth: 1))
+        .bucksGlass(.regular, in: Capsule(style: .continuous))
     }
 
     /// Drivers: "Go online" with a switch that shows the state; it opens the online sheet (vehicle switch, earnings, QR) as the round

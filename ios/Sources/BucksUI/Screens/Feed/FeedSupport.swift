@@ -7,16 +7,24 @@ import UIKit
 import AppKit
 #endif
 
-/// A post's photos and video: one fills the width, several scroll sideways. A video shows a frame of itself and plays in place when tapped.
+/// A post's photos and video: one fills the width, several scroll sideways. A photo opens full screen when tapped (QA BUG-042);
+/// a video shows a frame of itself and plays in place when tapped, with the system's own full-screen button.
 struct PostMediaView: View {
     let media: [JSONValue]
+    @State private var opening: AttachmentRef?
     var body: some View {
         let items = postMediaItems(media)
         if !items.isEmpty {
             let row = HStack(spacing: 8) {
                 ForEach(items, id: \.path) { item in
                     Group {
-                        if item.isVideo { PostVideo(path: item.path) } else { SignedImage(bucket: "posts", path: item.path) }
+                        if item.isVideo { PostVideo(path: item.path) }
+                        else {
+                            Button { opening = AttachmentRef(bucket: "posts", path: item.path, mime: item.mime.isEmpty ? "image/jpeg" : item.mime) } label: {
+                                SignedImage(bucket: "posts", path: item.path).contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain).accessibilityLabel("Photo").accessibilityHint("Opens full screen")
+                        }
                     }
                     .frame(width: items.count == 1 ? nil : 280, height: 260)
                     .frame(maxWidth: items.count == 1 ? .infinity : nil)
@@ -26,6 +34,7 @@ struct PostMediaView: View {
             Group {
                 if items.count > 1 { ScrollView(.horizontal, showsIndicators: false) { row } } else { row }
             }.padding(.top, 10)
+            .bucksAttachmentViewer(item: $opening)
         }
     }
 }

@@ -142,7 +142,18 @@ public struct AddStepper: View {
     let qty: Int; let onAdd: (Int) -> Void
     public init(qty: Int, onAdd: @escaping (Int) -> Void) { self.qty = qty; self.onAdd = onAdd }
     public var body: some View {
-        if qty == 0 { SmallButton("Add", tonal: true) { onAdd(1) } }
+        // Solid, in the stepper's own colour with a plus, so it stands out on a product card (QA BUG-066).
+        if qty == 0 {
+            Button { onAdd(1) } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "plus").font(.system(size: 14, weight: .bold))
+                    Text("Add").font(.bucks(.labelLarge)).fontWeight(.bold)
+                }
+                .foregroundStyle(BucksColor.onSecondary).padding(.leading, 12).padding(.trailing, 16).frame(minHeight: 38)
+                .background(Capsule(style: .continuous).fill(BucksColor.secondary)).contentShape(Capsule())
+            }
+            .buttonStyle(.plain).accessibilityLabel("Add to cart")
+        }
         else {
             HStack(spacing: 0) {
                 stepButton("minus", "Remove one", -1)
@@ -697,7 +708,7 @@ public struct BucksTopBar<Actions: View>: View {
     }
     public var body: some View {
         HStack(spacing: 0) {
-            if let onBack { barButton("chevron.left", "Back", onBack) }
+            if let onBack { barButton("arrow.left", "Back", onBack) }
             else if let onMenu { barButton("line.3.horizontal", "Menu", onMenu) }
             else { Color.clear.frame(width: 12, height: 44) }
             Group {

@@ -207,8 +207,8 @@ private fun SearchField(q: String, onChange: (String) -> Unit, hint: String, onS
             keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { onSubmit() }),
             decorationBox = { inner -> Box { if (q.isEmpty()) Text(if (listening) partial.ifBlank { stringResource(R.string.g5_listening) } else hint, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2); inner() } })
         // The mic is part of the bar: the phone's own speech recognition, in the voice language; no audio leaves the phone.
-        if (onMic != null && q.isEmpty()) IconButton(onClick = onMic) { Icon(if (listening) Icons.Rounded.GraphicEq else Icons.Rounded.Mic, stringResource(if (listening) R.string.ai_stop_listening else R.string.ai_speak),
-            tint = if (listening) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant) }
+        if (onMic != null && q.isEmpty()) IconButton(onClick = onMic) { if (listening) com.bucks.app.ui.components.ListeningIcon(stringResource(R.string.ai_stop_listening))
+            else Icon(Icons.Rounded.Mic, stringResource(R.string.ai_speak), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
         if (q.isNotEmpty()) IconButton({ onChange("") }) { Box(Modifier.size(32.dp).clip(CircleShape).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Close, stringResource(R.string.g3_cd_clear), Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurface) } }
     }
 }
@@ -259,7 +259,7 @@ fun HomeSearchScreen(vm: BucksViewModel, onBack: () -> Unit, onSearchAll: (Strin
     }
 }
 
-/** Home's top capsule (Regular glass): the search entry, then cart and alerts when there are any, Messages, and me (the menu). */
+/** Home's top capsule (Regular glass): the search entry, the cart, alerts when there are any, Messages, and me (the menu). */
 @Composable
 private fun HomeTopCapsule(vm: BucksViewModel, source: GlassSource?, unread: Int, onSearch: () -> Unit, onVoice: () -> Unit, onMessages: () -> Unit, onMenu: () -> Unit, modifier: Modifier = Modifier) {
     val hint = stringResource(R.string.ai_home_hint)
@@ -272,7 +272,8 @@ private fun HomeTopCapsule(vm: BucksViewModel, source: GlassSource?, unread: Int
                 // The assistant is in this bar: type or say anything. The mic opens search already listening.
                 IconButton(onClick = onVoice) { Icon(Icons.Rounded.Mic, stringResource(R.string.ai_speak), Modifier.size(21.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
-            LocalCartAction.current?.takeIf { it.count > 0 }?.let { c -> IconButton(onClick = c.open) { BadgedIcon(Icons.Outlined.ShoppingCart, pluralStringResource(R.plurals.g4_cd_cart_items, c.count, c.count), c.count, size = 22) } }
+            // The cart is always here, empty or not, so shopping is one tap from Home (QA BUG-061).
+            LocalCartAction.current?.let { c -> IconButton(onClick = c.open) { BadgedIcon(Icons.Outlined.ShoppingCart, pluralStringResource(R.plurals.g4_cd_cart_items, c.count, c.count), c.count, size = 22) } }
             // Inbox (Messages + Alerts in one place): one icon, its badge counts both; alerts-only opens on the Alerts side.
             val alerts = LocalNotifAction.current
             val total = unread + (alerts?.count ?: 0)

@@ -70,33 +70,6 @@ fun MyMediaTab(vm: BucksViewModel) {
     open?.let { i -> com.bucks.app.ui.MediaViewer(vm, items.map { (path, mime) -> com.bucks.app.ui.ViewerMedia.Stored("posts", path, if (mime.startsWith("video/") || path.endsWith(".mp4", true)) "video/mp4" else mime.ifBlank { "image/jpeg" }) }, start = i) { open = null } }
 }
 
-/** Files and photos shared in my chats, sent or received; tap opens it. */
-@Composable
-fun MyFilesTab(vm: BucksViewModel) {
-    val ctx = LocalContext.current; val social = vm.social; val scope = rememberCoroutineScope()
-    var viewing by remember { mutableStateOf<Triple<String, String, String>?>(null) }
-    viewing?.let { (path, mime, _) -> com.bucks.app.ui.AttachmentViewer(vm, "chat", path, mime) { viewing = null } }
-    var files by remember { mutableStateOf<List<MessageRow>?>(null) }; var failed by remember { mutableStateOf(false) }
-    val openingMsg = stringResource(R.string.g5_opening); val cantOpenMsg = stringResource(R.string.g5_cant_open_file)
-    LaunchedEffect(social.me?.id) { val rows = runCatching { Backend.chatFiles() }.onFailure { failed = true }.getOrNull(); rows?.let { social.namesFor(it.map { m -> m.senderId }) }; files = rows }
-    when {
-        files == null && !failed -> CenteredLoading()
-        failed -> Muted(stringResource(R.string.g5_files_load_failed), Modifier.padding(Gutter))
-        files.orEmpty().isEmpty() -> Column(Modifier.padding(Gutter)) { Text(stringResource(R.string.g5_files_empty_title), style = MaterialTheme.typography.titleMedium); Muted(stringResource(R.string.g5_files_empty), Modifier.padding(top = 4.dp)) }
-        else -> Column {
-            files.orEmpty().forEach { m ->
-                val a = m.attachment ?: return@forEach; val path = a.text("path"); val mime = a.text("mime"); val name = a.text("name").ifBlank { stringResource(R.string.g5_file) }; val size = a["size"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 0L
-                val mine = m.senderId == social.me?.id
-                ListRow(name, listOfNotNull(if (size > 0) humanBytes(size) else null, if (mine) stringResource(R.string.g5_sent_by_you) else stringResource(R.string.g5_from_name, social.nameOf(m.senderId)), ago(m.createdAt)).joinToString(" · "),
-                    leading = { Avatar(icon = when { mime.startsWith("image/") -> Icons.Rounded.Image; mime.startsWith("video/") -> Icons.Rounded.Videocam; mime == "application/pdf" -> Icons.Rounded.PictureAsPdf; else -> Icons.Rounded.InsertDriveFile }, size = 40) },
-                    onClick = { if (mime.startsWith("image/") || mime.startsWith("video/")) viewing = Triple(path, mime, name)
-                                else scope.launch { vm.toast(openingMsg); if (!com.bucks.app.ui.FileOpener.open(ctx, social, "chat", path, name, mime)) vm.toast(cantOpenMsg) } })
-                Divider()
-            }
-        }
-    }
-}
-
 /** Recommendations: locals I recommended, reviews I gave, and how many people recommended my own listings. */
 @Composable
 fun MyRecommendationsTab(vm: BucksViewModel, onOpen: (String) -> Unit, personId: String? = null) {

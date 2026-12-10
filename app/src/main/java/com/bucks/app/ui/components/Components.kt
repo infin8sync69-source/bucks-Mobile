@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -207,10 +208,13 @@ private fun BucksRailGlass(current: BottomTab, onSelect: (BottomTab) -> Unit) {
 @Composable private fun SmallButtonGlass(text: String, modifier: Modifier = Modifier, tonal: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) =
     if (tonal) FilledTonalButton(onClick, modifier.heightIn(min = 40.dp), enabled = enabled, shape = CircleShape, contentPadding = PaddingValues(horizontal = 14.dp), colors = ButtonDefaults.filledTonalButtonColors(containerColor = MaterialTheme.colorScheme.secondaryContainer, contentColor = MaterialTheme.colorScheme.onSecondaryContainer)) { Text(text, style = MaterialTheme.typography.labelMedium) }
     else Button(onClick, modifier.heightIn(min = 40.dp), enabled = enabled, shape = CircleShape, contentPadding = PaddingValues(horizontal = 14.dp), colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.onSurface, contentColor = MaterialTheme.colorScheme.surface)) { Text(text, style = MaterialTheme.typography.labelMedium) }
-/** Add, then a -/qty/+ stepper once the item is in the cart; search results and provider products share it. */
+/** Add, then a -/qty/+ stepper once the item is in the cart; search results and provider products share it.
+ *  Add is solid, in the stepper's own colour with a plus, so it stands out on a product card (QA BUG-066). */
 @Composable
 fun AddStepper(qty: Int, onAdd: (Int) -> Unit) =
-    if (qty == 0) SmallButton(stringResource(R.string.g4_add), tonal = true) { onAdd(1) }
+    if (qty == 0) Button({ onAdd(1) }, Modifier.heightIn(min = 38.dp), shape = MaterialTheme.shapes.small, contentPadding = PaddingValues(start = 10.dp, end = 14.dp),
+        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary)) {
+        Icon(Icons.Rounded.Add, null, Modifier.size(18.dp)); Text(stringResource(R.string.g4_add), Modifier.padding(start = 4.dp), style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)) }
     else Row(Modifier.height(38.dp).clip(MaterialTheme.shapes.small).background(MaterialTheme.colorScheme.primary), verticalAlignment = Alignment.CenterVertically) {
         val c = MaterialTheme.colorScheme.onPrimary
         Icon(Icons.Rounded.Remove, stringResource(R.string.g4_cd_remove_one), Modifier.minimumInteractiveComponentSize().clickable { onAdd(-1) }.padding(10.dp).size(18.dp), tint = c); Text("$qty", style = MaterialTheme.typography.labelMedium, color = c); Icon(Icons.Rounded.Add, stringResource(R.string.g4_cd_add_one), Modifier.minimumInteractiveComponentSize().clickable { onAdd(1) }.padding(10.dp).size(18.dp), tint = c) }
@@ -553,3 +557,13 @@ fun Chip(text: String, selected: Boolean = false, icon: ImageVector? = null, onC
 /** Glass switch (GlassUi): the glass body when on, the pre-redesign one when off. */
 @Composable
 fun ListRow(title: String, subtitle: String? = null, leading: @Composable () -> Unit, trailing: @Composable (() -> Unit)? = null, onClick: (() -> Unit)? = null) { if (GlassUi.on) ListRowGlass(title = title, subtitle = subtitle, leading = leading, trailing = trailing, onClick = onClick) else ListRowLegacy(title = title, subtitle = subtitle, leading = leading, trailing = trailing, onClick = onClick) }
+
+/** While the mic listens: the waveform with a ring that grows and fades on repeat behind it, so it is clear the phone is hearing (QA BUG-045). */
+@Composable
+fun ListeningIcon(description: String, tint: Color = MaterialTheme.colorScheme.primary) = Box(contentAlignment = Alignment.Center) {
+    val t = androidx.compose.animation.core.rememberInfiniteTransition(label = "listening")
+    val p by t.animateFloat(0f, 1f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(1100, easing = androidx.compose.animation.core.LinearOutSlowInEasing)), label = "pulse")
+    Box(Modifier.size(36.dp).clip(CircleShape).background(tint.copy(alpha = 0.12f)))
+    Box(Modifier.size(36.dp).graphicsLayer { scaleX = 0.85f + 0.5f * p; scaleY = 0.85f + 0.5f * p; alpha = 1f - p }.border(2.dp, tint.copy(alpha = 0.45f), CircleShape))
+    Icon(Icons.Rounded.GraphicEq, description, Modifier.size(22.dp).graphicsLayer { val s = 0.9f + 0.15f * kotlin.math.sin(p * 2 * Math.PI).toFloat(); scaleY = s }, tint = tint)
+}

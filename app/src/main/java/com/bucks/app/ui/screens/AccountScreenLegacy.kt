@@ -108,7 +108,7 @@ private fun CloudPersonalProfile(vm: BucksViewModel, onEditProfile: () -> Unit, 
         }
         var ptab by rememberSaveable { mutableIntStateOf(0) }
         PrimaryTabRow(selectedTabIndex = ptab, containerColor = MaterialTheme.colorScheme.surface, divider = { HorizontalDivider(color = MaterialTheme.colorScheme.outline) }) {
-            listOf(stringResource(R.string.g5_ptab_feed), stringResource(R.string.g5_ptab_media), stringResource(R.string.g5_ptab_files), stringResource(R.string.g5_ptab_recommended)).forEachIndexed { i, l -> Tab(selected = ptab == i, onClick = { ptab = i }, text = { Text(l, style = MaterialTheme.typography.labelLarge, maxLines = 1) }) }
+            listOf(stringResource(R.string.g5_ptab_feed), stringResource(R.string.g5_ptab_media), stringResource(R.string.g5_ptab_recommended)).forEachIndexed { i, l -> Tab(selected = ptab == i, onClick = { ptab = i }, text = { Text(l, style = MaterialTheme.typography.labelLarge, maxLines = 1) }) }
         }
         when (ptab) {
             0 -> {
@@ -116,7 +116,6 @@ private fun CloudPersonalProfile(vm: BucksViewModel, onEditProfile: () -> Unit, 
                 mine.forEach { p -> CloudPostCard(vm, p, onVote = { social.vote(p.id, it) }, onComments = { comments = p.id }, onShare = { shareText(ctx, sharePostFmt.format(p.authorName, p.body)) }, onDelete = { social.deletePost(p.id) }) }
             }
             1 -> MyMediaTab(vm)
-            2 -> MyFilesTab(vm)
             else -> MyRecommendationsTab(vm, onOpen)
         }
         Spacer(Modifier.height(24.dp))

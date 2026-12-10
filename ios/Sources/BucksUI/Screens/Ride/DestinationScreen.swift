@@ -150,7 +150,7 @@ struct DestinationScreen: View {
             VStack {
                 HStack {
                     Button { onMap = false } label: {
-                        Image(systemName: "chevron.left").font(.system(size: 18, weight: .semibold)).foregroundStyle(BucksColor.onSurface)
+                        Image(systemName: "arrow.left").font(.system(size: 18, weight: .semibold)).foregroundStyle(BucksColor.onSurface)
                             .frame(width: 44, height: 44).background(Circle().fill(BucksColor.surface))
                     }.buttonStyle(.plain).accessibilityLabel("Back")
                     Spacer()

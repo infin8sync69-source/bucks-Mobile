@@ -174,11 +174,7 @@ fun CloudFeedScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Un
             IconButton(onClick = { compose = true }) { Icon(Icons.Rounded.Add, stringResource(R.string.g5_cd_create_post)) }
             IconButton(onClick = onMessages) { BadgedIcon(androidx.compose.material.icons.Icons.Rounded.Inbox, stringResource(R.string.g4_cd_messages), social.unread, size = 24) }
         }
-        if (v2) Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Gutter).padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(Triple("NEWEST", "ALL", R.string.gl_feed_newest), Triple("RECOMMENDED", "ALL", R.string.gl_most_recommended), Triple("NEWEST", "VIDEO", R.string.r1_explore_videos),
-                Triple("NEWEST", "IMAGE", R.string.r1_explore_images), Triple("NEWEST", "FILE", R.string.r1_explore_files)).forEach { (so, k, label) ->
-                Chip(stringResource(label), selected = fSort == so && fKind == k) { fSort = so; fKind = k } }
-        }
+        // No sort or kind chips above Moments (QA BUG-074): the Feed is newest first.
         LazyColumn {
             item { MomentsTray(social.tray, myName = social.me?.name ?: stringResource(R.string.g2_you), onOpen = onOpenMoments, onNew = onNewMoment, onMute = { muteFor = it }, onMore = { showMuted = true }) }
             item { Box(Modifier.padding(horizontal = Gutter, vertical = 8.dp)) { Surface(Modifier.fillMaxWidth().height(56.dp).clip(MaterialTheme.shapes.medium).clickable { compose = true }, shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer) {

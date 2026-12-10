@@ -496,7 +496,7 @@ private fun FeedTab(vm: BucksViewModel, p: ListingProfile) {
     p.posts.forEach { post -> ListingPost(vm, post, p.listing.title); Divider() }
 }
 
-/** A listing's post, laid out like the feed: who and when, text, the first photo, and its counts. */
+/** A listing's post, laid out like the feed: who and when, text, its photos and videos, and its counts. */
 @Composable
 private fun ListingPost(vm: BucksViewModel, post: PostRow, title: String) = Column(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 14.dp)) {
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -504,7 +504,8 @@ private fun ListingPost(vm: BucksViewModel, post: PostRow, title: String) = Colu
         Column(Modifier.padding(start = 10.dp)) { Text(title, style = MaterialTheme.typography.titleMedium); Muted(listOfNotNull(vm.social.nameOf(post.authorId).takeIf { it != "…" }, ago(post.createdAt)).joinToString(" · ")) }
     }
     if (post.body.isNotBlank()) Text(post.body, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 10.dp))
-    (post.media.firstOrNull() as? JsonObject)?.str("path")?.let { path -> SignedImage(vm, "posts", path, Modifier.padding(top = 10.dp).fillMaxWidth().height(260.dp).clip(MaterialTheme.shapes.medium)) }
+    // Every photo and video of the post, each opening full screen when tapped (QA BUG-042).
+    com.bucks.app.ui.screens.PostMedia(vm, post.media)
     Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         val c = MaterialTheme.colorScheme.onSurfaceVariant
         Row(verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Rounded.ArrowUpward, null, Modifier.size(18.dp), tint = c); Text(" ${post.up}", color = c, style = MaterialTheme.typography.labelLarge) }
