@@ -13,6 +13,14 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import kotlin.math.abs
+import kotlin.math.sign
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -132,22 +140,34 @@ fun MediaViewer(vm: BucksViewModel, items: List<ViewerMedia>, start: Int = 0, ti
     }
 
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        Box(Modifier.fillMaxSize().background(Color.Black)) {
-            HorizontalPager(pager, Modifier.fillMaxSize(), userScrollEnabled = !zoomed, beyondViewportPageCount = 1) { pg ->
+        // Swipe down (or up) to close, as in iOS Photos: the photo follows the finger and shrinks, the black fades to show what's
+        // behind, and letting go past a quarter of the screen, or with a flick, closes it. A zoomed photo pans instead.
+        val drag = remember { Animatable(0f) }
+        var height by remember { mutableIntStateOf(1) }
+        val progress = (abs(drag.value) / height).coerceIn(0f, 1f)
+        val dragState = rememberDraggableState { d -> scope.launch { drag.snapTo(drag.value + d) } }
+        Box(Modifier.fillMaxSize().onSizeChanged { height = it.height.coerceAtLeast(1) }.background(Color.Black.copy(alpha = 1f - progress * 0.9f))
+            .draggable(dragState, Orientation.Vertical, enabled = !zoomed, onDragStopped = { v ->
+                if (abs(drag.value) > height * 0.22f || (abs(v) > 1800f && abs(drag.value) > 40f && sign(v) == sign(drag.value))) {
+                    drag.animateTo(sign(drag.value) * height, tween(180)); onClose()
+                } else drag.animateTo(0f, spring(dampingRatio = 0.8f))
+            })) {
+            HorizontalPager(pager, Modifier.fillMaxSize().graphicsLayer { translationY = drag.value; val s = 1f - progress * 0.25f; scaleX = s; scaleY = s },
+                userScrollEnabled = !zoomed, beyondViewportPageCount = 1) { pg ->
                 val item = items[pg]; val onScreen = pager.currentPage == pg
                 if (item.isVideo) ViewerVideo(vm, item, playing = onScreen, onTap = { chrome = !chrome })
                 else ZoomableImage(vm, item, active = onScreen, onZoomed = { if (onScreen) zoomed = it }, onTap = { chrome = !chrome })
             }
             // Previous and next, for anyone who doesn't think to swipe (and for a zoomed photo, where a swipe pans instead).
             if (items.size > 1) {
-                AnimatedVisibility(chrome && page > 0, Modifier.align(Alignment.CenterStart), enter = fadeIn(), exit = fadeOut()) {
+                AnimatedVisibility(chrome && drag.value == 0f && page > 0, Modifier.align(Alignment.CenterStart), enter = fadeIn(), exit = fadeOut()) {
                     IconButton({ scope.launch { pager.animateScrollToPage(page - 1) } }, Modifier.padding(start = 6.dp).size(44.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Color.Black.copy(alpha = 0.45f))) {
                         Icon(androidx.compose.material.icons.Icons.Rounded.ChevronLeft, stringResource(R.string.r1_cd_previous), tint = Color.White) } }
-                AnimatedVisibility(chrome && page < items.lastIndex, Modifier.align(Alignment.CenterEnd), enter = fadeIn(), exit = fadeOut()) {
+                AnimatedVisibility(chrome && drag.value == 0f && page < items.lastIndex, Modifier.align(Alignment.CenterEnd), enter = fadeIn(), exit = fadeOut()) {
                     IconButton({ scope.launch { pager.animateScrollToPage(page + 1) } }, Modifier.padding(end = 6.dp).size(44.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Color.Black.copy(alpha = 0.45f))) {
                         Icon(androidx.compose.material.icons.Icons.Rounded.ChevronRight, stringResource(R.string.r1_cd_next), tint = Color.White) } }
             }
-            AnimatedVisibility(chrome, Modifier.align(Alignment.TopCenter), enter = fadeIn(), exit = fadeOut()) {
+            AnimatedVisibility(chrome && drag.value == 0f, Modifier.align(Alignment.TopCenter), enter = fadeIn(), exit = fadeOut()) {
                 Row(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.6f), Color.Transparent))).statusBarsPadding().padding(4.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClose) { Icon(Icons.Rounded.Close, stringResource(R.string.g7_cd_close), tint = Color.White) }
@@ -160,7 +180,7 @@ fun MediaViewer(vm: BucksViewModel, items: List<ViewerMedia>, start: Int = 0, ti
                     IconButton(share) { Icon(Icons.Rounded.Share, stringResource(R.string.g7_cd_share), tint = Color.White) }
                 }
             }
-            if (current.caption.isNotBlank() || vote != null) AnimatedVisibility(chrome, Modifier.align(Alignment.BottomCenter), enter = fadeIn(), exit = fadeOut()) {
+            if (current.caption.isNotBlank() || vote != null) AnimatedVisibility(chrome && drag.value == 0f, Modifier.align(Alignment.BottomCenter), enter = fadeIn(), exit = fadeOut()) {
                 Column(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.7f)))).navigationBarsPadding().padding(16.dp)) {
                     if (current.caption.isNotBlank()) Text(current.caption, color = Color.White, style = MaterialTheme.typography.bodyMedium)
                     vote?.let { ViewerVoteBar(it, Modifier.padding(top = if (current.caption.isNotBlank()) 12.dp else 0.dp)) }
