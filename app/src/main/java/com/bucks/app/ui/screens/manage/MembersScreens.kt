@@ -46,6 +46,13 @@ fun MembersScreen(vm: BucksViewModel, listingId: String? = null, vehicleId: Stri
         Column(Modifier.verticalScroll(rememberScrollState()).padding(Gutter)) {
             Text(title, style = MaterialTheme.typography.titleMedium)
             Muted(if (vehicleMode) stringResource(R.string.g8_members_sub_vehicle) else stringResource(R.string.g8_members_sub_listing))
+            // Who gets told about a new order, and how (QA BUG-068).
+            if (!vehicleMode) BucksCard(Modifier.padding(top = 14.dp)) {
+                Text(stringResource(R.string.gl_team_orders_title), style = MaterialTheme.typography.titleSmall)
+                Muted(stringResource(R.string.gl_team_orders_admins), Modifier.padding(top = 6.dp))
+                Muted(stringResource(R.string.gl_team_orders_riders), Modifier.padding(top = 6.dp))
+                Muted(stringResource(R.string.gl_team_orders_setting), Modifier.padding(top = 6.dp))
+            }
             SectionTitle(stringResource(R.string.g8_people), Modifier.padding(top = 20.dp, bottom = 4.dp))
             when {
                 rows == null -> CenteredLoading()

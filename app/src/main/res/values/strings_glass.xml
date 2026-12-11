@@ -344,4 +344,11 @@
     <string name="gl_skill_jobs_find">Find jobs near you</string>
     <string name="gl_job_view_profile">View profile</string>
     <string name="gl_job_profile_goes">Your profile goes with your application: the business sees your About (experience, education, skills) and your posts, but not your phone number.</string>
+    <string name="gl_team_orders_title">How your team hears about orders</string>
+    <string name="gl_team_orders_admins">Owner and admins: every new order rings their phones and waits under Orders with a 5-minute countdown. Any of them can accept or reject; the first answer counts. They also hear when a driver takes the delivery, or when nobody does.</string>
+    <string name="gl_team_orders_riders">Store drivers: rung for this shop\'s deliveries once an order is accepted (cash orders go only to them).</string>
+    <string name="gl_team_orders_setting">Each person needs \"New orders for my businesses\" turned on in Settings &gt; Notifications.</string>
+    <string name="gl_stock_left">%1$d left</string>
+    <string name="gl_stock_none_left">None left</string>
+    <string name="gl_stock_add_first">None left. Add how many you have to put it back on sale.</string>
 </resources>

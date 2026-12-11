@@ -116,6 +116,19 @@ public struct NotificationRow: Codable, Hashable, Sendable, Identifiable {
 public struct MemberRow: Codable, Hashable, Sendable { public var listingId: String; public var profileId: String; public var role: String }
 /// One of a shop's store riders (`store_riders`): online = on a checked bike in the last 5 minutes; hasBike = owns or drives a checked bike.
 public struct StoreRiderRow: Codable, Hashable, Sendable { public var profileId: String; public var name: String; public var photoUrl: String?; public var online: Bool; public var hasBike: Bool }
+/// Where an order's delivery stands, for its shop (`order_delivery`). status: SEARCHING, MATCHED, ARRIVED, IN_PROGRESS, COMPLETED, NO_DRIVER, CANCELLED.
+public struct OrderDelivery: Codable, Hashable, Sendable {
+    public var taskId: String; public var status: String
+    public var riderId: String?; public var riderName: String?
+    /// Only for the shop's own riders.
+    public var riderPhone: String?; public var vehiclePlate: String?
+    public var preferredRider: String?; public var exclusiveUntil: String?; public var statusAt: String?
+    /// The pickup PIN the shop hands over with the parcel; the rider enters it to mark it picked up.
+    public var pin: String?
+    public var onlyStoreRiders: Bool?
+    /// Nobody has it yet: the shop may ring again or send one of its riders.
+    public var waiting: Bool { status == "SEARCHING" || status == "NO_DRIVER" }
+}
 
 public struct ItemRow: Codable, Hashable, Sendable, Identifiable {
     public var id: String?

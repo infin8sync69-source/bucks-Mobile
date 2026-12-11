@@ -123,9 +123,12 @@ fun ItemsScreen(vm: BucksViewModel, listingId: String, onBack: () -> Unit, onEdi
                         item(key = "group-$g") { SectionTitle(if (g.isBlank()) (if (groups.size > 1) stringResource(R.string.g8_other) else kindStr(itemKind, R.string.g8_all_items_product, R.string.g8_all_items_service, R.string.g8_all_items_program, R.string.g8_all_items_event)) else g, Modifier.padding(horizontal = Gutter, vertical = 8.dp)) }
                         items(list, key = { it.id ?: it.name }) { row ->
                             val mrpNote = row.mrp?.takeIf { it > row.price }?.let { "  " + stringResource(R.string.g8_mrp_note, rupees(it)) } ?: ""
-                            ListRow(row.name, listOfNotNull("${itemPriceLabel(row.kind, row.price)}$mrpNote", row.unit.ifBlank { null }).joinToString(" · "),
+                            // How many are left when the owner counts stock (QA BUG-067).
+                            val left = row.stock?.let { if (it == 0) stringResource(R.string.gl_stock_none_left) else stringResource(R.string.gl_stock_left, it) }
+                            ListRow(row.name, listOfNotNull("${itemPriceLabel(row.kind, row.price)}$mrpNote", row.unit.ifBlank { null }, left).joinToString(" · "),
                                 leading = { PhotoOrIcon(row.photoUrl, itemIcon(row.kind), size = 48) },
-                                trailing = { Column(horizontalAlignment = Alignment.End) { Switch(checked = row.inStock, onCheckedChange = { on -> m.setInStock(row, on) }); Muted(itemOnLabel(row.kind, row.inStock)) } },
+                                // At 0 the server keeps a counted product off, so switching it on opens the product to add stock instead.
+                                trailing = { Column(horizontalAlignment = Alignment.End) { Switch(checked = row.inStock, onCheckedChange = { on -> if (on && row.stock == 0) { vm.toast(Str.get(R.string.gl_stock_add_first)); onEdit(listingId, row.id) } else m.setInStock(row, on) }); Muted(itemOnLabel(row.kind, row.inStock)) } },
                                 onClick = { onEdit(listingId, row.id) })
                             Divider()
                         }

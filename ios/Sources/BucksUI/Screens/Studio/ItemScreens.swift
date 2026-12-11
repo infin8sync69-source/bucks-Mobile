@@ -84,11 +84,17 @@ struct ItemsScreen: View {
                     SectionTitle(g.isEmpty ? (groups.count > 1 ? "Other" : "All \(noun)s") : g).padding(.horizontal, Gutter).padding(.vertical, 8)
                     ForEach(grouped[g] ?? [], id: \.id) { row in
                         let mrpNote = row.mrp.flatMap { $0 > row.price ? "  (MRP ₹\($0))" : nil } ?? ""
-                        ListRow(row.name, subtitle: ["₹\(row.price)\(mrpNote)", row.unit.isEmpty ? nil : row.unit].compactMap { $0 }.joined(separator: " · "), onTap: { router.push(.itemEdit(listing: listingId, item: row.id)) }) {
+                        // How many are left when the owner counts stock (QA BUG-067).
+                        let left = row.stock.map { $0 == 0 ? "None left" : "\($0) left" }
+                        ListRow(row.name, subtitle: ["₹\(row.price)\(mrpNote)", row.unit.isEmpty ? nil : row.unit, left].compactMap { $0 }.joined(separator: " · "), onTap: { router.push(.itemEdit(listing: listingId, item: row.id)) }) {
                             PhotoOrIcon(url: row.photoUrl, systemImage: service ? "wrench.and.screwdriver.fill" : "bag.fill", size: 48)
                         } trailing: {
                             VStack(alignment: .trailing, spacing: 0) {
-                                Toggle("", isOn: studioSwitchBinding(row.inStock) { m.setInStock(row, $0) }).labelsHidden().tint(BucksColor.primary)
+                                // At 0 the server keeps a counted product off, so switching it on opens the product to add stock instead.
+                                Toggle("", isOn: studioSwitchBinding(row.inStock) { on in
+                                    if on && row.stock == 0 { session.toast("None left. Add how many you have to put it back on sale."); router.push(.itemEdit(listing: listingId, item: row.id)) }
+                                    else { m.setInStock(row, on) }
+                                }).labelsHidden().tint(BucksColor.primary)
                                 Muted(row.inStock ? (service ? "Available" : "In stock") : (service ? "Paused" : "Out of stock"), align: .trailing)
                             }.fixedSize()
                         }

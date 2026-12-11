@@ -37,6 +37,15 @@ private struct ListingMembersScreen: View {
                     VStack(alignment: .leading, spacing: 0) {
                         Text(title).bucks(.titleMedium).foregroundStyle(BucksColor.onSurface)
                         Muted("The owner, admins who help run it, and the store's own delivery drivers.")
+                        // Who gets told about a new order, and how (QA BUG-068).
+                        BucksCard {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text("How your team hears about orders").bucks(.titleSmall).foregroundStyle(BucksColor.onSurface)
+                                Muted("Owner and admins: every new order rings their phones and waits under Orders with a 5-minute countdown. Any of them can accept or reject; the first answer counts. They also hear when a driver takes the delivery, or when nobody does.")
+                                Muted("Store drivers: rung for this shop's deliveries once an order is accepted (cash orders go only to them).")
+                                Muted("Each person needs \"New orders for my businesses\" turned on in Settings > Notifications.")
+                            }
+                        }.padding(.top, 14)
                         SectionTitle("People").padding(.top, 20).padding(.bottom, 4)
                         people
                         if owner { invite } else { Notice("Only the owner can invite or remove people.").padding(.top, 20) }
