@@ -66,7 +66,12 @@ func fakeDiscover(_ method: String, _ path: String, _ query: String, _ params: [
                       ["id": "r2", "listing_id": id, "author_id": "me", "vote": -1, "comment": "Out of stock on two items.", "created_at": "2026-09-20T10:00:00+00:00"]])
     case ("GET", "/rest/v1/listing_members"): return eq("listing_id")?.hasPrefix("L-") == true ? (200, [["listing_id": "L-shop", "profile_id": "o1", "role": "OWNER"]]) : nil
     case ("POST", "/rest/v1/rpc/listing_counts"): return (200, [["recommendations": 14, "syncs": 36, "members": 2, "open_jobs": 1]])
-    case ("GET", "/rest/v1/listing_points"): return (200, [["id": eq("id") ?? "", "lat": 12.9301, "lng": 77.5832]])
+    case ("GET", "/rest/v1/listing_points"):
+        // One listing, or a batch (the search map): spread the batch around Jayanagar so each dot shows.
+        if let id = eq("id") { return (200, [["id": id, "lat": 12.9301, "lng": 77.5832]]) }
+        let ids = query.components(separatedBy: "&").first { $0.hasPrefix("id=in.") }.map { String($0.dropFirst(6)).trimmingCharacters(in: CharacterSet(charactersIn: "()")).removingPercentEncoding ?? "" }?
+            .components(separatedBy: ",") ?? []
+        return (200, ids.enumerated().map { i, id in ["id": id, "lat": 12.925 + Double(i % 3) * 0.006, "lng": 77.578 + Double(i / 3) * 0.007] })
     case ("GET", "/rest/v1/listing_syncs"): return (200, [])
     case ("GET", "/rest/v1/posts"): return eq("listing_id")?.hasPrefix("L-") == true ? (200, [["id": "p1", "author_id": "o2", "listing_id": "L-pro", "body": "Fixed a leaking mixer in Jayanagar today.", "created_at": "2026-09-30T08:00:00+00:00", "up": 6, "down": 0, "comments": 2]]) : nil
     case ("POST", "/rest/v1/rpc/listing_badges"): return (200, [["doc_type": "FSSAI", "label": "FSSAI licence", "number": "11224999000123", "expires_on": "2027-03-12"]])

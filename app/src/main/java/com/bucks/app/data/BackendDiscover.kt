@@ -51,6 +51,9 @@ suspend fun Backend.publicMembers(listingId: String): List<MemberRow> =
     client.postgrest.from("listing_members").select { filter { eq("listing_id", listingId) } }.decodeList()
 
 // ---------- where a listing is ----------
+/** Where each of [ids] is, in one call (listing_points, so only listings I may see); for search results on the map (QA BUG-072). */
+suspend fun Backend.listingPoints(ids: Collection<String>): Map<String, LatLng> =
+    if (ids.isEmpty()) emptyMap() else client.postgrest.from("listing_points").select { filter { isIn("id", ids.toList()) } }.decodeList<ListingPoint>().associate { it.id to LatLng(it.lat, it.lng) }
 suspend fun Backend.listingPoint(listingId: String): LatLng? =
     client.postgrest.from("listing_points").select { filter { eq("id", listingId) } }.decodeSingleOrNull<ListingPoint>()?.let { LatLng(it.lat, it.lng) }
 

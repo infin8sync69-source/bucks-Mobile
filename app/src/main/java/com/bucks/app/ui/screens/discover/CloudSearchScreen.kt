@@ -19,6 +19,9 @@ import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Place
 import androidx.compose.material.icons.rounded.SearchOff
+import androidx.compose.material.icons.rounded.Map
+import androidx.compose.material.icons.rounded.ViewList
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -31,6 +34,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.bucks.app.data.VehicleKind
+import com.bucks.app.data.listingPoints
+import com.bucks.app.ui.screens.MeColor
 import com.bucks.app.ui.BucksViewModel
 import com.bucks.app.ui.KindFilter
 import com.bucks.app.ui.RADIUS_CHOICES
@@ -67,6 +72,8 @@ fun CloudSearchScreen(vm: BucksViewModel, onBack: () -> Unit, onOpenListing: (St
         places = com.bucks.app.data.MapServices.search(q, near).filter { near == null || com.bucks.app.data.Geo.distanceKm(near, it.at) <= PLACES_KM }.take(4)
     }
     val wantsRide = d.kind == KindFilter.DRIVERS || RIDE_WORDS.containsMatchIn(d.query)
+    // List or map (QA BUG-072): on the map every result is a dot, the nearest with a small label; a tap opens its card.
+    var onMap by rememberSaveable { mutableStateOf(false) }
 
     ContentColumn(Modifier.fillMaxHeight()) {
         BucksTopBar(stringResource(R.string.g1_search_title), onBack = onBack)
@@ -94,12 +101,19 @@ fun CloudSearchScreen(vm: BucksViewModel, onBack: () -> Unit, onOpenListing: (St
         }
         // Fixed-height slot so the list doesn't jump while a search runs.
         Box(Modifier.fillMaxWidth().height(12.dp).padding(horizontal = Gutter, vertical = 4.dp)) { if (d.searching) LinearProgressIndicator(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.primary) }
-        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 24.dp)) {
+        if (onMap && d.results.isNotEmpty()) {
+            Row(Modifier.padding(horizontal = Gutter, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.g1_search_results_for, d.query.trim().ifBlank { "…" }), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f), maxLines = 1)
+                Chip(stringResource(R.string.gl_search_list), icon = Icons.Rounded.ViewList) { onMap = false }
+            }
+            SearchResultsMap(d.results, center = d.area?.second ?: s.me ?: vm.mePos, radiusKm = d.radiusKm, onOpenListing = onOpenListing, modifier = Modifier.weight(1f))
+        } else LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 24.dp)) {
             if (!s.locationGranted) item { Notice(stringResource(R.string.g1_search_location_off), Modifier.padding(horizontal = Gutter, vertical = 4.dp)) }
             if (wantsRide) item { RideBanner(onRide) }
             item {
                 Row(Modifier.padding(horizontal = Gutter, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(if (d.query.isBlank()) stringResource(R.string.g1_search_everything) else stringResource(R.string.g1_search_results_for, d.query.trim()), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                    if (d.results.isNotEmpty()) { Chip(stringResource(R.string.gl_search_map), selected = onMap, icon = Icons.Rounded.Map) { onMap = !onMap }; Spacer(Modifier.width(8.dp)) }
                     if (d.results.isNotEmpty()) Muted(d.area?.let { pluralStringResource(R.plurals.g1_search_count_area, d.results.size, d.results.size, d.radiusKm, it.first) } ?: pluralStringResource(R.plurals.g1_search_count, d.results.size, d.results.size, d.radiusKm))
                 }
             }
@@ -158,3 +172,49 @@ private fun AreaSheet(current: String, fix: com.bucks.app.data.LatLng?, fixLabel
         }
     }
 }
+
+/**
+ * Search results on a map (QA BUG-072): each result with a place is a dot; the ten nearest carry a small label (name, and the price when a
+ * product matched) so the map reads at a glance. Tapping one shows its card at the bottom; the card opens the page. Places come from
+ * listing_points in one call; a result without a place (one that only ships) stays in the list.
+ */
+@Composable
+private fun SearchResultsMap(results: List<com.bucks.app.data.SearchHit>, center: com.bucks.app.data.LatLng?, radiusKm: Int, onOpenListing: (String) -> Unit, modifier: Modifier = Modifier) {
+    val cmds = remember { com.bucks.app.ui.components.MapCommands() }
+    var points by remember { mutableStateOf<Map<String, com.bucks.app.data.LatLng>>(emptyMap()) }
+    var loaded by remember { mutableStateOf(false) }
+    var selected by remember { mutableStateOf<String?>(null) }
+    val ids = results.map { it.id }
+    LaunchedEffect(ids) {
+        loaded = false; selected = null
+        points = runCatching { com.bucks.app.data.Backend.listingPoints(ids) }.getOrDefault(emptyMap()); loaded = true
+        // Frame the search: its centre, zoomed to the radius searched.
+        (center ?: points.values.firstOrNull())?.let { cmds.moveTo(it, mapZoomFor(radiusKm)) }
+    }
+    val primary = MaterialTheme.colorScheme.primary
+    val shown = results.filter { it.id in points }
+    val pins = buildList {
+        center?.let { add(pinAt(it, stringResource(R.string.g8_you), MeColor, big = true)) }
+        shown.forEachIndexed { i, h ->
+            val label = h.matchedItem?.let { item -> (h.matchedPrice ?: h.minPrice)?.let { "${item.take(14)} · ₹$it" } ?: item.take(18) } ?: h.title.take(18)
+            add(pinAt(points.getValue(h.id), h.title, primary).copy(id = h.id, badge = if (i < 10 || h.id == selected) label else null, selected = h.id == selected))
+        }
+    }
+    Box(modifier.fillMaxWidth()) {
+        BucksMap(Modifier.fillMaxSize(), pins, commands = cmds, recentre = false, onPinTap = { p -> p.id?.let { id -> selected = id; points[id]?.let { cmds.moveTo(it) } } })
+        if (loaded && shown.size < results.size) Surface(Modifier.align(Alignment.TopCenter).padding(10.dp), shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp), shadowElevation = 4.dp, color = MaterialTheme.colorScheme.surface) {
+            Muted(pluralStringResource(R.plurals.gl_search_not_on_map, results.size - shown.size, results.size - shown.size), Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+        }
+        results.firstOrNull { it.id == selected }?.let { h ->
+            Box(Modifier.align(Alignment.BottomCenter).padding(Gutter).navigationBarsPadding()) {
+                Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp), shadowElevation = 8.dp, color = MaterialTheme.colorScheme.surface) {
+                    Box { ListingCard(h) { onOpenListing(h.id) }
+                        IconButton({ selected = null }, Modifier.align(Alignment.TopEnd)) { Icon(Icons.Rounded.Close, stringResource(R.string.g1_cd_clear_search)) } }
+                }
+            }
+        }
+    }
+}
+
+/** A map zoom that shows about [km] around the centre. */
+private fun mapZoomFor(km: Int) = when { km <= 2 -> 14.5; km <= 5 -> 13.5; km <= 10 -> 12.5; km <= 25 -> 11.0; else -> 10.0 }

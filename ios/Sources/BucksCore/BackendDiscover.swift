@@ -69,6 +69,12 @@ extension Backend {
 
     // MARK: where a listing is, and its photo
 
+    /// Where each of `ids` is, in one call (listing_points, so only listings I may see); for search results on the map (QA BUG-072).
+    public func listingPoints(_ ids: [String]) async throws -> [String: LatLng] {
+        if ids.isEmpty { return [:] }
+        let rows: [ListingPoint] = try await select("listing_points", filters: [.isIn("id", ids)])
+        return Dictionary(rows.map { ($0.id, LatLng($0.lat, $0.lng)) }, uniquingKeysWith: { a, _ in a })
+    }
     public func listingPoint(_ listingId: String) async throws -> LatLng? {
         let p: ListingPoint? = try await selectOne("listing_points", filters: [.eq("id", listingId)]); return p.map { LatLng($0.lat, $0.lng) }
     }
