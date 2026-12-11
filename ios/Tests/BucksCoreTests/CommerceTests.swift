@@ -268,6 +268,30 @@ import Testing
         #expect(await wait { c.orders["o-1"]?.status == "ACCEPTED" }); #expect(reads >= 1)
     }
 
+    /// QA BUG-064: accepting with a store rider rings them first; while nobody has it the shop can ring again; the delivery line is read back.
+    @Test func acceptWithARiderRingsThemAndTheDeliveryIsReadBack() async throws {
+        boot { path, _, _ in
+            switch path {
+            case "/rest/v1/rpc/respond_order", "/rest/v1/rpc/reassign_delivery": return (204, [:])
+            case "/rest/v1/rpc/order_delivery": return (200, [["task_id": "t1", "status": "SEARCHING", "exclusive_until": "2026-12-11T10:00:00Z", "only_store_riders": false]])
+            case "/rest/v1/orders": return (200, [self.orderJSON(status: "ACCEPTED")])
+            case "/rest/v1/profiles": return (200, [])
+            default: return (404, ["message": "no stub for \(path)"])
+            }
+        }
+        let s = AppSession(); s.me = ProfileRow(id: "me", shortCode: "ME0001", name: "Asha Rao")
+        let c = s.commerce
+        var done = false
+        c.respondOrder("o-1", accept: true, rider: StoreRiderRow(profileId: "r1", name: "Ravi Kumar", photoUrl: nil, online: true, hasBike: true)) { done = true }
+        #expect(await wait { done })
+        #expect(try #require(call("/rest/v1/rpc/respond_order").first).body as NSDictionary == ["p_order": "o-1", "p_accept": true, "p_rider": "r1"] as NSDictionary)
+        #expect(c.deliveries["o-1"]?.status == "SEARCHING"); #expect(c.deliveries["o-1"]?.waiting == true); #expect(c.deliveries["o-1"]?.exclusiveUntil != nil)
+        done = false
+        c.reassignDelivery("o-1", rider: nil) { done = true }
+        #expect(await wait { done })
+        #expect(try #require(call("/rest/v1/rpc/reassign_delivery").first).body as NSDictionary == ["p_order": "o-1", "p_rider": NSNull()] as NSDictionary)
+    }
+
     @Test func shopOrdersAreReadNewestFirstAndRidersLookedUpOnMembers() async throws {
         boot { path, _, _ in
             switch path {

@@ -290,6 +290,9 @@ public final class CommerceStore {
             let rows = try await Backend.shared.vendorOrders(listingId: listingId)
             self.vendorOrders = rows; self.vendorLoaded = true
             await self.namesFor(rows.map(\.buyerId)); for o in rows { self.orders[o.id] = o }
+            // Each local delivery in progress: who has it, or that nobody does yet (the shop can ring again or send its rider).
+            for o in rows where ["ACCEPTED", "READY", "PICKED_UP"].contains(o.status) && !["PICKUP", "SHIP"].contains(o.deliveryMode) { await self.refreshDelivery(o.id) }
+            if let r = try? await Backend.shared.storeRiders(listingId) { self.riders[listingId] = r }
         }
         if liveListing == listingId, liveJob != nil { return }
         stopOrders()
@@ -312,15 +315,33 @@ public final class CommerceStore {
         stopOrders(); clear(); placing = false; refs = [:]; cartNotes = []
         addresses = []; addressesLoaded = false
         myOrders = []; myOrdersLoaded = false; listingTitles = [:]; orders = [:]
-        vendorOrders = []; vendorLoaded = false; actingOn = []
+        vendorOrders = []; vendorLoaded = false; actingOn = []; deliveries = [:]; riders = [:]
     }
 
-    /// Owner or admin accepts (which creates the delivery task) or rejects a PLACED order.
-    public func respondOrder(_ id: String, accept: Bool) {
+    /// Owner or admin accepts or rejects a PLACED order. Accepting creates the delivery and rings riders (QA BUG-064): with no `rider`,
+    /// the shop's riders for a cash order or Bucks bikes nearby otherwise; a store rider is rung alone first, then the usual riders.
+    public func respondOrder(_ id: String, accept: Bool, rider: StoreRiderRow? = nil, then: @escaping () -> Void = {}) {
         act(id) {
-            try await Backend.shared.respondOrder(id, accept: accept)
-            self.toast(accept ? "Accepted. The customer can see it is on the way." : "Rejected. The customer has been told.")
-            await self.refreshVendorOrder(id)
+            try await Backend.shared.respondOrder(id, accept: accept, rider: rider?.profileId)
+            let first = rider.map { String($0.name.split(separator: " ").first ?? Substring($0.name)) }
+            self.toast(!accept ? "Rejected. The customer has been told." : first.map { "Accepted. Ringing \($0) first." } ?? "Accepted. Ringing drivers nearby.")
+            await self.refreshVendorOrder(id); await self.refreshDelivery(id); then()
+        }
+    }
+    /// Where each accepted order's delivery stands, for the shop (order id -> delivery).
+    public private(set) var deliveries: [String: OrderDelivery] = [:]
+    /// A shop's store riders (listing id -> riders, online first).
+    public private(set) var riders: [String: [StoreRiderRow]] = [:]
+    public func refreshDelivery(_ orderId: String) async {
+        guard let d = try? await Backend.shared.orderDelivery(orderId) else { return }
+        deliveries[orderId] = d
+    }
+    /// Ring again, or send one of the shop's riders, while nobody has taken the delivery.
+    public func reassignDelivery(_ orderId: String, rider: StoreRiderRow?, then: @escaping () -> Void = {}) {
+        act(orderId) {
+            try await Backend.shared.reassignDelivery(orderId, rider: rider?.profileId)
+            self.toast(rider.map { "Ringing \($0.name.split(separator: " ").first.map(String.init) ?? $0.name)." } ?? "Ringing drivers again.")
+            await self.refreshDelivery(orderId); then()
         }
     }
     /// READY for any accepted order; DELIVERED only for pick-up orders once collected; CANCELLED when no rider has it (or the buyer never came).

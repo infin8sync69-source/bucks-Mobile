@@ -12,6 +12,8 @@ struct VendorOrdersScreen: View {
     @State private var shipFor: CloudOrderRow?
     @State private var now = Int64(Date().timeIntervalSince1970 * 1000)
     @State private var seenTick = 0
+    /// Choosing a rider: to accept with, or to send while nobody has the delivery.
+    @State private var choosing: RiderChoice?
 
     init(listingId: String) { self.listingId = listingId }
 
@@ -61,6 +63,14 @@ struct VendorOrdersScreen: View {
             rejectFor = nil
         }
         .sheet(item: $shipFor) { o in ShipSheet { c, t, u in shipFor = nil; commerce.shipOrder(o.id, carrier: c, tracking: t, url: u) } }
+        .sheet(item: $choosing) { c in
+            RiderSheet(riders: commerce.riders[listingId] ?? [], preselect: UserDefaults.standard.string(forKey: "lastRider.\(listingId)"), accept: c.accept,
+                       busy: commerce.isActing(c.order.id), onDismiss: { choosing = nil }) { r in
+                UserDefaults.standard.set(r.profileId, forKey: "lastRider.\(listingId)")
+                if c.accept { commerce.respondOrder(c.order.id, accept: true, rider: r) { choosing = nil } }
+                else { commerce.reassignDelivery(c.order.id, rider: r) { choosing = nil } }
+            }
+        }
         .onAppear { seenTick = commerce.newOrderTick; commerce.ordersFor(listingId) }
         .onDisappear { commerce.stopOrders() }
         .task(id: listingId) { await commerce.titlesFor([listingId]) }
@@ -142,17 +152,28 @@ struct VendorOrdersScreen: View {
             actions(o, busy)
             let payRider = o.deliveryMode == "MARKETPLACE" && o.feePaidBy == "VENDOR" ? " Free delivery: pay the driver \(rupees(o.deliveryFee)) when they collect it." : ""
             if o.shipped && o.status == "ACCEPTED" { Muted("Pack it, then tap Mark shipped with the carrier and tracking number.").padding(.top, 8) }
-            if o.status == "ACCEPTED" && !["PICKUP", "SHIP"].contains(o.deliveryMode) { Muted("A driver is being rung. Mark it packed when it's ready to hand over.\(payRider)").padding(.top, 8) }
-            if o.status == "READY" && !["PICKUP", "SHIP"].contains(o.deliveryMode) { Muted("Hand it to the driver. They enter the customer's PIN when collecting.\(payRider)").padding(.top, 8) }
+            if ["ACCEPTED", "READY", "PICKED_UP"].contains(o.status) && !["PICKUP", "SHIP"].contains(o.deliveryMode) {
+                deliveryLine(o, commerce.deliveries[o.id], busy).padding(.top, 10)
+                if o.status != "PICKED_UP" && !payRider.isEmpty { Muted(payRider.trimmingCharacters(in: .whitespaces)).padding(.top, 6) }
+            }
         }
     }
 
     @ViewBuilder private func actions(_ o: CloudOrderRow, _ busy: Bool) -> some View {
         switch o.status {
         case "PLACED":
-            HStack(spacing: 8) {
-                SmallButton(busy ? "Working…" : "Accept", enabled: !busy) { commerce.respondOrder(o.id, accept: true) }.frame(maxWidth: .infinity)
-                SmallButton("Reject", tonal: true, enabled: !busy) { rejectFor = o }.frame(maxWidth: .infinity)
+            let byRider = !["PICKUP", "SHIP"].contains(o.deliveryMode)
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 8) {
+                    // One tap does the common thing: accept, and Bucks rings the right riders nearby (QA BUG-064).
+                    SmallButton(busy ? "Working…" : byRider ? "Accept · auto driver" : "Accept", enabled: !busy) { commerce.respondOrder(o.id, accept: true) }.frame(maxWidth: .infinity)
+                    SmallButton("Reject", tonal: true, enabled: !busy) { rejectFor = o }.frame(maxWidth: .infinity)
+                }
+                if byRider && !(commerce.riders[listingId] ?? []).isEmpty {
+                    Button { choosing = RiderChoice(order: o, accept: true) } label: {
+                        HStack(spacing: 6) { Image(systemName: "bicycle"); Text("Accept and choose my driver").bucks(.labelLarge) }.foregroundStyle(BucksColor.primary).frame(minHeight: 44)
+                    }.buttonStyle(.plain).disabled(busy)
+                }
             }.padding(.top, 12)
         case "ACCEPTED", "READY", "PICKED_UP", "SHIPPED":
             HStack(spacing: 8) {
@@ -170,10 +191,86 @@ struct VendorOrdersScreen: View {
         }
     }
 
+    /// Where the delivery stands, with what the shop can do about it: ring again or send its rider while nobody has it, call its rider.
+    @ViewBuilder private func deliveryLine(_ o: CloudOrderRow, _ d: OrderDelivery?, _ busy: Bool) -> some View {
+        let rider = d?.riderName.flatMap { $0.split(separator: " ").first.map(String.init) } ?? "The driver"
+        let hasRiders = !(commerce.riders[listingId] ?? []).isEmpty
+        let (icon, text): (String, String) = switch d?.status {
+        case nil: ("hourglass", "Finding a driver…")
+        case "SEARCHING": ("bell.badge.fill", d?.exclusiveUntil != nil ? "Ringing your driver first…" : d?.onlyStoreRiders == true ? "Ringing your drivers…" : "Ringing drivers nearby…")
+        case "NO_DRIVER": ("exclamationmark.circle", "No driver took it.")
+        case "MATCHED": ("bicycle", d?.vehiclePlate.map { "\(rider) is coming to collect it · \($0)" } ?? "\(rider) is coming to collect it")
+        case "ARRIVED": ("storefront.fill", "\(rider) is at the shop")
+        case "IN_PROGRESS": ("box.truck.fill", "\(rider) is taking it to the customer")
+        case "COMPLETED": ("checkmark", "Delivered")
+        default: ("info.circle", "Delivery: \(d?.status.lowercased() ?? "")")
+        }
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 6) {
+                Image(systemName: icon).font(.system(size: 15)).foregroundStyle(d?.status == "NO_DRIVER" ? BucksColor.bad : BucksColor.primary)
+                Text(text).bucks(.bodyMedium).foregroundStyle(BucksColor.onSurface).frame(maxWidth: .infinity, alignment: .leading)
+            }
+            // The pickup PIN goes with the parcel: the rider enters it when they collect.
+            if let d, ["MATCHED", "ARRIVED"].contains(d.status), let pin = d.pin, !pin.isEmpty { Muted("Hand it over with pickup PIN \(pin)").padding(.top, 4) }
+            if let d, d.waiting || d.riderPhone != nil {
+                HStack(spacing: 8) {
+                    if d.waiting { SmallButton(busy ? "Working…" : "Ring again", tonal: true, enabled: !busy) { commerce.reassignDelivery(o.id, rider: nil) }.frame(maxWidth: .infinity) }
+                    if d.waiting && hasRiders { SmallButton("Send my driver", enabled: !busy) { choosing = RiderChoice(order: o, accept: false) }.frame(maxWidth: .infinity) }
+                    if !d.waiting, let p = d.riderPhone { SmallButton("Call \(rider)", tonal: true) { dial(p) }.frame(maxWidth: .infinity) }
+                }.padding(.top, 8)
+            }
+        }
+    }
+
     private func call(_ o: CloudOrderRow) {
         Task {
             let phone = (try? await commerce.contactFor(o.id))?.phone ?? ""
             if phone.trimmingCharacters(in: .whitespaces).isEmpty { session.toast("This customer hasn't shared a phone number.") } else { dial(phone) }
         }
+    }
+}
+
+/// An order and whether the rider is chosen to accept it with (true) or to send while nobody has the delivery (false).
+private struct RiderChoice: Identifiable { let order: CloudOrderRow; let accept: Bool; var id: String { order.id + (accept ? ":a" : ":s") } }
+
+/// The shop's riders, online first, the last one used preselected; one tap on Send confirms.
+private struct RiderSheet: View {
+    let riders: [StoreRiderRow]
+    let preselect: String?
+    let accept: Bool
+    let busy: Bool
+    let onDismiss: () -> Void
+    let onPick: (StoreRiderRow) -> Void
+    @State private var picked: StoreRiderRow?
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(accept ? "Accept and send your driver" : "Send your driver").bucks(.titleLarge).foregroundStyle(BucksColor.onSurface)
+                Muted(accept ? "They get it alone for a minute. If they don't take it, Bucks rings your other drivers (or drivers nearby)."
+                      : "They get it alone for a minute. If they don't take it, Bucks rings your other drivers.").padding(.top, 4).padding(.bottom, 8)
+                if riders.isEmpty { Muted("You have no store drivers yet. Add one under Team.") }
+                ForEach(riders, id: \.profileId) { r in
+                    Button { picked = r } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: picked?.profileId == r.profileId ? "largecircle.fill.circle" : "circle").font(.system(size: 20)).foregroundStyle(BucksColor.primary)
+                            Avatar(initials: initials(r.name), size: 36)
+                            VStack(alignment: .leading, spacing: 0) {
+                                Text(r.name).bucks(.bodyLarge).foregroundStyle(BucksColor.onSurface)
+                                Muted(r.online ? "Online now" : !r.hasBike ? "No approved bike yet. Can't take deliveries." : "Offline. Rung when they come online.")
+                            }.frame(maxWidth: .infinity, alignment: .leading)
+                            Circle().fill(r.online ? BucksColor.good : BucksColor.outline).frame(width: 10, height: 10)
+                        }.padding(.vertical, 8).contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                }
+                let first = picked.map { String($0.name.split(separator: " ").first ?? Substring($0.name)) }
+                PrimaryButton(busy ? "Working…" : first.map { accept ? "Accept and send \($0)" : "Send \($0)" } ?? "Choose a driver", enabled: !busy && picked != nil) {
+                    if let picked { onPick(picked) }
+                }.padding(.top, 14)
+            }.padding(Gutter).padding(.bottom, 24)
+        }
+        .background(BucksColor.surface.ignoresSafeArea())
+        .presentationDetents([.medium, .large])
+        .onAppear { picked = riders.first { $0.profileId == preselect } ?? riders.first(where: \.online) ?? riders.first }
     }
 }

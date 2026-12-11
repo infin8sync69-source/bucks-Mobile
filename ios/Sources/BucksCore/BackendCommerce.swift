@@ -110,7 +110,15 @@ extension Backend {
     public func myOrders(me: String) async throws -> [OrderRow] {
         try await select("orders", filters: [.eq("buyer_id", me)], order: "created_at", ascending: false)
     }
-    public func respondOrder(_ id: String, accept: Bool) async throws { try await rpcVoid("respond_order", ["p_order": id, "p_accept": accept]) }
+    /// Accept (with `rider`, one of the shop's riders rung first and alone) or reject.
+    public func respondOrder(_ id: String, accept: Bool, rider: String? = nil) async throws {
+        var p: [String: Any?] = ["p_order": id, "p_accept": accept]
+        if let rider { p["p_rider"] = rider }
+        try await rpcVoid("respond_order", p)
+    }
+    /// Ring again (rider nil: the usual riders) or send one of the shop's riders, while nobody has taken the delivery.
+    public func reassignDelivery(_ orderId: String, rider: String?) async throws { try await rpcVoid("reassign_delivery", ["p_order": orderId, "p_rider": rider]) }
+    public func orderDelivery(_ orderId: String) async throws -> OrderDelivery? { (try await rpcList("order_delivery", ["p_order": orderId]) as [OrderDelivery]).first }
 
     public func orderDetail(_ id: String) async throws -> CloudOrderRow? { try await selectOne("orders", filters: [.eq("id", id)]) }
     public func vendorOrders(listingId: String) async throws -> [CloudOrderRow] {
