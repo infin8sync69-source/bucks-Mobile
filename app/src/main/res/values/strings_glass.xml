@@ -391,4 +391,9 @@
     <string name="gl_search_map">Map</string>
     <string name="gl_search_list">List</string>
     <plurals name="gl_search_not_on_map"><item quantity="one">%d result has no place on the map (it ships)</item><item quantity="other">%d results have no place on the map (they ship)</item></plurals>
+    <!-- Go-live gate open (QA BUG-065): pages go live on save -->
+    <string name="gl_saved_live">%1$s is live. People nearby can find it now.</string>
+    <string name="gl_studio_empty_all_body_open">Pick what you want to offer. It goes live as soon as you save it. Recommendations from neighbours and checked documents add trust to your page.</string>
+    <string name="gl_ml_no_business_body_open">Add your shop, restaurant, pharmacy or any business. Add products with prices so customers nearby can order. It goes live as soon as you save it.</string>
+    <string name="gl_ml_no_skills_body_open">Add what you do: plumber, electrician, tutor, doctor, carpenter, designer. Each skill is its own listing with services and prices. It goes live as soon as you save it.</string>
 </resources>

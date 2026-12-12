@@ -140,7 +140,7 @@ private fun StudioEmpty(filter: StudioFilter, onCreate: (String) -> Unit) = Buck
         StudioFilter.SKILL -> Triple(stringResource(R.string.g1_studio_empty_skill), stringResource(R.string.g1_studio_empty_skill_body), "SKILL")
         StudioFilter.ASSET -> Triple(stringResource(R.string.g1_studio_empty_asset), stringResource(R.string.g1_studio_empty_asset_body), "ASSET")
         StudioFilter.DRIVING -> Triple(stringResource(R.string.g1_studio_empty_driving), stringResource(R.string.g1_studio_empty_driving_body), "VEHICLE")
-        StudioFilter.ALL -> Triple(stringResource(R.string.g1_studio_empty_all), stringResource(R.string.g1_studio_empty_all_body), "")
+        StudioFilter.ALL -> Triple(stringResource(R.string.g1_studio_empty_all), stringResource(if (MyListings.GOLIVE_OPEN) R.string.gl_studio_empty_all_body_open else R.string.g1_studio_empty_all_body), "")
     }
     Text(title, style = MaterialTheme.typography.titleMedium); Muted(text, Modifier.padding(top = 4.dp))
     if (kind.isNotBlank()) PrimaryButton(stringResource(R.string.g1_studio_create), Modifier.padding(top = 14.dp)) { onCreate(kind) }

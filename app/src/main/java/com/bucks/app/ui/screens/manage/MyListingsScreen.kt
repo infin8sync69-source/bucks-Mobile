@@ -76,12 +76,12 @@ private fun EmptyListings(kind: String, onCreate: () -> Unit) {
         when (kind) {
             "BUSINESS" -> {
                 Text(stringResource(R.string.g2_ml_no_business), style = MaterialTheme.typography.titleMedium)
-                Muted(stringResource(R.string.g2_ml_no_business_body, NEEDED), Modifier.padding(top = 4.dp))
+                Muted(if (com.bucks.app.ui.MyListings.GOLIVE_OPEN) stringResource(R.string.gl_ml_no_business_body_open) else stringResource(R.string.g2_ml_no_business_body, NEEDED), Modifier.padding(top = 4.dp))
                 PrimaryButton(stringResource(R.string.g2_ml_add_business), Modifier.padding(top = 14.dp), onClick = onCreate)
             }
             "SKILL" -> {
                 Text(stringResource(R.string.g2_ml_no_skills), style = MaterialTheme.typography.titleMedium)
-                Muted(stringResource(R.string.g2_ml_no_skills_body, NEEDED), Modifier.padding(top = 4.dp))
+                Muted(if (com.bucks.app.ui.MyListings.GOLIVE_OPEN) stringResource(R.string.gl_ml_no_skills_body_open) else stringResource(R.string.g2_ml_no_skills_body, NEEDED), Modifier.padding(top = 4.dp))
                 PrimaryButton(stringResource(R.string.g2_ml_add_skill), Modifier.padding(top = 14.dp), onClick = onCreate)
             }
             else -> {

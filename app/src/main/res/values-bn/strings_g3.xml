@@ -381,7 +381,7 @@
     </plurals>
     <string name="g3_lp_listing">লিস্টিং</string>
     <string name="g3_lp_missing">এই লিস্টিং পাওয়া যাচ্ছে না</string>
-    <string name="g3_lp_missing_body">হয়তো সরানো হয়েছে, বা এখনও লাইভ হয়নি। কাছাকাছি 7 জন সামনাসামনি রেকমেন্ড করলে লিস্টিং লাইভ হয়।</string>
+    <string name="g3_lp_missing_body">হয়তো সরানো হয়েছে, বা এখনও লাইভ হয়নি।</string>
     <string name="g3_lp_failed">এই লিস্টিং লোড করা গেল না</string>
     <string name="g3_check_connection">কানেকশন চেক করে আবার চেষ্টা করুন।</string>
     <string name="g3_lp_sync">সিঙ্ক</string>
