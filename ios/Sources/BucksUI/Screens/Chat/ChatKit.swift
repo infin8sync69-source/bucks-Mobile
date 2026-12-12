@@ -112,23 +112,37 @@ func messageSummary(_ m: MessageRow) -> String {
     return a.name.isEmpty ? "Attachment" : a.name
 }
 
-/// The quoted message at the top of a reply. Tapping it jumps to the original.
-struct ReplyQuote: View {
+/// What a reply quotes: who wrote the original, the original in words, and a photo's path for a thumbnail.
+struct ReplyPreview {
     let sender: String
     let text: String
+    var thumb: String?
+}
+
+/// The quoted message: a bar in the accent colour, the sender, the message, and a thumbnail when it was a photo. In a bubble it is
+/// framed and tapping it jumps to the original; above the composer it sits bare on one line.
+struct ReplyQuote: View {
+    let q: ReplyPreview
     let fg: Color
     let accent: Color
+    var lines = 2
+    var framed = true
     var onTap: (() -> Void)?
     var body: some View {
         let content = HStack(spacing: 0) {
-            Rectangle().fill(accent).frame(width: 3)
+            RoundedRectangle(cornerRadius: 2).fill(accent).frame(width: 3)
             VStack(alignment: .leading, spacing: 1) {
-                Text(sender).bucks(.labelMedium).foregroundStyle(accent).lineLimit(1)
-                Text(text).bucks(.bodySmall).foregroundStyle(fg.opacity(0.85)).lineLimit(2)
+                Text(q.sender).bucks(.labelMedium).foregroundStyle(accent).lineLimit(1)
+                Text(q.text).bucks(.bodySmall).foregroundStyle(fg.opacity(0.85)).lineLimit(lines)
             }.padding(.horizontal, 10).padding(.vertical, 6).frame(maxWidth: .infinity, alignment: .leading)
+            if let t = q.thumb {
+                SignedImage(bucket: "chat", path: t).frame(width: 40, height: 40)
+                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous)).padding(.trailing, framed ? 4 : 0).accessibilityHidden(true)
+            }
         }
         .fixedSize(horizontal: false, vertical: true)
-        .background(fg.opacity(0.10)).clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .padding(.vertical, framed ? 0 : 6)
+        .background(framed ? fg.opacity(0.10) : .clear).clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         if let onTap { Button(action: onTap) { content }.buttonStyle(.plain).accessibilityHint("Shows the original message") } else { content }
     }
 }

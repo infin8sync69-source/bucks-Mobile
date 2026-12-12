@@ -8,6 +8,7 @@ import android.util.LruCache
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan
@@ -159,16 +160,51 @@ internal fun messageSummary(m: MessageRow): String = when {
         ?: stringResource(R.string.chat_attachment)
 }
 
-/** The quoted message at the top of a reply. Tapping it jumps to the original. */
+/** A photo's path when the message is one, for the thumbnail in a reply quote; everything else is said in words. */
+internal fun replyThumb(m: MessageRow): String? = if (m.deletedAt == null) m.attachment?.takeIf { it.str("mime").startsWith("image/") }?.str("path")?.ifBlank { null } else null
+
+/**
+ * The quoted message: a bar in the accent colour, the sender, the message, and a thumbnail when it was a photo. In a bubble it is
+ * framed and tapping it jumps to the original; above the composer it sits bare on one line.
+ */
 @Composable
-internal fun ReplyQuote(sender: String, text: String, fg: Color, accent: Color, onClick: (() -> Unit)?) {
-    Row(Modifier.padding(start = 4.dp, end = 4.dp, top = 4.dp).clip(RoundedCornerShape(12.dp)).background(fg.copy(alpha = .10f))
-        .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).height(IntrinsicSize.Min)) {
-        Box(Modifier.width(3.dp).fillMaxHeight().background(accent))
-        Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
+internal fun ReplyQuote(vm: BucksViewModel, sender: String, text: String, thumb: String?, fg: Color, accent: Color, onClick: (() -> Unit)?,
+                        modifier: Modifier = Modifier, lines: Int = 2, framed: Boolean = true) {
+    Row(modifier.then(if (framed) Modifier.padding(start = 1.dp, end = 1.dp, top = 1.dp).clip(RoundedCornerShape(12.dp)).background(fg.copy(alpha = .10f)) else Modifier.padding(vertical = 6.dp))
+        .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).height(IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.width(3.dp).fillMaxHeight().clip(RoundedCornerShape(2.dp)).background(accent))
+        Column(Modifier.weight(1f, fill = false).padding(horizontal = 10.dp, vertical = 6.dp)) {
             Text(sender, style = MaterialTheme.typography.labelMedium, color = accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(text, style = MaterialTheme.typography.bodySmall, color = fg.copy(alpha = .85f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(text, style = MaterialTheme.typography.bodySmall, color = fg.copy(alpha = .85f), maxLines = lines, overflow = TextOverflow.Ellipsis)
         }
+        thumb?.let { SignedImage(vm, "chat", it, Modifier.padding(end = if (framed) 4.dp else 0.dp).size(40.dp).clip(RoundedCornerShape(8.dp))) }
+    }
+}
+
+/**
+ * Swipe a message right to reply: it follows the finger, a reply arrow shows behind it, and past the threshold a haptic tick says
+ * letting go will reply. Only sideways drags count, so scrolling the chat is left alone. [enabled] false for deleted messages.
+ */
+@Composable
+internal fun SwipeToReply(enabled: Boolean, onReply: () -> Unit, content: @Composable () -> Unit) {
+    val scope = rememberCoroutineScope(); val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val replyAt = with(LocalDensity.current) { 60.dp.toPx() }
+    val drag = remember { androidx.compose.animation.core.Animatable(0f) }
+    var pulled by remember { mutableFloatStateOf(0f) }; var armed by remember { mutableStateOf(false) }
+    val state = androidx.compose.foundation.gestures.rememberDraggableState { d ->
+        pulled = (pulled + d).coerceAtLeast(0f)
+        val shown = if (pulled < replyAt) pulled else replyAt + (pulled - replyAt) * 0.2f
+        scope.launch { drag.snapTo(shown) }
+        if (pulled >= replyAt && !armed) { armed = true; haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress) } else if (pulled < replyAt && armed) armed = false
+    }
+    val progress = (drag.value / replyAt).coerceIn(0f, 1f)
+    Box(Modifier.fillMaxWidth().draggable(state, androidx.compose.foundation.gestures.Orientation.Horizontal, enabled = enabled,
+        onDragStopped = { if (armed) onReply(); armed = false; pulled = 0f; drag.animateTo(0f, androidx.compose.animation.core.spring(dampingRatio = 0.8f)) })) {
+        if (progress > 0f) Box(Modifier.align(Alignment.CenterStart).padding(start = 4.dp).size(32.dp).graphicsLayer { alpha = progress; scaleX = 0.6f + 0.4f * progress; scaleY = scaleX }
+            .clip(androidx.compose.foundation.shape.CircleShape).background(if (armed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
+            Icon(Icons.Rounded.Reply, null, tint = if (armed) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+        }
+        Box(Modifier.graphicsLayer { translationX = drag.value }) { content() }
     }
 }
 

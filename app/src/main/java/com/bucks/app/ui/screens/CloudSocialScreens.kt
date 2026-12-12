@@ -36,6 +36,9 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -612,6 +615,8 @@ fun CloudChatScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onOpenLi
     var msgs by remember { mutableStateOf<List<MessageRow>>(emptyList()) }; var text by remember { mutableStateOf("") }
     var receipts by remember { mutableStateOf<ChatReceipts?>(null) }
     var editing by remember { mutableStateOf<MessageRow?>(null) }; var replyTo by remember { mutableStateOf<MessageRow?>(null) }
+    var flash by remember { mutableStateOf<String?>(null) }   // the original a reply quote jumped to, lit up for a moment
+    val composerFocus = remember { androidx.compose.ui.focus.FocusRequester() }
     var actionsFor by remember { mutableStateOf<MessageRow?>(null) }; var infoFor by remember { mutableStateOf<MessageRow?>(null) }
     var viewing by remember { mutableStateOf<Triple<String, String, String>?>(null) }   // photo or video open in the viewer: path, mime, name
     var reading by remember { mutableStateOf<Pair<String, String>?>(null) }             // PDF open in the reader: path, name
@@ -657,7 +662,11 @@ fun CloudChatScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onOpenLi
         if (atBottom || newest?.senderId == meId) { listState.animateScrollToItem(entries.size - 1); unseenBelow = 0 } else unseenBelow++
     }
     LaunchedEffect(atBottom) { if (atBottom) unseenBelow = 0 }
-    fun jumpTo(messageId: String) { val i = entries.indexOfFirst { it.key == messageId }; if (i >= 0) scope.launch { listState.animateScrollToItem(i) } }
+    // Tapping a quote: bring the original about a third of the way down the screen and light it up briefly so the eye finds it.
+    fun jumpTo(messageId: String) { val i = entries.indexOfFirst { it.key == messageId }; if (i < 0) return
+        scope.launch { listState.animateScrollToItem(i, -listState.layoutInfo.viewportSize.height / 3); flash = messageId; delay(1_200); if (flash == messageId) flash = null } }
+    // Reply to a message: from a swipe right on it, or Reply in its menu. Editing gives way, and the keyboard comes up.
+    fun startReply(m: MessageRow) { if (editing != null) { editing = null; text = "" }; replyTo = m; runCatching { composerFocus.requestFocus() } }
 
     fun sendPicked(u: Uri) { val f = Upload.read(ctx, u); when { f == null -> vm.toast(Str.get(R.string.g2_chat_file_open_failed)); f.bytes.size > 25 * 1024 * 1024 -> vm.toast(Str.get(R.string.g2_chat_file_limit)); else -> social.sendFile(id, f) } }
     val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let { sendPicked(it) } }
@@ -691,12 +700,16 @@ fun CloudChatScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onOpenLi
                         val bubbleColor = if (mine) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh
                         val fg = if (mine) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
                         val accent = if (mine) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary
-                        Row(Modifier.fillMaxWidth().padding(top = if (e.first) 6.dp else 2.dp), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
+                        val lit by androidx.compose.animation.animateColorAsState(if (flash == m.id) MaterialTheme.colorScheme.primary.copy(alpha = .16f) else Color.Transparent, label = "flash")
+                        val replyLabel = stringResource(R.string.chat_reply)
+                        SwipeToReply(enabled = m.deletedAt == null, onReply = { startReply(m) }) {
+                        Row(Modifier.fillMaxWidth().padding(top = if (e.first) 6.dp else 2.dp).clip(RoundedCornerShape(14.dp)).background(lit), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
                             Column(Modifier.widthIn(max = 300.dp).clip(bubbleShape(mine, e.first, e.last)).background(bubbleColor)
-                                .combinedClickable(onClick = {}, onLongClickLabel = stringResource(R.string.chat_reply), onLongClick = { if (m.deletedAt == null) actionsFor = m }).padding(3.dp)) {
+                                .semantics { if (m.deletedAt == null) customActions = listOf(androidx.compose.ui.semantics.CustomAccessibilityAction(replyLabel) { startReply(m); true }) }
+                                .combinedClickable(onClick = {}, onLongClickLabel = stringResource(R.string.chat_more_options), onLongClick = { if (m.deletedAt == null) actionsFor = m }).padding(3.dp)) {
                                 if (!mine && kind != "DIRECT" && e.first) Text(social.nameOf(m.senderId), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 9.dp, top = 5.dp, end = 9.dp).opensProfile(m.senderId, social.nameOf(m.senderId)))
                                 m.replyTo?.let { r -> val orig = byId[r]
-                                    ReplyQuote(orig?.let { senderLabel(it) } ?: "", orig?.let { messageSummary(it) } ?: stringResource(R.string.chat_original_gone), fg, accent, onClick = orig?.let { { jumpTo(it.id) } }) }
+                                    ReplyQuote(vm, orig?.let { senderLabel(it) } ?: "", orig?.let { messageSummary(it) } ?: stringResource(R.string.chat_original_gone), orig?.let { replyThumb(it) }, fg, accent, onClick = orig?.let { { jumpTo(it.id) } }) }
                                 if (m.deletedAt == null) m.attachment?.let { a -> val path = a.s("path"); val mime = a.s("mime"); val name = a.s("name")
                                     when {
                                         mime.startsWith("image/") -> SignedImage(vm, "chat", path, Modifier.size(240.dp).clip(RoundedCornerShape(16.dp)).clickable { viewing = Triple(path, mime, name) })
@@ -716,6 +729,7 @@ fun CloudChatScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onOpenLi
                                 }
                             }
                         }
+                        }
                     }
                 } }
             }
@@ -729,9 +743,11 @@ fun CloudChatScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onOpenLi
         }
         if (social.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         // Above the composer: what I'm replying to, or that I'm editing.
-        replyTo?.let { r -> Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).padding(start = 16.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) { ReplyQuote(stringResource(R.string.chat_replying_to, senderLabel(r)), messageSummary(r), MaterialTheme.colorScheme.onSurface, MaterialTheme.colorScheme.primary, null) }
-            IconButton({ replyTo = null }) { Icon(Icons.Rounded.Close, stringResource(R.string.chat_cancel_reply)) } } }
+        replyTo?.let { r -> val label = stringResource(R.string.chat_replying_to, senderLabel(r))
+            Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).padding(start = 16.dp, top = 2.dp, bottom = 2.dp).semantics(mergeDescendants = false) { contentDescription = label }, verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.Reply, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(10.dp))
+            ReplyQuote(vm, senderLabel(r), messageSummary(r), replyThumb(r), MaterialTheme.colorScheme.onSurface, MaterialTheme.colorScheme.primary, null, Modifier.weight(1f), lines = 1, framed = false)
+            IconButton({ replyTo = null }) { Icon(Icons.Rounded.Cancel, stringResource(R.string.chat_cancel_reply), tint = MaterialTheme.colorScheme.onSurfaceVariant) } } }
         editing?.let { _ -> Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Rounded.Edit, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp)); Muted(stringResource(R.string.g2_editing), Modifier.weight(1f).padding(start = 8.dp))
             IconButton({ editing = null; text = "" }) { Icon(Icons.Rounded.Close, stringResource(R.string.g2_cd_cancel_edit)) } } }
@@ -743,7 +759,7 @@ fun CloudChatScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onOpenLi
                     DropdownMenuItem({ Text(stringResource(R.string.g2_record_video)) }, { attachMenu = false; camera.recordVideo() }, leadingIcon = { Icon(Icons.Rounded.Videocam, null) })
                     DropdownMenuItem({ Text(stringResource(R.string.chat_attach_document)) }, { attachMenu = false; pickFile.launch(arrayOf("application/pdf", "*/*")) }, leadingIcon = { Icon(Icons.Rounded.Description, null) })
                 } }
-            TextField(text, { text = it }, placeholder = { Text(stringResource(R.string.g2_message)) }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(24.dp), maxLines = 5,
+            TextField(text, { text = it }, placeholder = { Text(stringResource(R.string.g2_message)) }, modifier = Modifier.weight(1f).focusRequester(composerFocus), shape = RoundedCornerShape(24.dp), maxLines = 5,
                 colors = TextFieldDefaults.colors(focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent, disabledIndicatorColor = Color.Transparent,
                     focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest, unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest))
             Spacer(Modifier.width(6.dp))
@@ -761,7 +777,7 @@ fun CloudChatScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onOpenLi
             @Composable fun action(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, danger: Boolean = false, onClick: () -> Unit) =
                 ListItem(headlineContent = { Text(label, color = if (danger) MaterialTheme.colorScheme.error else Color.Unspecified) }, leadingContent = { Icon(icon, null, tint = if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant) },
                     modifier = Modifier.clickable { actionsFor = null; onClick() })
-            action(Icons.Rounded.Reply, stringResource(R.string.chat_reply)) { editing = null; replyTo = m }
+            action(Icons.Rounded.Reply, stringResource(R.string.chat_reply)) { startReply(m) }
             if (m.body.isNotBlank()) action(Icons.Rounded.ContentCopy, stringResource(R.string.chat_copy)) { clipboard.setText(androidx.compose.ui.text.AnnotatedString(m.body)); vm.toast(Str.get(R.string.chat_copied)) }
             if (mine) action(Icons.Rounded.Info, stringResource(R.string.chat_info)) { infoFor = m }
             if (mine && m.body.isNotBlank()) action(Icons.Rounded.Edit, stringResource(R.string.g2_edit)) { replyTo = null; editing = m; text = m.body }
