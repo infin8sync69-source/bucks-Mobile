@@ -83,6 +83,7 @@ files=(
   migrations/intent_tier1.sql
   migrations/ai_cloud.sql
   migrations/auto_verify.sql
+  migrations/listing_activity.sql
 )
 
 case "${1:-}" in

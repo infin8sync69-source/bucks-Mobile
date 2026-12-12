@@ -113,6 +113,9 @@ extension Backend {
         try await rpc("toggle_service_interest", ["p_service": key, "lat": at.lat, "lng": at.lng])
     }
     public func listingCompliance(_ listingId: String) async throws -> [ComplianceRow] { try await rpcList("listing_compliance", ["p_listing": listingId]) }
+    /// The Studio's Activity section (listing_activity.sql).
+    public func myListingsActivity() async throws -> [ListingActivity] { try await rpcList("my_listings_activity") }
+    public func myListingsFeed(lim: Int = 30) async throws -> [ActivityEvent] { try await rpcList("my_listings_feed", ["lim": lim]) }
     public func listingBadges(_ listingId: String) async throws -> [BadgeRow] { try await rpcList("listing_badges", ["p_listing": listingId]) }
     /// `expires`: yyyy-MM-dd or nil. The file must already be uploaded to docs/<my id>/.
     public func submitDocument(listingId: String, type: String, path: String, number: String, expires: String?) async throws {
