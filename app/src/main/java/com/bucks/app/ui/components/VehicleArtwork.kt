@@ -112,72 +112,6 @@ private fun DrawScope.drawBike(w: Float, h: Float) {
     drawOval(Color(0xFFFFD647), Offset(w * 0.69f, h * 0.35f), Size(w * 0.09f, h * 0.09f))
 }
 
-private fun DrawScope.drawAuto(w: Float, h: Float) {
-    val r = minOf(w, h) * 0.145f
-    val wy = h * 0.74f
-    wheel(w * 0.25f, wy, r)
-    wheel(w * 0.75f, wy, r)
-
-    val canopy = Path().apply {
-        moveTo(w * 0.18f, h * 0.50f)
-        quadraticBezierTo(w * 0.18f, h * 0.24f, w * 0.28f, h * 0.20f)
-        lineTo(w * 0.67f, h * 0.20f)
-        quadraticBezierTo(w * 0.76f, h * 0.24f, w * 0.78f, h * 0.48f)
-        close()
-    }
-    drawPath(canopy, Brush.verticalGradient(listOf(Color(0xFF128F52), Color(0xFF0A6B3D)), h * 0.20f, h * 0.50f))
-    drawRoundRect(Color(0xFFD1E6F2), Offset(w * 0.27f, h * 0.27f), Size(w * 0.34f, h * 0.22f), CornerRadius(h * 0.04f))
-
-    val apron = Path().apply {
-        moveTo(w * 0.16f, h * 0.50f)
-        lineTo(w * 0.79f, h * 0.48f)
-        quadraticBezierTo(w * 0.85f, h * 0.56f, w * 0.84f, h * 0.68f)
-        lineTo(w * 0.17f, h * 0.68f)
-        close()
-    }
-    drawPath(apron, Brush.verticalGradient(listOf(Color(0xFFFACC1F), Color(0xFFE6AB0F)), h * 0.48f, h * 0.68f))
-    drawOval(Color(0xFFFFF2B2), Offset(w * 0.79f, h * 0.53f), Size(w * 0.06f, h * 0.08f))
-}
-
-private fun DrawScope.drawCab(w: Float, h: Float) {
-    val roof = Path().apply {
-        moveTo(w * 0.25f, h * 0.48f)
-        lineTo(w * 0.36f, h * 0.25f)
-        lineTo(w * 0.61f, h * 0.25f)
-        lineTo(w * 0.73f, h * 0.48f)
-        close()
-    }
-    drawPath(roof, Color(0xFF212633))
-
-    val glass = Path().apply {
-        moveTo(w * 0.29f, h * 0.46f)
-        lineTo(w * 0.38f, h * 0.29f)
-        lineTo(w * 0.59f, h * 0.29f)
-        lineTo(w * 0.69f, h * 0.46f)
-        close()
-    }
-    drawPath(glass, Brush.linearGradient(listOf(Color(0xFF9EC7EB), Color(0xFF52759E)), Offset(w * 0.3f, h * 0.28f), Offset(w * 0.7f, h * 0.46f)))
-
-    val body = Path().apply {
-        moveTo(w * 0.11f, h * 0.53f)
-        quadraticBezierTo(w * 0.15f, h * 0.47f, w * 0.24f, h * 0.46f)
-        lineTo(w * 0.74f, h * 0.46f)
-        quadraticBezierTo(w * 0.85f, h * 0.48f, w * 0.89f, h * 0.56f)
-        lineTo(w * 0.89f, h * 0.69f)
-        lineTo(w * 0.11f, h * 0.69f)
-        close()
-    }
-    drawPath(body, Brush.verticalGradient(listOf(Color(0xFFF5F7FC), Color(0xFFC7D1E0)), h * 0.45f, h * 0.70f))
-    drawPath(body, Color(0xFF242938), style = Stroke(1.3f))
-    drawRoundRect(Color(0xFFFAC21F), Offset(w * 0.43f, h * 0.19f), Size(w * 0.12f, h * 0.065f), CornerRadius(3f))
-    drawRoundRect(Color(0xFFFFEB7A), Offset(w * 0.83f, h * 0.54f), Size(w * 0.06f, h * 0.07f), CornerRadius(2f))
-    drawRoundRect(Color(0xFFE03838), Offset(w * 0.11f, h * 0.54f), Size(w * 0.045f, h * 0.06f), CornerRadius(2f))
-
-    val r = minOf(w, h) * 0.145f
-    wheel(w * 0.27f, h * 0.72f, r)
-    wheel(w * 0.73f, h * 0.72f, r)
-}
-
 private fun DrawScope.drawTruck(w: Float, h: Float, heavy: Boolean) {
     val bedTop = if (heavy) h * 0.22f else h * 0.33f
     val bedH = if (heavy) h * 0.43f else h * 0.32f
@@ -278,4 +212,57 @@ private fun DrawScope.drawCrane(w: Float, h: Float) {
     drawRoundRect(Color(0xFF8FBFE6), Offset(w * 0.36f, h * 0.30f), Size(w * 0.20f, h * 0.18f), CornerRadius(3f))
     wheel(w * 0.26f, h * 0.72f, minOf(w, h) * 0.13f)
     wheel(w * 0.48f, h * 0.72f, minOf(w, h) * 0.13f)
+}
+
+/** A tyre with tread, a silver rim with five spokes and a hub, lit from above (Auto and Cab, QA BUG-051). */
+private fun DrawScope.realWheel(cx: Float, cy: Float, r: Float) {
+    val c = Offset(cx, cy)
+    drawCircle(Color(0xFF15181D), radius = r, center = c)
+    drawCircle(Color(0xFF3A3F47), radius = r * 0.86f, center = c, style = Stroke(maxOf(0.8f, r * 0.08f)))
+    drawCircle(Brush.verticalGradient(listOf(Color(0xFFEEF2F6), Color(0xFF9AA4B1)), cy - r * 0.56f, cy + r * 0.56f), radius = r * 0.56f, center = c)
+    for (i in 0 until 5) { val a = Math.toRadians(i * 72.0 - 90.0); drawLine(Color(0xFF6B7380), c, Offset(cx + (r * 0.5f * kotlin.math.cos(a)).toFloat(), cy + (r * 0.5f * kotlin.math.sin(a)).toFloat()), strokeWidth = maxOf(0.8f, r * 0.12f), cap = StrokeCap.Round) }
+    drawCircle(Color(0xFF4A515C), radius = r * 0.18f, center = c)
+}
+
+private fun DrawScope.drawAuto(w: Float, h: Float) {
+    realWheel(w * 0.3f, h * 0.79f, h * 0.11f)
+    realWheel(w * 0.8f, h * 0.79f, h * 0.11f)
+    drawPath(Path().apply { moveTo(w * 0.12f, h * 0.5f); lineTo(w * 0.7f, h * 0.48f); lineTo(w * 0.8f, h * 0.44f); quadraticBezierTo(w * 0.87f, h * 0.45f, w * 0.88f, h * 0.52f); lineTo(w * 0.88f, h * 0.66f); quadraticBezierTo(w * 0.87f, h * 0.7f, w * 0.83f, h * 0.7f); lineTo(w * 0.14f, h * 0.72f); quadraticBezierTo(w * 0.1f, h * 0.66f, w * 0.12f, h * 0.5f); close() }, Brush.verticalGradient(listOf(Color(0xFF1FA35C), Color(0xFF0D6B3A)), h * 0.44f, h * 0.72f))
+    drawPath(Path().apply { moveTo(w * 0.71f, h * 0.73f); quadraticBezierTo(w * 0.8f, h * 0.62f, w * 0.89f, h * 0.71f); lineTo(w * 0.89f, h * 0.73f); close() }, Color(0xFF0B5A31))
+    drawPath(Path().apply { moveTo(w * 0.15f, h * 0.55f); lineTo(w * 0.8f, h * 0.5f) }, Color(0x59FFFFFF), style = Stroke(maxOf(1f, h * 0.025f), cap = StrokeCap.Round, join = StrokeJoin.Round))
+    drawPath(Path().apply { moveTo(w * 0.22f, h * 0.28f); quadraticBezierTo(w * 0.22f, h * 0.23f, w * 0.28f, h * 0.23f); lineTo(w * 0.62f, h * 0.23f); lineTo(w * 0.64f, h * 0.46f); lineTo(w * 0.22f, h * 0.49f); close() }, Color(0xFF1C2621))
+    drawRoundRect(Color(0xFF6E1B1B), Offset(w * 0.24f, h * 0.3f), Size(w * 0.06f, h * 0.15f), CornerRadius(h * 0.02f))
+    drawRoundRect(Color(0xFF8C2424), Offset(w * 0.26f, h * 0.41f), Size(w * 0.28f, h * 0.06f), CornerRadius(h * 0.02f))
+    drawPath(Path().apply { moveTo(w * 0.63f, h * 0.34f); lineTo(w * 0.71f, h * 0.37f) }, Color(0xFF2A2F38), style = Stroke(maxOf(1f, h * 0.035f), cap = StrokeCap.Round, join = StrokeJoin.Round))
+    drawPath(Path().apply { moveTo(w * 0.13f, h * 0.52f); quadraticBezierTo(w * 0.11f, h * 0.2f, w * 0.3f, h * 0.15f); lineTo(w * 0.7f, h * 0.15f); quadraticBezierTo(w * 0.8f, h * 0.17f, w * 0.81f, h * 0.28f); lineTo(w * 0.82f, h * 0.44f); lineTo(w * 0.78f, h * 0.45f); lineTo(w * 0.77f, h * 0.3f); quadraticBezierTo(w * 0.75f, h * 0.22f, w * 0.68f, h * 0.22f); lineTo(w * 0.3f, h * 0.22f); quadraticBezierTo(w * 0.2f, h * 0.25f, w * 0.2f, h * 0.51f); close() }, Brush.verticalGradient(listOf(Color(0xFFFFD53F), Color(0xFFE5A90E)), h * 0.15f, h * 0.52f))
+    drawPath(Path().apply { moveTo(w * 0.3f, h * 0.15f); lineTo(w * 0.7f, h * 0.15f) }, Color(0xE6FFF2B0), style = Stroke(maxOf(1f, h * 0.03f), cap = StrokeCap.Round, join = StrokeJoin.Round))
+    drawPath(Path().apply { moveTo(w * 0.66f, h * 0.23f); lineTo(w * 0.75f, h * 0.25f); lineTo(w * 0.77f, h * 0.43f); lineTo(w * 0.66f, h * 0.45f); close() }, Brush.verticalGradient(listOf(Color(0xFFCFE6F7), Color(0xFF6E93B8)), h * 0.23f, h * 0.45f))
+    drawOval(Color(0xFFFFF4C2), Offset(w * 0.85f, h * 0.46f), Size(w * 0.05f, h * 0.075f))
+    drawRoundRect(Color(0xFF23272E), Offset(w * 0.14f, h * 0.69f), Size(w * 0.72f, h * 0.025f), CornerRadius(h * 0.012f))
+}
+
+private fun DrawScope.drawCab(w: Float, h: Float) {
+    drawPath(Path().apply { moveTo(w * 0.06f, h * 0.58f); quadraticBezierTo(w * 0.07f, h * 0.5f, w * 0.16f, h * 0.48f); lineTo(w * 0.3f, h * 0.46f); lineTo(w * 0.7f, h * 0.46f); quadraticBezierTo(w * 0.86f, h * 0.47f, w * 0.93f, h * 0.55f); quadraticBezierTo(w * 0.95f, h * 0.6f, w * 0.94f, h * 0.68f); lineTo(w * 0.06f, h * 0.68f); close() }, Brush.verticalGradient(listOf(Color(0xFFFFFFFF), Color(0xFFCDD5E0)), h * 0.46f, h * 0.68f))
+    drawPath(Path().apply { moveTo(w * 0.06f, h * 0.58f); quadraticBezierTo(w * 0.07f, h * 0.5f, w * 0.16f, h * 0.48f); lineTo(w * 0.3f, h * 0.46f); lineTo(w * 0.7f, h * 0.46f); quadraticBezierTo(w * 0.86f, h * 0.47f, w * 0.93f, h * 0.55f); quadraticBezierTo(w * 0.95f, h * 0.6f, w * 0.94f, h * 0.68f); lineTo(w * 0.06f, h * 0.68f); close() }, Color(0xFF3A4252), style = Stroke(maxOf(1f, h * 0.03f), cap = StrokeCap.Round, join = StrokeJoin.Round))
+    drawPath(Path().apply { moveTo(w * 0.27f, h * 0.47f); lineTo(w * 0.37f, h * 0.27f); quadraticBezierTo(w * 0.39f, h * 0.25f, w * 0.43f, h * 0.25f); lineTo(w * 0.6f, h * 0.25f); quadraticBezierTo(w * 0.64f, h * 0.25f, w * 0.67f, h * 0.28f); lineTo(w * 0.78f, h * 0.47f); close() }, Brush.verticalGradient(listOf(Color(0xFFF7F9FC), Color(0xFFDDE3EC)), h * 0.25f, h * 0.47f))
+    drawPath(Path().apply { moveTo(w * 0.27f, h * 0.47f); lineTo(w * 0.37f, h * 0.27f); quadraticBezierTo(w * 0.39f, h * 0.25f, w * 0.43f, h * 0.25f); lineTo(w * 0.6f, h * 0.25f); quadraticBezierTo(w * 0.64f, h * 0.25f, w * 0.67f, h * 0.28f); lineTo(w * 0.78f, h * 0.47f) }, Color(0xFF3A4252), style = Stroke(maxOf(1f, h * 0.03f), cap = StrokeCap.Round, join = StrokeJoin.Round))
+    drawPath(Path().apply { moveTo(w * 0.31f, h * 0.46f); lineTo(w * 0.39f, h * 0.3f); lineTo(w * 0.51f, h * 0.3f); lineTo(w * 0.51f, h * 0.46f); close() }, Brush.verticalGradient(listOf(Color(0xFFB3D3EE), Color(0xFF4C6C93)), h * 0.3f, h * 0.46f))
+    drawPath(Path().apply { moveTo(w * 0.54f, h * 0.3f); lineTo(w * 0.62f, h * 0.3f); quadraticBezierTo(w * 0.64f, h * 0.3f, w * 0.66f, h * 0.33f); lineTo(w * 0.74f, h * 0.46f); lineTo(w * 0.54f, h * 0.46f); close() }, Brush.verticalGradient(listOf(Color(0xFFB3D3EE), Color(0xFF4C6C93)), h * 0.3f, h * 0.46f))
+    drawPath(Path().apply { moveTo(w * 0.4f, h * 0.32f); lineTo(w * 0.35f, h * 0.42f) }, Color(0x8CFFFFFF), style = Stroke(maxOf(1f, h * 0.03f), cap = StrokeCap.Round, join = StrokeJoin.Round))
+    drawPath(Path().apply { moveTo(w * 0.1f, h * 0.55f); lineTo(w * 0.9f, h * 0.55f) }, Color(0xB2FFFFFF), style = Stroke(maxOf(1f, h * 0.025f), cap = StrokeCap.Round, join = StrokeJoin.Round))
+    drawPath(Path().apply { moveTo(w * 0.525f, h * 0.48f); lineTo(w * 0.525f, h * 0.66f) }, Color(0xFF9AA4B3), style = Stroke(maxOf(1f, h * 0.025f), cap = StrokeCap.Round, join = StrokeJoin.Round))
+    drawRoundRect(Color(0xFF8C96A6), Offset(w * 0.42f, h * 0.51f), Size(w * 0.05f, h * 0.02f), CornerRadius(h * 0.01f))
+    drawRoundRect(Color(0xFF8C96A6), Offset(w * 0.62f, h * 0.51f), Size(w * 0.05f, h * 0.02f), CornerRadius(h * 0.01f))
+    drawOval(Color(0xFF3A4252), Offset(w * 0.73f, h * 0.42f), Size(w * 0.045f, h * 0.035f))
+    drawCircle(Color(0xFF1E232B), radius = h * 0.17f, center = Offset(w * 0.25f, h * 0.68f))
+    drawCircle(Color(0xFF1E232B), radius = h * 0.17f, center = Offset(w * 0.76f, h * 0.68f))
+    realWheel(w * 0.25f, h * 0.7f, h * 0.14f)
+    realWheel(w * 0.76f, h * 0.7f, h * 0.14f)
+    drawPath(Path().apply { moveTo(w * 0.87f, h * 0.52f); lineTo(w * 0.93f, h * 0.55f); lineTo(w * 0.935f, h * 0.585f); lineTo(w * 0.86f, h * 0.575f); close() }, Color(0xFFFFF1A8))
+    drawRoundRect(Color(0xFFD93636), Offset(w * 0.055f, h * 0.53f), Size(w * 0.03f, h * 0.05f), CornerRadius(h * 0.01f))
+    drawRoundRect(Color(0xFFB8C0CC), Offset(w * 0.05f, h * 0.63f), Size(w * 0.1f, h * 0.04f), CornerRadius(h * 0.015f))
+    drawRoundRect(Color(0xFFB8C0CC), Offset(w * 0.85f, h * 0.62f), Size(w * 0.1f, h * 0.04f), CornerRadius(h * 0.015f))
+    drawRoundRect(Color(0xFFFFD000), Offset(w * 0.895f, h * 0.595f), Size(w * 0.045f, h * 0.03f), CornerRadius(h * 0.005f))
+    drawRoundRect(Color(0xFFFFC21F), Offset(w * 0.44f, h * 0.18f), Size(w * 0.14f, h * 0.07f), CornerRadius(h * 0.02f))
+    drawPath(Path().apply { moveTo(w * 0.44f, h * 0.25f); lineTo(w * 0.58f, h * 0.25f) }, Color(0xFF7A5A00), style = Stroke(maxOf(1f, h * 0.02f), cap = StrokeCap.Round, join = StrokeJoin.Round))
 }
