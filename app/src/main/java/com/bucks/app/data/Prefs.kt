@@ -80,7 +80,7 @@ object Prefs {
     var askedLocation: Boolean get() = askedLocationFlag; set(v) { askedLocationFlag = v; sp.edit().putBoolean("askedLocation", v).apply() }
     /** Adults can turn off usage analytics (Settings → Appearance and data). Under-18s are never tracked, whatever this says. */
     var shareUsage by mutableStateOf(true); private set
-    fun enableShareUsage(v: Boolean) { shareUsage = v; sp.edit().putBoolean("shareUsage", v).apply() }
+    fun enableShareUsage(v: Boolean) { shareUsage = v; sp.edit().putBoolean("shareUsage", v).apply(); if (!v) SearchLog.forgetMe() }
     /** App language: applied through AppCompat (see data/Locales.kt); kept here too so the server profile can be told. */
     fun chooseLanguage(tag: String) { language = tag; languageChosen = true; sp.edit().putString("language", tag).putBoolean("languageChosen", true).apply(); AppLanguages.apply(tag) }
     /** Onboarding: the language screen shows until a language is picked once. */

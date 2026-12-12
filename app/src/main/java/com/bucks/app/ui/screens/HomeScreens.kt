@@ -105,13 +105,18 @@ private fun SearchResults(vm: BucksViewModel, q: String, onPlacePicked: () -> Un
     val v2On = com.bucks.app.data.Features.has(com.bucks.app.data.Features.SEARCH_V2)
     var openNow by rememberSaveable { mutableStateOf(false) }
     var ships by remember { mutableStateOf<List<SearchHit>>(emptyList()) }
+    var queryId by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(q, openNow, v2On) {
-        hits = emptyList(); ships = emptyList(); val t = q.trim(); if (t.length < 2 || !social.enabled) return@LaunchedEffect
+        hits = emptyList(); ships = emptyList(); queryId = null; val t = q.trim(); if (t.length < 2 || !social.enabled) return@LaunchedEffect
         kotlinx.coroutines.delay(350)
+        val started = System.currentTimeMillis()
         val v2 = if (v2On) runCatching { com.bucks.app.data.Phase1b.searchV2(t, near, radiusM = 50_000, openNow = openNow) }.getOrNull() else null
         if (v2 != null) { val rows = v2.filter { it.kind != "DRIVER" }
             hits = rows.filter { it.section != "SHIPS" }.map { it.toHit() }; ships = rows.filter { it.section == "SHIPS" }.map { it.toHit() } }
         else hits = runCatching { Backend.search(t, near, radiusM = 50_000) }.getOrDefault(emptyList()).filter { it.kind != "DRIVER" }
+        // Only a search that stayed on screen for a moment is logged, so every letter of a word being typed isn't a search of its own.
+        kotlinx.coroutines.delay(1_200)
+        queryId = com.bucks.app.data.SearchLog.query(t, near, 50_000, hits.size + ships.size, System.currentTimeMillis() - started - 1_200, if (v2 != null) "v2" else "v1")
     }
     // Groups are ordered by their best match (owner decision 2026-12-01). search_listings returns no text score, so the score is
     // worked out here from the words: exact name 4, name starts with it 3, a word starts with it 2, contains it 1.
@@ -124,7 +129,10 @@ private fun SearchResults(vm: BucksViewModel, q: String, onPlacePicked: () -> Un
     val groups = listOf("products" to products.maxOfOrNull { score(it.matchedItem) }, "businesses" to businesses.maxOfOrNull { score(it.title) }, "skills" to skills.maxOfOrNull { score(it.title) },
         "spaces" to spaces.maxOfOrNull { score(it.title) }, "people" to people.maxOfOrNull { score(it.name) }, "places" to shownPlaces.maxOfOrNull { score(it.name) })
         .mapNotNull { (k, sc) -> sc?.let { k to it } }.sortedByDescending { it.second }.map { it.first }
-    fun openHit(h: SearchHit) = vm.open(com.bucks.app.ui.nav.Routes.listing(h.id))
+    fun openHit(h: SearchHit) {
+        com.bucks.app.data.SearchLog.open(queryId, h.id, (hits + ships).indexOfFirst { it.id == h.id }.coerceAtLeast(0))
+        vm.open(com.bucks.app.ui.nav.Routes.listing(h.id))
+    }
     @Composable fun cardRow(list: List<SearchHit>, product: Boolean) = Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Gutter), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         list.take(10).forEach { h -> SearchHitCard(h, product) { openHit(h) } } }
     fun syncState(h: com.bucks.app.data.PersonHit) = when { h.synced || social.synced.any { it.id == h.id } -> "SYNCED"; social.incoming.any { it.id == h.id } -> "INCOMING"; sent[h.id] == true -> "SENT"; else -> "NONE" }
