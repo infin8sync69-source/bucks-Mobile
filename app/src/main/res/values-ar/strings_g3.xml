@@ -401,7 +401,7 @@
     </plurals>
     <string name="g3_lp_listing">إعلان</string>
     <string name="g3_lp_missing">هذا الإعلان غير متاح</string>
-    <string name="g3_lp_missing_body">ربما حُذف، أو لم يُنشر بعد. يُنشر الإعلان بعد أن يوصي به 7 أشخاص قريبين شخصيًا.</string>
+    <string name="g3_lp_missing_body">ربما حُذف، أو لم يُنشر بعد.</string>
     <string name="g3_lp_failed">تعذّر تحميل هذا الإعلان</string>
     <string name="g3_check_connection">تحقق من اتصالك وحاول مرة أخرى.</string>
     <string name="g3_lp_sync">مزامنة</string>

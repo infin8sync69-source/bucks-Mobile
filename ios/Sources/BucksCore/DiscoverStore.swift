@@ -84,6 +84,8 @@ public final class DiscoverStore {
 
     @ObservationIgnored private var searchTask: Task<Void, Never>?
     @ObservationIgnored private var searchSeq = 0
+    /// The logged search the current results came from (SearchLog), and when, so opening one of them can be tied to it.
+    @ObservationIgnored private var lastQuery: (id: String, at: Date)?
     @ObservationIgnored private var syncsLoaded = false
 
     private func go(_ block: @escaping @MainActor () async throws -> Void) {
@@ -102,6 +104,7 @@ public final class DiscoverStore {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines), at = session.here, radius = radiusKm * 1000, kinds = kind.kinds, services = service.map { [$0] }
         searchTask = Task { @MainActor in
             searching = true
+            let started = Date()
             do {
                 let open = openNow
                 // Phase 1b: search_v2 (local before shipped, open now, why) behind its switch; today's search_listings otherwise.
@@ -109,6 +112,13 @@ public final class DiscoverStore {
                     next: { try await Backend.shared.searchV2(q, at: at, radiusM: radius, kinds: kinds, services: services, openNow: open) },
                     today: { try await Backend.shared.search(q, at: at, radiusM: radius, kinds: kinds, services: services) })
                 guard n == searchSeq else { return }; results = hits; searched = true
+                lastQuery = nil; searching = false
+                // Only a search that stays on screen for a moment is logged, so every pause while typing isn't a search of its own.
+                let ms = Int(Date().timeIntervalSince(started) * 1000)
+                try await Task.sleep(nanoseconds: 1_200_000_000)
+                if n == searchSeq, let id = SearchLog.query(q, at: at, radiusM: radius, results: hits.count, ms: ms, ranker: Features.shared.isOn(.searchV2) ? "v2" : "v1") {
+                    lastQuery = (id, Date())
+                }
             }
             catch is CancellationError {}
             catch { if n == searchSeq { session.toast(friendlyError(error)) } }
@@ -140,6 +150,9 @@ public final class DiscoverStore {
     /// throws (offline, server error) goes to `failed` so the screen shows "Try again" rather than an endless spinner.
     /// Only the listing row itself is required; every other part degrades to empty when its own call fails.
     public func open(_ id: String) {
+        if let q = lastQuery, Date().timeIntervalSince(q.at) < 600, let pos = results.firstIndex(where: { $0.id == id }) {
+            SearchLog.open(queryId: q.id, listingId: id, position: pos)
+        }
         guard !loading.contains(id) else { return }
         loading.insert(id); failed.remove(id)
         go { [self] in

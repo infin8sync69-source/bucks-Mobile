@@ -386,7 +386,7 @@
     </plurals>
     <string name="g3_lp_listing">Annonce</string>
     <string name="g3_lp_missing">Cette annonce n\'est pas disponible</string>
-    <string name="g3_lp_missing_body">Elle a peut-être été retirée, ou n\'est pas encore en ligne. Une annonce passe en ligne dès que 7 personnes à proximité la recommandent en personne.</string>
+    <string name="g3_lp_missing_body">Elle a peut-être été retirée, ou n\'est pas encore en ligne.</string>
     <string name="g3_lp_failed">Impossible de charger cette annonce</string>
     <string name="g3_check_connection">Vérifiez votre connexion et réessayez.</string>
     <string name="g3_lp_sync">Sync</string>

@@ -80,6 +80,14 @@ class Jobs(private val scope: CoroutineScope, private val social: Social, privat
             then()
         }
     }
+    /** QA BUG-041: a manager changes a job after posting it. */
+    fun updateJob(jobId: String, listingId: String, title: String, description: String, pay: String, type: String, then: () -> Unit) = go { write {
+        Backend.updateJob(jobId, title.trim(), description.trim(), pay.trim(), type)
+        toast(Str.get(R.string.gl_job_updated))
+        job?.let { j -> if (j.id == jobId) job = j.copy(title = title.trim(), description = description.trim(), pay = pay.trim(), jobType = type) }
+        jobs = Backend.jobsWithCounts(listingId)
+        then()
+    } }
     fun closeJob(jobId: String) = go { write {
         Backend.closeJob(jobId)
         toast(Str.get(R.string.g7_jobs_closed))

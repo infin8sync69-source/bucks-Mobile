@@ -186,7 +186,9 @@ private struct StudioEmpty: View {
             case .skill: return ("No skill profile yet", "Show what you do, what you charge and photos of your work. Neighbours request you directly.", "SKILL")
             case .asset: return ("No assets listed", "Sell, rent or lease a house, flat, plot, shop, vehicle or equipment to people nearby.", "ASSET")
             case .driving: return ("Not driving yet", "Add your vehicle with its documents, then your driver profile, to take rides and deliveries.", "VEHICLE")
-            case .all: return ("Start your professional space", "Pick what you want to offer. Every listing goes live once people nearby recommend it in person and Bucks checks any documents it needs.", "")
+            case .all: return ("Start your professional space", ListingsStore.GOLIVE_OPEN
+                ? "Pick what you want to offer. It goes live as soon as you save it. Recommendations from neighbours and checked documents add trust to your page."
+                : "Pick what you want to offer. Every listing goes live once people nearby recommend it in person and Bucks checks any documents it needs.", "")
             }
         }()
         BucksCard {
