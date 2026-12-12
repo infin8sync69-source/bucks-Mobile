@@ -36,6 +36,15 @@
     <string name="gl_svc_spaces_cta">Browse spaces</string>
     <string name="gl_svc_spaces_list">List a space</string>
     <string name="gl_all_services">All services</string>
+    <!-- Assistant: voice and chat (QA BUG-046, BUG-047) -->
+    <string name="ai_copy">Copy reply</string>
+    <string name="ai_copied">Copied</string>
+    <string name="ai_read_aloud">Read aloud</string>
+    <string name="ai_speaking">Reading the reply aloud</string>
+    <string name="ai_stop">Stop</string>
+    <string name="ai_thinking">Working on a reply</string>
+    <string name="ai_voice_hint">Speak in %1$s. Say where to go or what you need.</string>
+    <string name="ai_voice_done">Done</string>
     <!-- Services panels, the same on iOS and Android (QA BUG-050) -->
     <string name="gl_svc_ride_title">Ride</string>
     <string name="gl_svc_choose_ride">Choose a ride</string>
