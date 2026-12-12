@@ -24,6 +24,12 @@ import Testing
         while Date() < end { if cond() { return true }; try? await Task.sleep(nanoseconds: 30_000_000) }
         return cond()
     }
+    /// Saving starts a refresh in the background that still reads the session after onDone; the store holds the
+    /// session unowned, so a test must keep it alive until that refresh has finished.
+    private func settle(_ s: AppSession) async {
+        _ = await wait { !s.listings.loading && (s.listings.loaded || s.listings.error != nil) }
+        withExtendedLifetime(s) {}
+    }
     private func listing(_ id: String, kind: String = "BUSINESS", status: String = "PENDING", online: Bool = false, photo: String? = nil, gallery: [[String: Any]] = []) -> [String: Any] {
         var r: [String: Any] = ["id": id, "kind": kind, "owner_id": "me", "title": "Sri Stores \(id)", "category": "Grocery", "description": "", "area": "Jayanagar", "details": [String: Any](),
                                 "status": status, "online": online, "trust_up": 0, "trust_down": 0, "gallery": gallery]
@@ -99,6 +105,7 @@ import Testing
         // A driver profile has no service column to send.
         #expect(s.listings.savedMessage(kind: "DRIVER", title: "x") == "Your driver profile is saved. It goes live once 7 people nearby recommend you.")
         #expect(s.listings.savedMessage(kind: "ASSET", title: "Flat") == "Flat is saved. It goes live once 7 people nearby vouch for it and Bucks checks any documents it needs.")
+        await settle(s)
     }
 
     @Test func aFailedPhotoUploadIsReportedButTheListingStays() async throws {
@@ -117,6 +124,7 @@ import Testing
         #expect(said.all.first == "Plumber is saved, but the photo didn't upload. Add it from Edit.")
         let post = try #require(call("/rest/v1/listings").first)
         #expect(post.body["service"] == nil)   // skills never send a service
+        await settle(s)
     }
 
     @Test func updatingOnlySendsTheServiceAndLocationWhenTheyChange() async throws {
@@ -131,6 +139,7 @@ import Testing
         #expect(await wait { done == 2 })
         let second = try #require(call("/rest/v1/listings").first { $0.method == "PATCH" })
         #expect(second.body["service"] as? String == "FOOD"); #expect(second.body["location"] as? String == "SRID=4326;POINT(2.0 1.0)")
+        await settle(s)
     }
 
     @Test func theOnlineSwitchIsOptimisticAndRollsBackOnFailure() async throws {
