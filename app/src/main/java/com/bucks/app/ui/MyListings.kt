@@ -50,6 +50,9 @@ class MyListings(private val scope: CoroutineScope, private val social: Social, 
     /** Invites I sent that are still pending. */
     var sentInvites by mutableStateOf<List<InviteRow>>(emptyList()); private set
     var stats by mutableStateOf<List<VehicleStat>>(emptyList()); private set
+    /** The Studio's Activity section (listing_activity.sql): per page what needs me and the last 7 days, and the latest events on all of them. */
+    var activity by mutableStateOf<List<com.bucks.app.data.ListingActivity>>(emptyList()); private set
+    var feed by mutableStateOf<List<com.bucks.app.data.ActivityEvent>>(emptyList()); private set
     /** The current recommendation token while the QR screen is open. */
     var token by mutableStateOf<String?>(null); private set
     var loading by mutableStateOf(false); private set
@@ -82,7 +85,7 @@ class MyListings(private val scope: CoroutineScope, private val social: Social, 
     fun signedOut() {
         listings = emptyList(); roles = emptyMap(); vehicles = emptyList(); vehicleDocs = emptyMap()
         items.clear(); members.clear(); vehicleMembers.clear(); recommendations.clear(); posts.clear(); reviews.clear(); counts.clear()
-        invites = emptyList(); sentInvites = emptyList(); stats = emptyList(); token = null
+        invites = emptyList(); sentInvites = emptyList(); stats = emptyList(); token = null; activity = emptyList(); feed = emptyList()
         loading = false; loaded = false; error = null; busy = false
     }
 
@@ -99,8 +102,14 @@ class MyListings(private val scope: CoroutineScope, private val social: Social, 
             vehicleDocs = docs; vehicles = vs.sortedBy { it.model.lowercase() }
             loadRecommendations(); loadInvites()
             error = null; loaded = true
+            loadActivity()
         } catch (e: Exception) { error = friendly(e); throw e }
         finally { loading = false } }
+    /** Best effort: the Studio works without it (an older server without listing_activity.sql just shows no Activity section). */
+    private suspend fun loadActivity() {
+        runCatching { com.bucks.app.data.ActivityApi.activity() }.getOrNull()?.let { activity = it }
+        runCatching { com.bucks.app.data.ActivityApi.feed(30) }.getOrNull()?.let { feed = it }
+    }
     private suspend fun loadRecommendations() {
         val pending = listings.filter { it.status == "PENDING" }.map { it.id }
         val counts = Backend.recommendationCounts(pending)

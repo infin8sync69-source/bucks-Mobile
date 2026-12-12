@@ -83,6 +83,9 @@ public final class ListingsStore {
     /// Invites I sent that are still pending.
     public private(set) var sentInvites: [InviteRow] = []
     public private(set) var stats: [VehicleStat] = []
+    /// The Studio's Activity section (listing_activity.sql): per page what needs me and the last 7 days, and the latest events on all of them.
+    public private(set) var activity: [ListingActivity] = []
+    public private(set) var feed: [ActivityEvent] = []
     /// The current recommendation token while the QR screen is open.
     public private(set) var token: String?
     public private(set) var loading = false
@@ -126,7 +129,7 @@ public final class ListingsStore {
     public func signedOut() {
         listings = []; roles = [:]; vehicles = []; vehicleDocs = [:]
         items = [:]; members = [:]; vehicleMembers = [:]; recommendations = [:]; posts = [:]; reviews = [:]; counts = [:]; compliance = [:]
-        invites = []; sentInvites = []; stats = []; token = nil
+        invites = []; sentInvites = []; stats = []; token = nil; activity = []; feed = []
         loading = false; loaded = false; error = nil; busy = false; ownerId = nil
     }
 
@@ -150,8 +153,14 @@ public final class ListingsStore {
                 vehicleDocs = docs; vehicles = vs.sorted { $0.model.lowercased() < $1.model.lowercased() }
                 try await loadRecommendations(); try await loadInvites()
                 error = nil; loaded = true
+                await loadActivity()
             } catch is CancellationError { throw CancellationError() } catch { self.error = friendlyError(error); throw error }
         }
+    }
+    /// Best effort: the Studio works without it (an older server without listing_activity.sql just shows no Activity section).
+    public func loadActivity() async {
+        if let a = try? await Backend.shared.myListingsActivity() { activity = a }
+        if let f = try? await Backend.shared.myListingsFeed(lim: 30) { feed = f }
     }
     private func loadRecommendations() async throws {
         let pending = listings.filter { $0.status == "PENDING" }.map(\.id)

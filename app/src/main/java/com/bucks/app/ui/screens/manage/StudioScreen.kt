@@ -102,6 +102,7 @@ fun StudioScreen(vm: BucksViewModel, onBack: () -> Unit, onOpen: (listingId: Str
                             }
                         }
                     }
+                    if (filter == StudioFilter.ALL && m.activity.isNotEmpty()) full { StudioActivity(m.activity, m.feed) { vm.open(it) } }
                     val err = m.error
                     if (err != null && !m.loaded) full { LoadError(err) { m.refresh() } }
                     else if (m.loaded && listings.isEmpty() && vehicles.isEmpty()) full { StudioEmpty(filter, create) }
