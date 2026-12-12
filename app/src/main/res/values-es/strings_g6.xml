@@ -61,7 +61,8 @@
     <string name="g6_svc_notify_off">No recibirás avisos sobre %1$s.</string>
     <string name="g6_svc_notify_on_generic">Te avisaremos cuando abra cerca de ti.</string>
     <string name="g6_svc_notify_off_generic">No recibirás avisos sobre esto.</string>
-    <string name="g6_doc_sent">%1$s enviado. Bucks verifica los documentos en dos días hábiles.</string>
+    <string name="g6_doc_sent">%1$s enviado. Una persona de Bucks lo revisa en dos días hábiles.</string>
+    <string name="g6_doc_checked">%1$s verificado. Cuenta desde ya.</string>
     <string name="g6_doc_removed">%1$s quitado.</string>
     <string name="g6_doc_approved">%1$s de %2$s aprobado.</string>
     <string name="g6_doc_rejected">Rechazado. Verán tu motivo.</string>

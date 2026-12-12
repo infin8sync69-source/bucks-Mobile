@@ -319,7 +319,7 @@ import Testing
         #expect(Set(sub.body.keys) == ["p_listing", "p_type", "p_path", "p_number", "p_expires"])
         #expect(sub.body["p_type"] as? String == "FSSAI"); #expect(sub.body["p_number"] as? String == "123"); #expect(sub.body["p_expires"] as? String == "2027-03-12")
         #expect((sub.body["p_path"] as? String)?.hasPrefix("me/listing-fssai-") == true)
-        #expect(t.lines.last == "FSSAI licence sent. Bucks checks documents within two working days.")
+        #expect(t.lines.last == "FSSAI licence sent. A person at Bucks checks it within two working days.")
         #expect(s.services.uploading == nil); #expect(s.services.compliance["L1"]?.first?.status == "PENDING")
 
         // A refused submit removes the file again and tells the person why.

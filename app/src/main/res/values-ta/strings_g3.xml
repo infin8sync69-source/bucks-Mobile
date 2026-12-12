@@ -381,7 +381,7 @@
     </plurals>
     <string name="g3_lp_listing">லிஸ்டிங்</string>
     <string name="g3_lp_missing">இந்த லிஸ்டிங் கிடைக்கவில்லை</string>
-    <string name="g3_lp_missing_body">இது நீக்கப்பட்டிருக்கலாம், அல்லது இன்னும் லைவ் ஆகவில்லை. அருகில் உள்ள 7 பேர் நேரில் பரிந்துரைத்ததும் லிஸ்டிங் லைவ் ஆகும்.</string>
+    <string name="g3_lp_missing_body">இது நீக்கப்பட்டிருக்கலாம், அல்லது இன்னும் லைவ் ஆகவில்லை.</string>
     <string name="g3_lp_failed">இந்த லிஸ்டிங்கை லோடு செய்ய முடியவில்லை</string>
     <string name="g3_check_connection">இணைப்பைச் சரிபார்த்து மீண்டும் முயலவும்.</string>
     <string name="g3_lp_sync">சிங்க்</string>

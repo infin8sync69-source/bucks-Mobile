@@ -132,8 +132,9 @@ class Services(private val scope: CoroutineScope, private val social: Social, pr
             try { Backend.submitDocument(listingId, row.docType, path, number.trim(), expires) }
             catch (e: Exception) { runCatching { Backend.deleteFiles("docs", listOf(path)) }; throw e }
             row.path?.takeIf { it != path && it.startsWith("$me/") }?.let { old -> runCatching { Backend.deleteFiles("docs", listOf(old)) } }
-            toast(Str.get(R.string.g6_doc_sent, row.label))
             compliance[listingId] = Backend.listingCompliance(listingId)
+            val checked = compliance[listingId]?.firstOrNull { it.docType == row.docType }?.status == "VERIFIED"
+            toast(Str.get(if (checked) R.string.g6_doc_checked else R.string.g6_doc_sent, row.label))
             onDone()
         } finally { uploading = null }
     }

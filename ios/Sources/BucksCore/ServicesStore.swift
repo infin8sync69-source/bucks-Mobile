@@ -115,8 +115,8 @@ public final class ServicesStore {
             do { try await Backend.shared.submitDocument(listingId: listingId, type: row.docType, path: path, number: number.trimmingCharacters(in: .whitespacesAndNewlines), expires: expires) }
             catch { try? await Backend.shared.deleteObjects(bucket: "docs", paths: [path]); throw error }
             if let old = row.path, old != path, old.hasPrefix("\(me)/") { try? await Backend.shared.deleteObjects(bucket: "docs", paths: [old]) }
-            session.toast("\(row.label) sent. Bucks checks documents within two working days.")
             compliance[listingId] = try await Backend.shared.listingCompliance(listingId)
+            session.toast(docSentMessage(row.label, compliance[listingId]?.first { $0.docType == row.docType }?.status))
             onDone()
         }
     }

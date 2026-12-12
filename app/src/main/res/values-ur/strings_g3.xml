@@ -381,7 +381,7 @@
     </plurals>
     <string name="g3_lp_listing">لسٹنگ</string>
     <string name="g3_lp_missing">یہ لسٹنگ دستیاب نہیں</string>
-    <string name="g3_lp_missing_body">ہو سکتا ہے اسے ہٹا دیا گیا ہو، یا یہ ابھی لائیو نہ ہو۔ جب آس پاس کے 7 لوگ سامنے مل کر سفارش کریں تو لسٹنگ لائیو ہوتی ہے۔</string>
+    <string name="g3_lp_missing_body">ہو سکتا ہے اسے ہٹا دیا گیا ہو، یا یہ ابھی لائیو نہ ہو۔</string>
     <string name="g3_lp_failed">یہ لسٹنگ لوڈ نہیں ہو سکی</string>
     <string name="g3_check_connection">اپنا کنکشن چیک کر کے دوبارہ کوشش کریں۔</string>
     <string name="g3_lp_sync">سنک</string>
