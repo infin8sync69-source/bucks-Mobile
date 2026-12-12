@@ -53,6 +53,9 @@ public final class ListingsStore {
 
     /// Local recommendations a listing needs before it goes live: settings.min_recommendations, read on every refresh (7 until then).
     public nonisolated(unsafe) static var NEEDED = 7
+    /// New pages go live at once (settings.golive_gate 0): the app then never says a page waits for recommendations or documents (QA BUG-065).
+    public nonisolated(unsafe) static var GOLIVE_OPEN = false
+    public private(set) var goLiveOpen = false
     public private(set) var needed = 7
 
     public var me: ProfileRow? { session.me }
@@ -144,6 +147,7 @@ public final class ListingsStore {
                 let rs = try await Backend.shared.myRoles(me: p.id)
                 let (vs, docs) = try await Backend.shared.myVehiclesWithDocs()
                 if let n = try? await Backend.shared.minRecommendations(), n > 0 { needed = n; Self.NEEDED = n }
+                if let open = (try? await Backend.shared.goLiveOpen()) ?? nil { goLiveOpen = open; Self.GOLIVE_OPEN = open }
                 if me?.id != p.id { return }   // signed out (or someone else signed in) while this was loading
                 ownerId = p.id
                 listings = ls; roles = rs
@@ -193,7 +197,8 @@ public final class ListingsStore {
         return url
     }
     public func savedMessage(kind: String, title: String) -> String {
-        switch kind {
+        if goLiveOpen && kind != "DRIVER" { return "\(title) is live. People nearby can find it now." }
+        return switch kind {
         case "BUSINESS": "\(title) is saved. It goes live once \(needed) people nearby recommend it."
         case "SKILL": "\(title) is saved. It goes live once \(needed) people nearby recommend you."
         case "ASSET": "\(title) is saved. It goes live once \(needed) people nearby vouch for it and Bucks checks any documents it needs."

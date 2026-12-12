@@ -169,6 +169,8 @@ with groups (kind, lang, list) as (values
   ('CONCEPT', 'ml', 'ഹോട്ടൽ=restaurant'),
   -- ----- health -----
   ('SAME', 'en', 'medcine=medicine|medicin=medicine|madicine=medicine|medical shop=pharmacy|medical store=pharmacy|chemist shop=pharmacy|drug store=pharmacy|drugstore=pharmacy|pharmacist=pharmacy|farmacy=pharmacy|pharmecy=pharmacy|pharmasy=pharmacy|docter=doctor|dr=doctor|physician=doctor|dispensary=clinic|dentist=dental clinic|physio=physiotherapist|physiotherapy=physiotherapist|home nurse=nurse|vet=veterinarian|veterinary=veterinary clinic|animal doctor=veterinarian|optician=optical|spectacles=optical|nanny=babysitter|attendant=caregiver|blood test=diagnostic lab|lab test=diagnostic lab'),
+  -- common medicines and chemist things by name (QA BUG-070: "paracetamol" found nothing, though a pharmacy was 450 m away)
+  ('CONCEPT', 'en', 'paracetamol=pharmacy|dolo=pharmacy|crocin=pharmacy|calpol=pharmacy|ibuprofen=pharmacy|combiflam=pharmacy|disprin=pharmacy|aspirin=pharmacy|cetirizine=pharmacy|antibiotic=pharmacy|antacid=pharmacy|digene=pharmacy|eno=pharmacy|ors=pharmacy|electral=pharmacy|cough syrup=pharmacy|syrup=pharmacy|capsule=pharmacy|ointment=pharmacy|bandage=pharmacy|band aid=pharmacy|thermometer=pharmacy|sanitizer=pharmacy|sanitiser=pharmacy|face mask=pharmacy|insulin=pharmacy|inhaler=pharmacy|vicks=pharmacy|balm=pharmacy|dettol=pharmacy|savlon=pharmacy|diaper=pharmacy|sanitary pad=pharmacy|bp machine=pharmacy|glucometer=pharmacy|first aid=pharmacy'),
   ('SAME', 'hi-Latn', 'dawaai=medicine|dava=medicine|daktar=doctor|aspatal=hospital|dawakhana=clinic|aaya=babysitter|chashma=spectacles'),
   ('SAME', 'kn-Latn', 'aushadhi=medicine|oushadhi=medicine|vaidya=doctor|aspatre=hospital|aaspatre=hospital'),
   ('SAME', 'ta-Latn', 'marundhu=medicine|marunthu=medicine'),
@@ -364,7 +366,9 @@ language sql stable security definer set search_path = public, extensions as $$
                 case when core.n_all > 0 then public.search_norm(l.title) || public.search_norm(l.category) || public.search_norm(t.label) end n_t,
                 case when core.n_all > 0 then public.search_norm(l.category) || public.search_norm(t.label) end n_c,
                 case when core.n_all > 0 then public.search_norm(o.name) end n_o,
-                case when core.n_all > 0 then public.search_norm(left(l.description, 600)) || public.search_norm(l.area) end n_d
+                case when core.n_all > 0 then public.search_norm(left(l.description, 600)) || public.search_norm(l.area) end n_d,
+                -- the name words as written, for typos: the key of "CarePlus" is "careplu", too short to compare with "carepluss"
+                case when core.n_all > 0 then public.search_clean(l.title) || public.search_clean(l.category) end r_t
          from listings l left join listing_types t on t.key = l.type_key join profiles o on o.id = l.owner_id cross join here cross join core
          where l.status = 'LIVE'
            and not public.blocked_between(public.me(), l.owner_id)
@@ -374,10 +378,10 @@ language sql stable security definer set search_path = public, extensions as $$
            and ((l.location is not null and st_dwithin(l.location, here.g, here.r))
                 or (l.kind = 'BUSINESS' and lower(coalesce(l.details->>'ships_india', '')) = 'true'))),
        itn as (
-         select i.listing_id, i.name, nullif(i.price, 0)::int price, i.in_stock, public.search_norm(i.name) n
+         select i.listing_id, i.name, nullif(i.price, 0)::int price, i.in_stock, public.search_norm(i.name) n, public.search_clean(i.name) r
          from items i where (select n_all from core) > 0 and i.listing_id in (select c.id from cand c)
                         and not exists (select 1 from screened s where s.kind = 'ITEM' and s.ref = i.id)),
-       blob as (select c.id, coalesce(string_agg(itn.n, ' '), '') n_i from cand c left join itn on itn.listing_id = c.id group by c.id),
+       blob as (select c.id, coalesce(string_agg(itn.n, ' '), '') n_i, coalesce(string_agg(itn.r, ' '), '') r_i from cand c left join itn on itn.listing_id = c.id group by c.id),
        -- per page and term: 3 title, category or type · 2 product or owner · 1 description or area; through a concept 2 category, 1 product
        hits as (
          select c.id, tr.pos, tr.generic,
@@ -397,7 +401,7 @@ language sql stable security definer set search_path = public, extensions as $$
        loose as (
          select distinct c.id, d.pos from cand c join blob b on b.id = c.id cross join dead d
          where (d.fuzzy_ok and c.in_range
-                and exists (select 1 from unnest(string_to_array(c.n_t || b.n_i, ' ')) w
+                and exists (select 1 from unnest(string_to_array(c.n_t || b.n_i || c.r_t || b.r_i, ' ')) w
                             where length(w) >= greatest(4, length(d.tkey) - 1) and similarity(w, d.tkey) >= 0.45))
             or (d.prefix_ok and exists (select 1 from unnest(string_to_array(c.n_c, ' ')) w where length(w) > length(d.tkey) and left(w, length(d.tkey)) = d.tkey))),
        scored as (
@@ -430,7 +434,7 @@ language sql stable security definer set search_path = public, extensions as $$
                where (not tr.generic or core.n_core = 0)
                  and (exists (select 1 from unnest(tr.direct || tr.concept) f where position(f in it.n) > 0)
                       or (p.in_range and exists (select 1 from dead d where d.pos = tr.pos and d.fuzzy_ok)
-                          and exists (select 1 from unnest(string_to_array(it.n, ' ')) w
+                          and exists (select 1 from unnest(string_to_array(it.n || it.r, ' ')) w
                                       where length(w) >= greatest(4, length(tr.tkey) - 1) and similarity(w, tr.tkey) >= 0.45)))) nt
       from itn it where it.listing_id = p.id) x
     where x.nt > 0

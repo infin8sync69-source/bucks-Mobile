@@ -78,11 +78,11 @@ private struct EmptyListings: View {
             switch kind {
             case "BUSINESS":
                 Text("No business yet").bucks(.titleMedium).foregroundStyle(BucksColor.onSurface)
-                Muted("Add your shop, restaurant, pharmacy or any business. Put your products in with prices so customers nearby can order. It goes live once \(needed) people nearby recommend it by scanning your QR code in person.").padding(.top, 4)
+                Muted("Add your shop, restaurant, pharmacy or any business. Put your products in with prices so customers nearby can order. " + (ListingsStore.GOLIVE_OPEN ? "It goes live as soon as you save it." : "It goes live once \(needed) people nearby recommend it by scanning your QR code in person.")).padding(.top, 4)
                 PrimaryButton("Add a business", action: onCreate).padding(.top, 14)
             case "SKILL":
                 Text("No skills yet").bucks(.titleMedium).foregroundStyle(BucksColor.onSurface)
-                Muted("Add what you do: plumber, electrician, tutor, doctor, carpenter, designer. Each skill is its own listing with services and prices. It goes live once \(needed) people nearby recommend you.").padding(.top, 4)
+                Muted("Add what you do: plumber, electrician, tutor, doctor, carpenter, designer. Each skill is its own listing with services and prices. " + (ListingsStore.GOLIVE_OPEN ? "It goes live as soon as you save it." : "It goes live once \(needed) people nearby recommend you.")).padding(.top, 4)
                 PrimaryButton("Add a skill", action: onCreate).padding(.top, 14)
             default:
                 Text("No driver profile yet").bucks(.titleMedium).foregroundStyle(BucksColor.onSurface)

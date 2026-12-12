@@ -212,6 +212,10 @@ class Social(private val scope: CoroutineScope, private val repo: BucksRepositor
                   val to = paths[i].first.substringBeforeLast('.') + "-poster.jpg"; if (runCatching { Backend.upload("posts", to, jpg) }.isSuccess) posters[paths[i].first] = to } }
               Backend.post(p.id, body, paths, visibility, here, area, posters = posters); com.bucks.app.data.Analytics.log(com.bucks.app.data.Analytics.POST_CREATED, "visibility" to visibility, "media" to paths.size); toast(Str.get(R.string.g5_posted)); refreshFeed() } finally { busy = false } }
     fun deletePost(id: String) = go { Backend.deletePost(id); feed = feed.filterNot { it.id == id } }
+    /** QA BUG-041: my post's words can be changed after posting. */
+    fun editPost(id: String, body: String, then: () -> Unit = {}) = go { Backend.editPost(id, body); feed = feed.map { if (it.id == id) it.copy(body = body) else it }; toast(Str.get(R.string.gl_post_edited)); then() }
+    /** QA BUG-041: my comment, or one on my post, can be removed. */
+    fun deleteComment(postId: String, id: String, then: () -> Unit = {}) = go { Backend.deleteComment(id); feed = feed.map { if (it.id == postId) it.copy(comments = (it.comments - 1).coerceAtLeast(0)) else it }; toast(Str.get(R.string.gl_comment_deleted)); then() }
     fun vote(postId: String, v: Int) = go { val p = me ?: return@go
         val cur = feed.firstOrNull { it.id == postId } ?: return@go
         val prev = cur.myVote ?: 0; val next = if (prev == v) 0 else v

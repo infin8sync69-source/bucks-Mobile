@@ -78,6 +78,64 @@ public struct VehicleArtwork: View {
         }
     }
 
+    /// A tyre with tread, a silver rim with five spokes and a hub, lit from above (Auto and Cab, QA BUG-051).
+    private func realWheel(_ ctx: inout GraphicsContext, cx: CGFloat, cy: CGFloat, r: CGFloat) {
+        func disc(_ k: CGFloat) -> Path { Path(ellipseIn: CGRect(x: cx - r * k, y: cy - r * k, width: r * k * 2, height: r * k * 2)) }
+        ctx.fill(disc(1), with: .color(Color(red: 0.082, green: 0.094, blue: 0.114)))
+        ctx.stroke(disc(0.86), with: .color(Color(red: 0.227, green: 0.247, blue: 0.278)), lineWidth: max(0.8, r * 0.08))
+        ctx.fill(disc(0.56), with: .linearGradient(Gradient(colors: [Color(red: 0.933, green: 0.949, blue: 0.965), Color(red: 0.604, green: 0.643, blue: 0.694)]), startPoint: CGPoint(x: cx, y: cy - r * 0.56), endPoint: CGPoint(x: cx, y: cy + r * 0.56)))
+        for i in 0..<5 {
+            let a = (Double(i) * 72 - 90) * .pi / 180
+            var s = Path(); s.move(to: CGPoint(x: cx, y: cy)); s.addLine(to: CGPoint(x: cx + r * 0.5 * CGFloat(cos(a)), y: cy + r * 0.5 * CGFloat(sin(a))))
+            ctx.stroke(s, with: .color(Color(red: 0.420, green: 0.451, blue: 0.502)), style: StrokeStyle(lineWidth: max(0.8, r * 0.12), lineCap: .round))
+        }
+        ctx.fill(disc(0.18), with: .color(Color(red: 0.290, green: 0.318, blue: 0.361)))
+    }
+
+    private func drawAuto(_ ctx: inout GraphicsContext, w: CGFloat, h: CGFloat) {
+        realWheel(&ctx, cx: w * 0.3, cy: h * 0.79, r: h * 0.11)
+        realWheel(&ctx, cx: w * 0.8, cy: h * 0.79, r: h * 0.11)
+        ctx.fill(Path { p in p.move(to: CGPoint(x: w * 0.12, y: h * 0.5)); p.addLine(to: CGPoint(x: w * 0.7, y: h * 0.48)); p.addLine(to: CGPoint(x: w * 0.8, y: h * 0.44)); p.addQuadCurve(to: CGPoint(x: w * 0.88, y: h * 0.52), control: CGPoint(x: w * 0.87, y: h * 0.45)); p.addLine(to: CGPoint(x: w * 0.88, y: h * 0.66)); p.addQuadCurve(to: CGPoint(x: w * 0.83, y: h * 0.7), control: CGPoint(x: w * 0.87, y: h * 0.7)); p.addLine(to: CGPoint(x: w * 0.14, y: h * 0.72)); p.addQuadCurve(to: CGPoint(x: w * 0.12, y: h * 0.5), control: CGPoint(x: w * 0.1, y: h * 0.66)); p.closeSubpath() }, with: .linearGradient(Gradient(colors: [Color(red: 0.122, green: 0.639, blue: 0.361), Color(red: 0.051, green: 0.420, blue: 0.227)]), startPoint: CGPoint(x: 0, y: h * 0.44), endPoint: CGPoint(x: 0, y: h * 0.72)))
+        ctx.fill(Path { p in p.move(to: CGPoint(x: w * 0.71, y: h * 0.73)); p.addQuadCurve(to: CGPoint(x: w * 0.89, y: h * 0.71), control: CGPoint(x: w * 0.8, y: h * 0.62)); p.addLine(to: CGPoint(x: w * 0.89, y: h * 0.73)); p.closeSubpath() }, with: .color(Color(red: 0.043, green: 0.353, blue: 0.192)))
+        ctx.stroke(Path { p in p.move(to: CGPoint(x: w * 0.15, y: h * 0.55)); p.addLine(to: CGPoint(x: w * 0.8, y: h * 0.5)) }, with: .color(Color(red: 1.000, green: 1.000, blue: 1.000).opacity(0.35)), style: StrokeStyle(lineWidth: max(1, h * 0.025), lineCap: .round, lineJoin: .round))
+        ctx.fill(Path { p in p.move(to: CGPoint(x: w * 0.22, y: h * 0.28)); p.addQuadCurve(to: CGPoint(x: w * 0.28, y: h * 0.23), control: CGPoint(x: w * 0.22, y: h * 0.23)); p.addLine(to: CGPoint(x: w * 0.62, y: h * 0.23)); p.addLine(to: CGPoint(x: w * 0.64, y: h * 0.46)); p.addLine(to: CGPoint(x: w * 0.22, y: h * 0.49)); p.closeSubpath() }, with: .color(Color(red: 0.110, green: 0.149, blue: 0.129)))
+        ctx.fill(Path(roundedRect: CGRect(x: w * 0.24, y: h * 0.3, width: w * 0.06, height: h * 0.15), cornerRadius: h * 0.02), with: .color(Color(red: 0.431, green: 0.106, blue: 0.106)))
+        ctx.fill(Path(roundedRect: CGRect(x: w * 0.26, y: h * 0.41, width: w * 0.28, height: h * 0.06), cornerRadius: h * 0.02), with: .color(Color(red: 0.549, green: 0.141, blue: 0.141)))
+        ctx.stroke(Path { p in p.move(to: CGPoint(x: w * 0.63, y: h * 0.34)); p.addLine(to: CGPoint(x: w * 0.71, y: h * 0.37)) }, with: .color(Color(red: 0.165, green: 0.184, blue: 0.220)), style: StrokeStyle(lineWidth: max(1, h * 0.035), lineCap: .round, lineJoin: .round))
+        ctx.fill(Path { p in p.move(to: CGPoint(x: w * 0.13, y: h * 0.52)); p.addQuadCurve(to: CGPoint(x: w * 0.3, y: h * 0.15), control: CGPoint(x: w * 0.11, y: h * 0.2)); p.addLine(to: CGPoint(x: w * 0.7, y: h * 0.15)); p.addQuadCurve(to: CGPoint(x: w * 0.81, y: h * 0.28), control: CGPoint(x: w * 0.8, y: h * 0.17)); p.addLine(to: CGPoint(x: w * 0.82, y: h * 0.44)); p.addLine(to: CGPoint(x: w * 0.78, y: h * 0.45)); p.addLine(to: CGPoint(x: w * 0.77, y: h * 0.3)); p.addQuadCurve(to: CGPoint(x: w * 0.68, y: h * 0.22), control: CGPoint(x: w * 0.75, y: h * 0.22)); p.addLine(to: CGPoint(x: w * 0.3, y: h * 0.22)); p.addQuadCurve(to: CGPoint(x: w * 0.2, y: h * 0.51), control: CGPoint(x: w * 0.2, y: h * 0.25)); p.closeSubpath() }, with: .linearGradient(Gradient(colors: [Color(red: 1.000, green: 0.835, blue: 0.247), Color(red: 0.898, green: 0.663, blue: 0.055)]), startPoint: CGPoint(x: 0, y: h * 0.15), endPoint: CGPoint(x: 0, y: h * 0.52)))
+        ctx.stroke(Path { p in p.move(to: CGPoint(x: w * 0.3, y: h * 0.15)); p.addLine(to: CGPoint(x: w * 0.7, y: h * 0.15)) }, with: .color(Color(red: 1.000, green: 0.949, blue: 0.690).opacity(0.90)), style: StrokeStyle(lineWidth: max(1, h * 0.03), lineCap: .round, lineJoin: .round))
+        ctx.fill(Path { p in p.move(to: CGPoint(x: w * 0.66, y: h * 0.23)); p.addLine(to: CGPoint(x: w * 0.75, y: h * 0.25)); p.addLine(to: CGPoint(x: w * 0.77, y: h * 0.43)); p.addLine(to: CGPoint(x: w * 0.66, y: h * 0.45)); p.closeSubpath() }, with: .linearGradient(Gradient(colors: [Color(red: 0.812, green: 0.902, blue: 0.969), Color(red: 0.431, green: 0.576, blue: 0.722)]), startPoint: CGPoint(x: 0, y: h * 0.23), endPoint: CGPoint(x: 0, y: h * 0.45)))
+        ctx.fill(Path(ellipseIn: CGRect(x: w * 0.85, y: h * 0.46, width: w * 0.05, height: h * 0.075)), with: .color(Color(red: 1.000, green: 0.957, blue: 0.761)))
+        ctx.fill(Path(roundedRect: CGRect(x: w * 0.14, y: h * 0.69, width: w * 0.72, height: h * 0.025), cornerRadius: h * 0.012), with: .color(Color(red: 0.137, green: 0.153, blue: 0.180)))
+    }
+
+    private func drawCab(_ ctx: inout GraphicsContext, w: CGFloat, h: CGFloat) {
+        ctx.fill(Path { p in p.move(to: CGPoint(x: w * 0.06, y: h * 0.58)); p.addQuadCurve(to: CGPoint(x: w * 0.16, y: h * 0.48), control: CGPoint(x: w * 0.07, y: h * 0.5)); p.addLine(to: CGPoint(x: w * 0.3, y: h * 0.46)); p.addLine(to: CGPoint(x: w * 0.7, y: h * 0.46)); p.addQuadCurve(to: CGPoint(x: w * 0.93, y: h * 0.55), control: CGPoint(x: w * 0.86, y: h * 0.47)); p.addQuadCurve(to: CGPoint(x: w * 0.94, y: h * 0.68), control: CGPoint(x: w * 0.95, y: h * 0.6)); p.addLine(to: CGPoint(x: w * 0.06, y: h * 0.68)); p.closeSubpath() }, with: .linearGradient(Gradient(colors: [Color(red: 1.000, green: 1.000, blue: 1.000), Color(red: 0.804, green: 0.835, blue: 0.878)]), startPoint: CGPoint(x: 0, y: h * 0.46), endPoint: CGPoint(x: 0, y: h * 0.68)))
+        ctx.stroke(Path { p in p.move(to: CGPoint(x: w * 0.06, y: h * 0.58)); p.addQuadCurve(to: CGPoint(x: w * 0.16, y: h * 0.48), control: CGPoint(x: w * 0.07, y: h * 0.5)); p.addLine(to: CGPoint(x: w * 0.3, y: h * 0.46)); p.addLine(to: CGPoint(x: w * 0.7, y: h * 0.46)); p.addQuadCurve(to: CGPoint(x: w * 0.93, y: h * 0.55), control: CGPoint(x: w * 0.86, y: h * 0.47)); p.addQuadCurve(to: CGPoint(x: w * 0.94, y: h * 0.68), control: CGPoint(x: w * 0.95, y: h * 0.6)); p.addLine(to: CGPoint(x: w * 0.06, y: h * 0.68)); p.closeSubpath() }, with: .color(Color(red: 0.227, green: 0.259, blue: 0.322)), style: StrokeStyle(lineWidth: max(1, h * 0.03), lineCap: .round, lineJoin: .round))
+        ctx.fill(Path { p in p.move(to: CGPoint(x: w * 0.27, y: h * 0.47)); p.addLine(to: CGPoint(x: w * 0.37, y: h * 0.27)); p.addQuadCurve(to: CGPoint(x: w * 0.43, y: h * 0.25), control: CGPoint(x: w * 0.39, y: h * 0.25)); p.addLine(to: CGPoint(x: w * 0.6, y: h * 0.25)); p.addQuadCurve(to: CGPoint(x: w * 0.67, y: h * 0.28), control: CGPoint(x: w * 0.64, y: h * 0.25)); p.addLine(to: CGPoint(x: w * 0.78, y: h * 0.47)); p.closeSubpath() }, with: .linearGradient(Gradient(colors: [Color(red: 0.969, green: 0.976, blue: 0.988), Color(red: 0.867, green: 0.890, blue: 0.925)]), startPoint: CGPoint(x: 0, y: h * 0.25), endPoint: CGPoint(x: 0, y: h * 0.47)))
+        ctx.stroke(Path { p in p.move(to: CGPoint(x: w * 0.27, y: h * 0.47)); p.addLine(to: CGPoint(x: w * 0.37, y: h * 0.27)); p.addQuadCurve(to: CGPoint(x: w * 0.43, y: h * 0.25), control: CGPoint(x: w * 0.39, y: h * 0.25)); p.addLine(to: CGPoint(x: w * 0.6, y: h * 0.25)); p.addQuadCurve(to: CGPoint(x: w * 0.67, y: h * 0.28), control: CGPoint(x: w * 0.64, y: h * 0.25)); p.addLine(to: CGPoint(x: w * 0.78, y: h * 0.47)) }, with: .color(Color(red: 0.227, green: 0.259, blue: 0.322)), style: StrokeStyle(lineWidth: max(1, h * 0.03), lineCap: .round, lineJoin: .round))
+        ctx.fill(Path { p in p.move(to: CGPoint(x: w * 0.31, y: h * 0.46)); p.addLine(to: CGPoint(x: w * 0.39, y: h * 0.3)); p.addLine(to: CGPoint(x: w * 0.51, y: h * 0.3)); p.addLine(to: CGPoint(x: w * 0.51, y: h * 0.46)); p.closeSubpath() }, with: .linearGradient(Gradient(colors: [Color(red: 0.702, green: 0.827, blue: 0.933), Color(red: 0.298, green: 0.424, blue: 0.576)]), startPoint: CGPoint(x: 0, y: h * 0.3), endPoint: CGPoint(x: 0, y: h * 0.46)))
+        ctx.fill(Path { p in p.move(to: CGPoint(x: w * 0.54, y: h * 0.3)); p.addLine(to: CGPoint(x: w * 0.62, y: h * 0.3)); p.addQuadCurve(to: CGPoint(x: w * 0.66, y: h * 0.33), control: CGPoint(x: w * 0.64, y: h * 0.3)); p.addLine(to: CGPoint(x: w * 0.74, y: h * 0.46)); p.addLine(to: CGPoint(x: w * 0.54, y: h * 0.46)); p.closeSubpath() }, with: .linearGradient(Gradient(colors: [Color(red: 0.702, green: 0.827, blue: 0.933), Color(red: 0.298, green: 0.424, blue: 0.576)]), startPoint: CGPoint(x: 0, y: h * 0.3), endPoint: CGPoint(x: 0, y: h * 0.46)))
+        ctx.stroke(Path { p in p.move(to: CGPoint(x: w * 0.4, y: h * 0.32)); p.addLine(to: CGPoint(x: w * 0.35, y: h * 0.42)) }, with: .color(Color(red: 1.000, green: 1.000, blue: 1.000).opacity(0.55)), style: StrokeStyle(lineWidth: max(1, h * 0.03), lineCap: .round, lineJoin: .round))
+        ctx.stroke(Path { p in p.move(to: CGPoint(x: w * 0.1, y: h * 0.55)); p.addLine(to: CGPoint(x: w * 0.9, y: h * 0.55)) }, with: .color(Color(red: 1.000, green: 1.000, blue: 1.000).opacity(0.70)), style: StrokeStyle(lineWidth: max(1, h * 0.025), lineCap: .round, lineJoin: .round))
+        ctx.stroke(Path { p in p.move(to: CGPoint(x: w * 0.525, y: h * 0.48)); p.addLine(to: CGPoint(x: w * 0.525, y: h * 0.66)) }, with: .color(Color(red: 0.604, green: 0.643, blue: 0.702)), style: StrokeStyle(lineWidth: max(1, h * 0.025), lineCap: .round, lineJoin: .round))
+        ctx.fill(Path(roundedRect: CGRect(x: w * 0.42, y: h * 0.51, width: w * 0.05, height: h * 0.02), cornerRadius: h * 0.01), with: .color(Color(red: 0.549, green: 0.588, blue: 0.651)))
+        ctx.fill(Path(roundedRect: CGRect(x: w * 0.62, y: h * 0.51, width: w * 0.05, height: h * 0.02), cornerRadius: h * 0.01), with: .color(Color(red: 0.549, green: 0.588, blue: 0.651)))
+        ctx.fill(Path(ellipseIn: CGRect(x: w * 0.73, y: h * 0.42, width: w * 0.045, height: h * 0.035)), with: .color(Color(red: 0.227, green: 0.259, blue: 0.322)))
+        ctx.fill(Path(ellipseIn: CGRect(x: w * 0.25 - h * 0.17, y: h * 0.68 - h * 0.17, width: h * 0.34, height: h * 0.34)), with: .color(Color(red: 0.118, green: 0.137, blue: 0.169)))
+        ctx.fill(Path(ellipseIn: CGRect(x: w * 0.76 - h * 0.17, y: h * 0.68 - h * 0.17, width: h * 0.34, height: h * 0.34)), with: .color(Color(red: 0.118, green: 0.137, blue: 0.169)))
+        realWheel(&ctx, cx: w * 0.25, cy: h * 0.7, r: h * 0.14)
+        realWheel(&ctx, cx: w * 0.76, cy: h * 0.7, r: h * 0.14)
+        ctx.fill(Path { p in p.move(to: CGPoint(x: w * 0.87, y: h * 0.52)); p.addLine(to: CGPoint(x: w * 0.93, y: h * 0.55)); p.addLine(to: CGPoint(x: w * 0.935, y: h * 0.585)); p.addLine(to: CGPoint(x: w * 0.86, y: h * 0.575)); p.closeSubpath() }, with: .color(Color(red: 1.000, green: 0.945, blue: 0.659)))
+        ctx.fill(Path(roundedRect: CGRect(x: w * 0.055, y: h * 0.53, width: w * 0.03, height: h * 0.05), cornerRadius: h * 0.01), with: .color(Color(red: 0.851, green: 0.212, blue: 0.212)))
+        ctx.fill(Path(roundedRect: CGRect(x: w * 0.05, y: h * 0.63, width: w * 0.1, height: h * 0.04), cornerRadius: h * 0.015), with: .color(Color(red: 0.722, green: 0.753, blue: 0.800)))
+        ctx.fill(Path(roundedRect: CGRect(x: w * 0.85, y: h * 0.62, width: w * 0.1, height: h * 0.04), cornerRadius: h * 0.015), with: .color(Color(red: 0.722, green: 0.753, blue: 0.800)))
+        ctx.fill(Path(roundedRect: CGRect(x: w * 0.895, y: h * 0.595, width: w * 0.045, height: h * 0.03), cornerRadius: h * 0.005), with: .color(Color(red: 1.000, green: 0.816, blue: 0.000)))
+        ctx.fill(Path(roundedRect: CGRect(x: w * 0.44, y: h * 0.18, width: w * 0.14, height: h * 0.07), cornerRadius: h * 0.02), with: .color(Color(red: 1.000, green: 0.761, blue: 0.122)))
+        ctx.stroke(Path { p in p.move(to: CGPoint(x: w * 0.44, y: h * 0.25)); p.addLine(to: CGPoint(x: w * 0.58, y: h * 0.25)) }, with: .color(Color(red: 0.478, green: 0.353, blue: 0.000)), style: StrokeStyle(lineWidth: max(1, h * 0.02), lineCap: .round, lineJoin: .round))
+    }
+
+
     private func wheel(_ ctx: inout GraphicsContext, cx: CGFloat, cy: CGFloat, r: CGFloat) {
         let outer = Path(ellipseIn: CGRect(x: cx - r, y: cy - r, width: r * 2, height: r * 2))
         ctx.fill(outer, with: .color(Color(red: 0.11, green: 0.13, blue: 0.16)))
@@ -121,82 +179,6 @@ public struct VehicleArtwork: View {
         // Headlight glow
         let lamp = Path(ellipseIn: CGRect(x: w * 0.69, y: h * 0.35, width: w * 0.09, height: h * 0.09))
         ctx.fill(lamp, with: .color(Color(red: 1.0, green: 0.84, blue: 0.28)))
-    }
-
-    private func drawAuto(_ ctx: inout GraphicsContext, w: CGFloat, h: CGFloat) {
-        let r = min(w, h) * 0.145
-        let wy = h * 0.74
-        wheel(&ctx, cx: w * 0.25, cy: wy, r: r)
-        wheel(&ctx, cx: w * 0.75, cy: wy, r: r)
-
-        // Green canopy
-        var canopy = Path()
-        canopy.move(to: CGPoint(x: w * 0.18, y: h * 0.50))
-        canopy.addQuadCurve(to: CGPoint(x: w * 0.28, y: h * 0.20), control: CGPoint(x: w * 0.18, y: h * 0.24))
-        canopy.addLine(to: CGPoint(x: w * 0.67, y: h * 0.20))
-        canopy.addQuadCurve(to: CGPoint(x: w * 0.78, y: h * 0.48), control: CGPoint(x: w * 0.76, y: h * 0.24))
-        canopy.closeSubpath()
-        ctx.fill(canopy, with: .linearGradient(Gradient(colors: [Color(red: 0.07, green: 0.56, blue: 0.32), Color(red: 0.04, green: 0.42, blue: 0.24)]), startPoint: CGPoint(x: 0, y: h * 0.2), endPoint: CGPoint(x: 0, y: h * 0.5)))
-
-        // Open cabin cutout
-        let window = Path(roundedRect: CGRect(x: w * 0.27, y: h * 0.27, width: w * 0.34, height: h * 0.22), cornerRadius: h * 0.04)
-        ctx.fill(window, with: .color(Color(red: 0.82, green: 0.90, blue: 0.95)))
-
-        // Yellow lower apron & front cowl
-        var apron = Path()
-        apron.move(to: CGPoint(x: w * 0.16, y: h * 0.50))
-        apron.addLine(to: CGPoint(x: w * 0.79, y: h * 0.48))
-        apron.addQuadCurve(to: CGPoint(x: w * 0.84, y: h * 0.68), control: CGPoint(x: w * 0.85, y: h * 0.56))
-        apron.addLine(to: CGPoint(x: w * 0.17, y: h * 0.68))
-        apron.closeSubpath()
-        ctx.fill(apron, with: .linearGradient(Gradient(colors: [Color(red: 0.98, green: 0.80, blue: 0.12), Color(red: 0.90, green: 0.67, blue: 0.06)]), startPoint: CGPoint(x: 0, y: h * 0.48), endPoint: CGPoint(x: 0, y: h * 0.68)))
-
-        let headlight = Path(ellipseIn: CGRect(x: w * 0.79, y: h * 0.53, width: w * 0.06, height: h * 0.08))
-        ctx.fill(headlight, with: .color(Color(red: 1.0, green: 0.95, blue: 0.70)))
-    }
-
-    private func drawCab(_ ctx: inout GraphicsContext, w: CGFloat, h: CGFloat) {
-        // Upper cabin / roof
-        var roof = Path()
-        roof.move(to: CGPoint(x: w * 0.25, y: h * 0.48))
-        roof.addLine(to: CGPoint(x: w * 0.36, y: h * 0.25))
-        roof.addLine(to: CGPoint(x: w * 0.61, y: h * 0.25))
-        roof.addLine(to: CGPoint(x: w * 0.73, y: h * 0.48))
-        roof.closeSubpath()
-        ctx.fill(roof, with: .color(Color(red: 0.13, green: 0.15, blue: 0.20)))
-
-        // Tinted side windows
-        var glass = Path()
-        glass.move(to: CGPoint(x: w * 0.29, y: h * 0.46))
-        glass.addLine(to: CGPoint(x: w * 0.38, y: h * 0.29))
-        glass.addLine(to: CGPoint(x: w * 0.59, y: h * 0.29))
-        glass.addLine(to: CGPoint(x: w * 0.69, y: h * 0.46))
-        glass.closeSubpath()
-        ctx.fill(glass, with: .linearGradient(Gradient(colors: [Color(red: 0.62, green: 0.78, blue: 0.92), Color(red: 0.32, green: 0.46, blue: 0.62)]), startPoint: CGPoint(x: w * 0.3, y: h * 0.28), endPoint: CGPoint(x: w * 0.7, y: h * 0.46)))
-
-        // Sleek sedan chassis
-        var body = Path()
-        body.move(to: CGPoint(x: w * 0.11, y: h * 0.53))
-        body.addQuadCurve(to: CGPoint(x: w * 0.24, y: h * 0.46), control: CGPoint(x: w * 0.15, y: h * 0.47))
-        body.addLine(to: CGPoint(x: w * 0.74, y: h * 0.46))
-        body.addQuadCurve(to: CGPoint(x: w * 0.89, y: h * 0.56), control: CGPoint(x: w * 0.85, y: h * 0.48))
-        body.addLine(to: CGPoint(x: w * 0.89, y: h * 0.69))
-        body.addLine(to: CGPoint(x: w * 0.11, y: h * 0.69))
-        body.closeSubpath()
-        ctx.fill(body, with: .linearGradient(Gradient(colors: [Color(red: 0.96, green: 0.97, blue: 0.99), Color(red: 0.78, green: 0.82, blue: 0.88)]), startPoint: CGPoint(x: 0, y: h * 0.45), endPoint: CGPoint(x: 0, y: h * 0.70)))
-        ctx.stroke(body, with: .color(Color(red: 0.14, green: 0.16, blue: 0.22)), lineWidth: 1.3)
-
-        // Roof taxi badge
-        let sign = Path(roundedRect: CGRect(x: w * 0.43, y: h * 0.19, width: w * 0.12, height: h * 0.065), cornerRadius: 3)
-        ctx.fill(sign, with: .color(Color(red: 0.98, green: 0.76, blue: 0.12)))
-
-        // Headlight & taillight
-        ctx.fill(Path(roundedRect: CGRect(x: w * 0.83, y: h * 0.54, width: w * 0.06, height: h * 0.07), cornerRadius: 2), with: .color(Color(red: 1.0, green: 0.92, blue: 0.48)))
-        ctx.fill(Path(roundedRect: CGRect(x: w * 0.11, y: h * 0.54, width: w * 0.045, height: h * 0.06), cornerRadius: 2), with: .color(Color(red: 0.88, green: 0.22, blue: 0.22)))
-
-        let r = min(w, h) * 0.145
-        wheel(&ctx, cx: w * 0.27, cy: h * 0.72, r: r)
-        wheel(&ctx, cx: w * 0.73, cy: h * 0.72, r: r)
     }
 
     private func drawTruck(_ ctx: inout GraphicsContext, w: CGFloat, h: CGFloat, heavy: Bool) {

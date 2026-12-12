@@ -104,6 +104,16 @@ public final class JobsStore {
             }
         }
     }
+    /// QA BUG-041: a manager changes a job after posting it.
+    @discardableResult public func updateJob(_ jobId: String, listingId: String, title: String, description: String, pay: String, type: String, then: @escaping () -> Void) -> Task<Void, Never> {
+        go { [self] in try await write {
+            try await Backend.shared.updateJob(jobId, title: title.trimmed, description: description.trimmed, pay: pay.trimmed, type: type)
+            session.toast("Job updated.")
+            if job?.id == jobId { job?.title = title.trimmed; job?.description = description.trimmed; job?.pay = pay.trimmed; job?.jobType = type }
+            jobs = try await Backend.shared.jobsWithCounts(listingId)
+            then()
+        } }
+    }
     @discardableResult public func closeJob(_ jobId: String) -> Task<Void, Never> {
         go { [self] in try await write {
             try await Backend.shared.closeJob(jobId)

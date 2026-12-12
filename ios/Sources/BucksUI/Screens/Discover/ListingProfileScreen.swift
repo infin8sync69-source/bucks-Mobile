@@ -162,7 +162,7 @@ private struct ProfilePlaceholder: View {
                 BucksTopBar(title: "Listing", onBack: { router.pop() })
                 if !d.missing.contains(id) && !d.failed.contains(id) { ProfileSkeleton() } else { VStack(spacing: 0) {
                     if d.missing.contains(id) {
-                        notice(icon: "magnifyingglass", title: "This listing isn't available", detail: "It may have been removed, or it isn't live yet. A listing goes live once 7 people nearby recommend it in person.")
+                        notice(icon: "magnifyingglass", title: "This listing isn't available", detail: "It may have been removed, or it isn't live yet.")
                     } else if d.failed.contains(id) {
                         notice(icon: "icloud.slash", title: "Couldn't load this listing", detail: "Check your connection and try again.")
                     }

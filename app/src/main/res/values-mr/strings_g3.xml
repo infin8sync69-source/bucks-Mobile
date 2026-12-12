@@ -381,7 +381,7 @@
     </plurals>
     <string name="g3_lp_listing">लिस्टिंग</string>
     <string name="g3_lp_missing">ही लिस्टिंग उपलब्ध नाही</string>
-    <string name="g3_lp_missing_body">ती काढली गेली असेल, किंवा अजून लाइव्ह नसेल. जवळपासच्या 7 लोकांनी प्रत्यक्ष भेटून शिफारस केल्यावर लिस्टिंग लाइव्ह होते.</string>
+    <string name="g3_lp_missing_body">ती काढली गेली असेल, किंवा अजून लाइव्ह नसेल.</string>
     <string name="g3_lp_failed">ही लिस्टिंग लोड करता आली नाही</string>
     <string name="g3_check_connection">तुमचे कनेक्शन तपासा आणि पुन्हा प्रयत्न करा.</string>
     <string name="g3_lp_sync">सिंक</string>
