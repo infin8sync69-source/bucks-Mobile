@@ -165,6 +165,30 @@ public struct TaskGeoRow: Codable, Hashable, Sendable, Identifiable {
 }
 
 /// An online driver near a point (`online_drivers_near`). Trust comes from their DRIVER listing, 0/0 without one.
+/// A free auto or cab near the rider, from `ride_options` (ride_picker.sql): what the picker shows before booking. `pick` is only
+/// good for ringing that driver (it differs per rider and changes every hour); the plate is its last 4 characters; the distance is
+/// rounded to 100 m. `base` and `perKm` are what the server charges by.
+public struct RideOption: Codable, Hashable, Sendable, Identifiable {
+    public var pick: String
+    public var kind: String
+    public var model: String
+    public var plate: String
+    public var up: Int, down: Int
+    public var distanceM: Int
+    public var base: Int, perKm: Int
+    public var id: String { pick }
+    public var vehicle: VehicleKind { VehicleKind(serverValue: kind) }
+    public init(pick: String, kind: String, model: String, plate: String, up: Int = 0, down: Int = 0, distanceM: Int, base: Int, perKm: Int) {
+        self.pick = pick; self.kind = kind; self.model = model; self.plate = plate; self.up = up; self.down = down; self.distanceM = distanceM; self.base = base; self.perKm = perKm
+    }
+    /// The fare for a trip of this length at this driver's rates, rounded the way the server rounds the distance.
+    public func fare(km: Double) -> Int { Int((Double(perKm) * ((km * 10).rounded() / 10) + Double(base)).rounded()) }
+    /// Minutes for the driver to reach the pick-up (city speed, at least 1).
+    public var minutesAway: Int { max(1, Int((Double(distanceM) / 1000 * 2.5).rounded())) }
+    /// "400 m" or "1.2 km".
+    public var distanceText: String { distanceM < 1000 ? "\(distanceM) m" : String(format: "%.1f km", Double(distanceM) / 1000) }
+}
+
 public struct NearDriverRow: Codable, Hashable, Sendable {
     public var profileId: String
     public var kind: String
@@ -250,8 +274,10 @@ public struct Ride: Hashable, Sendable, Identifiable {
     public var driverAt: LatLng?
     /// Where the rider was picked up, as named when booked.
     public var pickupLabel: String
-    public init(id: String, kind: VehicleKind, dest: Place, fare: Int, status: RideStatus, pin: String, driver: Driver? = nil, etaMin: Int = 0, progress: Double = 0, paidWith: String? = nil, reason: String? = nil, driverAt: LatLng? = nil, pickupLabel: String = "") {
-        self.id = id; self.kind = kind; self.dest = dest; self.fare = fare; self.status = status; self.pin = pin; self.driver = driver; self.etaMin = etaMin; self.progress = progress; self.paidWith = paidWith; self.reason = reason; self.driverAt = driverAt; self.pickupLabel = pickupLabel
+    /// How many drivers the rider picked to ring (ride_picker.sql); 0 when every driver nearby is rung.
+    public var picked: Int
+    public init(id: String, kind: VehicleKind, dest: Place, fare: Int, status: RideStatus, pin: String, driver: Driver? = nil, etaMin: Int = 0, progress: Double = 0, paidWith: String? = nil, reason: String? = nil, driverAt: LatLng? = nil, pickupLabel: String = "", picked: Int = 0) {
+        self.id = id; self.kind = kind; self.dest = dest; self.fare = fare; self.status = status; self.pin = pin; self.driver = driver; self.etaMin = etaMin; self.progress = progress; self.paidWith = paidWith; self.reason = reason; self.driverAt = driverAt; self.pickupLabel = pickupLabel; self.picked = picked
     }
 }
 

@@ -68,6 +68,14 @@ class Dispatch(private val scope: CoroutineScope, private val social: Social, pr
     var handingBack by mutableStateOf(false); private set
     /** Seconds a request rings before it is given up: the server's ring_window_seconds, read after sign-in. */
     var ringWindowS by mutableLongStateOf(RING_WINDOW_DEFAULT_S); private set
+    /**
+     * Choose your ride (ride_picker.sql): the free autos or cabs near the pick-up, nearest first, and the ones the rider ticked.
+     * No ticks means "ring all". Ticks of drivers who left the list are dropped on every reload.
+     */
+    var rideOptions by mutableStateOf<List<RideOption>>(emptyList()); private set
+    var picks by mutableStateOf<Set<String>>(emptySet()); private set
+    /** True while "Ring everyone nearby" is on its way. */
+    var widening by mutableStateOf(false); private set
 
     private val here get() = social.here
     /** My position for the server, or null while no real fix has arrived (never the map's default centre). */
@@ -92,10 +100,33 @@ class Dispatch(private val scope: CoroutineScope, private val social: Social, pr
     private var rideJob: Job? = null; private var noDriverJob: Job? = null
     private var rideDriver: TaskDriverRow? = null; private var ridePhone: String? = null
 
-    /** Books an auto or cab: creates the task, then follows it. Bikes carry goods only. The fare and distance shown afterwards are the server's (contract C3). */
+    /** Reloads the picker's list for [kind] around [at]. A failed read keeps the last list (the map still shows drivers). */
+    suspend fun loadRideOptions(at: LatLng, kind: VehicleKind) {
+        val rows = runCatching { Backend.rideOptions(at, kind) }.getOrNull() ?: return
+        rideOptions = rows.filter { it.vehicle == kind }
+        picks = picks.intersect(rideOptions.map { it.pick }.toSet())
+    }
+    fun togglePick(pick: String) { picks = if (pick in picks) picks - pick else picks + pick }
+    fun clearPicks() { picks = emptySet() }
+    /** The ticked drivers, in list order (nearest first). */
+    val pickedOptions: List<RideOption> get() = rideOptions.filter { it.pick in picks }
+    /** Nobody the rider picked has accepted: ring every driver of the kind nearby. The ring window starts again on the server. */
+    fun ringEveryone() {
+        val r = _ride.value ?: return
+        if (r.status != RideStatus.SEARCHING || r.picked == 0 || widening) return
+        go { widening = true
+            try {
+                Backend.ringAll(r.id)
+                _ride.value?.takeIf { it.id == r.id }?.let { _ride.value = it.copy(picked = 0) }
+                startNoDriverTimer(r.id, 0); refreshRide(r.id)
+            } finally { widening = false } }
+    }
+
+    /** Books an auto or cab: creates the task, then follows it. Bikes carry goods only. The fare and distance shown afterwards are the server's (contract C3).
+     *  [picks] are the drivers the rider chose ([RideOption.pick]); empty rings everyone nearby. */
     /** Why the last booking didn't go through; shown on the pick-up screen with the button to try again, until the next try. */
     var bookError by androidx.compose.runtime.mutableStateOf<String?>(null); private set
-    fun requestRide(kind: VehicleKind, from: LatLng, fromLabel: String, dest: Place, to: LatLng, fare: Int) {
+    fun requestRide(kind: VehicleKind, from: LatLng, fromLabel: String, dest: Place, to: LatLng, fare: Int, picks: List<String> = emptyList()) {
         bookError = null
         if (!kind.carriesPassengers) { toast(Str.get(R.string.g5_bike_goods_only)); return }
         if (dest.km < MIN_TRIP_KM) { toast(Str.get(R.string.g5_trip_too_close)); return }
@@ -103,13 +134,14 @@ class Dispatch(private val scope: CoroutineScope, private val social: Social, pr
         if (busy) return
         go { busy = true
             try {
-                val t = try { Backend.requestRide(kind, from, fromLabel, to, dest.name, dest.km, fare).also { com.bucks.app.data.Analytics.log(com.bucks.app.data.Analytics.RIDE_REQUESTED, "kind" to kind.name) } } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                val t = try { Backend.requestRide(kind, from, fromLabel, to, dest.name, dest.km, fare, picks).also { com.bucks.app.data.Analytics.log(com.bucks.app.data.Analytics.RIDE_REQUESTED, "kind" to kind.name) } } catch (e: CancellationException) { throw e } catch (e: Exception) {
                     // The request may have reached the server before the answer was lost, or a ride of mine is already open: follow that one.
                     val open = runCatching { Backend.myOpenTask() }.getOrNull()?.takeIf { it.requesterId == social.me?.id && it.type == "RIDE" }
                     if (open == null) { bookError = friendlyError(e); return@go }
                     toast(Str.get(R.string.g5_ride_in_progress)); restoreRide(open); return@go }
                 rideDriver = null; ridePhone = null
-                _ride.value = Ride(t.id, kind, dest.copy(km = t.km), t.fare, RideStatus.SEARCHING, t.pin, pickupLabel = fromLabel)
+                _ride.value = Ride(t.id, kind, dest.copy(km = t.km), t.fare, RideStatus.SEARCHING, t.pin, pickupLabel = fromLabel, picked = picks.size)
+                this@Dispatch.picks = emptySet()
                 startNoDriverTimer(t.id, 0); followRide(t.id)
             } finally { busy = false } }
     }
@@ -167,7 +199,7 @@ class Dispatch(private val scope: CoroutineScope, private val social: Social, pr
             st == RideStatus.COMPLETED || st == RideStatus.PAID -> 1f
             else -> prev?.progress ?: 0f }
         if (_ride.value?.id != t.id) return   // cleared (cancelled, rated) while this read was fetching the driver: don't bring it back
-        _ride.value = Ride(t.id, kind, placeOf(t), t.fare, st, t.pin, driver, dx, dy, eta, progress, t.paidWith ?: prev?.paidWith, prev?.reason, prev?.signature ?: "", driverAt = drvAt, pickupLabel = t.pickupLabel.ifBlank { prev?.pickupLabel.orEmpty() })
+        _ride.value = Ride(t.id, kind, placeOf(t), t.fare, st, t.pin, driver, dx, dy, eta, progress, t.paidWith ?: prev?.paidWith, prev?.reason, prev?.signature ?: "", driverAt = drvAt, pickupLabel = t.pickupLabel.ifBlank { prev?.pickupLabel.orEmpty() }, picked = if (prev?.id == t.id) prev.picked else 0)
         if (st == RideStatus.SEARCHING && (noDriverJob?.isActive != true || prev?.status != RideStatus.SEARCHING)) startNoDriverTimer(t.id, secondsSince(t.statusAt.ifBlank { t.createdAt }) ?: 0)
         if (st in setOf(RideStatus.PAID, RideStatus.NO_DRIVER)) stopFollowingRide()
     }

@@ -178,10 +178,13 @@ fun ChooseRideScreenLegacy(vm: BucksViewModel, onBack: () -> Unit, onConfirm: ()
                         Text(stringResource(R.string.g4_ride_fare_range, Money.format(f), Money.format((f * 1.15).toInt())), style = MaterialTheme.typography.titleSmall)
                     } }
             }
+            // Choose your ride: the free vehicles of this kind with their price; tick some to ring only them, or ring all.
+            RideOptionsRefresher(vm, me, s.rideKind)
+            RideOptionsList(vm, s.rideKind, dest.km, Modifier.padding(top = 12.dp))
             // Fares are estimates until the server prices the trip; a trip the server would refuse is stopped here with the reason.
             val problem = vm.bookingProblem(dest)
             if (problem != null) Notice(problem, Modifier.padding(top = 12.dp)) else Muted(stringResource(R.string.g4_ride_fare_estimate), Modifier.padding(top = 10.dp))
-            DarkButton(stringResource(R.string.g4_confirm), Modifier.padding(top = 14.dp), enabled = problem == null && vm.onlineCount(s.rideKind) > 0, onClick = onConfirm)
+            DarkButton(rideBookTitle(vm, s.rideKind) ?: stringResource(R.string.g4_confirm), Modifier.padding(top = 14.dp), enabled = problem == null && (vm.onlineCount(s.rideKind) > 0 || vm.dispatch.rideOptions.isNotEmpty()), onClick = onConfirm)
         }
     }
 }
@@ -283,8 +286,9 @@ fun SearchingScreenLegacy(vm: BucksViewModel, onChangeType: () -> Unit, onBack: 
             MapAttribution(Modifier.align(Alignment.BottomEnd).padding(8.dp)) }
         Sheet {
             if (r.status == RideStatus.SEARCHING) {
-                Row(verticalAlignment = Alignment.CenterVertically) { PulseRings(Modifier.size(56.dp)) { Icon(r.kind.icon, null, Modifier.size(26.dp).breathe(amount = 0.08f), tint = MaterialTheme.colorScheme.primary) }; Column(Modifier.padding(start = 12.dp)) { Text(stringResource(R.string.g4_ride_looking, r.kind.label.lowercase()), style = MaterialTheme.typography.titleLarge); Muted(stringResource(R.string.g4_ride_looking_sub, r.kind.label)) } }
-                BadButton(if (cancelling) stringResource(R.string.g4_ride_cancelling) else stringResource(R.string.g4_ride_cancel_request), Modifier.padding(top = 14.dp), enabled = !cancelling) { cancel = true }
+                Row(verticalAlignment = Alignment.CenterVertically) { PulseRings(Modifier.size(56.dp)) { Icon(r.kind.icon, null, Modifier.size(26.dp).breathe(amount = 0.08f), tint = MaterialTheme.colorScheme.primary) }; Column(Modifier.padding(start = 12.dp)) { Text(stringResource(R.string.g4_ride_looking, r.kind.label.lowercase()), style = MaterialTheme.typography.titleLarge); Muted(if (r.picked > 0) stringResource(R.string.gr_looking_sub_picked, r.kind.label) else stringResource(R.string.g4_ride_looking_sub, r.kind.label)) } }
+                RingEveryone(vm, r)
+                BadButton(if (cancelling) stringResource(R.string.g4_ride_cancelling) else stringResource(R.string.g4_ride_cancel_request), Modifier.padding(top = if (r.picked > 0) 10.dp else 14.dp), enabled = !cancelling) { cancel = true }
             } else {
                 Text(stringResource(R.string.g4_ride_no_rider_accepted), style = MaterialTheme.typography.titleLarge); Muted(if (n > 0) stringResource(R.string.g4_ride_all_busy) else stringResource(R.string.g4_ride_nobody_online))
                 PrimaryButton(stringResource(R.string.g4_ride_ring_again), Modifier.padding(top = 14.dp)) { vm.requestRide() }; GhostButton(stringResource(R.string.g4_ride_change_type), Modifier.padding(top = 10.dp), onClick = onChangeType)

@@ -203,9 +203,11 @@ object Backend {
         db.from("driver_presence").upsert(buildJsonObject { put("profile_id", me); put("vehicle_id", vehicleId); put("kind", kind); put("online", online); at?.let { put("location", point(it)) } })
     }
     suspend fun updateLocation(at: LatLng) { db.rpc("update_location", buildJsonObject { put("lat", at.lat); put("lng", at.lng) }) }
-    suspend fun requestRide(kind: VehicleKind, from: LatLng, fromLabel: String, to: LatLng, toLabel: String, km: Double, fare: Int): TaskRow =
+    /** [picks] are [RideOption.pick] ids: only those drivers are rung. Empty rings every driver of the kind nearby, and then the parameter is left out, so a server without the picker still books. */
+    suspend fun requestRide(kind: VehicleKind, from: LatLng, fromLabel: String, to: LatLng, toLabel: String, km: Double, fare: Int, picks: List<String> = emptyList()): TaskRow =
         db.rpc("request_ride", buildJsonObject { put("p_kind", kind.name); put("p_lat", from.lat); put("p_lng", from.lng); put("p_pickup_label", fromLabel)
-            put("d_lat", to.lat); put("d_lng", to.lng); put("p_drop_label", toLabel); put("p_km", km); put("p_fare", fare) }).decodeAs()
+            put("d_lat", to.lat); put("d_lng", to.lng); put("p_drop_label", toLabel); put("p_km", km); put("p_fare", fare)
+            if (picks.isNotEmpty()) put("p_picks", kotlinx.serialization.json.buildJsonArray { picks.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } }) }).decodeAs()
     suspend fun openTasksNear(at: LatLng): List<TaskRow> = db.rpc("open_tasks_near", buildJsonObject { put("lat", at.lat); put("lng", at.lng) }).decodeList()
     suspend fun claimTask(id: String): Boolean = db.rpc("claim_task", buildJsonObject { put("p_task", id) }).decodeAs()
     suspend fun passTask(id: String, missed: Boolean) { db.rpc("pass_task", buildJsonObject { put("p_task", id); put("p_missed", missed) }) }

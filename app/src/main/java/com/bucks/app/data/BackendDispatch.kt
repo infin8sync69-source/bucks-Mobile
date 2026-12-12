@@ -40,6 +40,26 @@ import kotlinx.serialization.json.put
     val driverAt: LatLng? get() = driverLat?.let { la -> driverLng?.let { LatLng(la, it) } }
     val isDelivery get() = type == "DELIVERY"
 }
+/**
+ * A free auto or cab near the rider, from `ride_options` (ride_picker.sql): what the picker shows before booking. [pick] is only good
+ * for ringing that driver (it differs per rider and changes every hour); [plate] is its last 4 characters; [distanceM] is rounded to
+ * 100 m. [base] and [perKm] are what the server charges by.
+ */
+@Serializable data class RideOption(val pick: String, val kind: String, val model: String = "", val plate: String = "", val up: Int = 0, val down: Int = 0,
+    @SerialName("distance_m") val distanceM: Int = 0, val base: Int = 20, @SerialName("per_km") val perKm: Int = 0) {
+    val vehicle: VehicleKind get() = runCatching { VehicleKind.valueOf(kind) }.getOrDefault(VehicleKind.AUTO)
+    /** The fare for a trip of this length at this driver's rates, rounded the way the server rounds the distance. */
+    fun fare(km: Double): Int = (perKm * (Math.round(km * 10) / 10.0) + base).let { Math.round(it).toInt() }
+    /** Minutes for the driver to reach the pick-up (city speed, at least 1). */
+    val minutesAway: Int get() = maxOf(1, Math.round(distanceM / 1000.0 * 2.5).toInt())
+    /** "400 m" or "1.2 km". */
+    val distanceText: String get() = if (distanceM < 1000) "$distanceM m" else String.format(java.util.Locale.US, "%.1f km", distanceM / 1000.0)
+}
+/** Free autos or cabs near [at] for the picker; a null [kind] lists both. */
+suspend fun Backend.rideOptions(at: LatLng, kind: VehicleKind?): List<RideOption> =
+    client.postgrest.rpc("ride_options", buildJsonObject { put("p_lat", at.lat); put("p_lng", at.lng); put("p_kind", kind?.name) }).decodeList()
+/** Nobody picked answered: ring every driver of the kind nearby. */
+suspend fun Backend.ringAll(taskId: String) { client.postgrest.rpc("ride_ring_all", buildJsonObject { put("p_task", taskId) }) }
 /** An online driver near a point (`online_drivers_near`). Trust comes from their DRIVER listing, 0/0 without one. */
 @Serializable data class NearDriverRow(@SerialName("profile_id") val profileId: String, val kind: String, val lat: Double, val lng: Double, val name: String = "", val model: String = "", val plate: String = "",
     val up: Int = 0, val down: Int = 0)

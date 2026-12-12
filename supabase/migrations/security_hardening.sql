@@ -229,10 +229,13 @@ $$;
 
 -- ---------- 7. ride fares: no shorter than 1.2x the straight line ----------
 
-create or replace function public.request_ride(p_kind text, p_lat double precision, p_lng double precision, p_pickup_label text, d_lat double precision, d_lng double precision, p_drop_label text, p_km numeric, p_fare integer)
+-- p_picks (ride_picker.sql): the drivers the rider chose from ride_options, by the pick ids it gave out. With picks only those drivers
+-- are rung and only they can accept (only_riders); without, every driver of the kind in range is rung, as before.
+drop function if exists public.request_ride(text, double precision, double precision, text, double precision, double precision, text, numeric, integer);
+create or replace function public.request_ride(p_kind text, p_lat double precision, p_lng double precision, p_pickup_label text, d_lat double precision, d_lng double precision, p_drop_label text, p_km numeric, p_fare integer, p_picks uuid[] default null)
 returns public.tasks
 language plpgsql security definer set search_path = public, extensions as $$
-declare t tasks; my uuid := public.me(); straight numeric; km numeric; fare int; floor_factor numeric := coalesce(setting('ride_min_km_factor'), 1.2);
+declare t tasks; my uuid := public.me(); straight numeric; km numeric; fare int; floor_factor numeric := coalesce(setting('ride_min_km_factor'), 1.2); picked uuid[];
 begin
   if my is null then raise exception 'not signed in'; end if;
   if p_kind = 'BIKE' then raise exception 'bikes carry goods only'; end if;
@@ -246,10 +249,14 @@ begin
   km := case when p_km is not null and p_km >= floor_factor * straight and p_km <= 4 * straight then round(p_km, 1) else round(1.3 * straight, 1) end;
   if km < 0.2 then raise exception 'that trip is too short'; end if;
   if km > 150 then raise exception 'that trip is too far for Bucks'; end if;
+  if cardinality(p_picks) > 0 then
+    picked := public.ride_picks_resolve(p_picks, my, p_kind, p_lat, p_lng);
+    if coalesce(cardinality(picked), 0) = 0 then raise exception 'the drivers you picked are no longer free. Ring everyone nearby instead'; end if;
+  end if;
   fare := round(public.dispatch_cfg('fare_base', 20) + public.dispatch_cfg('fare_' || lower(p_kind) || '_per_km', case p_kind when 'AUTO' then 12 else 18 end) * km)::int;
   begin
-    insert into tasks (type, requester_id, vehicle_kind, pickup, pickup_label, drop_at, drop_label, km, fare)
-    values ('RIDE', my, p_kind, geo(p_lat, p_lng), left(coalesce(p_pickup_label, ''), 120), geo(d_lat, d_lng), left(coalesce(p_drop_label, ''), 120), km, fare)
+    insert into tasks (type, requester_id, vehicle_kind, pickup, pickup_label, drop_at, drop_label, km, fare, only_riders)
+    values ('RIDE', my, p_kind, geo(p_lat, p_lng), left(coalesce(p_pickup_label, ''), 120), geo(d_lat, d_lng), left(coalesce(p_drop_label, ''), 120), km, fare, picked)
     returning * into t;
   exception when unique_violation then raise exception 'you already have a ride in progress';
   end;
@@ -257,6 +264,6 @@ begin
 end $$;
 
 revoke execute on function public.report_content(text, uuid, text, text), public.report_queue(int),
-  public.request_ride(text, double precision, double precision, text, double precision, double precision, text, numeric, integer) from public, anon;
+  public.request_ride(text, double precision, double precision, text, double precision, double precision, text, numeric, integer, uuid[]) from public, anon;
 grant execute on function public.report_content(text, uuid, text, text), public.report_queue(int),
-  public.request_ride(text, double precision, double precision, text, double precision, double precision, text, numeric, integer) to authenticated;
+  public.request_ride(text, double precision, double precision, text, double precision, double precision, text, numeric, integer, uuid[]) to authenticated;

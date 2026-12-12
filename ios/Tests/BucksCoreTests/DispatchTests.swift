@@ -212,6 +212,68 @@ struct TaskState {
         #expect(host.toasts.last == "Bucks is still checking your vehicle. You can go online once it's active.")
     }
 
+    /// Choose your ride (ride_picker.sql): the list, ticking drivers, booking only them, then widening to everyone.
+    @Test func pickerRingsOnlyThePickedDriversAndCanWidenToEveryone() async throws {
+        var state = TaskState()
+        let opt: (String, String, Int) -> [String: Any] = { pick, plate, m in ["pick": pick, "kind": "AUTO", "model": "Bajaj RE", "plate": plate, "up": 3, "down": 0, "distance_m": m, "base": 20, "per_km": 12] }
+        var options = [opt("p1", "••1111", 300), opt("p2", "••2222", 1200), ["pick": "c1", "kind": "CAB", "model": "Dzire", "plate": "••3333", "up": 0, "down": 0, "distance_m": 200, "base": 20, "per_km": 18]]
+        boot { path, _, _ in
+            switch path {
+            case "/rest/v1/rpc/ride_options": return (200, options)
+            case "/rest/v1/rpc/request_ride": return (200, state.row())
+            case "/rest/v1/tasks_geo": return (200, [state.row()])
+            case "/rest/v1/rpc/ride_ring_all": state.status = "SEARCHING"; return (204, [:])
+            default: return (404, ["message": "no stub for \(path)"])
+            }
+        }
+        let d = Dispatch(host: host)
+        await d.loadRideOptions(at: host.here, kind: .auto)
+        #expect(d.rideOptions.map(\.plate) == ["••1111", "••2222"])   // a stray cab row is not shown under autos
+        let ask = try #require(FakeServer.calls.first { $0.path == "/rest/v1/rpc/ride_options" })
+        #expect(ask.body["p_kind"] as? String == "AUTO")
+        #expect(d.rideOptions[0].fare(km: 7.24) == 106); #expect(d.rideOptions[0].distanceText == "300 m"); #expect(d.rideOptions[1].distanceText == "1.2 km")
+        #expect(d.rideOptions[1].minutesAway == 3)
+        d.togglePick("p1"); d.togglePick("p2"); d.togglePick("p2")
+        #expect(d.picks == ["p1"])
+        // A ticked driver who leaves the list is unticked.
+        options = [opt("p2", "••2222", 1200)]
+        await d.loadRideOptions(at: host.here, kind: .auto)
+        #expect(d.picks.isEmpty)
+        options = [opt("p1", "••1111", 300), opt("p2", "••2222", 1200)]
+        await d.loadRideOptions(at: host.here, kind: .auto)
+        d.togglePick("p2")
+        d.requestRide(kind: .auto, from: host.here, fromLabel: "Jayanagar", dest: Place(name: "MG Road", km: 5.9, at: LatLng(12.9757, 77.6063)), fare: 90, picks: d.pickedOptions.map(\.pick))
+        #expect(await wait { d.ride != nil })
+        let req = try #require(FakeServer.calls.first { $0.path == "/rest/v1/rpc/request_ride" })
+        #expect(req.body["p_picks"] as? [String] == ["p2"])
+        #expect(d.ride?.picked == 1); #expect(d.picks.isEmpty)
+        await d.refreshRide("t1")
+        #expect(d.ride?.picked == 1)   // a re-read keeps it
+        d.ringEveryone()
+        #expect(await wait { d.ride?.picked == 0 })
+        #expect(FakeServer.calls.contains { $0.path == "/rest/v1/rpc/ride_ring_all" && ($0.body["p_task"] as? String) == "t1" })
+    }
+
+    @Test func bookingWithoutPicksLeavesTheParameterOut() async throws {
+        let state = TaskState()
+        boot { path, _, _ in
+            switch path {
+            case "/rest/v1/rpc/request_ride": return (200, state.row())
+            case "/rest/v1/tasks_geo": return (200, [state.row()])
+            default: return (404, ["message": "no stub"])
+            }
+        }
+        let d = Dispatch(host: host)
+        d.requestRide(kind: .auto, from: host.here, fromLabel: "Jayanagar", dest: Place(name: "MG Road", km: 5.9, at: LatLng(12.9757, 77.6063)), fare: 90)
+        #expect(await wait { d.ride != nil })
+        let req = try #require(FakeServer.calls.first { $0.path == "/rest/v1/rpc/request_ride" })
+        #expect(req.body["p_picks"] == nil)   // a server without the picker still books
+        #expect(d.ride?.picked == 0)
+        d.ringEveryone()   // nothing to widen
+        try? await Task.sleep(nanoseconds: 100_000_000)
+        #expect(!FakeServer.calls.contains { $0.path == "/rest/v1/rpc/ride_ring_all" })
+    }
+
     @Test func appFaresRoundTheDistanceLikeTheServer() {
         let s = AppSession()
         #expect(s.fare(.auto, km: 7.24) == 106)

@@ -39,10 +39,12 @@ struct ChooseRideScreen: View {
                     }
                 }
                 VStack(spacing: 10) { ForEach(VehicleKind.passenger, id: \.self) { row($0, dest: dest, me: me) } }.padding(.top, 12)
+                // Choose your ride: the free vehicles of this kind with their price; tick some to ring only them, or ring all.
+                RideOptionsList(kind: session.rideKind, km: dest.km).padding(.top, 12)
                 // Fares are estimates until the server prices the trip; a trip the server would refuse is stopped here with the reason.
                 if let problem { Notice(problem).padding(.top, 12) }
                 else { Muted("Fares are estimates. Bucks sets the final fare from the distance when you book.").padding(.top, 10) }
-                DarkButton("Confirm", enabled: problem == nil && session.onlineCount(session.rideKind) > 0) { router.push(.confirmPickup) }.padding(.top, 14)
+                DarkButton(bookTitle, enabled: problem == nil && (session.onlineCount(session.rideKind) > 0 || !session.dispatch.rideOptions.isEmpty)) { router.push(.confirmPickup) }.padding(.top, 14)
             }
         }
         // The road distance replaces the straight-line one for the fare once the route arrives.
@@ -50,8 +52,23 @@ struct ChooseRideScreen: View {
             await loader.load(from: me, to: dest.at)
             if let r = loader.route { session.setDestKm(r.km) }
         }
+        // The picker's list follows the pick-up and the vehicle type, and refreshes while the screen is open.
+        .task(id: "\(session.rideKind.rawValue)|\(me.lat)|\(me.lng)") {
+            while !Task.isCancelled {
+                await session.dispatch.loadRideOptions(at: me, kind: session.rideKind)
+                try? await Task.sleep(nanoseconds: 15_000_000_000)
+            }
+        }
         .onAppear { session.dispatch.mapShown() }
         .onDisappear { session.dispatch.mapHidden() }
+    }
+
+    /// "Ring all 4 autos", "Ring 2 picked", or the plain "Confirm" when the server gives no list.
+    private var bookTitle: String {
+        let k = session.rideKind, all = session.dispatch.rideOptions.count, n = session.dispatch.pickedOptions.count
+        if n > 0 { return "Ring \(n) picked" }
+        if all > 0 { return all == 1 ? "Ring the \(k.label.lowercased()) nearby" : "Ring all \(all) \(k.label.lowercased())s" }
+        return "Confirm"
     }
 
     private func row(_ k: VehicleKind, dest: Place, me: LatLng) -> some View {

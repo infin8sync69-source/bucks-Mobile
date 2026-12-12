@@ -342,7 +342,7 @@ public final class AppSession: DispatchHost {
     }
     /// The road distance replaces the straight-line one once the route arrives.
     public func setDestKm(_ km: Double) { if km > 0, var d = rideDest, d.km != km { d.km = km; rideDest = d } }
-    public func setRideKind(_ k: VehicleKind) { if k.carriesPassengers { rideKind = k } }
+    public func setRideKind(_ k: VehicleKind) { if k.carriesPassengers && k != rideKind { rideKind = k; dispatch.clearPicks() } }
     public func toggleSavedPlace(_ name: String) {
         if let i = savedPlaces.firstIndex(of: name) { savedPlaces.remove(at: i) } else { savedPlaces.append(name) }
         defaults.set(savedPlaces, forKey: "savedPlaces")
@@ -360,7 +360,9 @@ public final class AppSession: DispatchHost {
         guard let d = rideDest else { return }
         if let p = bookingProblem(d) { toast(p); return }
         let f = fare(rideKind, km: d.km), kind = rideKind
-        pending = PendingBooking(title: "Book a \(kind.label.lowercased())", summary: "\(ridePickup?.name ?? hereLabel ?? "Current location") → \(d.name) · \(d.km) km · about ₹\(f), pay after the trip", amount: f) { [weak self] in self?.doRequestRide() }
+        let n = dispatch.pickedOptions.filter { $0.vehicle == kind }.count
+        let who = n == 0 ? "rings every \(kind.label.lowercased()) nearby" : "rings the \(n) you picked"
+        pending = PendingBooking(title: "Book a \(kind.label.lowercased())", summary: "\(ridePickup?.name ?? hereLabel ?? "Current location") → \(d.name) · \(d.km) km · about ₹\(f), pay after the trip · \(who)", amount: f) { [weak self] in self?.doRequestRide() }
     }
     public func confirmPending(_ p: PendingBooking) { guard pending?.id == p.id else { return }; pending = nil; p.run() }
     public func cancelPending() { pending = nil }
@@ -369,7 +371,8 @@ public final class AppSession: DispatchHost {
         if let p = bookingProblem(d) { toast(p); return }
         // A pick-up the rider moved on the map wins; otherwise it is where the phone is now.
         guard let from = ridePickup?.at ?? (hereKnown ? here : nil) else { toast("Turn on location so your rider can find your pick-up point."); return }
-        dispatch.requestRide(kind: rideKind, from: from, fromLabel: ridePickup?.name ?? hereLabel ?? "Current location", dest: d, fare: fare(rideKind, km: d.km))
+        let picked = dispatch.pickedOptions.filter { $0.vehicle == rideKind }
+        dispatch.requestRide(kind: rideKind, from: from, fromLabel: ridePickup?.name ?? hereLabel ?? "Current location", dest: d, fare: fare(rideKind, km: d.km), picks: picked.map(\.pick))
     }
 
     /// Rider: cancel before the trip starts. [reason] is a `CancelReasons.rider` code, required once a driver has accepted (the
