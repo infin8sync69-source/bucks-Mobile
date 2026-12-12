@@ -540,7 +540,8 @@ class BucksViewModel(val repo: BucksRepository) : ViewModel() {
     fun openMapsTo(name: String, at: LatLng, autoStart: Boolean = false) { com.bucks.app.ui.screens.MapsPick.place = MapServices.PlaceHit(name, "", at); com.bucks.app.ui.screens.MapsPick.autoStart = autoStart; navTo(Routes.MAPS) }
     fun chooseDest(name: String) = _s.update { it.copy(rideDest = randomPlace(name)) }
     fun setRideKind(k: VehicleKind) { if (k.carriesPassengers) _s.update { it.copy(rideKind = k) } }
-    fun fare(k: VehicleKind, km: Double) = (k.farePerKm * km + 20).roundToInt()
+    /** The fare the server charges (request_ride): base 20 plus the per-km rate on the distance rounded to 0.1 km (QA BUG-055). */
+    fun fare(k: VehicleKind, km: Double) = (k.farePerKm * (Math.round(km * 10) / 10.0) + 20).roundToInt()
     fun onlineCount(k: VehicleKind) = Geo.ring(pickupAt, repo.drivers.value, k).size
     private fun doRequestRide() {
         val d0 = s.rideDest ?: return; bookingProblem(d0)?.let { toast(it); return }

@@ -323,7 +323,8 @@ public final class AppSession: DispatchHost {
     // MARK: ride planning
 
     /// Same fare formula as Android: per-km rate plus a ₹20 base.
-    public func fare(_ k: VehicleKind, km: Double) -> Int { Int((Double(k.farePerKm) * km + 20).rounded()) }
+    /// The fare the server charges (request_ride): base 20 plus the per-km rate on the distance rounded to 0.1 km (QA BUG-055).
+    public func fare(_ k: VehicleKind, km: Double) -> Int { Int((Double(k.farePerKm) * ((km * 10).rounded() / 10) + 20).rounded()) }
     public func onlineCount(_ k: VehicleKind) -> Int { dispatch.ring(from: pickupAt, kind: k).count }
 
     public func startRide() { rideDest = nil; ridePickup = nil; pending = nil }

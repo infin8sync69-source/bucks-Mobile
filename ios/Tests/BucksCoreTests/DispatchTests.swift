@@ -211,4 +211,11 @@ struct TaskState {
         #expect(await d.setOnline(true, plate: nil) == false)
         #expect(host.toasts.last == "Bucks is still checking your vehicle. You can go online once it's active.")
     }
+
+    @Test func appFaresRoundTheDistanceLikeTheServer() {
+        let s = AppSession()
+        #expect(s.fare(.auto, km: 7.24) == 106)
+        #expect(s.fare(.cab, km: 7.2) == 150)
+        #expect(s.fare(.auto, km: 7.26) == 108)
+    }
 }
