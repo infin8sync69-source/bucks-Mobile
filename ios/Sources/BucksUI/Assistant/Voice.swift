@@ -60,6 +60,8 @@ public final class VoiceRecognizer {
     }
 
     public func cancel() { finish(deliver: nil, error: nil) }
+    /// Ends the capture and delivers what was heard so far (the voice panel's Done, QA BUG-046).
+    public func stop() { if listening { request?.endAudio() } }
 
     private func begin(lang: String, generation gen: Int) async {
         guard let rec = SFSpeechRecognizer(locale: Locale(identifier: lang)), rec.isAvailable else {
@@ -148,18 +150,23 @@ public final class VoiceRecognizer {
 }
 
 /// Reads confirmations aloud so a voice-first booking can be done hands-free (Voice.kt's Speaker).
-@MainActor
-public final class Speaker {
+@MainActor @Observable
+public final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
     public static let shared = Speaker()
-    private let synth = AVSpeechSynthesizer()
-    public init() {}
+    @ObservationIgnored private let synth = AVSpeechSynthesizer()
+    /// True while a reply is being read aloud, so the assistant can offer Stop (QA BUG-046).
+    public private(set) var speaking = false
+    public override init() { super.init(); synth.delegate = self }
     public func say(_ text: String, lang: String = "en-IN") {
         synth.stopSpeaking(at: .immediate)
         let u = AVSpeechUtterance(string: text)
         u.voice = AVSpeechSynthesisVoice(language: lang) ?? AVSpeechSynthesisVoice(language: "en-IN")
+        speaking = true
         synth.speak(u)
     }
-    public func stop() { synth.stopSpeaking(at: .immediate) }
+    public func stop() { synth.stopSpeaking(at: .immediate); speaking = false }
+    nonisolated public func speechSynthesizer(_ s: AVSpeechSynthesizer, didFinish u: AVSpeechUtterance) { Task { @MainActor in self.speaking = self.synth.isSpeaking } }
+    nonisolated public func speechSynthesizer(_ s: AVSpeechSynthesizer, didCancel u: AVSpeechUtterance) { Task { @MainActor in self.speaking = self.synth.isSpeaking } }
 }
 
 /// The mic in a search field: tap to speak, tap again to finish. Turns into a waveform while listening.
