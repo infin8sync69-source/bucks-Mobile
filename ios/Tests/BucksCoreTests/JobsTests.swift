@@ -154,7 +154,13 @@ extension DispatchTests {
         patch = try #require(call("/rest/v1/jobs").last)
         #expect(patch.body as NSDictionary == ["open": true] as NSDictionary)
         #expect(s.jobs.job?.open == true); #expect(s.jobs.jobs.first?.open == true)
-        #expect(toasts == ["Job closed. No new applications will come in.", "Job reopened. It shows up nearby again."])
+        // QA BUG-041: a manager edits the job; the page shows the new words.
+        await s.jobs.updateJob("j1", listingId: "L1", title: " Senior tailor ", description: "Blouses", pay: "Rs 600/day", type: "PART_TIME") {}.value
+        patch = try #require(call("/rest/v1/jobs").last)
+        #expect(patch.method == "PATCH"); #expect(patch.query.contains("id=eq.j1"))
+        #expect(patch.body as NSDictionary == ["title": "Senior tailor", "description": "Blouses", "pay": "Rs 600/day", "job_type": "PART_TIME"] as NSDictionary)
+        #expect(s.jobs.job?.title == "Senior tailor"); #expect(s.jobs.job?.jobType == "PART_TIME")
+        #expect(toasts == ["Job closed. No new applications will come in.", "Job reopened. It shows up nearby again.", "Job updated."])
     }
 
     // MARK: one job

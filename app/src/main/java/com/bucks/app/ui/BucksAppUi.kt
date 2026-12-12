@@ -528,6 +528,10 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, onStartRouteHandl
                                 if (vm.social.enabled) ListingJobsScreen(vm, id, onBack = { nav.popBackStack() }, onOpen = { nav.navigate(Routes.job(it)) }, onNew = { nav.navigate(Routes.jobNew(id)) }) else JobsNeedCloud(vm, onBack = { nav.popBackStack() }) }
                             composable(Routes.JOB_NEW, arguments = listOf(navArgument("id") { type = NavType.StringType })) { e ->
                                 if (vm.social.enabled) JobNewScreen(vm, e.arguments!!.getString("id")!!, onBack = { nav.popBackStack() }, onDone = { nav.popBackStack() }) else JobsNeedCloud(vm, onBack = { nav.popBackStack() }) }
+                            composable(Routes.JOB_EDIT, arguments = listOf(navArgument("id") { type = NavType.StringType })) { e ->
+                                // Edit opens from the job page, which has loaded the job; without it there is nothing to edit.
+                                val j = vm.jobs.job?.takeIf { it.id == e.arguments?.getString("id") }
+                                if (j == null) LaunchedEffect(Unit) { nav.popBackStack() } else JobNewScreen(vm, j.listingId, onBack = { nav.popBackStack() }, onDone = { nav.popBackStack() }, editing = j) }
                             composable(Routes.JOB, arguments = listOf(navArgument("id") { type = NavType.StringType })) { e ->
                                 if (vm.social.enabled) JobScreen(vm, e.arguments!!.getString("id")!!, onBack = { nav.popBackStack() }, onOpenListing = { nav.navigate(Routes.listing(it)) }, onOpenChat = { nav.navigate(Routes.chat(it)) }) else JobsNeedCloud(vm, onBack = { nav.popBackStack() }) }
                             composable(Routes.MY_APPLICATIONS) { if (vm.social.enabled) MyApplicationsScreen(vm, onBack = { nav.popBackStack() }, onOpen = { nav.navigate(Routes.job(it)) }, onNear = { nav.navigate(Routes.JOBS_NEAR) }) else JobsNeedCloud(vm, onBack = { nav.popBackStack() }) }

@@ -36,6 +36,16 @@
     <string name="gl_svc_spaces_cta">Browse spaces</string>
     <string name="gl_svc_spaces_list">List a space</string>
     <string name="gl_all_services">All services</string>
+    <!-- Edit and delete what you made (QA BUG-041) -->
+    <string name="gl_save">Save</string>
+    <string name="gl_post_edit">Edit post</string>
+    <string name="gl_post_edited">Post updated</string>
+    <string name="gl_comment_delete">Delete comment</string>
+    <string name="gl_comment_deleted">Comment deleted</string>
+    <string name="gl_job_edit">Edit job</string>
+    <string name="gl_job_edit_hint">Change the title, the work, the pay or the kind of job. People who already applied keep their application.</string>
+    <string name="gl_job_save">Save changes</string>
+    <string name="gl_job_updated">Job updated</string>
     <!-- Services panels, the same on iOS and Android (QA BUG-050) -->
     <string name="gl_svc_ride_title">Ride</string>
     <string name="gl_svc_choose_ride">Choose a ride</string>
