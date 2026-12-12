@@ -27,6 +27,8 @@ struct ServicesScreen: View {
     @Environment(Router.self) private var router
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var sheetFor: ServiceDef?
+    /// The sheet is for Send a parcel while there is no parcel request yet (QA BUG-036).
+    @State private var parcelSoon = false
     @AppStorage("services.tab") private var tabRaw = ServiceTab.ride.rawValue
     @State private var shipped = false
     @State private var deal = "RENT"
@@ -40,23 +42,52 @@ struct ServicesScreen: View {
         ScrollView {
             VStack(alignment: .leading, spacing: BucksSpace.l) {
                 GlassHeader(large: "Services") {
-                    GlassIconButton("magnifyingglass", label: "Search services") { session.discover.useService(nil); router.push(.search) }
+                    HStack(spacing: 8) {
+                        GlassIconButton("magnifyingglass", label: "Search services") { session.discover.useService(nil); router.push(.search) }
+                        GlassIconButton("tray", label: inboxCount > 0 ? "Inbox, \(inboxCount) new" : "Inbox", dot: inboxCount > 0) { router.push(.messages) }
+                    }
                 }
                 .padding(.horizontal, -BucksSpace.edge)
                 tiles
-                if let e = session.services.error { Muted("Couldn't check which services are open here. \(e)") }
-                if !session.hereKnown { Muted("Turn on location to see which services are open where you are.") }
+                if !session.hereKnown { Muted("Turn on location to see which services are open near you.") }
+                else if session.cloud { Muted(openText) }
                 panel
+                // Everything the catalog offers stays one tap away, as on Android (QA BUG-050).
+                SectionTitle("All services").padding(.top, BucksSpace.s)
+                allServices
+                if let e = session.services.error { Muted("Couldn't check which services are open here. \(e)") }
             }
             .padding(.horizontal, Gutter).padding(.bottom, BucksSpace.xl)
         }
         .bucksBackground()
         .bucksHideNavigationBar()
         .task(id: spot) { if spot != nil { session.services.refresh() } }
-        .sheet(item: $sheetFor) { def in
+        .sheet(item: $sheetFor, onDismiss: { parcelSoon = false }) { def in
             ServiceLockSheet(def: def, onDismiss: { sheetFor = nil },
                              onList: { sheetFor = nil; listService(def.key) },
-                             onRecommend: { sheetFor = nil; router.push(.recommendScan) })
+                             onRecommend: { sheetFor = nil; router.push(.recommendScan) },
+                             soon: parcelSoon && def.key == "PARCEL")
+        }
+    }
+
+    private var inboxCount: Int { session.chat.unread + session.chat.notesUnread }
+
+    /// "8 of 13 open near you", or how many are open with nobody online right now (Android's servicesOpenText).
+    private var openText: String {
+        let usable = serviceCatalog.compactMap { d in session.services.state(d.key).flatMap { $0.usable ? $0 : nil } }
+        let quiet = usable.filter { $0.state == "QUIET" }.count, open = usable.count - quiet
+        if quiet == 0 { return "\(open) of \(serviceCatalog.count) open near you" }
+        if open == 0 { return "\(quiet) available here, but nobody is online right now" }
+        return "\(open) open now · \(quiet) with nobody online right now"
+    }
+
+    /// Every service in the catalog, four across; a locked one opens what unlocks it here.
+    private var allServices: some View {
+        let cols = Array(repeating: GridItem(.flexible(), spacing: 8), count: typeSize.isAccessibilitySize ? 3 : 4)
+        return LazyVGrid(columns: cols, spacing: 10) {
+            ForEach(Array(serviceCatalog.enumerated()), id: \.element.key) { i, def in
+                ServiceTile(def: def, state: session.services.state(def.key), index: i) { open(def.key) }
+            }
         }
     }
 
@@ -151,16 +182,25 @@ struct ServicesScreen: View {
     }
     private func rideSubtitle(_ k: VehicleKind) -> String {
         let n = session.onlineCount(k)
-        return (n == 0 ? "No \(k.label.lowercased())s online nearby" : "\(n) online nearby") + " · up to \(k.maxPassengers) people"
+        return (n == 0 ? "None online nearby" : "\(n) online nearby") + " · up to \(k.maxPassengers) people"
+    }
+
+    /// Send a parcel is a pickup → drop request, never a shop search (QA BUG-036). With bookings on (Phase 2) it opens the goods
+    /// booking; until then nobody can take a parcel from one person to another, so it says so.
+    private func sendParcel() {
+        if Features.shared.isOn(.bookings) { router.push(.send("GOODS")) }
+        else if let def = serviceDef("PARCEL") { parcelSoon = true; sheetFor = def }
     }
 
     /// Send any size is Phase 2 (it needs a goods booking on the server). Today Bucks sends small parcels by bike.
     @ViewBuilder private var sendPanel: some View {
         panelTitle("Send a parcel")
         Muted("A driver on a bike picks it up and drops it nearby. Pay after the trip, cash or UPI.")
-        VStack(spacing: 0) { serviceRow("PARCEL", title: "Small parcel", subtitle: "By bike, nearby", icon: "shippingbox") }.padding(.horizontal, -Gutter)
-        DarkButton("Send a parcel") { open("PARCEL") }
-        if Features.shared.isOn(.bookings) { bookingLinks([("Send any size", "GOODS")]) }
+        VStack(spacing: 0) { serviceRow("PARCEL", title: "Small parcel", subtitle: "By bike, nearby", icon: "shippingbox", onTap: sendParcel) }.padding(.horizontal, -Gutter)
+        DarkButton("Send a parcel", action: sendParcel)
+        if Features.shared.isOn(.bookings) {
+            VStack(spacing: 0) { ListRow("My bookings", onTap: { router.push(.myBookings) }, leading: { RowIcon("list.bullet.rectangle") }) }.padding(.horizontal, -Gutter)
+        }
     }
 
     /// Nearby shops deliver in minutes; some shops also ship to an address (chosen at checkout where a shop offers it).
@@ -212,19 +252,21 @@ struct ServicesScreen: View {
     /// Spaces are property listings (ASSET) with a deal type of Rent, Lease or Sell, listed by owners or agents.
     @ViewBuilder private var spacesPanel: some View {
         panelTitle("Rent, lease or buy a space")
+        Muted("Homes, shops, offices and land to rent, lease or buy, listed by owners and agents.")
         SegmentedControl(SpaceDeal.all.map { (value: $0.key, label: $0.label) }, selection: $deal)
         FlowChips(SpaceDeal.types.map(\.label)) { label in
             router.push(.spaces(deal: deal, type: SpaceDeal.types.first { $0.label == label }?.key))
         }
         DarkButton("Browse spaces") { router.push(.spaces(deal: deal, type: nil)) }
+        GhostButton("List a space") { router.push(.listingEdit(id: nil, kind: "ASSET", service: "PROPERTIES")) }
     }
 
     /// One service row: open services go in; locked ones explain what unlocks them here.
-    private func serviceRow(_ key: String, title: String, subtitle: String, icon: String) -> some View {
+    private func serviceRow(_ key: String, title: String, subtitle: String, icon: String, onTap: (() -> Void)? = nil) -> some View {
         let st = session.services.state(key)
         let locked = !(st?.usable ?? false)
         return ListRow(title, subtitle: locked ? (st?.state == "SOON" ? "Coming soon" : "Not open near you yet") : subtitle,
-                       onTap: { open(key) }, leading: { if key == "AUTO" || key == "TAXI" { VehicleArtwork(kind: key == "AUTO" ? "AUTO" : "CAB", size: CGSize(width: 56, height: 40)) } else { RowIcon(icon) } }, trailing: {
+                       onTap: { if let onTap { onTap() } else { open(key) } }, leading: { if key == "AUTO" || key == "TAXI" { VehicleArtwork(kind: key == "AUTO" ? "AUTO" : "CAB", size: CGSize(width: 56, height: 40)) } else { RowIcon(icon) } }, trailing: {
             Image(systemName: locked ? "lock" : "chevron.right").font(.system(size: 14, weight: .semibold)).foregroundStyle(BucksColor.onSurfaceVariant)
         })
         .accessibilityHint(locked ? "Explains what opens it here" : "")

@@ -70,10 +70,10 @@ update listings set status = 'LIVE' where title = 'Ravi Plumbing 2';
 select pg_temp.check(not (pg_temp.lic('Ravi Plumbing 2')).founding and (pg_temp.lic('Ravi Plumbing 2')).valid_till <= now(), 'second skill page -> no free period');
 select pg_temp.check(exists (select 1 from billing_messages where licence_id = (pg_temp.lic('Ravi Plumbing 2')).id and template = 'LAPSED'), 'lapse SMS queued at once');
 
-\echo '== 5. After the founding window: the standard 30-day trial'
+\echo '== 5. After the founding window: the standard 90-day trial (3 months, QA BUG-073)'
 update billing_config set value = to_char(current_date - 1, 'YYYY-MM-DD') where key = 'founding_until';
 insert into listings (kind, owner_id, title, category, area, location, status) values ('SKILL', pg_temp.pid('late'), 'Asha Tuition', 'Tutor', 'Jayanagar', geo(12.9251, 77.5939), 'LIVE');
-select pg_temp.check((pg_temp.lic('Asha Tuition')).free_kind = 'TRIAL' and (pg_temp.lic('Asha Tuition')).valid_till between now() + interval '29 days' and now() + interval '31 days', '30-day trial');
+select pg_temp.check((pg_temp.lic('Asha Tuition')).free_kind = 'TRIAL' and (pg_temp.lic('Asha Tuition')).valid_till between now() + interval '89 days' and now() + interval '91 days', '90-day trial');
 
 \echo '== 6. Owners read their licences, never write them'
 set role authenticated; select pg_temp.as_user('plumber');
@@ -88,7 +88,7 @@ select pg_temp.expect_fail($$select billing_staff_extend((select licence_id from
 reset role;
 
 \echo '== 7. Reminders 7, 3 and 1 day before VALID TILL, each once; a short time left skips the earlier ones'
-select pg_temp.age('Asha Tuition', 24);   -- 6 days left
+select pg_temp.age('Asha Tuition', 84);   -- 6 days left of the 90
 select billing_daily() >= 1;
 select pg_temp.check((pg_temp.lic('Asha Tuition')).stage = 1, 'first reminder at 6 days left');
 select billing_daily();

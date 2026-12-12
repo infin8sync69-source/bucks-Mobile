@@ -22,20 +22,57 @@
     <string name="gl_svc_jobs">Jobs</string>
     <string name="gl_svc_spaces">Spaces</string>
     <string name="gl_where_to">Where to?</string>
-    <string name="gl_svc_send_body">Parcels go by bike with a driver nearby.</string>
+    <string name="gl_svc_send_body">A driver on a bike picks it up and drops it nearby. Pay after the trip, cash or UPI.</string>
     <string name="gl_svc_send_cta">Send a parcel</string>
     <string name="gl_shop_nearby">Nearby · minutes</string>
     <string name="gl_shop_anywhere">Anywhere · shipped</string>
     <string name="gl_shop_nearby_body">Stores around you, delivered to your door in minutes.</string>
-    <string name="gl_shop_anywhere_body">Shops that ship, from anywhere.</string>
-    <string name="gl_shop_anywhere_cta">Search shops</string>
-    <string name="gl_svc_skills_body">Hire a professional: in person or online.</string>
-    <string name="gl_svc_jobs_body">Jobs near you, and work you can do from anywhere.</string>
-    <string name="gl_svc_jobs_cta">See jobs</string>
+    <string name="gl_shop_anywhere_body">Some shops also ship to an address in another city. Open a shop and choose Shipped at checkout where it\'s offered.</string>
+    <string name="gl_shop_anywhere_cta">See all shops</string>
+    <string name="gl_svc_skills_body">From a plumber nearby to a professional who works remotely.</string>
+    <string name="gl_svc_jobs_body">Open jobs at businesses on Bucks. Apply in a tap; the business messages you.</string>
+    <string name="gl_svc_jobs_cta">See all jobs</string>
     <string name="gl_svc_spaces_body">Homes, shops, offices and land to rent, lease or buy, listed by owners and agents.</string>
     <string name="gl_svc_spaces_cta">Browse spaces</string>
     <string name="gl_svc_spaces_list">List a space</string>
     <string name="gl_all_services">All services</string>
+    <!-- Services panels, the same on iOS and Android (QA BUG-050) -->
+    <string name="gl_svc_ride_title">Ride</string>
+    <string name="gl_svc_choose_ride">Choose a ride</string>
+    <plurals name="gl_svc_ride_online">
+        <item quantity="one">%1$d online nearby · up to %2$d people</item>
+        <item quantity="other">%1$d online nearby · up to %2$d people</item>
+    </plurals>
+    <string name="gl_svc_ride_none">None online nearby · up to %1$d people</string>
+    <string name="gl_svc_row_soon">Coming soon</string>
+    <string name="gl_svc_row_locked">Not open near you yet</string>
+    <string name="gl_bk_offer">Book a vehicle by offer</string>
+    <string name="gl_bk_rent">Rent a vehicle</string>
+    <string name="gl_bk_equipment">Hire equipment</string>
+    <string name="gl_bk_owner_prices">Owners\' own prices, compare offers</string>
+    <string name="gl_svc_send_title">Send a parcel</string>
+    <string name="gl_svc_parcel_row">Small parcel</string>
+    <string name="gl_svc_parcel_row_sub">By bike, nearby</string>
+    <string name="gl_svc_shop_orgs">Organizations &amp; local services</string>
+    <string name="gl_svc_shop_all_stores">See all stores</string>
+    <string name="gl_svc_skills_title">Hire any skill</string>
+    <string name="gl_svc_skills_offer">Offer your own skills</string>
+    <string name="gl_svc_skills_cta">Find a professional</string>
+    <string-array name="gl_svc_skill_chips">
+        <item>Plumber</item><item>Electrician</item><item>Doctor</item><item>Gym trainer</item><item>Photographer</item><item>Software developer</item>
+        <item>Carpenter</item><item>Painter</item><item>Tutor</item><item>Yoga instructor</item><item>Lawyer</item><item>Accountant</item>
+        <item>Mechanic</item><item>AC technician</item><item>Beautician</item><item>Driver (hire)</item><item>Cook</item><item>Tailor</item>
+    </string-array>
+    <string name="gl_svc_jobs_title">Jobs near you</string>
+    <string name="gl_svc_jobs_mine">My applications</string>
+    <string name="gl_svc_jobs_post">Post a job from your business</string>
+    <string name="gl_svc_spaces_title">Rent, lease or buy a space</string>
+    <string name="gl_space_type_home">Home</string>
+    <string name="gl_space_type_room">Room</string>
+    <string name="gl_space_type_shop">Shop</string>
+    <string name="gl_space_type_office">Office</string>
+    <string name="gl_space_type_warehouse">Warehouse</string>
+    <string name="gl_space_type_land">Land</string>
     <!-- Settings › Theme -->
     <string name="gl_theme_title">Theme</string>
     <string name="gl_theme_appearance">Appearance</string>

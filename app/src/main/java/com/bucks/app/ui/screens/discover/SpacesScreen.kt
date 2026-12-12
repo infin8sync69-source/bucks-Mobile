@@ -51,10 +51,25 @@ import kotlinx.coroutines.delay
  * Rent / Lease / Buy split the results by details.mode (RENT and PG / LEASE / SELL). Type filters by category. A card opens the listing.
  * "By owner" / "By agent" comes from details.listed_by (spec v1.2), set in the listing editor. Not built: Budget and Size filters, map view.
  */
+/** The board's six space types, each covering the Studio categories a lister picks from (the same as iOS SpaceDeal.types). */
+val SPACE_TYPES: List<Triple<String, Int, Set<String>>> = listOf(
+    Triple("HOME", R.string.gl_space_type_home, setOf("House", "Flat", "Villa")),
+    Triple("ROOM", R.string.gl_space_type_room, setOf("PG / Room")),
+    Triple("SHOP", R.string.gl_space_type_shop, setOf("Shop", "Commercial space")),
+    Triple("OFFICE", R.string.gl_space_type_office, setOf("Office")),
+    Triple("WAREHOUSE", R.string.gl_space_type_warehouse, setOf("Warehouse")),
+    Triple("LAND", R.string.gl_space_type_land, setOf("Plot / Land")),
+)
+/** Rent / Lease / Buy, in the order of the segmented control (Services and Spaces). */
+val SPACE_DEALS = listOf("RENT", "LEASE", "SELL")
+
+/** [startDeal] and [startType] (a [SPACE_TYPES] key) come from the Services panel's Rent / Lease / Buy switch and type chips. */
 @Composable
-fun SpacesScreen(vm: BucksViewModel, onBack: () -> Unit, onListing: (String) -> Unit, onList: () -> Unit) {
+fun SpacesScreen(vm: BucksViewModel, onBack: () -> Unit, onListing: (String) -> Unit, onList: () -> Unit, startDeal: String? = null, startType: String? = null) {
     val st by vm.state.collectAsState()
-    var deal by rememberSaveable { mutableIntStateOf(0) }
+    var deal by rememberSaveable { mutableIntStateOf(SPACE_DEALS.indexOf(startDeal).coerceAtLeast(0)) }
+    var group by rememberSaveable { mutableStateOf(startType) }
+    val groupCats = SPACE_TYPES.firstOrNull { it.first == group }?.third
     var q by rememberSaveable { mutableStateOf("") }
     var place by remember { mutableStateOf<MapServices.PlaceHit?>(null) }
     var rows by remember { mutableStateOf<List<SearchHit>?>(null) }; var failed by remember { mutableStateOf(false) }; var loading by remember { mutableStateOf(false) }
@@ -75,8 +90,9 @@ fun SpacesScreen(vm: BucksViewModel, onBack: () -> Unit, onListing: (String) -> 
     }
     val modes = listOf(setOf("RENT", "PG"), setOf("LEASE"), setOf("SELL"))
     val inDeal = rows.orEmpty().filter { (it.details.str("mode") ?: "").uppercase() in modes[deal] }
-    val types = inDeal.mapNotNull { it.category.ifBlank { null } }.distinct().sorted()
-    val shown = inDeal.filter { type == null || it.category == type }
+    val inGroup = inDeal.filter { groupCats == null || it.category in groupCats }
+    val types = inGroup.mapNotNull { it.category.ifBlank { null } }.distinct().sorted()
+    val shown = inGroup.filter { type == null || it.category == type }
 
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = Gutter).padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -100,6 +116,10 @@ fun SpacesScreen(vm: BucksViewModel, onBack: () -> Unit, onListing: (String) -> 
         place?.let { Muted(stringResource(R.string.gl_spaces_near, it.name), Modifier.padding(horizontal = Gutter).padding(top = 6.dp)) }
         SegmentedControl(listOf(stringResource(R.string.gl_spaces_rent), stringResource(R.string.gl_spaces_lease), stringResource(R.string.gl_spaces_buy)), deal, { deal = it; type = null },
             Modifier.padding(horizontal = Gutter).padding(top = 12.dp))
+        // The type picked on Services stays as a chip until it is cleared.
+        SPACE_TYPES.firstOrNull { it.first == group }?.let { (_, label, _) ->
+            Row(Modifier.padding(horizontal = Gutter).padding(top = 10.dp)) { Chip(stringResource(label), selected = true, icon = Icons.Rounded.Close) { group = null; type = null } }
+        }
         if (types.size > 1) DropdownField(stringResource(R.string.gl_spaces_type), type, listOf<String?>(null) + types, { it ?: Str.get(R.string.gl_spaces_any) }, { type = it },
             Modifier.padding(horizontal = Gutter).padding(top = 12.dp), placeholder = stringResource(R.string.gl_spaces_any))
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 6.dp).height(2.dp)) else Spacer(Modifier.height(10.dp))
