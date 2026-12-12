@@ -61,7 +61,8 @@
     <string name="g6_svc_notify_off">You won\'t get a note about %1$s.</string>
     <string name="g6_svc_notify_on_generic">We\'ll tell you when it opens near you.</string>
     <string name="g6_svc_notify_off_generic">You won\'t get a note about it.</string>
-    <string name="g6_doc_sent">%1$s sent. Bucks checks documents within two working days.</string>
+    <string name="g6_doc_sent">%1$s sent. A person at Bucks checks it within two working days.</string>
+    <string name="g6_doc_checked">%1$s checked. It counts straight away.</string>
     <string name="g6_doc_removed">%1$s removed.</string>
     <string name="g6_doc_approved">%1$s for %2$s approved.</string>
     <string name="g6_doc_rejected">Rejected. They\'ll see your reason.</string>
