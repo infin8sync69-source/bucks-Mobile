@@ -117,6 +117,9 @@ select pg_temp.check('the lexicon is not readable directly', not has_table_privi
 create temp table golden (id serial, place text, q text, want text[], forbid text[] default '{}', lang text default 'en', gap boolean default false) on commit preserve rows;
 insert into golden (place, q, want, forbid, lang) values
   -- categories and page names
+  -- QA BUG-070: a typo of a page name that ends in s, and medicines by name
+  ('G', 'carepluss', '{CarePlus Pharmacy}', '{}', 'en'), ('G', 'care plus', '{CarePlus Pharmacy}', '{}', 'en'), ('G', 'paracetamol', '{CarePlus Pharmacy}', '{Hill View Bakery}', 'en'),
+  ('G', 'dolo 650', '{CarePlus Pharmacy}', '{}', 'en'), ('G', 'cough syrup', '{CarePlus Pharmacy}', '{Hill View Bakery}', 'en'),
   ('G', 'bakery', '{Hill View Bakery}', '{}', 'en'), ('G', 'grocery', '{Kodagu Fresh Basket}', '{}', 'en'), ('G', 'pharmacy', '{CarePlus Pharmacy}', '{}', 'en'),
   ('G', 'restaurant', '{Coorg Spice Kitchen}', '{}', 'en'), ('G', 'electrician', '{Electrician for homes and shops}', '{}', 'en'),
   ('G', 'plumber', '{"Plumber, leaks and fittings"}', '{}', 'en'), ('G', 'photographer', '{Wedding and event photographer}', '{}', 'en'),
