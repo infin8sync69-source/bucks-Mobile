@@ -391,4 +391,33 @@
     <string name="gl_search_map">Map</string>
     <string name="gl_search_list">List</string>
     <plurals name="gl_search_not_on_map"><item quantity="one">%d result has no place on the map (it ships)</item><item quantity="other">%d results have no place on the map (they ship)</item></plurals>
+    <!-- Studio Activity section (QA BUG-075) -->
+    <string name="gl_act_needs_you">Needs you</string>
+    <string name="gl_act_caught_up">Nothing waiting. You\'re all caught up.</string>
+    <string name="gl_act_recent">Recent activity</string>
+    <string name="gl_act_all">See all</string>
+    <string name="gl_act_less">Show less</string>
+    <string name="gl_act_week">Last 7 days</string>
+    <string name="gl_act_orders">Orders</string>
+    <string name="gl_act_sales">Delivered sales</string>
+    <string name="gl_act_recommended">Recommended</string>
+    <string name="gl_act_reviews">Reviews</string>
+    <string name="gl_act_someone">Someone</string>
+    <string name="gl_act_a_job">a job</string>
+    <plurals name="gl_act_orders_waiting"><item quantity="one">%d order waiting for you</item><item quantity="other">%d orders waiting for you</item></plurals>
+    <plurals name="gl_act_applications"><item quantity="one">%d new job application</item><item quantity="other">%d new job applications</item></plurals>
+    <plurals name="gl_act_follow_requests"><item quantity="one">%d follow request</item><item quantity="other">%d follow requests</item></plurals>
+    <plurals name="gl_act_docs"><item quantity="one">%d document needed to go live</item><item quantity="other">%d documents needed to go live</item></plurals>
+    <string name="gl_act_ev_ordered">%1$s ordered ₹%2$d</string>
+    <string name="gl_act_ev_delivered">%1$s\'s ₹%2$d order was delivered</string>
+    <string name="gl_act_ev_cancelled">%1$s\'s ₹%2$d order was cancelled</string>
+    <string name="gl_act_ev_in_progress">%1$s\'s ₹%2$d order is in progress</string>
+    <string name="gl_act_ev_review_good">%1$s left a good review</string>
+    <string name="gl_act_ev_review_bad">%1$s left a bad review</string>
+    <string name="gl_act_ev_recommended">%1$s recommended you</string>
+    <string name="gl_act_ev_applied">%1$s applied for %2$s</string>
+    <string name="gl_act_ev_follow">%1$s asked to follow</string>
+    <string name="gl_act_ev_doc_checked">%1$s was checked</string>
+    <string name="gl_act_ev_doc_rejected">%1$s was rejected</string>
+    <string name="gl_act_ev_doc_expired">%1$s expired</string>
 </resources>
