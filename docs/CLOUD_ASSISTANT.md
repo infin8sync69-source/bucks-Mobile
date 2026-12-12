@@ -58,8 +58,9 @@ in the voice language, which follows the app language (English, हिन्द�
 The microphone permission is asked the first time. The transcript goes through the same router, so it counts against the Claude
 quota only when it reaches Claude. A spoken question gets a spoken answer through the phone's text-to-speech.
 The cloud is told the language and that the reply will be read aloud: one or two short sentences, amounts in words. Audio is never
-uploaded or stored. Live voice (streaming audio over LiveKit India, Sarvam speech-to-text and text-to-speech, barge-in) is a later
-phase; it needs its own consent screen and a Privacy Policy change, because audio would then leave the phone.
+uploaded or stored. Live voice (a hands-free loop on the phone first, then streaming Sarvam speech-to-text and text-to-speech with
+barge-in through `supabase/functions/voice-live`) is designed in [VOICE_LIVE.md](VOICE_LIVE.md); the cloud part needs its own
+consent screen and a Privacy Policy change, because audio would then leave the phone.
 
 ## What leaves Bucks
 
