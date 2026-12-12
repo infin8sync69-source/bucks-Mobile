@@ -2,6 +2,11 @@ import Foundation
 
 // The compliance/review rows and their RPCs live in BackendServices.swift (ComplianceRow, ReviewItem, listingCompliance, submitDocument, ...).
 public typealias DocRequirement = ComplianceRow
+
+/// What to say after a document upload: the server checks it straight away (auto_verify.sql) and only doubtful ones wait for a person.
+public func docSentMessage(_ label: String, _ status: String?) -> String {
+    status == "VERIFIED" ? "\(label) checked. It counts straight away." : "\(label) sent. A person at Bucks checks it within two working days."
+}
 public typealias ReviewDoc = ReviewItem
 
 private struct RecommenderRow: Decodable { var recommenderId: String }

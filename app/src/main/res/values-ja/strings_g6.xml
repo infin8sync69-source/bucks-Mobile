@@ -61,7 +61,8 @@
     <string name="g6_svc_notify_off">%1$s についてのお知らせは届きません。</string>
     <string name="g6_svc_notify_on_generic">近くで始まったらお知らせします。</string>
     <string name="g6_svc_notify_off_generic">これについてのお知らせは届きません。</string>
-    <string name="g6_doc_sent">%1$s を送信しました。Bucks は 2 営業日以内に書類を確認します。</string>
+    <string name="g6_doc_sent">%1$s を送信しました。Bucks の担当者が 2 営業日以内に確認します。</string>
+    <string name="g6_doc_checked">%1$s を確認しました。すぐに反映されます。</string>
     <string name="g6_doc_removed">%1$s を削除しました。</string>
     <string name="g6_doc_approved">%2$s の %1$s を承認しました。</string>
     <string name="g6_doc_rejected">却下しました。理由が相手に表示されます。</string>
