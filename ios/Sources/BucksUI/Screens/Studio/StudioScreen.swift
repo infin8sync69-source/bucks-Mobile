@@ -48,6 +48,7 @@ struct StudioScreen: View {
                         header(m)
                         chips(m)
                         if !m.invites.isEmpty { inviteCard(m) }
+                        if filter == .all && !m.activity.isEmpty { StudioActivity(activity: m.activity, feed: m.feed) }
                         if let err = m.error, !m.loaded { ListingsLoadError(message: err) { m.refresh() } }
                         else if m.loaded && listings.isEmpty && vehicles.isEmpty { StudioEmpty(filter: filter) { create($0) } }
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: 12, alignment: .top)], spacing: 12) {
