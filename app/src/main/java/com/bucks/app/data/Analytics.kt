@@ -20,7 +20,8 @@ import com.google.firebase.crashlytics.FirebaseCrashlytics
  */
 object Analytics {
     private var fa: FirebaseAnalytics? = null
-    private var allowed = false
+    /** True for an adult who hasn't switched usage sharing off. Search logging (SearchLog) follows the same rule. */
+    var allowed = false; private set
 
     fun init(ctx: Context) {
         if (FirebaseApp.getApps(ctx).isEmpty()) return

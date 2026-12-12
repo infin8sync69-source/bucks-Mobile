@@ -37,6 +37,8 @@ struct AppearanceScreen: View {
                                            options: Prefs.MediaDownload.allCases.map { ($0, $0.label) }, selected: prefs.mediaDownload) { prefs.chooseMediaDownload($0) }
                         AccountToggleRow(label: "Data saver", detail: "Lighter maps and smaller images.",
                                          isOn: Binding(get: { prefs.dataSaver }, set: { prefs.enableDataSaver($0) }))
+                        AccountToggleRow(label: "Help improve Bucks", detail: "Share anonymous usage stats (what people search for and open, where they get stuck). Never your posts, messages or contacts. Always off for people under 18.",
+                                         isOn: Binding(get: { prefs.shareUsage }, set: { prefs.enableShareUsage($0) }))
                         AccountChoiceGroup(title: "App language", detail: "Menus and buttons. Translations are being added; English is complete.",
                                            options: Prefs.languages.map { ($0.tag, $0.name) }, selected: prefs.language) { prefs.chooseLanguage($0) }
                     }.padding(Gutter)
