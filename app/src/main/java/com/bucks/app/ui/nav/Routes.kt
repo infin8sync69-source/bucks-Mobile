@@ -37,7 +37,7 @@ object Routes {
     const val DELIVERY_TRACK = "delivery/{id}"; fun deliveryTrack(id: String) = "delivery/${Uri.encode(id)}"
     const val PAYMENT_QR = "my/payment-qr"
     const val LISTING_JOBS = "jobs-of/{id}"; fun listingJobs(id: String) = "jobs-of/${Uri.encode(id)}"; const val JOB = "job/{id}"; fun job(id: String) = "job/${Uri.encode(id)}"
-    const val JOB_NEW = "new-job/{id}"; fun jobNew(id: String) = "new-job/${Uri.encode(id)}"; const val MY_APPLICATIONS = "my/applications"; const val JOBS_NEAR = "jobs-near"
+    const val JOB_NEW = "new-job/{id}"; fun jobNew(id: String) = "new-job/${Uri.encode(id)}"; const val MY_APPLICATIONS = "my/applications"; const val JOB_EDIT = "edit-job/{id}"; fun jobEdit(id: String) = "edit-job/${Uri.encode(id)}"; const val JOBS_NEAR = "jobs-near"
     const val GROUP_NEW = "new-group"
     const val MESSAGES = "messages"; const val CREATE_POST = "post/new"; const val CHAT = "chat/{id}"
     fun provider(id: String, tab: String? = null) = "provider/${Uri.encode(id)}" + (if (tab != null) "?tab=$tab" else "")

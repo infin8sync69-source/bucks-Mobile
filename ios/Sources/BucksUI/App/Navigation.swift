@@ -17,7 +17,7 @@ public enum Route: Hashable {
     case myListings, studio(String), listingEdit(id: String?, kind: String, service: String?, type: String? = nil), listingDocs(String), staffReview, itemEdit(listing: String, item: String?)
     case members(String), recommendShow(String), recommendScan
     // Jobs
-    case listingJobs(String), job(String), jobNew(String), myApplications, jobsNear
+    case listingJobs(String), job(String), jobNew(String), jobEdit(String), myApplications, jobsNear
     // Social
     case messages, notifications, person(String), chat(String), newGroup, sync, moments(String), momentNew, post(String), createPost, contacts, bucksId, proOnboard
     // Settings

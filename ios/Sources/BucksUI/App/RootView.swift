@@ -247,6 +247,7 @@ struct MainStack: View {
         case .listingJobs(let id): ListingJobsScreen(id: id)
         case .job(let id): JobScreen(id: id)
         case .jobNew(let id): NewJobScreen(listingId: id)
+        case .jobEdit(let id): if let j = session.jobs.job, j.id == id { NewJobScreen(listingId: j.listingId, editing: j) } else { Color.clear.onAppear { router.pop() } }
         case .myApplications: MyApplicationsScreen()
         case .jobsNear: JobsNearScreen()
         case .messages: MessagesScreen()

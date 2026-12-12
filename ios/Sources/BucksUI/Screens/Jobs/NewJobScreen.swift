@@ -6,6 +6,8 @@ private let payExamples = ["Rs 15,000/month", "Rs 500/day", "Rs 800 per job", "R
 /// Post a job for a listing: title, what the work is, pay in plain words, and the kind of job.
 struct NewJobScreen: View {
     let listingId: String
+    /// QA BUG-041: the same form changes a job already posted.
+    var editing: JobPageRow? = nil
     @Environment(AppSession.self) private var session
     @Environment(Router.self) private var router
     @State private var title = ""
@@ -19,10 +21,11 @@ struct NewJobScreen: View {
         let blankPay = pay.allSatisfy(\.isWhitespace)
         ContentColumn {
             VStack(spacing: 0) {
-                BucksTopBar(title: "Post a job", onBack: { router.pop() })
+                BucksTopBar(title: editing == nil ? "Post a job" : "Edit job", onBack: { router.pop() })
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
-                        if let listingTitle { Muted("For \(listingTitle). People nearby see it under Jobs and apply with their skill profile.").padding(.bottom, 14) }
+                        if editing != nil { Muted("Change the title, the work, the pay or the kind of job. People who already applied keep their application.").padding(.bottom, 14) }
+                        else if let listingTitle { Muted("For \(listingTitle). People nearby see it under Jobs and apply with their skill profile.").padding(.bottom, 14) }
                         BucksField($title, label: "Job title", placeholder: "Delivery driver, Billing staff, Tailor")
                         BucksField($description, label: "What the work is", placeholder: "Timings, area, what they need to bring (own bike, licence), who to ask for", singleLine: false, minLines: 4)
                         BucksField($pay, label: "Pay", placeholder: "Rs 15,000/month, Rs 500/day")
@@ -33,11 +36,18 @@ struct NewJobScreen: View {
                         }
                         Muted(typeHint).padding(.top, 8)
                         if blankPay { Muted("Leave pay empty and the job shows \"Pay on request\". Jobs that say the pay get more applications.").padding(.top, 8) }
+                        if let editing {
+                            PrimaryButton(jobs.busy ? "Working…" : "Save changes", enabled: !jobs.busy && !title.allSatisfy(\.isWhitespace)) {
+                                if title.allSatisfy(\.isWhitespace) { session.toast("Give the job a title.") }
+                                else { jobs.updateJob(editing.id, listingId: listingId, title: title, description: description, pay: pay, type: type) { router.pop() } }
+                            }.padding(.top, 24)
+                        } else {
                         PrimaryButton(jobs.busy ? "Posting…" : "Post job", enabled: !jobs.busy && !title.allSatisfy(\.isWhitespace)) {
                             if title.allSatisfy(\.isWhitespace) { session.toast("Give the job a title.") }
                             else { jobs.postJob(listingId: listingId, title: title, description: description, pay: pay, type: type) { router.pop() } }
                         }.padding(.top, 24)
                         Muted("You can close the job any time. Applications reach you here in the app, not by phone.").padding(.top, 10)
+                        }
                         Spacer().frame(height: 24)
                     }.padding(Gutter)
                 }.scrollDismissesKeyboard(.interactively)
@@ -45,6 +55,7 @@ struct NewJobScreen: View {
         }
         .frame(maxHeight: .infinity, alignment: .top)
         .bucksBackground().bucksHideNavigationBar()
+        .onAppear { if let editing, title.isEmpty { title = editing.title; description = editing.description; pay = editing.pay; type = editing.jobType } }
         .task(id: listingId) { if session.jobs.listing?.id != listingId { await session.jobs.loadListingJobs(listingId).value } }
         .onChange(of: title) { _, v in if v.count > 80 { title = String(v.prefix(80)) } }
         .onChange(of: description) { _, v in if v.count > 1000 { description = String(v.prefix(1000)) } }
