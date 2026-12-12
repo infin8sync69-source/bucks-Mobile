@@ -73,4 +73,6 @@ public final class Router {
 @MainActor public enum PreviewHooks {
     /// The tab my profile opens on (for the About tab snapshot).
     public static var profileTab: String?
+    /// Search opens with its results on the map (for the search map snapshot).
+    public static var searchMap = false
 }

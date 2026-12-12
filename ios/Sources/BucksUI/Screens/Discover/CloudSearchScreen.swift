@@ -28,6 +28,8 @@ struct CloudSearchScreen: View {
     @State private var recognizer = VoiceRecognizer()
     @State private var sort: SearchSort = .best
     @State private var filtering = false
+    /// List or map (QA BUG-072): on the map every result is a dot, the nearest with a small label; a tap opens its card.
+    @State private var onMap = false
 
     private var d: DiscoverStore { session.discover }
 
@@ -55,12 +57,13 @@ struct CloudSearchScreen: View {
                 // Fixed-height slot so the list doesn't jump while a search runs.
                 ZStack { if d.searching { ProgressView().progressViewStyle(.linear).tint(BucksColor.onSurface) } }
                     .frame(height: 12).padding(.horizontal, Gutter).padding(.vertical, 4)
-                results
+                if onMap && !d.results.isEmpty { SearchResultsMap(results: d.results, center: session.mePos) } else { results }
             }
             .frame(maxHeight: .infinity, alignment: .top)
         }
         .bucksBackground()
         .bucksHideNavigationBar()
+        .onChange(of: d.results.count) { _, n in if PreviewHooks.searchMap && n > 0 { onMap = true } }
         // A query typed on Home or Services arrives through the store; take it once, then it's ours.
         .task(id: d.query) {
             if !started {
@@ -131,6 +134,10 @@ struct CloudSearchScreen: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel(activeFilters > 0 ? "Filter, \(activeFilters) on" : "Filter")
+            if !d.results.isEmpty {
+                Button { onMap.toggle() } label: { toolFace(onMap ? "list.bullet" : "map", onMap ? "List" : "Map", on: onMap) }
+                    .buttonStyle(.plain).accessibilityLabel(onMap ? "Show results as a list" : "Show results on the map")
+            }
         }
         .padding(.horizontal, Gutter)
     }
@@ -474,5 +481,50 @@ private struct EmptyResults: View {
                       : "Try another word, like the item you need, or a category.",
                   primary: widen, secondary: allKinds)
         .padding(.horizontal, Gutter).padding(.vertical, 16)
+    }
+}
+
+/// Search results on a map (QA BUG-072): each result with a place is a dot; the ten nearest carry a small label (name, and the price when a
+/// product matched) so the map reads at a glance. Tapping one shows its card at the bottom; the card opens the page. Places come from
+/// listing_points in one call; a result without a place (one that only ships) stays in the list.
+private struct SearchResultsMap: View {
+    let results: [SearchHit]
+    let center: LatLng
+    @State private var points: [String: LatLng] = [:]
+    @State private var loaded = false
+    @State private var selected: String?
+
+    var body: some View {
+        let shown = results.filter { points[$0.id] != nil }
+        let pins = [MapPin(id: "me", at: center, title: "You", tint: BucksColor.onSurface, isMe: true)] + shown.enumerated().map { i, h in
+            let label = h.matchedItem.map { item in h.minPrice.map { "\(item.prefix(14)) · ₹\($0)" } ?? String(item.prefix(18)) } ?? String(h.title.prefix(18))
+            return MapPin(id: h.id, at: points[h.id]!, title: h.title, badge: i < 10 || h.id == selected ? label : nil, selected: h.id == selected)
+        }
+        ZStack {
+            BucksMap(pins: pins, onPinTap: { id in if id != "me" { selected = id } })
+            VStack(spacing: 0) {
+                if loaded && shown.count < results.count {
+                    let n = results.count - shown.count
+                    Text(n == 1 ? "1 result has no place on the map (it ships)" : "\(n) results have no place on the map (they ship)")
+                        .bucks(.bodySmall).foregroundStyle(BucksColor.onSurfaceVariant).padding(.horizontal, 12).padding(.vertical, 6)
+                        .background(Capsule().fill(BucksColor.surface)).shadow(radius: 3).padding(.top, 10)
+                }
+                Spacer(minLength: 0)
+                if let h = results.first(where: { $0.id == selected }) {
+                    ZStack(alignment: .topTrailing) {
+                        DiscoverListingCard(hit: h)
+                        Button { selected = nil } label: {
+                            Image(systemName: "xmark").font(.system(size: 14, weight: .semibold)).foregroundStyle(BucksColor.onSurface).frame(width: 44, height: 44).contentShape(Rectangle())
+                        }.buttonStyle(.plain).accessibilityLabel("Close")
+                    }
+                    .padding(Gutter)
+                }
+            }
+        }
+        .task(id: results.map(\.id)) {
+            loaded = false; selected = nil
+            points = (try? await Backend.shared.listingPoints(results.map(\.id))) ?? [:]
+            loaded = true
+        }
     }
 }

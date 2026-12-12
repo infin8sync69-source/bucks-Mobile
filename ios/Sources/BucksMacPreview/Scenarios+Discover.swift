@@ -11,6 +11,8 @@ func scenarioDiscover(_ session: AppSession, _ router: Router) async {
     session.discover.pendingQuery = ""
     router.push(.search); await p(1.5); Scenarios.snap("dc01-search-empty")
     session.discover.query = "sugar"; await p(2.0); Scenarios.snap("dc02-search-sugar")
+    router.pop(); PreviewHooks.searchMap = true; session.discover.query = ""; router.push(.search); await p(1.0); session.discover.query = "a"
+    await p(3.0); Scenarios.snap("dc02b-search-map"); PreviewHooks.searchMap = false; router.pop(); router.push(.search); await p(1.0)
     session.discover.query = ""; session.discover.selectKind(.drivers); await p(1.5); Scenarios.snap("dc03-search-drivers")
     router.pop(); router.push(.listing("L-shop")); await p(2.5); Scenarios.snap("dc04-shop")
     router.pop(); router.push(.listing("L-pro")); await p(2.5); Scenarios.snap("dc05-pro")
