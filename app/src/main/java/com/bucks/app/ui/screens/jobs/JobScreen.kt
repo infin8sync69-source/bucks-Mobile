@@ -103,6 +103,7 @@ private fun ManagerSection(vm: BucksViewModel, job: JobPageRow, onOpenListing: (
     if (withdrawn.isNotEmpty()) Muted(pluralStringResource(R.plurals.g1_job_withdrawn, withdrawn.size, withdrawn.size), Modifier.padding(top = 8.dp))
 
     SectionTitle(stringResource(R.string.g1_job_this_job), Modifier.padding(top = 24.dp, bottom = 4.dp))
+    SmallButton(stringResource(R.string.gl_job_edit), Modifier.padding(bottom = 12.dp), tonal = true, enabled = !jobs.busy) { vm.open(com.bucks.app.ui.nav.Routes.jobEdit(job.id)) }
     if (job.open) {
         Muted(stringResource(R.string.g1_job_close_hint))
         BadButton(if (jobs.busy) stringResource(R.string.g1_job_working) else stringResource(R.string.g1_job_close), Modifier.padding(top = 8.dp)) {

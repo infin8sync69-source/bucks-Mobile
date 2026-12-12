@@ -275,6 +275,13 @@ fun MutedMomentsSheet(vm: BucksViewModel, onDismiss: () -> Unit) {
 @Composable
 fun CloudPostCard(vm: BucksViewModel, p: FeedRow, onVote: (Int) -> Unit, onComments: () -> Unit, onShare: () -> Unit, onDelete: () -> Unit) {
     val mine = p.authorId == vm.social.me?.id; var menu by remember { mutableStateOf(false) }; var confirmDelete by remember { mutableStateOf(false) }
+    // QA BUG-041: my post's words can be changed; the card shows the new words at once wherever it is listed.
+    var body by remember(p.id, p.body) { mutableStateOf(p.body) }; var editing by remember { mutableStateOf(false) }
+    if (editing) { var draft by remember { mutableStateOf(body) }
+        AlertDialog(onDismissRequest = { editing = false }, title = { Text(stringResource(R.string.gl_post_edit)) },
+            text = { BucksField(draft, { draft = it.take(2000) }, singleLine = false, minLines = 3) },
+            confirmButton = { TextButton({ val t = draft.trim(); editing = false; if (t != body && (t.isNotEmpty() || p.media.isNotEmpty())) vm.social.editPost(p.id, t) { body = t } }, enabled = draft.isNotBlank() || p.media.isNotEmpty()) { Text(stringResource(R.string.gl_save)) } },
+            dismissButton = { TextButton({ editing = false }) { Text(stringResource(R.string.g1_action_cancel)) } }) }
     val report = com.bucks.app.ui.social.LocalReporter.current; val openPerson = com.bucks.app.ui.social.LocalOpenPerson.current; val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     if (confirmDelete) AlertDialog(onDismissRequest = { confirmDelete = false }, title = { Text(stringResource(R.string.g1_home_delete_title)) }, text = { Text(stringResource(R.string.g1_home_delete_body)) },
         confirmButton = { TextButton({ confirmDelete = false; onDelete() }) { Text(stringResource(R.string.g1_action_delete), color = MaterialTheme.colorScheme.error) } },
@@ -288,7 +295,8 @@ fun CloudPostCard(vm: BucksViewModel, p: FeedRow, onVote: (Int) -> Unit, onComme
             Box { IconButton({ menu = true }) { Icon(Icons.Rounded.MoreHoriz, stringResource(R.string.g2_more)) }
                 DropdownMenu(menu, { menu = false }) {
                     DropdownMenuItem({ Text(stringResource(R.string.chat_share)) }, { menu = false; onShare() }, leadingIcon = { Icon(Icons.Rounded.IosShare, null) })
-                    if (p.body.isNotBlank()) DropdownMenuItem({ Text(stringResource(R.string.chat_copy)) }, { menu = false; clipboard.setText(androidx.compose.ui.text.AnnotatedString(p.body)) }, leadingIcon = { Icon(Icons.Rounded.ContentCopy, null) })
+                    if (body.isNotBlank()) DropdownMenuItem({ Text(stringResource(R.string.chat_copy)) }, { menu = false; clipboard.setText(androidx.compose.ui.text.AnnotatedString(body)) }, leadingIcon = { Icon(Icons.Rounded.ContentCopy, null) })
+                    if (mine) DropdownMenuItem({ Text(stringResource(R.string.gl_post_edit)) }, { menu = false; editing = true }, leadingIcon = { Icon(Icons.Rounded.Edit, null) })
                     if (mine) DropdownMenuItem({ Text(stringResource(R.string.g2_delete_post), color = MaterialTheme.colorScheme.error) }, { menu = false; confirmDelete = true }, leadingIcon = { Icon(Icons.Rounded.DeleteOutline, null, tint = MaterialTheme.colorScheme.error) })
                     else {
                         DropdownMenuItem({ Text(stringResource(R.string.g1_home_view_profile)) }, { menu = false; openPerson(p.authorId) }, leadingIcon = { Icon(Icons.Rounded.Person, null) })
@@ -296,7 +304,7 @@ fun CloudPostCard(vm: BucksViewModel, p: FeedRow, onVote: (Int) -> Unit, onComme
                         DropdownMenuItem({ Text(stringResource(R.string.g1_home_block, p.authorName.substringBefore(' '))) }, { menu = false; vm.social.block(p.authorId); vm.social.refreshFeed() }, leadingIcon = { Icon(Icons.Rounded.Block, null) })
                     }
                 } } }
-        if (p.body.isNotBlank()) Text(p.body, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 10.dp))
+        if (body.isNotBlank()) Text(body, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 10.dp))
         // The same one-tap vote in the full-screen viewer as on the arrows below the post.
         PostMedia(vm, p.media, vote = com.bucks.app.ui.ViewerVote(p.up, p.down, p.myVote ?: 0, onVote = onVote))
         val my = p.myVote ?: 0
@@ -323,8 +331,14 @@ fun CloudPostCard(vm: BucksViewModel, p: FeedRow, onVote: (Int) -> Unit, onComme
 fun CloudCommentsSheet(vm: BucksViewModel, postId: String, onDismiss: () -> Unit) {
     val social = vm.social; var rows by remember { mutableStateOf<List<CommentRow>>(emptyList()) }; var reply by remember { mutableStateOf("") }; var tick by remember { mutableIntStateOf(0) }
     LaunchedEffect(postId, tick) { rows = runCatching { social.comments(postId) }.getOrDefault(emptyList()) }
+    // QA BUG-041: my comment, or any comment on my post, can be removed (after a confirm).
+    val myPost = social.feed.firstOrNull { it.id == postId }?.authorId == social.me?.id; var removing by remember { mutableStateOf<CommentRow?>(null) }
+    removing?.let { c -> AlertDialog(onDismissRequest = { removing = null }, title = { Text(stringResource(R.string.gl_comment_delete)) }, text = { Text(c.body, maxLines = 3) },
+        confirmButton = { TextButton({ removing = null; social.deleteComment(postId, c.id) { rows = rows.filterNot { it.id == c.id } } }) { Text(stringResource(R.string.g1_action_delete), color = MaterialTheme.colorScheme.error) } },
+        dismissButton = { TextButton({ removing = null }) { Text(stringResource(R.string.g1_action_cancel)) } }) }
     ModalBottomSheet(onDismissRequest = onDismiss, dragHandle = { SheetCloseHandle(onDismiss) }) { Column(Modifier.padding(20.dp).padding(bottom = 24.dp)) { Text(stringResource(R.string.g2_comments), style = MaterialTheme.typography.titleLarge)
-        if (rows.isEmpty()) Muted(stringResource(R.string.g2_comments_empty), Modifier.padding(vertical = 12.dp)) else rows.forEach { c -> Column(Modifier.padding(vertical = 10.dp)) { Row(Modifier.opensProfile(c.authorId, social.nameOf(c.authorId), before = onDismiss)) { Text(social.nameOf(c.authorId), style = MaterialTheme.typography.titleSmall); Muted("  ${ago(c.createdAt)}") }; Text(c.body, style = MaterialTheme.typography.bodyMedium) }; Divider() }
+        if (rows.isEmpty()) Muted(stringResource(R.string.g2_comments_empty), Modifier.padding(vertical = 12.dp)) else rows.forEach { c -> Row(Modifier.padding(vertical = 10.dp), verticalAlignment = Alignment.Top) { Column(Modifier.weight(1f)) { Row(Modifier.opensProfile(c.authorId, social.nameOf(c.authorId), before = onDismiss)) { Text(social.nameOf(c.authorId), style = MaterialTheme.typography.titleSmall); Muted("  ${ago(c.createdAt)}") }; Text(c.body, style = MaterialTheme.typography.bodyMedium) }
+            if (myPost || c.authorId == social.me?.id) IconButton({ removing = c }) { Icon(Icons.Rounded.DeleteOutline, stringResource(R.string.gl_comment_delete), tint = MaterialTheme.colorScheme.onSurfaceVariant) } }; Divider() }
         Row(Modifier.padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) { OutlinedTextField(reply, { reply = it }, placeholder = { Text(stringResource(R.string.g2_reply)) }, modifier = Modifier.weight(1f), shape = MaterialTheme.shapes.medium, singleLine = true); Spacer(Modifier.width(8.dp))
             FilledIconButton(onClick = { val t = reply.trim(); if (t.isNotEmpty()) social.comment(postId, t) { reply = ""; tick++ } }, enabled = reply.isNotBlank()) { Icon(Icons.AutoMirrored.Rounded.Send, stringResource(R.string.g2_cd_send)) } } } }
 }

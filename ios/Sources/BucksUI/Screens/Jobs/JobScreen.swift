@@ -95,6 +95,7 @@ private struct ManagerSection: View {
     let job: JobPageRow
     @Binding var confirm: JobConfirm?
     @Environment(AppSession.self) private var session
+    @Environment(Router.self) private var router
 
     var body: some View {
         let jobs = session.jobs
@@ -115,6 +116,7 @@ private struct ManagerSection: View {
             if !withdrawn.isEmpty { Muted("\(withdrawn.count) withdrew their application.").padding(.top, 8) }
 
             SectionTitle("This job").padding(.top, 24).padding(.bottom, 4)
+            SmallButton("Edit job", tonal: true, enabled: !jobs.busy) { router.push(.jobEdit(job.id)) }.padding(.bottom, 12)
             if job.open {
                 Muted("Hiring someone doesn't close the job. Close it once you have the people you need; you can reopen it later.")
                 BadButton(jobs.busy ? "Working…" : "Close this job") {

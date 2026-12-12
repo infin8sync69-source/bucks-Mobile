@@ -142,6 +142,20 @@ public final class FeedStore {
     public func deletePost(_ id: String) async {
         do { try await Backend.shared.deletePost(id); feed.removeAll { $0.id == id } } catch { report(error) }
     }
+    /// QA BUG-041: my post's words can be changed after posting. True when saved.
+    @discardableResult public func editPost(_ id: String, body: String) async -> Bool {
+        do { try await Backend.shared.editPost(id, body: body) } catch { report(error); return false }
+        if let i = feed.firstIndex(where: { $0.id == id }) { feed[i].body = body }
+        session.toast("Post updated.")
+        return true
+    }
+    /// QA BUG-041: my comment, or one on my post, can be removed. True when removed.
+    @discardableResult public func deleteComment(postId: String, _ id: String) async -> Bool {
+        do { try await Backend.shared.deleteComment(id) } catch { report(error); return false }
+        if let i = feed.firstIndex(where: { $0.id == postId }) { feed[i].comments = max(0, feed[i].comments - 1) }
+        session.toast("Comment deleted.")
+        return true
+    }
 
     /// Tapping the vote I already gave takes it back.
     public func vote(_ postId: String, _ v: Int) async {

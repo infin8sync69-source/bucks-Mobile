@@ -201,17 +201,23 @@ struct PostCard: View {
 
     @Environment(\.openPerson) private var openPerson
     @State private var confirmDelete = false
+    /// QA BUG-041: my post's words can be changed; the card shows the new words at once wherever it is listed.
+    @State private var edited: String?
+    @State private var editing = false
+    @State private var draft = ""
 
     private var mine: Bool { post.authorId == session.me?.id }
-    private var shareText: String { "\(post.authorName) on Bucks: \(post.body)" }
+    private var text: String { edited ?? post.body }
+    private var shareText: String { "\(post.authorName) on Bucks: \(text)" }
 
     /// The post's ⋯ menu (QA BUG-052): share and copy for every post; delete, after a confirm, on mine; profile, report and block on others'.
     @ViewBuilder private var menuItems: some View {
         ShareLink(item: shareText) { Label("Share", systemImage: "square.and.arrow.up") }
-        if !post.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            Button("Copy text", systemImage: "doc.on.doc") { copyToClipboard(post.body); session.toast("Copied.") }
+        if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            Button("Copy text", systemImage: "doc.on.doc") { copyToClipboard(text); session.toast("Copied.") }
         }
         if mine {
+            Button("Edit post", systemImage: "pencil") { draft = text; editing = true }
             Button("Delete post", systemImage: "trash", role: .destructive) { confirmDelete = true }
         } else {
             if let openPerson { Button("View profile", systemImage: "person") { openPerson(post.authorId) } }
@@ -226,8 +232,8 @@ struct PostCard: View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 0) {
                 header
-                if !post.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    Text(post.body).bucks(.bodyMedium).foregroundStyle(BucksColor.onSurface).padding(.top, 10).frame(maxWidth: .infinity, alignment: .leading)
+                if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Text(text).bucks(.bodyMedium).foregroundStyle(BucksColor.onSurface).padding(.top, 10).frame(maxWidth: .infinity, alignment: .leading)
                 }
                 PostMediaView(media: post.media)
                 actions
@@ -238,8 +244,25 @@ struct PostCard: View {
             .confirmationDialog("Delete this post?", isPresented: $confirmDelete, titleVisibility: .visible) {
                 Button("Delete", role: .destructive, action: onDelete)
             } message: { Text("It's removed from everyone's feed and your profile. This can't be undone.") }
+            .sheet(isPresented: $editing) { editSheet }
             BucksDivider()
         }
+    }
+
+    private var editSheet: some View {
+        let t = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        return SheetBody {
+            Text("Edit post").bucks(.titleLarge).foregroundStyle(BucksColor.onSurface)
+            BucksField($draft, label: "", placeholder: "What's happening nearby?", singleLine: false, minLines: 4).padding(.top, 12)
+            PrimaryButton("Save", enabled: !t.isEmpty || !post.media.isEmpty) {
+                editing = false
+                guard t != text else { return }
+                Task { if await session.feed.editPost(post.id, body: t) { edited = t } }
+            }.padding(.top, 14)
+            GhostButton("Cancel") { editing = false }.padding(.top, 6)
+        }
+        .presentationDetents([.medium, .large])
+        .onChange(of: draft) { _, v in if v.count > 2000 { draft = String(v.prefix(2000)) } }
     }
 
     private var header: some View {
@@ -266,7 +289,7 @@ struct PostCard: View {
             VotePill(my: post.myVote ?? 0, up: post.up, down: post.down, onVote: onVote)
             actionButton("bubble.left", "Comments", post.comments > 0 ? " \(post.comments)" : "", BucksColor.onSurfaceVariant, icon: 18, action: onComments).padding(.leading, 6)
             Spacer(minLength: 0)
-            ShareLink(item: "\(post.authorName) on Bucks: \(post.body)") {
+            ShareLink(item: shareText) {
                 Image(systemName: "square.and.arrow.up").font(.system(size: 18)).foregroundStyle(BucksColor.onSurfaceVariant).frame(width: 48, height: 48).contentShape(Rectangle())
             }.accessibilityLabel("Share")
         }.padding(.top, 8)
@@ -300,6 +323,11 @@ struct CommentsSheet: View {
     @State private var reply = ""
     @State private var tick = 0
     @State private var sending = false
+    /// QA BUG-041: my comment, or any comment on my post, can be removed (after a confirm).
+    @State private var removing: CommentRow?
+    private func canRemove(_ c: CommentRow) -> Bool {
+        c.authorId == session.me?.id || session.feed.feed.first(where: { $0.id == postId })?.authorId == session.me?.id
+    }
 
     var body: some View {
         let feed = session.feed
@@ -310,14 +338,22 @@ struct CommentsSheet: View {
                         .sheet(item: $reporting) { ReportSheet(target: $0) }
                     if rows.isEmpty { Muted("Be the first to reply.").padding(.vertical, 12) }
                     ForEach(rows) { c in
+                        HStack(alignment: .top, spacing: 8) {
                         VStack(alignment: .leading, spacing: 0) {
                             Button { openFromSheet(c.authorId) } label: {
                                 (Text(feed.nameOf(c.authorId)).font(.bucks(.titleSmall)).foregroundColor(BucksColor.onSurface) + Text("  \(feedAgo(c.createdAt))").font(.bucks(.bodySmall)).foregroundColor(BucksColor.onSurfaceVariant))
                             }.buttonStyle(.plain).accessibilityHint("Opens \(feed.nameOf(c.authorId))'s profile")
                             Text(c.body).bucks(.bodyMedium).foregroundStyle(BucksColor.onSurface)
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                            if canRemove(c) {
+                                Button { removing = c } label: {
+                                    Image(systemName: "trash").font(.system(size: 15)).foregroundStyle(BucksColor.onSurfaceVariant).frame(width: 44, height: 44).contentShape(Rectangle())
+                                }.buttonStyle(.plain).accessibilityLabel("Delete comment")
+                            }
                         }.padding(.vertical, 10).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                         // This sheet is already on screen, so the report opens from here rather than from the app's root.
                         .contextMenu {
+                            if canRemove(c) { Button("Delete comment", systemImage: "trash", role: .destructive) { removing = c } }
                             if c.authorId != session.me?.id {
                                 Button("Report comment", role: .destructive) { reporting = ReportTarget(kind: "COMMENT", targetId: c.id, ownerId: c.authorId, ownerName: feed.nameOf(c.authorId)) }
                             }
@@ -340,6 +376,9 @@ struct CommentsSheet: View {
         }
         .background(BucksColor.surface.ignoresSafeArea())
         .task(id: tick) { rows = (try? await feed.comments(postId)) ?? [] }
+        .confirmationDialog("Delete this comment?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible, presenting: removing) { c in
+            Button("Delete", role: .destructive) { Task { if await feed.deleteComment(postId: postId, c.id) { rows.removeAll { $0.id == c.id } } } }
+        } message: { c in Text(c.body) }
     }
 
     private func send() {
