@@ -33,7 +33,7 @@ alter table public.billing_config enable row level security;
 revoke all on public.billing_config from public, anon, authenticated;
 insert into public.billing_config (key, value) values
   ('enabled', 'off'),                  -- 'on' to start licences, reminders and pauses
-  ('trial_days', '30'),
+  ('trial_days', '90'),               -- 3 months free (QA BUG-073)
   ('grace_days', '7'),
   ('founding_until', '2027-03-31'),    -- last day a new listing or vehicle can become a Founding Member (IST)
   ('founding_cap', '500'),             -- at most this many Founding Member licences
@@ -46,6 +46,8 @@ insert into public.billing_config (key, value) values
   ('guarantee_days', '30'),
   ('guarantee_max_per_year', '2')      -- at most this many free months per licence in any 365 days
 on conflict (key) do nothing;
+-- QA BUG-073: the standard free licence is 3 months. A database still on the old 30 days moves to 90; any other value set by hand stays.
+update public.billing_config set value = '90' where key = 'trial_days' and value = '30';
 
 create or replace function public.billing_cfg(k text) returns text language sql stable security definer set search_path = public, extensions as $$
   select value from public.billing_config where key = k

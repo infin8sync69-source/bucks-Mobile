@@ -115,7 +115,7 @@ Taxi amount with a Skills code, an amount that is no plan) is stored as `UNMATCH
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `enabled` | `off` | `on` starts licences, reminders and pauses |
-| `trial_days` | 30 | Standard free licence |
+| `trial_days` | 90 | Standard free licence (3 months) |
 | `grace_days` | 7 | Still live after VALID TILL |
 | `founding_until` | 2027-03-31 | Last day to become a Founding Member (IST) |
 | `founding_cap` | 500 | Most Founding Member licences |

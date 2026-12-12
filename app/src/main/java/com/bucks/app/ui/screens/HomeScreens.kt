@@ -39,6 +39,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
@@ -552,6 +553,12 @@ private fun ServiceLockSheet(vm: BucksViewModel, def: ServiceDef, st: ServiceSta
     }
 }
 
+/** Lets a list of rows run to the card's edges, as iOS does with a negative padding: rows bring their own Gutter inset. */
+private fun Modifier.bleed(x: androidx.compose.ui.unit.Dp) = this.layout { m, c ->
+    val px = x.roundToPx(); val w = if (c.hasBoundedWidth) c.maxWidth + 2 * px else c.maxWidth
+    val p = m.measure(c.copy(minWidth = w, maxWidth = w)); layout(p.width - 2 * px, p.height) { p.place(-px, 0) }
+}
+
 @Composable
 fun ServicesScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Unit, onSearch: () -> Unit, onRide: () -> Unit, onQuery: (String) -> Unit,
                    onOpenService: (String) -> Unit = {}, onListService: (String) -> Unit = {}, onRecommend: () -> Unit = {}) {
@@ -596,39 +603,98 @@ fun ServicesScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Uni
                 if (s.me == null) LocationNeeded(vm, stringResource(R.string.g3_services_need_location), Modifier.padding(top = 12.dp))
                 else Muted(servicesOpenText(vm), Modifier.padding(top = 12.dp))
             }
+            // One panel for the chosen tile, laid out as on iOS (QA BUG-050): a title, rows for what it holds, one ink button.
             BucksCard(Modifier.padding(top = 14.dp), padding = 16) {
+                val bookings = com.bucks.app.data.Features.has(com.bucks.app.data.Features.BOOKINGS)
+                val chevron: @Composable () -> Unit = { Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+                @Composable fun rowIcon(icon: ImageVector) = Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) { Icon(icon, null, Modifier.size(20.dp)) }
+                @Composable fun title(res: Int) = Text(stringResource(res), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
+                // One service row: open services go in; locked ones say so and explain what unlocks them here.
+                @Composable fun svcRow(key: String, title: String? = null, subtitle: String? = null, onTap: (() -> Unit)? = null) {
+                    val def = serviceDef(key) ?: return; val st = vm.services.state(key); val locked = st == null || !st.usable
+                    ListRow(title ?: def.label, if (locked) stringResource(if (st?.state == "SOON") R.string.gl_svc_row_soon else R.string.gl_svc_row_locked) else subtitle,
+                        leading = { if (key == "TAXI" || key == "AUTO") VehicleArtwork(if (key == "AUTO") "AUTO" else "CAB", width = 56.dp, height = 40.dp) else rowIcon(def.icon) },
+                        trailing = { Icon(if (locked) Icons.Rounded.Lock else Icons.Rounded.ChevronRight, null, Modifier.size(if (locked) 18.dp else 24.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+                        onClick = onTap ?: { open(key) })
+                }
+                @Composable fun link(text: String, sub: String? = null, icon: ImageVector? = null, kind: String? = null, onTap: () -> Unit) =
+                    ListRow(text, sub, leading = { if (kind != null) VehicleArtwork(kind, width = 56.dp, height = 40.dp) else rowIcon(icon ?: Icons.Rounded.ChevronRight) }, trailing = chevron, onClick = onTap)
+                @Composable fun rows(content: @Composable ColumnScope.() -> Unit) = Column(Modifier.bleed(16.dp).padding(vertical = 6.dp), content = content)
+                // Send a parcel is a pickup → drop request, never a shop search (QA BUG-036). With bookings on (Phase 2, switch app_bookings)
+                // it opens the goods booking; until then nobody can take a parcel from one person to another, so it says so.
+                val sendParcel = { if (bookings) vm.open(com.bucks.app.ui.nav.Routes.book("GOODS")) else { parcelSoon = true; sheetFor = "PARCEL" } }
+                val ownerPrices = stringResource(R.string.gl_bk_owner_prices)
                 when (cat) {
                     "ride" -> {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(stringResource(R.string.gl_svc_ride), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
+                            Box(Modifier.weight(1f)) { title(R.string.gl_svc_ride_title) }
                             val online = drivers.count { it.online }
-                            if (online > 0) { Box(Modifier.size(8.dp).clip(CircleShape).background(MaterialTheme.status.good)); Spacer(Modifier.width(6.dp)); Text(pluralStringResource(R.plurals.gl_drivers_nearby, online, online), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                            Box(Modifier.size(8.dp).clip(CircleShape).background(if (online > 0) MaterialTheme.status.good else MaterialTheme.colorScheme.outline)); Spacer(Modifier.width(6.dp))
+                            Text(pluralStringResource(R.plurals.gl_drivers_nearby, online, online), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        Spacer(Modifier.height(12.dp)); tiles(listOf("TAXI", "AUTO")); Spacer(Modifier.height(14.dp))
-                        PrimaryButton(stringResource(R.string.gl_where_to), onClick = onRide)
-                        if (com.bucks.app.data.Features.has(com.bucks.app.data.Features.BOOKINGS)) SecondaryButton(stringResource(R.string.gl_bk_entry_people), Modifier.padding(top = 8.dp)) { vm.open(com.bucks.app.ui.nav.Routes.book("PEOPLE")) }
+                        Row(Modifier.padding(top = 14.dp).fillMaxWidth().heightIn(min = 52.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant).clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onRide).padding(horizontal = 18.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.Search, null, Modifier.size(20.dp)); Spacer(Modifier.width(12.dp))
+                            Text(stringResource(R.string.gl_where_to), style = MaterialTheme.typography.bodyLarge.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold))
+                        }
+                        rows {
+                            listOf("TAXI" to VehicleKind.CAB, "AUTO" to VehicleKind.AUTO).forEach { (key, k) ->
+                                val n = vm.services.state(key)?.online ?: 0; val seats = if (k == VehicleKind.CAB) 4 else 3
+                                svcRow(key, k.label, if (n == 0) stringResource(R.string.gl_svc_ride_none, seats) else pluralStringResource(R.plurals.gl_svc_ride_online, n, n, seats))
+                            }
+                        }
+                        PrimaryButton(stringResource(R.string.gl_svc_choose_ride), onClick = onRide)
+                        if (bookings) rows {
+                            link(stringResource(R.string.gl_bk_offer), ownerPrices, kind = "CAB") { vm.open(com.bucks.app.ui.nav.Routes.book("PEOPLE")) }
+                            link(stringResource(R.string.gl_bk_rent), ownerPrices, kind = "CAB") { vm.open(com.bucks.app.ui.nav.Routes.book("RENT")) }
+                            link(stringResource(R.string.gl_bk_equipment), ownerPrices, kind = "CRANE") { vm.open(com.bucks.app.ui.nav.Routes.book("EQUIPMENT")) }
+                            link(stringResource(R.string.gl_bk_mine), icon = Icons.Outlined.ListAlt) { vm.open(com.bucks.app.ui.nav.Routes.MY_BOOKINGS) }
+                        }
                     }
                     "send" -> {
-                        Text(stringResource(R.string.gl_svc_send), style = MaterialTheme.typography.headlineSmall); Muted(stringResource(R.string.gl_svc_send_body), Modifier.padding(top = 4.dp, bottom = 12.dp))
-                        // Send a parcel is a pickup → drop request, never a shop search (QA BUG-036: it opened a "Parcel" shop search that
-                        // said nothing was listed). With bookings on (Phase 2, switch app_bookings) it opens the goods booking: pickup, drop,
-                        // what it is, offers from owners. Until then nobody can take a parcel from one person to another, so it says so.
-                        val bookings = com.bucks.app.data.Features.has(com.bucks.app.data.Features.BOOKINGS)
-                        tiles(listOf("PARCEL")); Spacer(Modifier.height(14.dp))
-                        PrimaryButton(stringResource(R.string.gl_svc_send_cta)) { if (bookings) vm.open(com.bucks.app.ui.nav.Routes.book("GOODS")) else { parcelSoon = true; sheetFor = "PARCEL" } }
-                        if (bookings) SecondaryButton(stringResource(R.string.gl_bk_mine), Modifier.padding(top = 8.dp)) { vm.open(com.bucks.app.ui.nav.Routes.MY_BOOKINGS) }
+                        title(R.string.gl_svc_send_title); Muted(stringResource(R.string.gl_svc_send_body), Modifier.padding(top = 4.dp))
+                        rows { svcRow("PARCEL", stringResource(R.string.gl_svc_parcel_row), stringResource(R.string.gl_svc_parcel_row_sub), onTap = sendParcel) }
+                        PrimaryButton(stringResource(R.string.gl_svc_send_cta), onClick = sendParcel)
+                        if (bookings) rows { link(stringResource(R.string.gl_bk_mine), icon = Icons.Outlined.ListAlt) { vm.open(com.bucks.app.ui.nav.Routes.MY_BOOKINGS) } }
                     }
                     "shop" -> {
-                        Text(stringResource(R.string.gl_svc_shop), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(bottom = 12.dp))
+                        title(R.string.gl_svc_shop); Spacer(Modifier.height(12.dp))
                         SegmentedControl(listOf(stringResource(R.string.gl_shop_nearby), stringResource(R.string.gl_shop_anywhere)), reach, { reach = it })
-                        if (reach == 0) { Muted(stringResource(R.string.gl_shop_nearby_body), Modifier.padding(vertical = 12.dp)); tiles(listOf("FOOD", "GROCERY", "VEGETABLES", "MEAT", "SHOPPING")) }
-                        else { Muted(stringResource(R.string.gl_shop_anywhere_body), Modifier.padding(vertical = 12.dp)); PrimaryButton(stringResource(R.string.gl_shop_anywhere_cta), onClick = onSearch) }
+                        val allShops = { vm.discover.useService(null); vm.discover.selectKind(com.bucks.app.ui.KindFilter.SHOPS); vm.open(com.bucks.app.ui.nav.Routes.SEARCH) }
+                        if (reach == 0) {
+                            Muted(stringResource(R.string.gl_shop_nearby_body), Modifier.padding(top = 12.dp))
+                            rows { listOf("FOOD", "GROCERY", "VEGETABLES", "MEAT", "SHOPPING").forEach { k -> serviceDef(k)?.let { svcRow(k, subtitle = it.categories.take(3).joinToString(", ")) } } }
+                            SectionTitle(stringResource(R.string.gl_svc_shop_orgs), Modifier.padding(top = 4.dp))
+                            rows { listOf("LOCAL_SERVICES", "BIZ_PRO", "COMMUNITY", "INSTITUTIONS").forEach { k -> serviceDef(k)?.let { svcRow(k, subtitle = it.categories.take(3).joinToString(", ")) } } }
+                            PrimaryButton(stringResource(R.string.gl_svc_shop_all_stores), onClick = allShops)
+                        } else {
+                            Muted(stringResource(R.string.gl_shop_anywhere_body), Modifier.padding(vertical = 12.dp))
+                            PrimaryButton(stringResource(R.string.gl_shop_anywhere_cta), onClick = allShops)
+                        }
                     }
-                    "skills" -> { Text(stringResource(R.string.gl_svc_skills), style = MaterialTheme.typography.headlineSmall); Muted(stringResource(R.string.gl_svc_skills_body), Modifier.padding(top = 4.dp, bottom = 12.dp)); tiles(listOf("GIGS", "LOCAL_SERVICES", "BIZ_PRO")) }
-                    "jobs" -> { Text(stringResource(R.string.gl_svc_jobs), style = MaterialTheme.typography.headlineSmall); Muted(stringResource(R.string.gl_svc_jobs_body), Modifier.padding(top = 4.dp, bottom = 12.dp)); PrimaryButton(stringResource(R.string.gl_svc_jobs_cta)) { open("JOBS") } }
-                    else -> { Text(stringResource(R.string.gl_svc_spaces), style = MaterialTheme.typography.headlineSmall); Muted(stringResource(R.string.gl_svc_spaces_body), Modifier.padding(top = 4.dp, bottom = 12.dp))
-                        PrimaryButton(stringResource(R.string.gl_svc_spaces_cta)) { vm.open(com.bucks.app.ui.nav.Routes.SPACES) }
-                        SecondaryButton(stringResource(R.string.gl_svc_spaces_list), Modifier.padding(top = 8.dp)) { onListService("PROPERTIES") } }
+                    "skills" -> {
+                        title(R.string.gl_svc_skills_title); Muted(stringResource(R.string.gl_svc_skills_body), Modifier.padding(top = 4.dp, bottom = 12.dp))
+                        FlowChips(androidx.compose.ui.res.stringArrayResource(R.array.gl_svc_skill_chips).toList()) { onQuery(it.lowercase()) }
+                        rows { link(stringResource(R.string.gl_svc_skills_offer), icon = Icons.Rounded.Add) { vm.open(com.bucks.app.ui.nav.Routes.listingEdit(null, "SKILL")) } }
+                        PrimaryButton(stringResource(R.string.gl_svc_skills_cta)) { open("GIGS") }
+                    }
+                    "jobs" -> {
+                        title(R.string.gl_svc_jobs_title); Muted(stringResource(R.string.gl_svc_jobs_body), Modifier.padding(top = 4.dp))
+                        rows {
+                            link(stringResource(R.string.gl_svc_jobs_mine), icon = Icons.Outlined.Description) { vm.open(com.bucks.app.ui.nav.Routes.MY_APPLICATIONS) }
+                            link(stringResource(R.string.gl_svc_jobs_post), icon = Icons.Rounded.Add) { vm.open(com.bucks.app.ui.nav.Routes.MY_LISTINGS) }
+                        }
+                        PrimaryButton(stringResource(R.string.gl_svc_jobs_cta)) { open("JOBS") }
+                    }
+                    else -> {
+                        var deal by rememberSaveable { mutableStateOf(0) }
+                        title(R.string.gl_svc_spaces_title); Muted(stringResource(R.string.gl_svc_spaces_body), Modifier.padding(top = 4.dp, bottom = 12.dp))
+                        SegmentedControl(listOf(stringResource(R.string.gl_spaces_rent), stringResource(R.string.gl_spaces_lease), stringResource(R.string.gl_spaces_buy)), deal, { deal = it })
+                        val types = com.bucks.app.ui.screens.discover.SPACE_TYPES; val labels = types.map { stringResource(it.second) }
+                        Box(Modifier.padding(vertical = 12.dp)) { FlowChips(labels) { l -> vm.open(com.bucks.app.ui.nav.Routes.spaces(com.bucks.app.ui.screens.discover.SPACE_DEALS[deal], types[labels.indexOf(l)].first)) } }
+                        PrimaryButton(stringResource(R.string.gl_svc_spaces_cta)) { vm.open(com.bucks.app.ui.nav.Routes.spaces(com.bucks.app.ui.screens.discover.SPACE_DEALS[deal])) }
+                        SecondaryButton(stringResource(R.string.gl_svc_spaces_list), Modifier.padding(top = 8.dp)) { vm.open(com.bucks.app.ui.nav.Routes.listingEdit(null, "ASSET", "PROPERTIES")) }
+                    }
                 }
             }
             SectionTitle(stringResource(R.string.gl_all_services), Modifier.padding(top = 22.dp, bottom = 10.dp))

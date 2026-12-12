@@ -60,6 +60,8 @@ struct ServiceLockSheet: View {
     var onDismiss: () -> Void
     var onList: () -> Void
     var onRecommend: () -> Void
+    /// Send a parcel while there is no parcel request yet: "coming soon", whatever the PARCEL tile's state (QA BUG-036).
+    var soon = false
     @State private var shown: CGFloat = 0
 
     private var st: ServiceState? { session.services.state(def.key) }
@@ -75,10 +77,10 @@ struct ServiceLockSheet: View {
                 HStack(spacing: 14) {
                     Image(systemName: def.icon).font(.system(size: 20)).foregroundStyle(BucksColor.onPrimaryContainer)
                         .frame(width: 48, height: 48).background(Circle().fill(BucksColor.primaryContainer))
-                    Text(st?.state == "SOON" || !cloud ? "\(def.label) is coming soon" : "\(def.label) isn't open near you yet").bucks(.titleLarge).foregroundStyle(BucksColor.onSurface)
+                    Text(soon || st?.state == "SOON" || !cloud ? "\(def.label) is coming soon" : "\(def.label) isn't open near you yet").bucks(.titleLarge).foregroundStyle(BucksColor.onSurface)
                     Spacer(minLength: 0)
                 }
-                if let st, st.state == "LOCKED" {
+                if !soon, let st, st.state == "LOCKED" {
                     Text("Not enough \(st.supplyNoun) near you have joined Bucks and been recommended by locals yet. It opens once \(st.minSupply) within \(st.radiusKm) of you are live.")
                         .bucks(.bodyMedium).foregroundStyle(BucksColor.onSurface).padding(.top, 16)
                     GeometryReader { g in
