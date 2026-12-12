@@ -381,7 +381,7 @@
     </plurals>
     <string name="g3_lp_listing">Eintrag</string>
     <string name="g3_lp_missing">Dieser Eintrag ist nicht verfügbar</string>
-    <string name="g3_lp_missing_body">Er wurde vielleicht entfernt oder ist noch nicht live. Ein Eintrag geht live, sobald 7 Leute in der Nähe ihn persönlich empfehlen.</string>
+    <string name="g3_lp_missing_body">Er wurde vielleicht entfernt oder ist noch nicht live.</string>
     <string name="g3_lp_failed">Eintrag konnte nicht geladen werden</string>
     <string name="g3_check_connection">Prüf deine Verbindung und versuch es noch mal.</string>
     <string name="g3_lp_sync">Sync</string>

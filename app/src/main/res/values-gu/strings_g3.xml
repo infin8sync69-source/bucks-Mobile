@@ -381,7 +381,7 @@
     </plurals>
     <string name="g3_lp_listing">લિસ્ટિંગ</string>
     <string name="g3_lp_missing">આ લિસ્ટિંગ ઉપલબ્ધ નથી</string>
-    <string name="g3_lp_missing_body">તે દૂર થઈ ગયું હોઈ શકે, અથવા હજી લાઇવ નથી. નજીકના 7 લોકો રૂબરૂ ભલામણ કરે પછી લિસ્ટિંગ લાઇવ થાય છે.</string>
+    <string name="g3_lp_missing_body">તે દૂર થઈ ગયું હોઈ શકે, અથવા હજી લાઇવ નથી.</string>
     <string name="g3_lp_failed">આ લિસ્ટિંગ લોડ ન થઈ શક્યું</string>
     <string name="g3_check_connection">તમારું કનેક્શન તપાસીને ફરી પ્રયાસ કરો.</string>
     <string name="g3_lp_sync">સિંક</string>

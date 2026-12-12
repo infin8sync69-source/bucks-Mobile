@@ -22,6 +22,8 @@ class MyListings(private val scope: CoroutineScope, private val social: Social, 
     companion object {
         /** Local recommendations a listing needs before it goes live: settings.min_recommendations, read on every refresh (7 until then). */
         var NEEDED by mutableIntStateOf(7)
+        /** New pages go live at once (settings.golive_gate 0): the app then never says a page waits for recommendations or documents (QA BUG-065). */
+        var GOLIVE_OPEN by mutableStateOf(false)
     }
 
     val me: ProfileRow? get() = social.me
@@ -94,6 +96,7 @@ class MyListings(private val scope: CoroutineScope, private val social: Social, 
             val rs = Backend.myRoles(p.id)
             val (vs, docs) = Backend.myVehiclesWithDocs()
             runCatching { Backend.minRecommendations() }.getOrNull()?.let { if (it > 0) NEEDED = it }
+            runCatching { Backend.goLiveOpen() }.getOrNull()?.let { GOLIVE_OPEN = it }
             if (me?.id != p.id) return@go   // signed out (or someone else signed in) while this was loading
             listings = ls; roles = rs
             vehicleDocs = docs; vehicles = vs.sortedBy { it.model.lowercase() }
@@ -128,7 +131,7 @@ class MyListings(private val scope: CoroutineScope, private val social: Social, 
         val path = "$listingId/${photo.objectName()}"; Backend.upload("listing-media", path, photo.bytes); return Backend.publicUrl("listing-media", path)
     }
     /** [typeKey]: a business page beyond shops (ui/PageTypes.kt) is told to fill its catalogue and share the page. */
-    private fun savedMessage(kind: String, title: String, typeKey: String? = null) = when (kind) {
+    private fun savedMessage(kind: String, title: String, typeKey: String? = null) = if (GOLIVE_OPEN && kind != "DRIVER") Str.get(R.string.gl_saved_live, title) else when (kind) {
         "BUSINESS" -> PageTypes.byKey(typeKey)?.takeIf { !it.isShop }?.let { t -> Str.get(when (t.newItemKind) { "PRODUCT" -> R.string.g4_ml_setup_products; "PROGRAM" -> R.string.g4_ml_setup_programs; "EVENT" -> R.string.g4_ml_setup_events; else -> R.string.g4_ml_setup_services }, title) }
             ?: Str.plural(R.plurals.g4_ml_saved_business, NEEDED, title, NEEDED)
         "SKILL" -> Str.plural(R.plurals.g4_ml_saved_skill, NEEDED, title, NEEDED)

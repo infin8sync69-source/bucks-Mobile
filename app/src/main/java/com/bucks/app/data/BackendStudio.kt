@@ -42,6 +42,10 @@ suspend fun Backend.deleteListingMedia(urls: List<String>) {
 suspend fun Backend.minRecommendations(): Int? =
     sdb.from("settings").select { filter { eq("key", "min_recommendations") } }.decodeList<SettingValue>().firstOrNull()?.value?.toInt()
 
+/** Whether new pages go live straight away (settings.golive_gate 0, launch_open_listings.sql; never for a driver profile); null when unread. */
+suspend fun Backend.goLiveOpen(): Boolean? =
+    sdb.from("settings").select { filter { eq("key", "golive_gate") } }.decodeList<SettingValue>().firstOrNull()?.value?.let { it < 1 }
+
 /** Starts a new year on my Bucks ID card; the server allows it in the card's last 30 days or after it lapsed. Returns the new issue time. */
 suspend fun Backend.renewBucksId(): String = sdb.rpc("renew_bucks_id").decodeAs()
 

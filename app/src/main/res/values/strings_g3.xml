@@ -387,7 +387,7 @@
     </plurals>
     <string name="g3_lp_listing">Listing</string>
     <string name="g3_lp_missing">This listing isn\'t available</string>
-    <string name="g3_lp_missing_body">It may have been removed, or it isn\'t live yet. A listing goes live once 7 people nearby recommend it in person.</string>
+    <string name="g3_lp_missing_body">It may have been removed, or it isn\'t live yet.</string>
     <string name="g3_lp_failed">Couldn\'t load this listing</string>
     <string name="g3_check_connection">Check your connection and try again.</string>
     <string name="g3_lp_sync">Sync</string>

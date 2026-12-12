@@ -381,7 +381,7 @@
     </plurals>
     <string name="g3_lp_listing">Anúncio</string>
     <string name="g3_lp_missing">Este anúncio não está disponível</string>
-    <string name="g3_lp_missing_body">Pode ter sido removido ou ainda não foi publicado. Um anúncio é publicado quando 7 pessoas por perto o recomendam pessoalmente.</string>
+    <string name="g3_lp_missing_body">Pode ter sido removido ou ainda não foi publicado.</string>
     <string name="g3_lp_failed">Não foi possível carregar este anúncio</string>
     <string name="g3_check_connection">Confira sua conexão e tente de novo.</string>
     <string name="g3_lp_sync">Sincronizar</string>

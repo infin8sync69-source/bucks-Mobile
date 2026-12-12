@@ -29,6 +29,8 @@ public extension Backend {
     }
     /// How many in-person recommendations take a listing live (settings.min_recommendations); nil when it can't be read.
     func minRecommendations() async throws -> Int? { try await settingValue("min_recommendations").map { Int($0) } }
+    /// Whether new pages go live straight away (settings.golive_gate 0, launch_open_listings.sql; never for a driver profile); nil when unread.
+    func goLiveOpen() async throws -> Bool? { try await settingValue("golive_gate").map { $0 < 1 } }
 }
 
 // MARK: - Store catalogue and product feedback (migration product_feedback.sql)
