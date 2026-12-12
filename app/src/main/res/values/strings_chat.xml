@@ -17,6 +17,7 @@
     <string name="chat_replying_to">Replying to %1$s</string>
     <string name="chat_you">You</string>
     <string name="chat_cancel_reply">Cancel reply</string>
+    <string name="chat_more_options">More options</string>
     <string name="chat_original_gone">Original message not loaded</string>
     <string name="chat_attachment">Attachment</string>
     <string name="chat_photo">Photo</string>

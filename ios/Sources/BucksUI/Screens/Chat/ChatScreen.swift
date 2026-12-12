@@ -47,6 +47,7 @@ struct ChatScreen: View {
     @State private var receipts: ChatReceipts?
     @State private var editing: MessageRow?
     @State private var replyTo: MessageRow?
+    @State private var flash: String?   // the original a reply quote jumped to, lit up for a moment
     @State private var actionsFor: MessageRow?
     @State private var infoFor: MessageRow?
     @State private var viewing: AttachmentRef?
@@ -105,7 +106,7 @@ struct ChatScreen: View {
         .bucksBackground().bucksHideNavigationBar()
         .task(id: id) {
             // SwiftUI can reuse this screen's state when one chat opens straight after another: start each chat clean.
-            msgs = []; loaded = false; positioned = false; receipts = nil; replyTo = nil; editing = nil; text = ""; unseenBelow = 0; atBottom = true; conv = nil; members = []
+            msgs = []; loaded = false; positioned = false; receipts = nil; replyTo = nil; flash = nil; editing = nil; text = ""; unseenBelow = 0; atBottom = true; conv = nil; members = []
             unreadAtOpen = inboxRow?.unread ?? 0
             conv = await chat.conversation(id)
             if let rows = try? await chat.messages(id) { msgs = rows }
@@ -123,7 +124,7 @@ struct ChatScreen: View {
         .bucksAttachmentViewer(item: $viewing)
         // Long press: everything that can be done to a message.
         .confirmationDialog(actionsFor.map(messageSummary) ?? "Message", isPresented: Binding(get: { actionsFor != nil }, set: { if !$0 { actionsFor = nil } }), titleVisibility: .visible, presenting: actionsFor) { m in
-            Button("Reply") { editing = nil; replyTo = m; composing = true }
+            Button("Reply") { startReply(m) }
             if !m.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { Button("Copy text") { copy(m.body) } }
             if m.senderId == meId {
                 Button("Message info") { infoFor = m }
@@ -193,9 +194,10 @@ struct ChatScreen: View {
                                 let original = m.replyTo.flatMap { byId[$0] }
                                 MessageBubble(m: m, mine: mine, first: first, last: last, showSender: kind != "DIRECT" && first, sender: session.social.nameOf(m.senderId),
                                               tick: mine ? tickFor(m.createdAt, receipts) : nil, group: kind != "DIRECT",
-                                              quote: m.replyTo.map { _ in (original.map(senderLabel) ?? "", original.map(messageSummary) ?? "Original message not loaded") },
-                                              onQuote: original.map { o in { withAnimation { proxy.scrollTo(o.id, anchor: .center) } } },
-                                              onSender: { openPerson?(m.senderId) }, onLongPress: { if m.deletedAt == nil { actionsFor = m } }, onOpen: open)
+                                              quote: m.replyTo.map { _ in ReplyPreview(sender: original.map(senderLabel) ?? "", text: original.map(messageSummary) ?? "Original message not loaded", thumb: original.flatMap(replyThumb)) },
+                                              onQuote: original.map { o in { jump(to: o.id, proxy) } }, highlighted: flash == m.id,
+                                              onSender: { openPerson?(m.senderId) }, onLongPress: { if m.deletedAt == nil { actionsFor = m } },
+                                              onReply: m.deletedAt == nil ? { startReply(m) } : nil, onOpen: open)
                                     .id(m.id).padding(.top, first ? 6 : 2)
                             }
                         }
@@ -243,12 +245,29 @@ struct ChatScreen: View {
 
     // MARK: composer
 
+    /// Reply to a message: from a swipe right on it, or Reply in its menu. Editing gives way, and the keyboard comes up.
+    private func startReply(_ m: MessageRow) { if editing != nil { editing = nil; text = "" }; replyTo = m; composing = true }
+    /// Photos show a thumbnail in the quote; everything else is said in words.
+    private func replyThumb(_ m: MessageRow) -> String? {
+        guard m.deletedAt == nil, let a = ChatAttachment(m.attachment), a.isImage else { return nil }
+        return a.path
+    }
+    /// Tapping a quote: bring the original to the middle of the screen and light it up briefly so the eye finds it.
+    private func jump(to messageId: String, _ proxy: ScrollViewProxy) {
+        withAnimation { proxy.scrollTo(messageId, anchor: .center) }
+        flash = messageId
+        Task { try? await Task.sleep(for: .seconds(1.2)); if flash == messageId { withAnimation(.easeOut(duration: 0.4)) { flash = nil } } }
+    }
+
+    /// Above the composer, one line: who I'm replying to and what they said.
     private func replyBanner(_ r: MessageRow) -> some View {
-        HStack(spacing: 4) {
-            ReplyQuote(sender: "Replying to \(senderLabel(r))", text: messageSummary(r), fg: BucksColor.onSurface, accent: BucksColor.primary)
-            Button { replyTo = nil } label: { Image(systemName: "xmark").foregroundStyle(BucksColor.onSurface).frame(width: 40, height: 40).contentShape(Rectangle()) }
+        HStack(spacing: 10) {
+            Image(systemName: "arrowshape.turn.up.left.fill").font(.system(size: 14)).foregroundStyle(BucksColor.primary)
+            ReplyQuote(q: ReplyPreview(sender: senderLabel(r), text: messageSummary(r), thumb: replyThumb(r)), fg: BucksColor.onSurface, accent: BucksColor.primary, lines: 1, framed: false)
+            Button { replyTo = nil } label: { Image(systemName: "xmark.circle.fill").font(.system(size: 20)).foregroundStyle(BucksColor.onSurface.opacity(0.5)).frame(width: 40, height: 40).contentShape(Rectangle()) }
                 .buttonStyle(.plain).accessibilityLabel("Cancel reply")
-        }.padding(.leading, 16).padding(.trailing, 4).padding(.vertical, 6).background(BucksColor.surfaceContainer)
+        }.padding(.leading, 16).padding(.trailing, 4).padding(.vertical, 2).background(BucksColor.surfaceContainer)
+        .accessibilityElement(children: .contain).accessibilityLabel("Replying to \(senderLabel(r))")
     }
 
     private var editBanner: some View {
@@ -389,11 +408,18 @@ private struct MessageBubble: View {
     let sender: String
     let tick: Tick?
     let group: Bool
-    let quote: (String, String)?
+    let quote: ReplyPreview?
     var onQuote: (() -> Void)?
+    var highlighted = false
     var onSender: (() -> Void)? = nil
     let onLongPress: () -> Void
+    var onReply: (() -> Void)?
     let onOpen: (ChatAttachment) -> Void
+    /// Swipe right to reply: the bubble follows the finger, a reply arrow shows behind it, and past `replyAt` a tap of haptics says
+    /// letting go will reply. Only a mostly sideways drag counts, so scrolling the chat is left alone.
+    @State private var swipe: CGFloat = 0
+    @State private var armed = false
+    private let replyAt: CGFloat = 60
 
     var body: some View {
         let fg = mine ? BucksColor.onPrimary : BucksColor.onSurface
@@ -409,7 +435,7 @@ private struct MessageBubble: View {
                         if !mine && showSender {
                             Text(sender).bucks(.labelMedium).foregroundStyle(BucksColor.primary).padding(.horizontal, 9).padding(.top, 5).onTapGesture { onSender?() }.accessibilityAddTraits(.isButton).accessibilityHint("Opens \(sender)'s profile")
                         }
-                        if let q = quote { ReplyQuote(sender: q.0, text: q.1, fg: fg, accent: accent, onTap: onQuote) }
+                        if let q = quote { ReplyQuote(q: q, fg: fg, accent: accent, onTap: onQuote).padding(.horizontal, 1).padding(.top, 1) }
                         if let a = attachment { attachmentView(a, fg) }
                         if m.deletedAt != nil {
                             Text("Message deleted").font(.bucks(.bodyMedium)).italic().foregroundStyle(fg.opacity(0.7)).padding(.horizontal, 9).padding(.vertical, 6)
@@ -429,10 +455,33 @@ private struct MessageBubble: View {
                 .contentShape(shape)
                 .onLongPressGesture { onLongPress() }
                 .accessibilityElement(children: .combine)
+                .accessibilityAction(named: "Reply") { onReply?() }
                 .accessibilityAction(named: "More") { onLongPress() }
             }
             if !mine { Spacer(minLength: 40) }
         }
+        .offset(x: swipe)
+        .background(alignment: .leading) {
+            Image(systemName: "arrowshape.turn.up.left.fill").font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(armed ? BucksColor.onPrimary : BucksColor.onSurface.opacity(0.7))
+                .frame(width: 32, height: 32).background(Circle().fill(armed ? BucksColor.primary : BucksColor.surfaceContainerHigh))
+                .scaleEffect(0.6 + 0.4 * min(swipe / replyAt, 1)).opacity(Double(min(swipe / replyAt, 1)))
+                .padding(.leading, 4).accessibilityHidden(true)
+        }
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(BucksColor.primary.opacity(highlighted ? 0.16 : 0)).padding(.horizontal, -6).padding(.vertical, -2))
+        .animation(.easeOut(duration: 0.25), value: highlighted)
+        .simultaneousGesture(DragGesture(minimumDistance: 14).onChanged { v in
+            guard onReply != nil else { return }
+            let dx = v.translation.width, dy = v.translation.height
+            if swipe == 0 && !(dx > 0 && dx > abs(dy) * 1.6) { return }
+            let x = max(0, dx)
+            swipe = x < replyAt ? x : replyAt + (x - replyAt) * 0.2
+            if x >= replyAt && !armed { armed = true; Haptics.light() } else if x < replyAt && armed { armed = false }
+        }.onEnded { _ in
+            if armed { onReply?() }
+            armed = false
+            withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { swipe = 0 }
+        })
     }
 
     @ViewBuilder private func attachmentView(_ a: ChatAttachment, _ fg: Color) -> some View {
