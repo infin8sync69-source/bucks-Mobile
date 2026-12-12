@@ -376,7 +376,7 @@
     </plurals>
     <string name="g3_lp_listing">掲載</string>
     <string name="g3_lp_missing">この掲載は利用できません</string>
-    <string name="g3_lp_missing_body">削除されたか、まだ公開されていない可能性があります。近くの 7 人が直接会って推薦すると掲載が公開されます。</string>
+    <string name="g3_lp_missing_body">削除されたか、まだ公開されていない可能性があります。</string>
     <string name="g3_lp_failed">この掲載を読み込めませんでした</string>
     <string name="g3_check_connection">接続を確認してもう一度お試しください。</string>
     <string name="g3_lp_sync">同期</string>

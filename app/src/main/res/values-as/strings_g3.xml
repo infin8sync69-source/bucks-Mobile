@@ -381,7 +381,7 @@
     </plurals>
     <string name="g3_lp_listing">লিষ্টিং</string>
     <string name="g3_lp_missing">এই লিষ্টিং উপলব্ধ নহয়</string>
-    <string name="g3_lp_missing_body">ইয়াক আঁতৰোৱা হ\'ব পাৰে, বা এতিয়াও লাইভ হোৱা নাই। ওচৰৰ 7 জনে সমুখা-সমুখিকৈ চুপাৰিছ কৰিলে লিষ্টিং লাইভ হয়।</string>
+    <string name="g3_lp_missing_body">ইয়াক আঁতৰোৱা হ\'ব পাৰে, বা এতিয়াও লাইভ হোৱা নাই।</string>
     <string name="g3_lp_failed">এই লিষ্টিং লোড কৰিব পৰা নগ\'ল</string>
     <string name="g3_check_connection">আপোনাৰ সংযোগ পৰীক্ষা কৰি আকৌ চেষ্টা কৰক।</string>
     <string name="g3_lp_sync">ছিংক</string>

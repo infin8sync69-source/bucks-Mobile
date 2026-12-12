@@ -376,7 +376,7 @@
     </plurals>
     <string name="g3_lp_listing">Listing</string>
     <string name="g3_lp_missing">Listing ini tidak tersedia</string>
-    <string name="g3_lp_missing_body">Mungkin sudah dihapus, atau belum tayang. Listing tayang setelah 7 orang di sekitar merekomendasikannya secara langsung.</string>
+    <string name="g3_lp_missing_body">Mungkin sudah dihapus, atau belum tayang.</string>
     <string name="g3_lp_failed">Gagal memuat listing ini</string>
     <string name="g3_check_connection">Cek koneksimu lalu coba lagi.</string>
     <string name="g3_lp_sync">Sinkron</string>
