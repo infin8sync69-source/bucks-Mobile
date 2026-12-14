@@ -493,7 +493,11 @@ class BucksViewModel(val repo: BucksRepository) : ViewModel() {
     /** Called by the UI after the user tapped Confirm and (when required) passed BiometricPrompt. */
     fun confirmPending(expected: PendingAction) { val p = s.pending ?: return; if (p !== expected) return; _s.update { it.copy(pending = null) }; p.run() }
     private fun firstTimeWith(counterparty: String) = s.orders.none { it.providerName == counterparty } && s.requests.none { it.providerName == counterparty }
-    private fun proposeRide(place: Place, k: VehicleKind) { val f = fare(k, place.km); propose(PendingAction(Str.get(R.string.g8_book_vehicle, k.label.lowercase()), Str.get(R.string.g8_ride_summary, s.ridePickup?.name ?: s.hereLabel ?: Str.get(R.string.g8_current_location), place.name, place.km.toString(), Money.format(f)), f, Str.get(R.string.g8_nearest_rider), null, needsBiometric = false) { doRequestRide() }) }
+    private fun proposeRide(place: Place, k: VehicleKind) { val f = fare(k, place.km)
+        // Who the booking rings (ride_picker.sql): the drivers ticked on the choose-ride screen, or everyone of the kind nearby.
+        val n = dispatch.pickedOptions.count { it.vehicle == k }
+        val who = if (!dispatch.enabled) "" else " · " + if (n > 0) Str.plural(R.plurals.gr_summary_picked, n, n) else Str.get(R.string.gr_summary_all, k.label.lowercase())
+        propose(PendingAction(Str.get(R.string.g8_book_vehicle, k.label.lowercase()), Str.get(R.string.g8_ride_summary, s.ridePickup?.name ?: s.hereLabel ?: Str.get(R.string.g8_current_location), place.name, place.km.toString(), Money.format(f)) + who, f, Str.get(R.string.g8_nearest_rider), null, needsBiometric = false) { doRequestRide() }) }
     /** Why this trip can't be booked (a fake-location app is on, or - online - the distance is outside what the server takes); null when it can. */
     fun bookingProblem(d: Place): String? = when {
         s.mockLocation -> Str.get(R.string.g8_mock_book)
@@ -549,8 +553,9 @@ class BucksViewModel(val repo: BucksRepository) : ViewModel() {
     /** Opens the in-app map on a place; [autoStart] begins turn-by-turn as soon as the route is ready (the driver's Navigate button). */
     fun openMapsTo(name: String, at: LatLng, autoStart: Boolean = false) { com.bucks.app.ui.screens.MapsPick.place = MapServices.PlaceHit(name, "", at); com.bucks.app.ui.screens.MapsPick.autoStart = autoStart; navTo(Routes.MAPS) }
     fun chooseDest(name: String) = _s.update { it.copy(rideDest = randomPlace(name)) }
-    fun setRideKind(k: VehicleKind) { if (k.carriesPassengers) _s.update { it.copy(rideKind = k) } }
-    fun fare(k: VehicleKind, km: Double) = (k.farePerKm * km + 20).roundToInt()
+    fun setRideKind(k: VehicleKind) { if (k.carriesPassengers && k != s.rideKind) { _s.update { it.copy(rideKind = k) }; dispatch.clearPicks() } }
+    /** The fare the server charges (request_ride): base 20 plus the per-km rate on the distance rounded to 0.1 km (QA BUG-055). */
+    fun fare(k: VehicleKind, km: Double) = (k.farePerKm * (Math.round(km * 10) / 10.0) + 20).roundToInt()
     fun onlineCount(k: VehicleKind) = Geo.ring(pickupAt, repo.drivers.value, k).size
     private fun doRequestRide() {
         val d0 = s.rideDest ?: return; bookingProblem(d0)?.let { toast(it); return }
@@ -559,7 +564,8 @@ class BucksViewModel(val repo: BucksRepository) : ViewModel() {
             val me = s.ridePickup?.at ?: s.me ?: run { toast(Str.get(R.string.g8_need_location_ride)); return }
             // The real point the rider chose; x/y are clamped to the drawn map, so a pick beyond its edge would move the drop.
             val to = dest.at ?: Geo.PLACES[dest.name] ?: Geo.fromPercent(dest.x, dest.y)
-            dispatch.requestRide(s.rideKind, me, s.ridePickup?.name ?: s.hereLabel ?: Str.get(R.string.g8_current_location), dest, to, fare(s.rideKind, dest.km)); return }
+            val picked = dispatch.pickedOptions.filter { it.vehicle == s.rideKind }.map { it.pick }
+            dispatch.requestRide(s.rideKind, me, s.ridePickup?.name ?: s.hereLabel ?: Str.get(R.string.g8_current_location), dest, to, fare(s.rideKind, dest.km), picked); return }
         if (!demoTools) { toast(Str.get(R.string.g8_rides_need_online)); return }
         val dest = d0; val k = s.rideKind; val id = "ride${System.currentTimeMillis()}"; val f = fare(k, dest.km)
         val ride = Ride(id, k, dest, f, RideStatus.SEARCHING, (1000 + Random.nextInt(9000)).toString(), signature = sign(Identity.txnPayload("ride", id, s.user?.id ?: "", "", f, System.currentTimeMillis())), pickupLabel = s.ridePickup?.name ?: s.user?.area.orEmpty())

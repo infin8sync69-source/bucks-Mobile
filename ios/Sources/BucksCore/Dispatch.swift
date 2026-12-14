@@ -53,6 +53,13 @@ public final class Dispatch {
     public private(set) var ringWindowS = ringWindowDefaultS
     /// The vehicle my presence is published for while online.
     public private(set) var vehicle: VehicleRow?
+    /// Choose your ride (ride_picker.sql): the free autos or cabs near the pick-up, nearest first, and the ones the rider ticked.
+    /// No ticks means "ring all". Ticks of drivers who left the list are dropped on every reload.
+    public private(set) var rideOptions: [RideOption] = []
+    public private(set) var rideOptionsLoaded = false
+    public private(set) var picks: Set<String> = []
+    /// True while "Ring everyone nearby" is on its way.
+    public private(set) var widening = false
 
     @ObservationIgnored private weak var host: DispatchHost?
     @ObservationIgnored private let onRideClosed: (String) -> Void
@@ -104,8 +111,33 @@ public final class Dispatch {
     @ObservationIgnored private var rideDriver: TaskDriverRow?
     @ObservationIgnored private var ridePhone: String?
 
+    /// Reloads the picker's list for [kind] around [at]. A failed read keeps the last list (the map still shows drivers).
+    public func loadRideOptions(at: LatLng, kind: VehicleKind) async {
+        guard let rows = try? await backend.rideOptions(at, kind: kind) else { return }
+        rideOptions = rows.filter { $0.vehicle == kind }
+        picks = picks.intersection(rideOptions.map(\.pick))
+        rideOptionsLoaded = true
+    }
+    public func togglePick(_ pick: String) { if picks.contains(pick) { picks.remove(pick) } else { picks.insert(pick) } }
+    public func clearPicks() { picks = [] }
+    /// The ticked drivers, in list order (nearest first).
+    public var pickedOptions: [RideOption] { rideOptions.filter { picks.contains($0.pick) } }
+
+    /// Nobody the rider picked has accepted: ring every driver of the kind nearby. The ring window starts again on the server.
+    public func ringEveryone() {
+        guard let r = ride, r.status == .searching, r.picked > 0, !widening else { return }
+        go { [self] in
+            widening = true; defer { widening = false }
+            try await backend.ringAll(r.id)
+            if var cur = ride, cur.id == r.id { cur.picked = 0; ride = cur }
+            startNoDriverTimer(r.id, ageS: 0)
+            await refreshRide(r.id)
+        }
+    }
+
     /// Books an auto or cab: creates the task, then follows it. Bikes carry goods only. The fare and distance shown afterwards are the server's (contract C3).
-    public func requestRide(kind: VehicleKind, from: LatLng, fromLabel: String, dest: Place, fare: Int) {
+    /// [picks] are the drivers the rider chose (`RideOption.pick`); empty rings everyone nearby.
+    public func requestRide(kind: VehicleKind, from: LatLng, fromLabel: String, dest: Place, fare: Int, picks: [String] = []) {
         guard kind.carriesPassengers else { toast("Bikes carry goods only. Choose an auto or a cab."); return }
         guard dest.km >= minTripKm else { toast("That's too close for a ride. Pick a destination at least 200 m away."); return }
         guard dest.km <= maxTripKm else { toast("That trip is too far for Bucks. Rides go up to \(Int(maxTripKm)) km."); return }
@@ -113,7 +145,7 @@ public final class Dispatch {
         go { [self] in
             busy = true; defer { busy = false }
             let t: TaskRow
-            do { t = try await backend.requestRide(kind: kind, from: from, fromLabel: fromLabel, to: dest.at, toLabel: dest.name, km: dest.km, fare: fare) }
+            do { t = try await backend.requestRide(kind: kind, from: from, fromLabel: fromLabel, to: dest.at, toLabel: dest.name, km: dest.km, fare: fare, picks: picks) }
             catch is CancellationError { throw CancellationError() }
             catch {
                 // The request may have reached the server before the answer was lost, or a ride of mine is already open: follow that one.
@@ -121,7 +153,8 @@ public final class Dispatch {
                 toast("You already have a ride in progress."); await restoreRide(open); return
             }
             rideDriver = nil; ridePhone = nil
-            ride = Ride(id: t.id, kind: kind, dest: Place(name: dest.name, km: t.km, at: dest.at), fare: t.fare, status: .searching, pin: t.pin, pickupLabel: fromLabel)
+            ride = Ride(id: t.id, kind: kind, dest: Place(name: dest.name, km: t.km, at: dest.at), fare: t.fare, status: .searching, pin: t.pin, pickupLabel: fromLabel, picked: picks.count)
+            self.picks = []
             startNoDriverTimer(t.id, ageS: 0); followRide(t.id)
         }
     }
@@ -200,7 +233,7 @@ public final class Dispatch {
         else { progress = prev?.progress ?? 0 }
         if ride?.id != t.id { return }   // cleared (cancelled, rated) while this read was fetching the driver: don't bring it back
         ride = Ride(id: t.id, kind: kind, dest: placeOf(t), fare: t.fare, status: st, pin: t.pin, driver: driver, etaMin: eta, progress: progress, paidWith: t.paidWith ?? prev?.paidWith,
-                    reason: prev?.reason, driverAt: drvAt, pickupLabel: t.pickupLabel.isEmpty ? (prev?.pickupLabel ?? "") : t.pickupLabel)
+                    reason: prev?.reason, driverAt: drvAt, pickupLabel: t.pickupLabel.isEmpty ? (prev?.pickupLabel ?? "") : t.pickupLabel, picked: prev?.id == t.id ? (prev?.picked ?? 0) : 0)
         if st == .searching && (!noDriverRunning || prev?.status != .searching) { startNoDriverTimer(t.id, ageS: secondsSince(t.statusAt.isEmpty ? t.createdAt : t.statusAt) ?? 0) }
         if st == .paid || st == .noDriver { stopFollowingRide() }
     }

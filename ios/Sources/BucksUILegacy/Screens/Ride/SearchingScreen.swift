@@ -35,10 +35,19 @@ struct SearchingScreen: View {
                         PulseRings { Image(systemName: r.kind.systemImage).font(.system(size: 24)).foregroundStyle(BucksColor.primary).breathe(amount: 0.08) }.frame(width: 56, height: 56)
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Looking for nearby \(r.kind.label.lowercased()) riders").bucks(.titleLarge).foregroundStyle(BucksColor.onSurface)
-                            Muted("\(r.kind.label) · riders nearby are rung · first to accept gets the ride")
+                            Muted(r.picked > 0 ? "\(r.kind.label) · only the ones you picked are rung · first to accept gets the ride" : "\(r.kind.label) · riders nearby are rung · first to accept gets the ride")
                         }
                     }
-                    BadButton(cancelling ? "Cancelling…" : "Cancel request", enabled: !cancelling, action: cancel).padding(.top, 14)
+                    // Only the drivers the rider picked are being rung: they can widen it to everyone nearby at any time.
+
+                    if r.picked > 0 {
+
+                        Muted("Ringing the \(r.picked) \(r.picked == 1 ? "driver" : "drivers") you picked. No answer? Ring every \(r.kind.label.lowercased()) nearby instead.").padding(.top, 10)
+
+                        PrimaryButton(session.dispatch.widening ? "Ringing everyone…" : "Ring everyone nearby", enabled: !session.dispatch.widening) { session.dispatch.ringEveryone() }.padding(.top, 12)
+
+                    }
+                    BadButton(cancelling ? "Cancelling…" : "Cancel request", enabled: !cancelling, action: cancel).padding(.top, r.picked > 0 ? 10 : 14)
                 } else {
                     Text("No rider accepted").bucks(.titleLarge).foregroundStyle(BucksColor.onSurface)
                     Muted(n > 0 ? "All nearby riders were busy. Try again or switch vehicle type." : "Nobody is online nearby.")

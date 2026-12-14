@@ -444,4 +444,40 @@
     <string name="gl_studio_empty_all_body_open">Pick what you want to offer. It goes live as soon as you save it. Recommendations from neighbours and checked documents add trust to your page.</string>
     <string name="gl_ml_no_business_body_open">Add your shop, restaurant, pharmacy or any business. Add products with prices so customers nearby can order. It goes live as soon as you save it.</string>
     <string name="gl_ml_no_skills_body_open">Add what you do: plumber, electrician, tutor, doctor, carpenter, designer. Each skill is its own listing with services and prices. It goes live as soon as you save it.</string>
+    <!-- Choose your ride (ride_picker.sql) -->
+    <string name="gr_free_near">%1$d free near you</string>
+    <string name="gr_hint_all">Ring all of them, or tick the ones you want. The first to accept picks you up.</string>
+    <plurals name="gr_hint_some">
+        <item quantity="one">Only the driver you ticked will be rung. The first to accept picks you up.</item>
+        <item quantity="other">Only the %1$d you ticked will be rung. The first to accept picks you up.</item>
+    </plurals>
+    <string name="gr_clear">Clear</string>
+    <string name="gr_rate">%1$s + %2$s/km</string>
+    <plurals name="gr_away">
+        <item quantity="one">%2$s · %1$d min away</item>
+        <item quantity="other">%2$s · %1$d mins away</item>
+    </plurals>
+    <plurals name="gr_ring_picked">
+        <item quantity="one">Ring the 1 picked</item>
+        <item quantity="other">Ring %1$d picked</item>
+    </plurals>
+    <plurals name="gr_ring_all">
+        <item quantity="one">Ring the %2$s nearby</item>
+        <item quantity="other">Ring all %1$d nearby</item>
+    </plurals>
+    <plurals name="gr_searching_picked">
+        <item quantity="one">Ringing the driver you picked. No answer? Ring every %2$s nearby instead.</item>
+        <item quantity="other">Ringing the %1$d drivers you picked. No answer? Ring every %2$s nearby instead.</item>
+    </plurals>
+    <string name="gr_looking_sub_picked">%1$s · only the ones you picked are rung · first to accept gets the ride</string>
+    <string name="gr_ring_everyone">Ring everyone nearby</string>
+    <string name="gr_ringing_everyone">Ringing everyone…</string>
+    <string name="gr_cd_option">%1$s, number ending %2$s. %3$s. %4$s for this trip, %5$s plus %6$s a kilometre.</string>
+    <string name="gr_cd_pick_on">Double-tap to stop ringing this driver</string>
+    <string name="gr_cd_pick_off">Double-tap to ring only the drivers you tick</string>
+    <string name="gr_summary_all">rings every %1$s nearby</string>
+    <plurals name="gr_summary_picked">
+        <item quantity="one">rings the driver you picked</item>
+        <item quantity="other">rings the %1$d you picked</item>
+    </plurals>
 </resources>

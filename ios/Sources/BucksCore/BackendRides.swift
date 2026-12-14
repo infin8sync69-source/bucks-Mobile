@@ -33,10 +33,20 @@ extension Backend {
 
     // MARK: tasks
 
-    public func requestRide(kind: VehicleKind, from: LatLng, fromLabel: String, to: LatLng, toLabel: String, km: Double, fare: Int) async throws -> TaskRow {
-        try await rpc("request_ride", ["p_kind": kind.rawValue, "p_lat": from.lat, "p_lng": from.lng, "p_pickup_label": fromLabel,
-                                       "d_lat": to.lat, "d_lng": to.lng, "p_drop_label": toLabel, "p_km": km, "p_fare": fare])
+    /// [picks] are `RideOption.pick` ids: only those drivers are rung. Empty rings every driver of the kind nearby, and then the
+    /// parameter is left out, so a server without the picker still books.
+    public func requestRide(kind: VehicleKind, from: LatLng, fromLabel: String, to: LatLng, toLabel: String, km: Double, fare: Int, picks: [String] = []) async throws -> TaskRow {
+        var p: [String: Any?] = ["p_kind": kind.rawValue, "p_lat": from.lat, "p_lng": from.lng, "p_pickup_label": fromLabel,
+                                 "d_lat": to.lat, "d_lng": to.lng, "p_drop_label": toLabel, "p_km": km, "p_fare": fare]
+        if !picks.isEmpty { p["p_picks"] = picks }
+        return try await rpc("request_ride", p)
     }
+    /// Free autos or cabs near [at] for the picker; nil kind lists both.
+    public func rideOptions(_ at: LatLng, kind: VehicleKind?) async throws -> [RideOption] {
+        try await rpcList("ride_options", ["p_lat": at.lat, "p_lng": at.lng, "p_kind": kind?.rawValue])
+    }
+    /// Nobody picked answered: ring every driver of the kind nearby.
+    public func ringAll(_ taskId: String) async throws { try await rpcVoid("ride_ring_all", ["p_task": taskId]) }
     public func openTasksNear(_ at: LatLng) async throws -> [TaskRow] { try await rpcList("open_tasks_near", ["lat": at.lat, "lng": at.lng]) }
     public func claimTask(_ id: String) async throws -> Bool { try await rpc("claim_task", ["p_task": id]) }
     public func passTask(_ id: String, missed: Bool) async throws { try await rpcVoid("pass_task", ["p_task": id, "p_missed": missed]) }

@@ -101,6 +101,8 @@ data class Ride(
     val driverAt: LatLng? = null,
     /** Where the rider was picked up, as named when booked (cloud builds). */
     val pickupLabel: String = "",
+    /** How many drivers the rider picked to ring (ride_picker.sql); 0 when every driver nearby is rung. */
+    val picked: Int = 0,
 )
 
 /** DONE = collect payment; RATE = rate the customer. */
