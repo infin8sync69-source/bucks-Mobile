@@ -165,10 +165,13 @@ class BucksViewModel(val repo: BucksRepository) : ViewModel() {
     fun sendOtp(activity: Activity, resend: Boolean = false, onSignedIn: () -> Unit) {
         if (!cloud) return
         otpStatus.value = Str.get(R.string.g8_otp_sending)
-        Cloud.sendCode(activity, s.tempPhone, resend, onSent = { otpStatus.value = "" },
-            onSignedIn = { otpStatus.value = ""; onPhoneVerified(); onSignedIn() },
-            onError = { otpStatus.value = Str.get(R.string.g8_otp_send_failed, it.toString()) },
-            onRetry = { otpStatus.value = Str.get(R.string.g8_otp_sending) })
+        // A logout a moment ago may still be signing the last account out of Firebase: let it finish first, or its sign-out would land
+        // after this sign-in and drop it, and the returning person would be taken for a new one.
+        viewModelScope.launch { signingOut?.join()
+            Cloud.sendCode(activity, s.tempPhone, resend, onSent = { otpStatus.value = "" },
+                onSignedIn = { otpStatus.value = ""; onPhoneVerified(); onSignedIn() },
+                onError = { otpStatus.value = Str.get(R.string.g8_otp_send_failed, it.toString()) },
+                onRetry = { otpStatus.value = Str.get(R.string.g8_otp_sending) }) }
         // Firebase sometimes never answers (a reCAPTCHA page that didn't open or return): say so instead of waiting silently.
         val asked = otpStatus.value
         viewModelScope.launch { kotlinx.coroutines.delay(30_000); if (otpStatus.value == asked) otpStatus.value = Str.get(R.string.g8_otp_no_code) }
@@ -192,7 +195,8 @@ class BucksViewModel(val repo: BucksRepository) : ViewModel() {
     /**
      * After the code on a device with no saved profile (a fresh install): if this number already has a Bucks account with a name and a
      * date of birth, keep that account on this device and return true, so sign-in goes straight to Home instead of the new-account
-     * Name screen (QA BUG-010) and a restart stays signed in (QA BUG-012). False for a new account, or when it can't be told yet.
+     * Name screen (QA BUG-010) and a restart stays signed in (QA BUG-012). False for a new account (no name yet), or one the server
+     * says has no date of birth.
      */
     suspend fun restoreCloudAccount(): Boolean {
         if (s.user != null) return true
@@ -200,10 +204,14 @@ class BucksViewModel(val repo: BucksRepository) : ViewModel() {
         // Sign-in loads (or creates) my profile row in the background; wait for it a little.
         var waited = 0
         while (social.me == null && waited < 12_000) { kotlinx.coroutines.delay(300); waited += 300 }
+        // The background load gave up (a slow network): try once more rather than taking a returning person for a new one.
+        if (social.me == null) social.signedIn("", s.tempPhone).join()
         val p = social.me ?: return false
+        // A name on the server is an existing account. Only a date of birth the server says is missing sends it to the Name screen; a
+        // read that failed doesn't (the birthday gate in BucksAppUi still catches a missing one once Safety has loaded).
         if (p.name.isBlank()) return false
-        val known = runCatching { com.bucks.app.data.BackendSafety.mySafety() }.getOrNull() ?: return false
-        if (!known.birthDateSet) return false
+        val known = runCatching { com.bucks.app.data.BackendSafety.mySafety() }.getOrNull()
+        if (known?.birthDateSet == false) return false
         adoptCloudProfile(p)
         return true
     }
@@ -245,7 +253,9 @@ class BucksViewModel(val repo: BucksRepository) : ViewModel() {
     }
     fun logout() { if (s.online) setOnline(false); val off = dispatch.signedOut(); social.signedOut(); safety.signedOut(); jobs.signedOut(); signedOutCloud(); repo.clearSession(); _s.value = freshState()
         // Take presence off and remove this phone from my profile while the Firebase user can still sign those requests, then sign out (each gives up after a few seconds offline).
-        viewModelScope.launch { try { withTimeoutOrNull(4_000) { off?.join() }; Push.unregister() } finally { Cloud.signOut() } } }
+        signingOut = viewModelScope.launch { try { withTimeoutOrNull(4_000) { off?.join() }; Push.unregister() } finally { Cloud.signOut() } } }
+    /** The sign-out a logout started; a new sign-in waits for it (see sendOtp). */
+    private var signingOut: kotlinx.coroutines.Job? = null
     fun deleteAccount() {
         // Old session: delete nothing yet; a fresh sign-in lets both the server data and the sign-in go in one step.
         if (Cloud.needsFreshSignIn()) { toast(Str.get(R.string.g8_delete_reauth)); logout(); return }
