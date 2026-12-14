@@ -69,7 +69,7 @@ struct MomentViewerScreen: View {
         if isVideo {
             MomentVideo(url: s.url, paused: paused, onProgress: { progress = CGFloat($0) }, onEnded: { next() }).id(s.id).ignoresSafeArea()
         } else {
-            AsyncImage(url: s.url) { phase in
+            CachedImage(url: s.url) { phase in
                 if let image = phase.image { image.resizable().scaledToFit() } else if phase.error == nil { BucksLoader(color: .white) } else { Color.clear }
             }.frame(maxWidth: .infinity, maxHeight: .infinity).ignoresSafeArea().accessibilityLabel(s.moment.caption)
         }

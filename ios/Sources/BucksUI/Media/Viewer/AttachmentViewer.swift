@@ -86,7 +86,7 @@ public struct AttachmentViewer: View {
     }
 
     private func zoomable(_ url: URL) -> some View {
-        AsyncImage(url: url) { phase in
+        CachedImage(url: url) { phase in
             switch phase {
             case .success(let image): image.resizable().scaledToFit()
             case .failure: Image(systemName: "photo").font(.system(size: 40)).foregroundStyle(.white.opacity(0.7))

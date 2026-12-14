@@ -179,7 +179,7 @@ struct AccountAttachmentViewer: View {
                 if let url {
                     if mime.hasPrefix("video/") { VideoPlayer(player: AVPlayer(url: url)) }
                     else {
-                        AsyncImage(url: url) { phase in
+                        CachedImage(url: url) { phase in
                             switch phase {
                             case .success(let img): img.resizable().scaledToFit()
                             case .failure: Text("Couldn't load this photo.").foregroundStyle(.white)

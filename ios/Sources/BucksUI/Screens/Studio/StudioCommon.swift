@@ -36,7 +36,7 @@ struct StudioRemoteImage: View {
         ZStack {
             BucksColor.surfaceContainer
             if let u = URL(string: url) {
-                AsyncImage(url: u) { phase in
+                CachedImage(url: u) { phase in
                     switch phase {
                     case .success(let image): image.resizable().scaledToFill()
                     case .failure: Image(systemName: "photo").foregroundStyle(BucksColor.onSurfaceVariant)

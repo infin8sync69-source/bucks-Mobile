@@ -31,6 +31,27 @@ object MapServices {
     data class RoadRoute(val km: Double, val minutes: Int, val points: List<LatLng>, val steps: List<Step> = emptyList())
 
     private val json = Json { ignoreUnknownKeys = true }
+
+    /**
+     * Answers kept in memory for a while, so the same pin, the same search and the same route are not asked for (and billed) again:
+     * a pick-up pin that settles where it was, a route redrawn when a screen is reopened, a search typed twice. Only real answers are
+     * kept; "couldn't reach the server" is always asked again.
+     */
+    internal class Memo<V : Any>(private val max: Int, private val ttlMs: Long, private val clock: () -> Long = System::currentTimeMillis) {
+        private val map = object : LinkedHashMap<String, Pair<V, Long>>(16, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<V, Long>>?) = size > max
+        }
+        @Synchronized fun get(key: String): V? = map[key]?.let { (v, at) -> if (clock() - at < ttlMs) v else { map.remove(key); null } }
+        @Synchronized fun put(key: String, v: V) { map[key] = v to clock() }
+        suspend fun of(key: String, load: suspend () -> V?): V? = get(key) ?: load()?.also { put(key, it) }
+    }
+    /** [at] to about 11 m ([places] = 4) or 110 m (3): close enough to be the same answer. */
+    internal fun cell(at: LatLng, places: Int = 4) = "%.${places}f,%.${places}f".format(java.util.Locale.ROOT, at.lat, at.lng)
+    private val labels = Memo<String>(200, 24 * 3_600_000L)
+    private val areas = Memo<String>(100, 24 * 3_600_000L)
+    private val searches = Memo<List<PlaceHit>>(60, 10 * 60_000L)
+    private val routes = Memo<RoadRoute>(40, 10 * 60_000L)
+    private val liveRoutes = Memo<RoadRoute>(20, 2 * 60_000L)   // driving-traffic: the minutes change with the traffic
     private const val UA = "Bucks-Android/1.0 (com.bucks.app)"
 
     private suspend fun get(url: String): JsonElement? = withContext(Dispatchers.IO) {
@@ -84,7 +105,8 @@ object MapServices {
         return (ours + theirs.orEmpty()).distinctBy { it.name.lowercase() + "@" + Math.round(it.at.lat * 500) + "," + Math.round(it.at.lng * 500) }
     }
 
-    private suspend fun mapSearch(q: String, near: LatLng): List<PlaceHit>? {
+    private suspend fun mapSearch(q: String, near: LatLng): List<PlaceHit>? = searches.of(q.lowercase() + "@" + cell(near, 2)) { mapSearchNow(q, near) }
+    private suspend fun mapSearchNow(q: String, near: LatLng): List<PlaceHit>? {
         if (token.isNotBlank()) {
             val m = get("https://api.mapbox.com/search/geocode/v6/forward?q=${enc(q)}&proximity=${near.lng},${near.lat}&limit=8&language=en&access_token=$token") as? JsonObject
             // Mapbox answered: its answer stands, even with no places. Only an unreachable Mapbox falls through to the public servers.
@@ -104,7 +126,8 @@ object MapServices {
 
     /** A short name for the point: "12th Main, Indiranagar" or a landmark; null when offline. Mapbox when a token is built in (the public
      *  Photon server is only a fallback: it is not meant for an app's traffic, and this runs every time a pick-up pin settles). */
-    suspend fun label(at: LatLng): String? {
+    suspend fun label(at: LatLng): String? = labels.of(cell(at)) { labelNow(at) }
+    private suspend fun labelNow(at: LatLng): String? {
         val h = (if (token.isNotBlank()) mapboxPlaceAt(at) else null).let { if (it == null) photonPlaceAt(at) else it.firstOrNull() } ?: return null
         val area = h.detail.split(", ").firstOrNull { it.isNotBlank() }
         return listOfNotNull(h.name, area?.takeIf { it != h.name }).joinToString(", ")
@@ -112,7 +135,8 @@ object MapServices {
     /** The neighbourhood, locality or town around [at] ("Jayanagar", "Ponnampet"): never a street or a house number. This is what a
      *  profile may show as where someone is based (the Safety centre promises about 2 km, not an address). Null when offline or unnamed.
      *  Like the rest of this file, the public OSM server is asked only when Mapbox can't be reached. */
-    suspend fun areaName(at: LatLng): String? {
+    suspend fun areaName(at: LatLng): String? = areas.of(cell(at, 3)) { areaNameNow(at) }
+    private suspend fun areaNameNow(at: LatLng): String? {
         if (token.isNotBlank()) {
             val o = get("https://api.mapbox.com/search/geocode/v6/reverse?longitude=${at.lng}&latitude=${at.lat}&types=neighborhood,locality,place&limit=1&language=en&access_token=$token") as? JsonObject
             if (o != null) return (o["features"] as? JsonArray)?.firstNotNullOfOrNull { (it as? JsonObject)?.get("properties")?.jsonObject?.s("name") }
@@ -132,7 +156,9 @@ object MapServices {
     }
 
     /** Road route for [profile] (driving, driving-traffic, cycling, walking) with its turn-by-turn steps; null when offline or no route (the caller draws a straight line instead). */
-    suspend fun route(from: LatLng, to: LatLng, profile: String = "driving"): RoadRoute? {
+    suspend fun route(from: LatLng, to: LatLng, profile: String = "driving"): RoadRoute? =
+        (if (profile.contains("traffic")) liveRoutes else routes).of(profile + ":" + cell(from) + ">" + cell(to)) { routeNow(from, to, profile) }
+    private suspend fun routeNow(from: LatLng, to: LatLng, profile: String): RoadRoute? {
         val xy = "${from.lng},${from.lat};${to.lng},${to.lat}"
         if (token.isNotBlank()) {
             val m = get("https://api.mapbox.com/directions/v5/mapbox/$profile/$xy?overview=full&geometries=geojson&steps=true&language=en&access_token=$token") as? JsonObject

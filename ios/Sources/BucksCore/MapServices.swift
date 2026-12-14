@@ -20,6 +20,14 @@ public enum MapServices {
     /// Mapbox public token (pk.*, made to ship inside apps), set at launch from Info.plist (MapboxToken). Empty: OpenStreetMap servers only.
     nonisolated(unsafe) public static var token = ""
 
+    // The same pin, search and route are not asked for (and billed) again for a while; see Memo.
+    private static let labels = Memo<String>(max: 200, ttl: 24 * 3600)
+    private static let searches = Memo<[PlaceHit]>(max: 60, ttl: 600)
+    private static let routes = Memo<RoadRoute>(max: 40, ttl: 600)
+    private static let liveRoutes = Memo<RoadRoute>(max: 20, ttl: 120)   // driving-traffic: the minutes change with the traffic
+    /// `at` to about 11 m (4 places) or 1 km (2): close enough to be the same answer.
+    static func cell(_ at: LatLng, places: Int = 4) -> String { String(format: "%.\(places)f,%.\(places)f", locale: Locale(identifier: "en_US_POSIX"), at.lat, at.lng) }
+
     private static let userAgent = "Bucks-iOS/1.0 (com.bucksios.app)"
     private static let session: URLSession = {
         let c = URLSessionConfiguration.ephemeral; c.timeoutIntervalForRequest = 10; c.timeoutIntervalForResource = 15
@@ -71,6 +79,9 @@ public enum MapServices {
     public static func searchOrNull(_ query: String, near: LatLng) async -> [PlaceHit]? {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard q.count >= 3 else { return [] }
+        return await searches.of(q.lowercased() + "@" + cell(near, places: 2)) { await searchNow(q, near: near) }
+    }
+    private static func searchNow(_ q: String, near: LatLng) async -> [PlaceHit]? {
         if !token.isEmpty {
             // Mapbox answered: its answer stands, even with no places (it already ranks by relevance and proximity). Only an unreachable
             // Mapbox falls through to the public servers, which don't allow an app's production traffic.
@@ -90,7 +101,8 @@ public enum MapServices {
 
     /// A short name for the point: "12th Main, Indiranagar" or a landmark; nil when offline. Mapbox when a token is built in (the public
     /// Photon server is only a fallback: it is not meant for an app's traffic, and this runs every time a pick-up pin settles).
-    public static func label(at: LatLng) async -> String? {
+    public static func label(at: LatLng) async -> String? { await labels.of(cell(at)) { await labelNow(at: at) } }
+    private static func labelNow(at: LatLng) async -> String? {
         let found: PlaceHit?
         if !token.isEmpty, let places = await mapboxPlaces(at: at) { found = places.first } else { found = await photonPlace(at: at) }
         guard let h = found else { return nil }
@@ -112,6 +124,9 @@ public enum MapServices {
     /// Road route for `profile` (driving, driving-traffic, cycling, walking) with its turn-by-turn steps; nil when offline or no route
     /// (the caller draws a straight line instead).
     public static func route(from: LatLng, to: LatLng, profile: String = "driving") async -> RoadRoute? {
+        await (profile.contains("traffic") ? liveRoutes : routes).of(profile + ":" + cell(from) + ">" + cell(to)) { await routeNow(from: from, to: to, profile: profile) }
+    }
+    private static func routeNow(from: LatLng, to: LatLng, profile: String) async -> RoadRoute? {
         let xy = "\(from.lng),\(from.lat);\(to.lng),\(to.lat)"
         // No route from Mapbox: the caller draws a straight line, OSRM isn't asked. Only an unreachable Mapbox falls through.
         if !token.isEmpty, let m = await get("https://api.mapbox.com/directions/v5/mapbox/\(profile)/\(xy)?overview=full&geometries=geojson&steps=true&language=en&access_token=\(token)") as? [String: Any] {

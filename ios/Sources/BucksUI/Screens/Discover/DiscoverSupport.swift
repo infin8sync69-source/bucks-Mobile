@@ -42,7 +42,7 @@ struct RemotePhoto<Placeholder: View>: View {
     @ViewBuilder var placeholder: () -> Placeholder
     var body: some View {
         if let url {
-            AsyncImage(url: url) { phase in
+            CachedImage(url: url) { phase in
                 switch phase {
                 case .success(let image): image.resizable().aspectRatio(contentMode: contentMode)
                 case .failure: placeholder()
