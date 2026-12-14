@@ -48,7 +48,9 @@ public struct RootView: View {
             session.start()
         }
         .onChange(of: scenePhase) { _, p in AppLife.shared.setForeground(p == .active) }
-        .onChange(of: session.phase) { old, _ in
+        .onChange(of: session.phase) { old, new in
+            // Signed in once on this phone: after a logout, sign-in starts at the phone number, not the welcome screen.
+            if new == .ready { AuthFlow.welcomed = true }
             // Signing in or out starts the next person on Home with nothing left open; a tapped notification meant for the last account is dropped.
             router.reset()
             if old == .ready { _ = PushInbox.shared.take() }
@@ -60,13 +62,20 @@ struct LaunchingView: View {
     var body: some View { ZStack { BucksColor.ink.ignoresSafeArea(); BucksWordmark(color: .white, height: 48) } }
 }
 
-/// Signed out: splash → phone number → code.
+/// Signed out: splash → phone number → code. The splash is the welcome for a first sign-in; anyone who has signed in on this phone
+/// before (after a logout, say) starts at the phone number, and can still go back to it.
 struct AuthFlow: View {
     enum Step: Hashable { case login, otp }
-    @State private var path: [Step] = [[], [.login], [.login, .otp]][min(RootView.previewAuthStep, 2)]
+    static let welcomedKey = "authWelcomed"
+    static var welcomed: Bool {
+        get { UserDefaults.standard.bool(forKey: welcomedKey) }
+        set { UserDefaults.standard.set(newValue, forKey: welcomedKey) }
+    }
+    @State private var path: [Step] = RootView.previewAuthStep > 0 ? [[], [.login], [.login, .otp]][min(RootView.previewAuthStep, 2)]
+        : (AuthFlow.welcomed ? [.login] : [])
     var body: some View {
         NavigationStack(path: $path) {
-            SplashScreen { path.append(.login) }
+            SplashScreen { AuthFlow.welcomed = true; path.append(.login) }
                 .navigationDestination(for: Step.self) { step in
                     switch step {
                     // Once: a second tap on "Send code" would push a second code screen, which requests a second code.
