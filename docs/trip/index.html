@@ -53,7 +53,7 @@
   async function load() {
     if (!/^[A-Za-z0-9_-]{20,40}$/.test(token)) { $("sub").textContent = "This link is not valid."; return; }
     try {
-      const r = await fetch(API + "?t=" + encodeURIComponent(token), { cache: "no-store" });
+      const r = await fetch(API, { cache: "no-store", headers: { "x-trip-token": token } });   // a header, not ?t=, keeps the token out of request logs
       const t = await r.json();
       if (!r.ok) { $("sub").textContent = t.error || "This link has expired."; $("trip").hidden = true; return; }
       $("trip").hidden = false;

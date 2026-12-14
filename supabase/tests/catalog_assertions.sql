@@ -79,7 +79,7 @@ select case when count(*) = 0 then 'ok: internal functions (guards, triggers, no
 from f
 where proname in ('synced', 'settings_of', 'expire_orders', 'expire_moments', 'listing_add_owner', 'vehicle_add_owner', 'touch_conversation', 'post_counts', 'on_block',
                   'guard_profile', 'guard_listing', 'guard_vehicle', 'guard_message', 'check_application', 'guard_application', 'guard_conversation_member', 'guard_sync',
-                  'guard_post', 'task_status_at', 'presence_touch', 'try_go_live', 'expire_documents', 'listing_service_rules', 'profile_deleted_cleanup', 'listing_compliant',
+                  'guard_post', 'task_status_at', 'presence_touch', 'try_go_live', 'expire_documents', 'listing_service_rules', 'listing_type_guard', 'profile_deleted_cleanup', 'listing_compliant',
                   'item_stock_rules', 'order_stock_back', 'push_notify', 'notify_url', 'push_note', 'push_note_team', 'pname', 'note_sync', 'note_invite', 'note_order',
                   'note_recommendation', 'note_listing_status', 'note_document', 'note_review', 'note_comment', 'note_vote', 'note_reaction', 'contact_link_guard',
                   'guard_profile_insert', 'guard_insert_stamps', 'guard_profile_private', 'snap_location', 'guard_listing_reverify', 'prune_recommendations',

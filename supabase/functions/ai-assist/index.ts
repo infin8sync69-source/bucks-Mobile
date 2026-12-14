@@ -3,8 +3,9 @@
 // Deploy:  supabase functions deploy ai-assist --no-verify-jwt   (verifies caller's Firebase RS256 ID token against Google JWKS)
 // Secrets: GEMINI_API_KEY; optional FCM_SERVICE_ACCOUNT / FIREBASE_PROJECT_ID (defaults to Firebase project gen-lang-client-0213345088)
 //
-// Accepts POST { text: string, context?: string, schema?: string, places?: string[] } with a signed-in Firebase ID token.
+// Accepts POST { text: string, context?: string, places?: string[] } with a signed-in Firebase ID token.
 // Enforces input caps and per-user rate limits, then maps the user's command into one validated tool JSON payload.
+// The tool list the model sees is fixed here (TOOL_SCHEMA): nothing a caller sends reaches the prompt beyond its command and context.
 
 type Jwk = JsonWebKey & { kid?: string };
 
@@ -42,7 +43,7 @@ const ALLOWED_TOOLS = new Set([
   "help",
 ]);
 
-const DEFAULT_SCHEMA = JSON.stringify({
+const TOOL_SCHEMA = JSON.stringify({
   tools: [
     { name: "request_ride", description: "Book a ride", args: { vehicle: "BIKE|AUTO|CAB", destination: "place name or empty" } },
     { name: "search_marketplace", description: "Find providers, shops, food or skilled people", args: { query: "free text, e.g. sugar, plumber, biriyani" } },
@@ -134,7 +135,7 @@ Deno.serve(async (req: Request) => {
   if (!uid) return json({ error: "unauthorized" }, 401);
   if (!allowRequest(uid)) return json({ error: "rate_limited" }, 429);
 
-  let payload: { text?: unknown; context?: unknown; schema?: unknown; places?: unknown };
+  let payload: { text?: unknown; context?: unknown; places?: unknown };
   try {
     payload = await req.json();
   } catch {
@@ -144,14 +145,13 @@ Deno.serve(async (req: Request) => {
   const text = typeof payload.text === "string" ? payload.text.trim().slice(0, MAX_TEXT) : "";
   if (!text) return json({ error: "text_required" }, 400);
   const context = typeof payload.context === "string" ? payload.context.trim().slice(0, MAX_CONTEXT) : "";
-  const schema = typeof payload.schema === "string" && payload.schema.length <= 4000 ? payload.schema : DEFAULT_SCHEMA;
   const places = Array.isArray(payload.places)
     ? payload.places.filter((p): p is string => typeof p === "string").slice(0, 30).join(", ")
     : "";
 
   const prompt = [
     "You convert a user command for the Bucks local super app into one JSON tool call.",
-    `Tools:\n${schema}`,
+    `Tools:\n${TOOL_SCHEMA}`,
     context ? `Context: ${context}` : "",
     places ? `Known places: ${places}` : "",
     `Reply with JSON only: {"tool":..., "args":{...}, "confidence":0-1}. If tool is "help", include a concise helpful answer (max 160 chars) in args.reply. Command: ${JSON.stringify(text)}`,
