@@ -139,7 +139,7 @@ create trigger listing_a_type_guard before insert or update on public.listings f
 
 drop trigger if exists listing_service on public.listings;
 create trigger listing_service before insert or update on public.listings for each row execute function public.listing_service_rules();
-revoke execute on function public.listing_service_rules() from public, anon, authenticated;
+revoke execute on function public.listing_service_rules(), public.listing_type_guard() from public, anon, authenticated;
 
 -- ---------- backfill ----------
 update public.listings set type_key = case
