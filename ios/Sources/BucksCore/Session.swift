@@ -271,6 +271,7 @@ public final class AppSession: DispatchHost {
         commerce.signedOut(); discover.signedOut(); listings.signedOut(); services.signedOut(); jobs.signedOut(); social.signedOut(); chat.signedOut(); feed.clear()
         me = nil; user = nil; names = [:]; reviewAnchor = nil; needsBirthDate = false; needsGuardian = false; termsNeeded = nil; reportTarget = nil; tempPhone = ""; otpStatus = ""; rideDest = nil; ridePickup = nil; pending = nil; earningsToday = 0
         defaults.removeObject(forKey: "storedUser")
+        Task { await MediaCache.clear() }   // signed links and kept pictures (private chat and post media) go with the account
     }
 
     // MARK: location

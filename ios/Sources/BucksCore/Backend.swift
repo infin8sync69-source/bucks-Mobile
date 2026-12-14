@@ -195,7 +195,11 @@ public final class Backend: @unchecked Sendable {
             guard (200...299).contains(http.statusCode) else { throw BackendError.http(status: http.statusCode, body: String(decoding: body, as: UTF8.self)) }
         } catch let e as BackendError { throw e } catch is CancellationError { throw CancellationError() } catch { throw BackendError.transport(error.localizedDescription) }
     }
-    public func signedURL(bucket: String, path: String, expiresIn seconds: Int = 3600) async throws -> URL {
+    /// A link to a private file, good for an hour; one already made is reused while it has time left (MediaCache.swift).
+    public func signedURL(bucket: String, path: String) async throws -> URL {
+        try await SignedLinks.shared.url(bucket: bucket, path: path) { try await self.signNow(bucket: bucket, path: path) }
+    }
+    func signNow(bucket: String, path: String, expiresIn seconds: Int = 3600) async throws -> URL {
         let c = try cfg()
         struct Signed: Decodable { var signedURL: String }
         let data = try await request("POST", "/storage/v1/object/sign/\(bucket)/\(path)", body: Self.json(["expiresIn": seconds]))

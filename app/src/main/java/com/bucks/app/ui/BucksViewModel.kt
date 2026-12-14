@@ -253,7 +253,7 @@ class BucksViewModel(val repo: BucksRepository) : ViewModel() {
     }
     fun logout() { if (s.online) setOnline(false); val off = dispatch.signedOut(); social.signedOut(); safety.signedOut(); jobs.signedOut(); signedOutCloud(); repo.clearSession(); _s.value = freshState()
         // Take presence off and remove this phone from my profile while the Firebase user can still sign those requests, then sign out (each gives up after a few seconds offline).
-        signingOut = viewModelScope.launch { try { withTimeoutOrNull(4_000) { off?.join() }; Push.unregister() } finally { Cloud.signOut() } } }
+        signingOut = viewModelScope.launch { try { withTimeoutOrNull(4_000) { off?.join() }; Push.unregister() } finally { Cloud.signOut(); com.bucks.app.data.MediaCache.clear() } } }
     /** The sign-out a logout started; a new sign-in waits for it (see sendOtp). */
     private var signingOut: kotlinx.coroutines.Job? = null
     fun deleteAccount() {

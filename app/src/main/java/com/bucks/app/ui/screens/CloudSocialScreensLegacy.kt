@@ -104,7 +104,7 @@ fun MomentVideoLegacy(url: String, paused: Boolean, modifier: Modifier = Modifie
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val player = remember(url) {
         // handleAudioFocus: a call or another app's audio pauses the clip instead of playing over it.
-        ExoPlayer.Builder(ctx).setAudioAttributes(AudioAttributes.DEFAULT, true).build().apply {
+        ExoPlayer.Builder(ctx).setMediaSourceFactory(com.bucks.app.data.MediaCache.videoSources(ctx, url)).setAudioAttributes(AudioAttributes.DEFAULT, true).build().apply {
             setMediaItem(MediaItem.fromUri(url)); repeatMode = if (loop) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
             volume = if (muted) 0f else 1f; prepare(); playWhenReady = !paused
         }

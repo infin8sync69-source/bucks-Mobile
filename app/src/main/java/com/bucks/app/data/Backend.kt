@@ -314,7 +314,8 @@ object Backend {
     // ---------- files (Supabase Storage) ----------
     /** Uploads to a private bucket; the first folder decides who may read it (see storage policies in schema.sql). */
     suspend fun upload(bucket: String, path: String, bytes: ByteArray) { client.storage.from(bucket).upload(path, bytes) { upsert = false } }
-    suspend fun signedUrl(bucket: String, path: String): String = client.storage.from(bucket).createSignedUrl(path, 1.hours)
+    /** A link to a private file, good for an hour; one already made is reused while it has time left (MediaCache). */
+    suspend fun signedUrl(bucket: String, path: String): String = MediaCache.signedUrl(bucket, path) { client.storage.from(bucket).createSignedUrl(path, 1.hours) }
     fun publicUrl(bucket: String, path: String): String = client.storage.from(bucket).publicUrl(path)
 
     // ---------- feed ----------

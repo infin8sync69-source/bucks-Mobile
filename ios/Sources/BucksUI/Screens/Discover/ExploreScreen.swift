@@ -398,7 +398,7 @@ private struct PlacePicture: View {
             BucksColor.primaryContainer
             Image(systemName: item.kind == "PRODUCT" ? "bag" : "storefront").font(.system(size: 30)).foregroundStyle(BucksColor.onPrimaryContainer)
             if let s = item.photoUrl, !s.isEmpty, let u = URL(string: s) {
-                AsyncImage(url: u) { img in img.resizable().scaledToFill() } placeholder: { Color.clear }
+                CachedImage(url: u) { img in img.resizable().scaledToFill() } placeholder: { Color.clear }
             }
         }
     }

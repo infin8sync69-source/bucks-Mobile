@@ -1,4 +1,5 @@
 import SwiftUI
+import BucksCore
 
 // Skeleton loading (Skeleton.kt): grey shapes with a soft moving highlight where content will appear, so a screen has its final shape at
 // once and nothing jumps when data or photos arrive. Screen readers hear one "Loading" instead of a list of empty boxes.
@@ -49,7 +50,7 @@ struct ShimmerImage: View {
     var contentMode: ContentMode = .fill
     var body: some View {
         if let url {
-            AsyncImage(url: url) { phase in
+            CachedImage(url: url) { phase in
                 switch phase {
                 case .success(let image): image.resizable().aspectRatio(contentMode: contentMode)
                 case .failure: BucksColor.surfaceContainer
