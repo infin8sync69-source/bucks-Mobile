@@ -12,6 +12,7 @@ struct ItemsTab: View {
     @State private var q = ""
     @State private var group: String?
     @State private var deleting: ItemRow?
+    @State private var showCsv = false
 
     var body: some View {
         let service = l.kind == "SKILL", noun = service ? "service" : "product"
@@ -24,6 +25,7 @@ struct ItemsTab: View {
             LazyVStack(alignment: .leading, spacing: 0) {
                 VStack(alignment: .leading, spacing: 0) {
                     PrimaryButton("Add \(noun)") { router.push(.itemEdit(listing: l.id, item: "new")) }
+                    if l.kind != "DRIVER" { TintButton("Bulk CSV") { showCsv = true }.padding(.top, 8) }
                     if (rows ?? []).count > 6 { BucksField($q, placeholder: "Search your \(noun)s").padding(.top, 12) }
                     if groups.count > 1 { ChipRow(["All"] + groups, selected: group ?? "All") { group = $0 == "All" ? nil : $0 }.padding(.top, 4) }
                     if let rows, !rows.isEmpty { Muted("\(rows.count) \(noun)s · \(rows.filter(\.inStock).count) \(service ? "available" : "in stock")").padding(.top, 8) }
@@ -45,6 +47,7 @@ struct ItemsTab: View {
             }.padding(.bottom, 24)
         }
         .studioConfirm($deleting, title: { "Remove \($0.name)?" }, message: { _ in "It disappears from your profile and search. Orders already placed aren't affected." }, confirm: "Remove") { r in m.deleteItem(r) {} }
+        .sheet(isPresented: $showCsv) { CatalogueCsvSheet(listing: l) }
     }
 }
 

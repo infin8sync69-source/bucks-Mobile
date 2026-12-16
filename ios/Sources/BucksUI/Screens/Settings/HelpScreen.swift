@@ -3,7 +3,7 @@ import BucksCore
 
 /// Help: common questions, how to reach us, the grievance officer required by the IT Rules 2021, and the legal pages (HelpScreen in
 /// ui/social/Settings.kt). The support address and the grievance officer come from the build (`Legal`); without an address there is no
-/// mail button, and Help points to the grievance page, which carries the contacts. iOS has no feedback board yet, so there is no link to it.
+/// mail button, and Help points to the grievance page, which carries the contacts.
 struct HelpScreen: View {
     @Environment(AppSession.self) private var session
     @Environment(Router.self) private var router
@@ -41,6 +41,7 @@ struct HelpScreen: View {
                             Muted("Use Report on any post, message or profile. Our team will see it.").padding(.top, 8)
                             AccountSettingRow(icon: "person.text.rectangle.fill", label: "Contact details", detail: "Email and address, on our grievance page") { openURL(Legal.url(.grievance)) }
                         }
+                        AccountSettingRow(icon: "lightbulb.fill", label: "Feedback board", detail: "Suggest ideas, report bugs, vote on what's next") { router.push(.feedback) }
 
                         SectionTitle("Grievance officer").padding(.top, 24)
                         Muted("Under the Information Technology (Intermediary Guidelines) Rules, 2021, you can raise a complaint with our grievance officer. We acknowledge complaints within 24 hours and resolve them within 15 days.").padding(.top, 6)

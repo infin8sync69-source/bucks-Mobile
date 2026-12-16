@@ -82,6 +82,7 @@ struct MainStack: View {
     @State private var showIntro = IntroState.pending
     @State private var locDisclosure = false
     @State private var notifHelp: RingAlert.Problem?
+    @State private var viewingMedia: MediaRequest?
 
     private struct RideKey: Equatable { var id: String?; var status: RideStatus? }
 
@@ -115,7 +116,7 @@ struct MainStack: View {
                 NavigationStack(path: $router.path) {
                     tabRoot.navigationDestination(for: Route.self) { destination($0) }
                 }
-                if showBottomBar { BucksBottomBar(current: router.tab) { router.select($0) } }
+                if showBottomBar { BucksBottomBar(current: currentTab) { router.select($0) } }
             }
             // A ringing request is a card over whatever screen is showing; it never moves anyone away from a ride in progress.
             if let dr = session.dispatch.driverRide, dr.status == .ringing {
@@ -132,6 +133,8 @@ struct MainStack: View {
         .environment(\.openPerson, { id in
             if id == session.me?.id { router.select(.account, accountTab: "profile") } else if router.path.last != .person(id) { router.push(.person(id)) }
         })
+        .environment(\.openMedia, { viewingMedia = $0 })
+        .bucksMediaViewer(item: $viewingMedia)
         // The notifications bell beside it: sync requests, invites, orders... with their own count.
         .environment(\.bucksNotifAction, session.cloud ? NotifAction(count: session.chat.notesUnread) { if router.path.last != .notifications { router.push(.notifications) } } : nil)
         .animation(.easeOut(duration: 0.25), value: session.dispatch.driverRide?.id)

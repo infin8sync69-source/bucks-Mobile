@@ -1,6 +1,5 @@
 import SwiftUI
 import BucksCore
-import AVKit
 
 /// "now" / "5m" / "3h" / "Yesterday" / "12 Mar" from a server timestamp (CloudSocialScreens.kt ago).
 func accountAgo(_ iso: String) -> String {
@@ -132,43 +131,5 @@ struct AccountCompactRow: View {
             }.buttonStyle(.plain).disabled(onTap == nil)
             BucksDivider()
         }
-    }
-}
-
-// MARK: viewing a stored file
-
-/// Full-screen view of a private photo or video (the AttachmentViewer of Android, without its save/share extras beyond Share).
-struct AccountAttachmentViewer: View {
-    let bucket: String, path: String, mime: String
-    let onClose: () -> Void
-    @State private var url: URL?
-    @State private var failed = false
-
-    var body: some View {
-        ZStack(alignment: .topTrailing) {
-            Group {
-                if let url {
-                    if mime.hasPrefix("video/") { VideoPlayer(player: AVPlayer(url: url)) }
-                    else {
-                        CachedImage(url: url) { phase in
-                            switch phase {
-                            case .success(let img): img.resizable().scaledToFit()
-                            case .failure: Text("Couldn't load this photo.").foregroundStyle(.white)
-                            default: ProgressView().tint(.white)
-                            }
-                        }
-                    }
-                } else if failed { Text("Couldn't load this file. Check your connection.").bucks(.bodyMedium).foregroundStyle(.white).padding(Gutter) }
-                else { ProgressView().tint(.white) }
-            }.frame(maxWidth: .infinity, maxHeight: .infinity)
-            HStack(spacing: 6) {
-                if let url { ShareLink(item: url) { Image(systemName: "square.and.arrow.up").foregroundStyle(.white).frame(width: 44, height: 44) }.accessibilityLabel("Share") }
-                Button(action: onClose) { Image(systemName: "xmark").foregroundStyle(.white).frame(width: 44, height: 44) }.accessibilityLabel("Close")
-            }.padding(8)
-        }
-        .task(id: path) {
-            do { url = try await Backend.shared.signedURL(bucket: bucket, path: path) } catch { failed = true }
-        }
-        .swipeToDismiss(onDismiss: onClose)
     }
 }

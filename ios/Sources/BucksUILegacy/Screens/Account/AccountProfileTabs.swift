@@ -1,13 +1,11 @@
 import SwiftUI
 import BucksCore
 
-private struct OpenFile: Identifiable { let bucket: String, path: String, mime: String; var id: String { bucket + path } }
-
 /// Photos and videos from my posts, three to a row; tap for full size or to play.
 struct AccountMediaTab: View {
     let posts: [PostRow]?
     let failed: Bool
-    @State private var open: OpenFile?
+    @Environment(\.openMedia) private var openMedia
 
     private var items: [(path: String, mime: String)] {
         (posts ?? []).flatMap { p in p.media.compactMap { m -> (String, String)? in
@@ -37,14 +35,11 @@ struct AccountMediaTab: View {
                 }.padding(.horizontal, Gutter).padding(.vertical, 12)
             }
         }
-        .bucksFullScreenCover(isPresented: Binding(get: { open != nil }, set: { if !$0 { open = nil } })) {
-            if let o = open { AccountAttachmentViewer(bucket: o.bucket, path: o.path, mime: o.mime) { open = nil } }
-        }
     }
 
     private func tile(_ path: String, _ mime: String) -> some View {
         let video = mime.hasPrefix("video/") || path.lowercased().hasSuffix(".mp4")
-        return Button { open = OpenFile(bucket: "posts", path: path, mime: video ? "video/mp4" : "image/jpeg") } label: {
+        return Button { openMedia?(.attachment(AttachmentRef(bucket: "posts", path: path, mime: video ? "video/mp4" : (mime.isEmpty ? "image/jpeg" : mime)))) } label: {
             ZStack {
                 if video { Color.black; Image(systemName: "play.fill").font(.system(size: 28)).foregroundStyle(.white) }
                 else { SignedImage(bucket: "posts", path: path) }

@@ -366,7 +366,7 @@ struct ReviewsTab: View {
 /// A listing's photos (portfolio for a pro) in a grid; tap for full size with the caption.
 struct GalleryTab: View {
     let listing: ListingRow
-    @State private var open: Int?
+    @Environment(\.openMedia) private var openMedia
 
     var body: some View {
         let g = listing.gallery
@@ -374,7 +374,7 @@ struct GalleryTab: View {
             ForEach(Array(stride(from: 0, to: g.count, by: 3)), id: \.self) { start in
                 HStack(spacing: 6) {
                     ForEach(start..<min(start + 3, g.count), id: \.self) { i in
-                        Button { open = i } label: {
+                        Button { openMedia?(.gallery(photos: g, start: i, title: listing.title)) } label: {
                             Color.clear.aspectRatio(1, contentMode: .fit).overlay { RemotePhoto(url: URL(string: g[i].url)) { Color.clear } }
                                 .background(BucksColor.surfaceContainer).clipShape(RoundedRectangle(cornerRadius: BucksRadius.small, style: .continuous))
                         }.buttonStyle(.plain).accessibilityLabel(g[i].caption.isEmpty ? "Photo \(i + 1)" : g[i].caption)
@@ -384,44 +384,5 @@ struct GalleryTab: View {
             }
         }
         .padding(Gutter)
-        .bucksFullScreenCover(isPresented: Binding(get: { open != nil }, set: { if !$0 { open = nil } })) {
-            if let i = open, g.indices.contains(i) { PhotoViewer(photos: g, index: i, onIndex: { open = $0 }, onClose: { open = nil }) }
-        }
-    }
-}
-
-private struct PhotoViewer: View {
-    let photos: [MediaPhoto]
-    let index: Int
-    var onIndex: (Int) -> Void
-    var onClose: () -> Void
-
-    var body: some View {
-        let ph = photos[index]
-        VStack(spacing: 0) {
-            HStack(spacing: 4) {
-                Button(action: onClose) { Image(systemName: "xmark").font(.system(size: 18, weight: .semibold)).foregroundStyle(.white).frame(width: 48, height: 48) }.buttonStyle(.plain).accessibilityLabel("Close")
-                Text("\(index + 1) of \(photos.count)").bucks(.labelLarge).foregroundStyle(.white)
-                Spacer()
-            }
-            ZStack {
-                RemotePhoto(url: URL(string: ph.url), contentMode: .fit) { Color.clear }.frame(maxWidth: .infinity, maxHeight: .infinity)
-                HStack {
-                    if index > 0 { arrow("chevron.left", "Previous") { onIndex(index - 1) } }
-                    Spacer()
-                    if index < photos.count - 1 { arrow("chevron.right", "Next") { onIndex(index + 1) } }
-                }
-            }
-            if !ph.caption.isEmpty { Text(ph.caption).bucks(.bodyMedium).foregroundStyle(.white).padding(Gutter).frame(maxWidth: .infinity, alignment: .leading) }
-        }
-        // Sideways to the next photo; down (or up) to close, as in Photos.
-        .gesture(DragGesture(minimumDistance: 40).onEnded { v in
-            guard abs(v.translation.width) > abs(v.translation.height) else { return }
-            if v.translation.width < -60, index < photos.count - 1 { onIndex(index + 1) } else if v.translation.width > 60, index > 0 { onIndex(index - 1) }
-        })
-        .swipeToDismiss(onDismiss: onClose)
-    }
-    private func arrow(_ name: String, _ label: String, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) { Image(systemName: name).font(.system(size: 20, weight: .semibold)).foregroundStyle(.white).frame(width: 48, height: 48).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityLabel(label)
     }
 }

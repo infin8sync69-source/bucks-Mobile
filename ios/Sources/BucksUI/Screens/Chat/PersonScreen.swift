@@ -29,9 +29,12 @@ struct PersonScreen: View {
 
     var body: some View {
         UniversalProfile(
+            coverPhoto: person?.coverUrl.flatMap { URL(string: $0) },
             onBack: { router.pop() },
             coverButtons: [ProfileCoverButton(systemImage: "ellipsis", label: "More options") { showMenu = true }],
-            initials: initials(name.isEmpty ? "?" : name), name: name,
+            initials: initials(name.isEmpty ? "?" : name),
+            photo: person?.photoUrl.flatMap { URL(string: $0) },
+            name: name,
             line: [person.map { "Bucks ID \(BucksIdCode.pretty($0.shortCode))" }, person?.area.isEmpty == false ? person?.area : nil].compactMap { $0 }.joined(separator: " · "),
             stats: (posts.map { [ProfileStat(value: "\($0.count)", label: $0.count == 1 ? "post" : "posts", go: { tab = "feed" })] } ?? [])
                 + (trust?.shown == true ? trust?.pct.map { [ProfileStat(value: "\($0)%", label: "recommend")] } ?? [] : []),
@@ -97,6 +100,7 @@ struct PersonScreen: View {
     private func load() async {
         trust = await loadPersonTrust(id)
         person = try? await Backend.shared.profiles([id]).first
+        if let person { session.names[person.id] = person.name; session.photos[person.id] = person.photoUrl }
         missing = person == nil
         social.refreshSyncs()
         posts = (try? await Backend.shared.postsBy(id)) ?? []

@@ -294,6 +294,12 @@ public struct SettingsRow: Codable, Hashable, Sendable {
 
 public struct BlockRow: Codable, Hashable, Sendable { public var blockerId: String; public var blockedId: String }
 public struct CloseFriendRow: Codable, Hashable, Sendable { public var profileId: String; public var friendId: String }
+public struct PresenceStatusRow: Codable, Hashable, Sendable {
+    public var online: Bool
+    public var vehicleId: String?
+    public var kind: String
+    public init(online: Bool = false, vehicleId: String? = nil, kind: String = "") { self.online = online; self.vehicleId = vehicleId; self.kind = kind }
+}
 
 public struct InboxRow: Codable, Hashable, Sendable, Identifiable {
     public var conversationId: String

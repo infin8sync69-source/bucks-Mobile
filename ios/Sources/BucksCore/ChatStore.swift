@@ -56,6 +56,7 @@ public final class ChatStore {
     public func refreshInbox() { go { await self.refreshInboxNow() } }
     func refreshInboxNow() async {
         do { inbox = try await Backend.shared.inbox() } catch is CancellationError { return } catch { session.toast(friendlyError(error)); return }
+        await session.social.namesFor(inbox.compactMap(\.otherId))
         if let n = try? await Backend.shared.notifications() { notes = n }
         // The inbox is on this phone now: every sender's message counts as delivered (their second tick).
         try? await Backend.shared.markChatsDelivered()

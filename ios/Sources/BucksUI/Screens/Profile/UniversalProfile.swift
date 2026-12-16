@@ -59,6 +59,7 @@ struct UniversalProfile<Extra: View, Content: View>: View {
     let onEditCover: (() -> Void)?
     let extra: Extra
     let content: (String) -> Content
+    @Environment(\.openMedia) private var openMedia
 
     init(coverPhoto: URL? = nil, onBack: (() -> Void)? = nil, coverButtons: [ProfileCoverButton] = [], initials: String, photo: URL? = nil, square: Bool = false,
          name: String, line: String, verified: Bool = false, trust: ProfileTrust? = nil, stats: [ProfileStat], actions: [ProfileAction],
@@ -82,15 +83,6 @@ struct UniversalProfile<Extra: View, Content: View>: View {
                     content(current)
                     Spacer(minLength: 24)
                 }
-                // Swipe sideways to the next or previous tab, as well as tapping the strip (QA BUG-039).
-                .contentShape(Rectangle())
-                .simultaneousGesture(DragGesture(minimumDistance: 24).onEnded { v in
-                    let dx = v.translation.width
-                    guard abs(dx) > 60, abs(dx) > abs(v.translation.height) * 2,
-                          let i = tabs.firstIndex(where: { $0.key == current }) else { return }
-                    let j = dx < 0 ? i + 1 : i - 1
-                    if tabs.indices.contains(j) { withAnimation(.easeOut(duration: 0.2)) { tab = tabs[j].key } }
-                })
             }
             .scrollBounceBehavior(.basedOnSize)
             .ignoresSafeArea(edges: .top)
@@ -103,44 +95,59 @@ struct UniversalProfile<Extra: View, Content: View>: View {
     private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: square ? 22 : 44, style: .continuous) }
 
     private func cover(top: CGFloat) -> some View {
-        ZStack(alignment: .bottomLeading) {
-            ZStack {
-                BucksColor.glassWash
-                if let coverPhoto {
-                    RemotePhoto(url: coverPhoto) { Color.clear }
-                    LinearGradient(colors: [.black.opacity(0.4), .clear], startPoint: .top, endPoint: .center)
+        let headerTitle: String? = name.isEmpty ? nil : name
+        return ZStack(alignment: .bottomLeading) {
+            ZStack(alignment: .top) {
+                ZStack {
+                    BucksColor.glassWash
+                    if let coverPhoto {
+                        RemotePhoto(url: coverPhoto) { Color.clear }
+                        LinearGradient(colors: [.black.opacity(0.4), .clear], startPoint: .top, endPoint: .center)
+                    }
+                }
+                .frame(height: 140 + top).frame(maxWidth: .infinity).clipped()
+                .contentShape(Rectangle())
+                .onTapGesture { if let coverPhoto { openMedia?(.remote(url: coverPhoto, title: headerTitle)) } }
+                .accessibilityHidden(true)
+
+                HStack(spacing: BucksSpace.s) {
+                    if let onBack { GlassIconButton("arrow.left", label: "Back", action: onBack) }
+                    Spacer()
+                    ForEach(Array(coverButtons.enumerated()), id: \.offset) { _, b in GlassIconButton(b.systemImage, label: b.label, action: b.action) }
+                }
+                .padding(.horizontal, Gutter).padding(.top, top + BucksSpace.s)
+            }
+            .frame(maxWidth: .infinity, alignment: .top)
+            .overlay(alignment: .bottomTrailing) {
+                if let onEditCover {
+                    CameraBadge(label: coverPhoto == nil ? "Add a cover photo" : "Change cover photo", action: onEditCover)
+                        .padding(.trailing, Gutter - 7).padding(.bottom, 3)
                 }
             }
-            .frame(height: 140 + top).frame(maxWidth: .infinity).clipped()
             .frame(maxHeight: .infinity, alignment: .top)
-            .accessibilityHidden(true)
-            HStack(spacing: BucksSpace.s) {
-                if let onBack { GlassIconButton("arrow.left", label: "Back", action: onBack) }
-                Spacer()
-                ForEach(Array(coverButtons.enumerated()), id: \.offset) { _, b in GlassIconButton(b.systemImage, label: b.label, action: b.action) }
-            }
-            .padding(.horizontal, Gutter).padding(.top, top + BucksSpace.s)
-            .frame(maxHeight: .infinity, alignment: .top)
-            if let onEditCover {
-                HStack { Spacer(); CameraBadge(label: coverPhoto == nil ? "Add a cover photo" : "Change cover photo", action: onEditCover) }
-                    .padding(.trailing, Gutter - 7).padding(.bottom, 36)
-                    .frame(maxHeight: .infinity, alignment: .bottom)
-            }
-            ZStack {
-                shape.fill(BucksColor.secondary)
-                // Sized before it is clipped: a photo filling its own (tall or wide) frame spilled over the name and the back button.
-                if let photo { RemotePhoto(url: photo) { face }.frame(width: 84, height: 84).clipShape(shape) } else { face }
+
+            Group {
+                if let photo {
+                    Button { openMedia?(.remote(url: photo, title: headerTitle)) } label: {
+                        avatarFace.overlay { RemotePhoto(url: photo) { face }.frame(width: 84, height: 84).clipShape(shape) }
+                    }.buttonStyle(.plain)
+                } else {
+                    avatarFace
+                }
             }
             .frame(width: 84, height: 84)
             .clipShape(shape)
             .padding(4).background(shape.fill(BucksColor.surfaceVariant))
-            .accessibilityHidden(true)
             .overlay(alignment: .bottomTrailing) {
                 if let onEditPhoto { CameraBadge(label: photo == nil ? "Add a profile photo" : "Change profile photo", action: onEditPhoto).offset(x: 12, y: 10) }
             }
             .padding(.leading, Gutter)
         }
         .frame(height: 176 + top)
+    }
+
+    private var avatarFace: some View {
+        ZStack { shape.fill(BucksColor.secondary); face }
     }
 
     private var face: some View {

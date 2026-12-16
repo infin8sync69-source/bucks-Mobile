@@ -147,7 +147,9 @@ private struct DeliveryBody: View {
         let (headline, detail) = texts
         HStack(spacing: 12) {
             if t.status == "SEARCHING" && !stale {
-                PulseRings { Image(systemName: "bicycle").font(.system(size: 22)).foregroundStyle(BucksColor.primary) }.frame(width: 48, height: 48)
+                PulseRings { VehicleArtwork(kind: "BIKE", size: CGSize(width: 42, height: 30), framed: false) }.frame(width: 52, height: 52)
+            } else if ["MATCHED", "ARRIVED", "IN_PROGRESS"].contains(t.status) {
+                VehicleArtwork(kind: "BIKE", size: CGSize(width: 56, height: 40))
             } else {
                 Avatar(systemImage: icon, size: 48)
             }

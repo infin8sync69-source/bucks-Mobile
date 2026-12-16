@@ -43,14 +43,15 @@ public final class SocialStore {
 
     // MARK: names
 
-    /// Fills the name cache for people not seen yet.
+    /// Fills the name and photo cache for people not seen yet.
     public func namesFor(_ ids: [String]) async {
         var seen = Set<String>()
-        let missing = ids.filter { session.names[$0] == nil && seen.insert($0).inserted }
+        let missing = ids.filter { (session.names[$0] == nil || session.photos[$0] == nil) && seen.insert($0).inserted }
         guard !missing.isEmpty, let rows = try? await Backend.shared.profiles(missing) else { return }
-        for r in rows { session.names[r.id] = r.name }
+        for r in rows { session.names[r.id] = r.name; session.photos[r.id] = r.photoUrl }
     }
     public func nameOf(_ id: String) -> String { session.names[id] ?? "…" }
+    public func photoOf(_ id: String) -> String? { id == me?.id ? me?.photoUrl : (session.photos[id] ?? nil) }
 
     // MARK: contact links
 
@@ -87,7 +88,7 @@ public final class SocialStore {
             let okIds = rows.filter { $0.status == "ACCEPTED" }.map { $0.requesterId == p.id ? $0.addresseeId : $0.requesterId }
             var all: [String] = []; for id in inIds + okIds where !all.contains(id) { all.append(id) }
             let people = Dictionary((try await Backend.shared.profiles(all)).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-            for r in people.values { session.names[r.id] = r.name }
+            for r in people.values { session.names[r.id] = r.name; session.photos[r.id] = r.photoUrl }
             incoming = inIds.compactMap { people[$0] }; synced = okIds.compactMap { people[$0] }
             closeFriends = Set(try await Backend.shared.closeFriends())
         } catch is CancellationError {} catch { session.toast(friendlyError(error)) }

@@ -39,34 +39,23 @@ struct SwipeToDismiss: ViewModifier {
                         let flick = abs(v.predictedEndTranslation.height - v.translation.height) > 220
                         if abs(v.translation.height) > h * 0.22 || (flick && abs(v.translation.height) > 40) {
                             closing = true
-                            withAnimation(.easeOut(duration: 0.18)) { drag = v.translation.height >= 0 ? h : -h }
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) { onDismiss() }
+                            withAnimation(.easeOut(duration: 0.14)) { drag = v.translation.height >= 0 ? h : -h }
+                            // Dismiss synchronously so UIKit never keeps a clear modal presentation window trapping touches below.
+                            onDismiss()
                         } else {
                             withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { drag = 0 }
                         }
                     }
             )
         }
-        .modifier(ClearCover(on: revealsBehind))
+        .onDisappear { closing = false; drag = 0; vertical = nil }
         .accessibilityAction(.escape) { onDismiss() }
-    }
-}
-
-/// A full-screen cover's background, clear so the screen below shows through while the viewer is dragged away.
-private struct ClearCover: ViewModifier {
-    let on: Bool
-    func body(content: Content) -> some View {
-        #if os(iOS)
-        if on { content.presentationBackground(.clear) } else { content }
-        #else
-        content
-        #endif
     }
 }
 
 extension View {
     /// Swipe down (or up) to close, as in Photos. See `SwipeToDismiss`.
-    func swipeToDismiss(enabled: Bool = true, revealsBehind: Bool = true, onDismiss: @escaping () -> Void) -> some View {
+    func swipeToDismiss(enabled: Bool = true, revealsBehind: Bool = false, onDismiss: @escaping () -> Void) -> some View {
         modifier(SwipeToDismiss(enabled: enabled, revealsBehind: revealsBehind, onDismiss: onDismiss))
     }
 }

@@ -98,7 +98,7 @@ struct MessagesScreen: View {
             ZStack(alignment: .bottomTrailing) {
                 if c.kind == "GROUP" { Avatar(systemImage: "person.2.fill") }
                 // In a direct chat the picture opens the person's profile; the rest of the row opens the chat.
-                else if c.kind == "DIRECT", let o = c.otherId { Avatar(initials: initials(name)).highPriorityGesture(TapGesture().onEnded { openPerson?(o) }).accessibilityHint("Opens \(name)'s profile") }
+                else if c.kind == "DIRECT", let o = c.otherId { Avatar(initials: initials(name), photoUrl: session.social.photoOf(o)).highPriorityGesture(TapGesture().onEnded { openPerson?(o) }).accessibilityHint("Opens \(name)'s profile") }
                 else { Avatar(initials: initials(name)) }
                 if c.kind == "LISTING" { Image(systemName: "storefront").font(.system(size: 12)).foregroundStyle(BucksColor.primary).background(Circle().fill(BucksColor.surface)) }
             }
@@ -166,7 +166,7 @@ extension NotificationsList {
             ForEach(people) { p in
                 HStack(spacing: 12) {
                     HStack(spacing: 12) {
-                    Avatar(initials: initials(p.name), size: 40)
+                    Avatar(initials: initials(p.name), size: 40, photoUrl: p.photoUrl)
                     VStack(alignment: .leading, spacing: 0) {
                         Text(p.name).bucks(.titleSmall).foregroundStyle(BucksColor.onSurface).lineLimit(1)
                         Muted(["Wants to sync with you", p.area.isEmpty ? nil : p.area].compactMap { $0 }.joined(separator: " · "), maxLines: 1)

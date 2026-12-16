@@ -57,7 +57,7 @@ struct PersonScreen: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Avatar(initials: initials(person?.name ?? "?"), size: 92)
+            Avatar(initials: initials(person?.name ?? "?"), size: 92, photoUrl: person?.photoUrl)
             Text(person?.name ?? " ").font(.bucks(.headlineSmall)).fontWeight(.bold).foregroundStyle(BucksColor.onSurface).padding(.top, 12)
                 .accessibilityAddTraits(.isHeader)
             let meta = [person.map { "Bucks ID \(BucksIdCode.pretty($0.shortCode))" }, person?.area.isEmpty == false ? person?.area : nil].compactMap { $0 }.joined(separator: " · ")
@@ -96,6 +96,7 @@ struct PersonScreen: View {
 
     private func load() async {
         person = try? await Backend.shared.profiles([id]).first
+        if let person { session.names[person.id] = person.name; session.photos[person.id] = person.photoUrl }
         missing = person == nil
         social.refreshSyncs()
         posts = (try? await Backend.shared.postsBy(id)) ?? []

@@ -12,11 +12,42 @@ public struct AttachmentRef: Identifiable, Hashable {
     public init(bucket: String, path: String, name: String = "", mime: String) { self.bucket = bucket; self.path = path; self.name = name; self.mime = mime }
 }
 
+/// Top-level media viewer request presented once from `MainStack` so nested covers inside scrollable profile tabs never break touch routing.
+public enum MediaRequest: Identifiable, Hashable {
+    case attachment(AttachmentRef)
+    case gallery(photos: [MediaPhoto], start: Int, title: String? = nil)
+    case remote(url: URL, title: String? = nil)
+
+    public var id: String {
+        switch self {
+        case .attachment(let a): "a:\(a.bucket)/\(a.path)"
+        case .gallery(let photos, let start, _): "g:\(start):\(photos.first?.url ?? ""):\(photos.count)"
+        case .remote(let url, _): "r:\(url.absoluteString)"
+        }
+    }
+}
+
 public extension View {
     /// Presents the attachment viewer full screen while `item` is set.
     func bucksAttachmentViewer(item: Binding<AttachmentRef?>) -> some View {
         bucksFullScreenCover(isPresented: Binding(get: { item.wrappedValue != nil }, set: { if !$0 { item.wrappedValue = nil } })) {
             if let a = item.wrappedValue { AttachmentViewer(bucket: a.bucket, path: a.path, name: a.name, mime: a.mime, onClose: { item.wrappedValue = nil }) }
+        }
+    }
+
+    /// Presents any `MediaRequest` from one top-level cover.
+    func bucksMediaViewer(item: Binding<MediaRequest?>) -> some View {
+        bucksFullScreenCover(isPresented: Binding(get: { item.wrappedValue != nil }, set: { if !$0 { item.wrappedValue = nil } })) {
+            switch item.wrappedValue {
+            case .attachment(let a):
+                AttachmentViewer(bucket: a.bucket, path: a.path, name: a.name, mime: a.mime, onClose: { item.wrappedValue = nil })
+            case .gallery(let photos, let start, let title):
+                GalleryPhotoViewer(photos: photos, start: start, title: title, onClose: { item.wrappedValue = nil })
+            case .remote(let url, let title):
+                RemotePhotoViewer(url: url, title: title, onClose: { item.wrappedValue = nil })
+            case nil:
+                EmptyView()
+            }
         }
     }
 }
@@ -145,3 +176,127 @@ private struct PDFPane: NSViewRepresentable {
     func updateNSView(_ v: PDFView, context: Context) {}
 }
 #endif
+
+/// Full-screen swipeable gallery viewer for listing/profile photo grids.
+struct GalleryPhotoViewer: View {
+    let photos: [MediaPhoto]
+    let title: String?
+    let onClose: () -> Void
+    @State private var index: Int
+    @State private var scale: CGFloat = 1
+    @State private var lastScale: CGFloat = 1
+    @State private var offset: CGSize = .zero
+    @State private var lastOffset: CGSize = .zero
+
+    init(photos: [MediaPhoto], start: Int, title: String? = nil, onClose: @escaping () -> Void) {
+        self.photos = photos
+        self.title = title
+        self.onClose = onClose
+        _index = State(initialValue: photos.isEmpty ? 0 : min(max(0, start), photos.count - 1))
+    }
+
+    var body: some View {
+        if photos.isEmpty { Color.black.onAppear(perform: onClose) }
+        else {
+            let ph = photos[min(index, photos.count - 1)]
+            let shareURL = URL(string: ph.url)
+            VStack(spacing: 0) {
+                HStack(spacing: 6) {
+                    Button(action: onClose) { Image(systemName: "xmark").font(.system(size: 18, weight: .semibold)).foregroundStyle(.white).frame(width: 48, height: 48).contentShape(Rectangle()) }
+                        .buttonStyle(.plain).accessibilityLabel("Close")
+                    VStack(alignment: .leading, spacing: 1) {
+                        if let title, !title.isEmpty { Text(title).bucks(.titleSmall).foregroundStyle(.white).lineLimit(1) }
+                        if photos.count > 1 { Text("\(index + 1) of \(photos.count)").bucks(.labelLarge).foregroundStyle(.white.opacity(0.85)) }
+                    }
+                    Spacer()
+                    if let shareURL {
+                        ShareLink(item: shareURL) { Image(systemName: "square.and.arrow.up").font(.system(size: 18, weight: .semibold)).foregroundStyle(.white).frame(width: 48, height: 48).contentShape(Rectangle()) }
+                            .buttonStyle(.plain).accessibilityLabel("Share")
+                    }
+                }.padding(.horizontal, 4)
+                ZStack {
+                    if let u = shareURL {
+                        CachedImage(url: u) { phase in
+                            switch phase {
+                            case .success(let image): image.resizable().scaledToFit()
+                            case .failure: Image(systemName: "photo").font(.system(size: 40)).foregroundStyle(.white.opacity(0.7))
+                            default: BucksLoader(color: .white)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .scaleEffect(scale).offset(offset)
+                        .gesture(MagnificationGesture().onChanged { v in scale = min(max(lastScale * v, 1), 5); if scale <= 1 { offset = .zero } }.onEnded { _ in lastScale = scale })
+                        .simultaneousGesture(DragGesture().onChanged { v in if scale > 1 { offset = CGSize(width: lastOffset.width + v.translation.width, height: lastOffset.height + v.translation.height) } }.onEnded { _ in lastOffset = offset })
+                        .onTapGesture(count: 2) { withAnimation(.easeOut(duration: 0.2)) { scale = 1; lastScale = 1; offset = .zero; lastOffset = .zero } }
+                    } else {
+                        Image(systemName: "photo").font(.system(size: 40)).foregroundStyle(.white.opacity(0.7)).frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                    HStack {
+                        if index > 0 { arrow("chevron.left", "Previous") { step(to: index - 1) } }
+                        Spacer()
+                        if index < photos.count - 1 { arrow("chevron.right", "Next") { step(to: index + 1) } }
+                    }
+                }
+                if !ph.caption.isEmpty { Text(ph.caption).bucks(.bodyMedium).foregroundStyle(.white).padding(Gutter).frame(maxWidth: .infinity, alignment: .leading) }
+            }
+            .preferredColorScheme(.dark)
+            .simultaneousGesture(DragGesture(minimumDistance: 40).onEnded { v in
+                guard scale <= 1.01, abs(v.translation.width) > abs(v.translation.height) * 1.2 else { return }
+                if v.translation.width < -60, index < photos.count - 1 { step(to: index + 1) }
+                else if v.translation.width > 60, index > 0 { step(to: index - 1) }
+            })
+            .swipeToDismiss(enabled: scale <= 1.01, onDismiss: onClose)
+        }
+    }
+
+    private func step(to next: Int) {
+        scale = 1; lastScale = 1; offset = .zero; lastOffset = .zero
+        index = next
+    }
+    private func arrow(_ name: String, _ label: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) { Image(systemName: name).font(.system(size: 20, weight: .semibold)).foregroundStyle(.white).frame(width: 48, height: 48).background(Circle().fill(.black.opacity(0.4))).contentShape(Rectangle()) }
+            .buttonStyle(.plain).padding(.horizontal, 8).accessibilityLabel(label)
+    }
+}
+
+/// Full-screen zoomable viewer for public remote image URLs (avatar, cover).
+struct RemotePhotoViewer: View {
+    let url: URL
+    let title: String?
+    let onClose: () -> Void
+    @State private var scale: CGFloat = 1
+    @State private var lastScale: CGFloat = 1
+    @State private var offset: CGSize = .zero
+    @State private var lastOffset: CGSize = .zero
+
+    var body: some View {
+        ZStack(alignment: .topTrailing) {
+            CachedImage(url: url) { phase in
+                switch phase {
+                case .success(let image): image.resizable().scaledToFit()
+                case .failure: Image(systemName: "photo").font(.system(size: 40)).foregroundStyle(.white.opacity(0.7))
+                default: BucksLoader(color: .white)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .scaleEffect(scale).offset(offset)
+            .gesture(MagnificationGesture().onChanged { v in scale = min(max(lastScale * v, 1), 5); if scale <= 1 { offset = .zero } }.onEnded { _ in lastScale = scale })
+            .simultaneousGesture(DragGesture().onChanged { v in if scale > 1 { offset = CGSize(width: lastOffset.width + v.translation.width, height: lastOffset.height + v.translation.height) } }.onEnded { _ in lastOffset = offset })
+            .onTapGesture(count: 2) { withAnimation(.easeOut(duration: 0.2)) { scale = 1; lastScale = 1; offset = .zero; lastOffset = .zero } }
+
+            HStack(spacing: 6) {
+                if let title, !title.isEmpty {
+                    Text(title).bucks(.titleSmall).foregroundStyle(.white).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 12)
+                } else {
+                    Spacer()
+                }
+                ShareLink(item: url) { Image(systemName: "square.and.arrow.up").font(.system(size: 18, weight: .semibold)).foregroundStyle(.white).frame(width: 44, height: 44).contentShape(Rectangle()) }
+                    .buttonStyle(.plain).accessibilityLabel("Share")
+                Button(action: onClose) { Image(systemName: "xmark").font(.system(size: 18, weight: .semibold)).foregroundStyle(.white).frame(width: 44, height: 44).contentShape(Rectangle()) }
+                    .buttonStyle(.plain).accessibilityLabel("Close")
+            }.padding(.horizontal, 8).padding(.top, 4)
+        }
+        .preferredColorScheme(.dark)
+        .swipeToDismiss(enabled: scale <= 1.01, onDismiss: onClose)
+    }
+}

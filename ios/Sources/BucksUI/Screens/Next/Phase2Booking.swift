@@ -220,7 +220,7 @@ struct BookingOffersScreen: View {
         return Button { picked = o.vehicleId } label: {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 12) {
-                    RowInitials(o.ownerName)
+                    VehicleArtwork(kind: o.kind, size: CGSize(width: 56, height: 40))
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 6) {
                             Text(o.ownerName).glass(.body).fontWeight(.heavy).foregroundStyle(BucksColor.onSurface).lineLimit(1)

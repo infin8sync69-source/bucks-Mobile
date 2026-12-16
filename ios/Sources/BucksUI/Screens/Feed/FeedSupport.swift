@@ -11,7 +11,7 @@ import AppKit
 /// a video shows a frame of itself and plays in place when tapped, with the system's own full-screen button.
 struct PostMediaView: View {
     let media: [JSONValue]
-    @State private var opening: AttachmentRef?
+    @Environment(\.openMedia) private var openMedia
     var body: some View {
         let items = postMediaItems(media)
         if !items.isEmpty {
@@ -20,7 +20,7 @@ struct PostMediaView: View {
                     Group {
                         if item.isVideo { PostVideo(path: item.path) }
                         else {
-                            Button { opening = AttachmentRef(bucket: "posts", path: item.path, mime: item.mime.isEmpty ? "image/jpeg" : item.mime) } label: {
+                            Button { openMedia?(.attachment(AttachmentRef(bucket: "posts", path: item.path, mime: item.mime.isEmpty ? "image/jpeg" : item.mime))) } label: {
                                 SignedImage(bucket: "posts", path: item.path).contentShape(Rectangle())
                             }
                             .buttonStyle(.plain).accessibilityLabel("Photo").accessibilityHint("Opens full screen")
@@ -34,7 +34,6 @@ struct PostMediaView: View {
             Group {
                 if items.count > 1 { ScrollView(.horizontal, showsIndicators: false) { row } } else { row }
             }.padding(.top, 10)
-            .bucksAttachmentViewer(item: $opening)
         }
     }
 }

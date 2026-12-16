@@ -60,10 +60,37 @@ struct CatalogProduct: Identifiable {
         let offs = options.compactMap { o -> Int? in guard let m = o.mrp, m > o.price else { return nil }; return Int(Double(m - o.price) * 100 / Double(m)) }
         off = offs.max().flatMap { $0 >= 1 ? $0 : nil }
         let about = options.first?.description ?? ""
-        text = ([title, group] + options.map { optionLabel($0) + " " + ($0.details.str("sku") ?? "") } + [about]).joined(separator: " ").lowercased()
+        text = ([title, group] + options.map(productSearchBlob) + [about]).joined(separator: " ").lowercased()
     }
     var multi: Bool { options.count > 1 }
     func matches(_ q: String) -> Bool { q.lowercased().split(separator: " ").allSatisfy { text.contains($0) } }
+}
+
+private func productBrand(_ i: ItemRow) -> String? { i.details.str("brand") ?? i.details.str("vendor") }
+private func productVeg(_ i: ItemRow) -> Bool? {
+    switch i.details.str("veg")?.lowercased() {
+    case "true", "yes", "1", "veg": true
+    case "false", "no", "0", "non-veg", "nonveg": false
+    default: nil
+    }
+}
+private func productTags(_ i: ItemRow) -> [String] {
+    if let arr = i.details["tags"]?.array {
+        return arr.compactMap { $0.string?.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+    }
+    return (i.details.str("tags") ?? "").split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+}
+private func productSpecs(_ i: ItemRow) -> [(key: String, value: String)] {
+    guard let obj = i.details["specs"]?.object else { return [] }
+    return obj.keys.sorted().compactMap { k in
+        guard let v = obj[k]?.string?.trimmingCharacters(in: .whitespaces), !v.isEmpty else { return nil }
+        return (k, v)
+    }
+}
+private func productSearchBlob(_ i: ItemRow) -> String {
+    let specs = productSpecs(i).map { "\($0.key) \($0.value)" }.joined(separator: " ")
+    return [optionLabel(i), i.unit, i.details.str("sku") ?? "", productBrand(i) ?? "", productTags(i).joined(separator: " "), specs]
+        .filter { !$0.isEmpty }.joined(separator: " ")
 }
 
 /// Items grouped into products by details.product_id (else the item itself), in first-appearance order.
@@ -313,7 +340,11 @@ private struct ProductCard: View {
                         }.padding(6)
                     }
                     VStack(alignment: .leading, spacing: 0) {
-                        Text(pr.title).bucks(.bodyMedium).fontWeight(.medium).foregroundStyle(BucksColor.onSurface).lineLimit(2).multilineTextAlignment(.leading).opacity(dim)
+                        HStack(alignment: .top, spacing: 6) {
+                            if let veg = productVeg(one) { VegMark(veg: veg).padding(.top, 3) }
+                            Text(pr.title).bucks(.bodyMedium).fontWeight(.medium).foregroundStyle(BucksColor.onSurface).lineLimit(2).multilineTextAlignment(.leading).opacity(dim)
+                        }
+                        if !pr.multi && !one.unit.isEmpty { Muted(one.unit, maxLines: 1).padding(.top, 2) }
                         HStack(alignment: .lastTextBaseline, spacing: 6) {
                             Text(price).bucks(.titleSmall).foregroundStyle(BucksColor.onSurface).opacity(dim)
                             if !pr.multi, let mrp = one.mrp, mrp > one.price { Text(rs(mrp)).bucks(.labelSmall).strikethrough().foregroundStyle(BucksColor.onSurfaceVariant) }
@@ -392,16 +423,22 @@ private struct ProductSheet: View {
                         }
                     }.padding(.bottom, 12)
                 }
-                Text(pr.title).bucks(.titleLarge).foregroundStyle(BucksColor.onSurface).accessibilityAddTraits(.isHeader)
-                let sub = [pr.group == "Products" ? nil : pr.group, item.details.str("vendor")].compactMap { $0 }.joined(separator: " · ")
+                let shownItem = full ?? item
+                HStack(spacing: 8) {
+                    if let veg = productVeg(shownItem) { VegMark(veg: veg) }
+                    Text(pr.title).bucks(.titleLarge).foregroundStyle(BucksColor.onSurface).accessibilityAddTraits(.isHeader)
+                }
+                let sub = [pr.group == "Products" ? nil : pr.group, productBrand(shownItem)].compactMap { $0 }.joined(separator: " · ")
                 if !sub.isEmpty { Muted(sub) }
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(rs(item.price)).bucks(.headlineSmall).foregroundStyle(BucksColor.onSurface)
+                    if !pr.multi && !shownItem.unit.isEmpty { Muted("· \(shownItem.unit)", maxLines: 1) }
                     if let mrp = item.mrp, mrp > item.price {
                         Text(rs(mrp)).bucks(.bodyMedium).strikethrough().foregroundStyle(BucksColor.onSurfaceVariant)
                         Text("\(Int(Double(mrp - item.price) * 100 / Double(mrp)))% off").bucks(.labelLarge).foregroundStyle(BucksColor.good)
                     }
                 }.padding(.top, 8)
+                if let sku = shownItem.details.str("sku"), !sku.isEmpty { Muted("SKU: \(sku)").padding(.top, 2) }
                 if let r = rating, let pct = r.percent { Muted("\(pct)% recommend · \(r.votes) \(r.votes == 1 ? "vote" : "votes")").padding(.top, 2) }
                 if pr.multi {
                     FieldLabel("Choose an option").padding(.top, 14)
@@ -415,6 +452,21 @@ private struct ProductSheet: View {
                 else if let s = item.stock, s <= 5 { Text("Only \(s) left").bucks(.labelLarge).foregroundStyle(BucksColor.warn).padding(.top, 8) }
                 if !about.isEmpty { Text(about).bucks(.bodyMedium).foregroundStyle(BucksColor.onSurface).padding(.top, 12) }
                 else if full == nil && !fullFailed { SkeletonLines(lines: 4).padding(.top, 14) }
+                let specs = productSpecs(shownItem), tags = productTags(shownItem)
+                if !specs.isEmpty || !tags.isEmpty {
+                    VStack(alignment: .leading, spacing: 6) {
+                        if !specs.isEmpty {
+                            Text("Product details").bucks(.titleSmall).foregroundStyle(BucksColor.onSurface).accessibilityAddTraits(.isHeader)
+                            ForEach(specs, id: \.key) { pair in
+                                HStack(alignment: .top, spacing: 8) {
+                                    Muted(pair.key, maxLines: 2).frame(width: 120, alignment: .leading)
+                                    Text(pair.value).bucks(.bodyMedium).foregroundStyle(BucksColor.onSurface).frame(maxWidth: .infinity, alignment: .leading)
+                                }
+                            }
+                        }
+                        if !tags.isEmpty { Muted(tags.joined(separator: " · ")).padding(.top, 2) }
+                    }.padding(.top, 14)
+                }
                 if canAdd && item.inStock {
                     let qty = session.commerce.qty(item.id ?? "")
                     HStack {
@@ -574,5 +626,17 @@ private struct ProductFeedback: View {
                 session.toast("Your rating was removed."); draft = 0; text = ""; onRated(); await load()
             } catch { session.toast(friendlyError(error)) }
         }
+    }
+}
+
+private struct VegMark: View {
+    let veg: Bool
+    var body: some View {
+        let tone = veg ? Color(red: 0.11, green: 0.54, blue: 0.24) : Color(red: 0.78, green: 0.16, blue: 0.16)
+        RoundedRectangle(cornerRadius: 3, style: .continuous)
+            .strokeBorder(tone, lineWidth: 1.5)
+            .frame(width: 14, height: 14)
+            .overlay(Circle().fill(tone).frame(width: 7, height: 7))
+            .accessibilityLabel(veg ? "Veg" : "Non-veg")
     }
 }

@@ -45,6 +45,8 @@ public final class Dispatch {
     public private(set) var vehicles: [VehicleRow] = []
     /// True while a request is being sent or a claim is in flight (buttons show progress).
     public private(set) var busy = false
+    /// Error from the last failed booking request, shown on ConfirmPickupScreen until the next attempt.
+    public private(set) var bookError: String?
     /// In-flight guards for the buttons that must not fire twice: the rider's cancel and payment, the driver's hand-back.
     public private(set) var cancelling = false
     public private(set) var paying = false
@@ -138,6 +140,7 @@ public final class Dispatch {
     /// Books an auto or cab: creates the task, then follows it. Bikes carry goods only. The fare and distance shown afterwards are the server's (contract C3).
     /// [picks] are the drivers the rider chose (`RideOption.pick`); empty rings everyone nearby.
     public func requestRide(kind: VehicleKind, from: LatLng, fromLabel: String, dest: Place, fare: Int, picks: [String] = []) {
+        bookError = nil
         guard kind.carriesPassengers else { toast("Bikes carry goods only. Choose an auto or a cab."); return }
         guard dest.km >= minTripKm else { toast("That's too close for a ride. Pick a destination at least 200 m away."); return }
         guard dest.km <= maxTripKm else { toast("That trip is too far for Bucks. Rides go up to \(Int(maxTripKm)) km."); return }
@@ -149,7 +152,7 @@ public final class Dispatch {
             catch is CancellationError { throw CancellationError() }
             catch {
                 // The request may have reached the server before the answer was lost, or a ride of mine is already open: follow that one.
-                guard let open = (try? await backend.myOpenTask()) ?? nil, open.requesterId == meId, open.type == "RIDE" else { throw error }
+                guard let open = (try? await backend.myOpenTask()) ?? nil, open.requesterId == meId, open.type == "RIDE" else { bookError = friendlyError(error); return }
                 toast("You already have a ride in progress."); await restoreRide(open); return
             }
             rideDriver = nil; ridePhone = nil
@@ -594,14 +597,34 @@ public final class Dispatch {
     // =====================================================================
     // Resume, map feed, payment link, lifecycle
     // =====================================================================
-    /// After sign-in: pick up the trip a killed app was on, as rider or driver.
+    /// After sign-in: pick up the trip a killed app was on, as rider or driver, and align presence with the server.
     public func resume() {
         go { [self] in
             guard await waitForMe() != nil else { return }
             await refreshVehicles()
+            await syncPresenceFromServer()
             if let v = (try? await backend.settingValue("ring_window_seconds")) ?? nil, v >= 30 { ringWindowS = Int(v) }
             try await restoreFromServer()
         }
+    }
+    /// Reconciles local driver online state with fresh server presence (`my_presence_status`).
+    public func syncPresenceFromServer() async {
+        guard let me = host?.me else { return }
+        guard let row = (try? await backend.myPresenceStatus()) ?? nil else {
+            if online { stopDriverLoops(); online = false; Presence.shared.meId = nil }
+            return
+        }
+        if row.online {
+            let active = vehicles.first(where: { $0.id == row.vehicleId && $0.status == "ACTIVE" })
+                ?? vehicles.first(where: { $0.status == "ACTIVE" })
+            if let active {
+                vehicle = active
+                Presence.shared.meId = me.id
+                if !online { online = true; startDriverLoops(me: me.id, active) }
+                return
+            }
+        }
+        if online { stopDriverLoops(); online = false; Presence.shared.meId = nil }
     }
     /// Follows my open trip on the server, as rider or driver, unless this phone already has it.
     private func restoreFromServer() async throws {

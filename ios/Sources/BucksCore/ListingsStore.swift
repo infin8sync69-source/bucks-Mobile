@@ -89,6 +89,9 @@ public final class ListingsStore {
     /// The Studio's Activity section (listing_activity.sql): per page what needs me and the last 7 days, and the latest events on all of them.
     public private(set) var activity: [ListingActivity] = []
     public private(set) var feed: [ActivityEvent] = []
+    /// Phase 2 bookings and owner vehicle jobs (cached for Home's ActivityFab).
+    public private(set) var bookings: [Booking] = []
+    public private(set) var vehicleJobs: [VehicleBooking] = []
     /// The current recommendation token while the QR screen is open.
     public private(set) var token: String?
     public private(set) var loading = false
@@ -98,6 +101,7 @@ public final class ListingsStore {
     public private(set) var error: String?
     /// True while a photo or document is uploading or a save is in flight.
     public private(set) var busy = false
+    public private(set) var csvProgress: CsvImportProgress? = nil
     public var pendingCount: Int { invites.count }
     /// The account the cached lists belong to.
     @ObservationIgnored private var ownerId: String?
@@ -133,7 +137,8 @@ public final class ListingsStore {
         listings = []; roles = [:]; vehicles = []; vehicleDocs = [:]
         items = [:]; members = [:]; vehicleMembers = [:]; recommendations = [:]; posts = [:]; reviews = [:]; counts = [:]; compliance = [:]
         invites = []; sentInvites = []; stats = []; token = nil; activity = []; feed = []
-        loading = false; loaded = false; error = nil; busy = false; ownerId = nil
+        bookings = []; vehicleJobs = []
+        loading = false; loaded = false; error = nil; busy = false; csvProgress = nil; ownerId = nil
     }
 
     // MARK: loading
@@ -165,6 +170,13 @@ public final class ListingsStore {
     public func loadActivity() async {
         if let a = try? await Backend.shared.myListingsActivity() { activity = a }
         if let f = try? await Backend.shared.myListingsFeed(lim: 30) { feed = f }
+        await refreshBookingsNow()
+    }
+    public func refreshBookings() { go { [self] in await self.refreshBookingsNow() } }
+    private func refreshBookingsNow() async {
+        guard let p = me else { return }
+        if Features.shared.isOn(.bookings), let rows = try? await Backend.shared.myBookings(), me?.id == p.id { bookings = rows }
+        if Features.shared.isOn(.fleet), let jobs = try? await Backend.shared.vehicleBookings(), me?.id == p.id { vehicleJobs = jobs }
     }
     private func loadRecommendations() async throws {
         let pending = listings.filter { $0.status == "PENDING" }.map(\.id)
@@ -445,6 +457,127 @@ public final class ListingsStore {
             let n = try await ListingsAPI.recommend(token: token, at: at)
             session.toast(n >= needed ? "Thanks, that's \(n) of \(needed). They're live on Bucks now." : "Thanks, that's \(n) of \(needed)."); onDone(n)
         }
+    }
+
+    // MARK: bulk CSV import & export
+
+    public func ensureItemsLoaded(_ listingId: String) async -> [ItemRow] {
+        if let existing = items[listingId] { return existing }
+        let fetched = (try? await ListingsAPI.items(listingId: listingId)) ?? []
+        if !fetched.isEmpty || items[listingId] == nil { items[listingId] = fetched }
+        return fetched
+    }
+
+    public func importCatalogueCsv(listingId: String, plan: CsvImportPlan, onDone: @escaping (CsvImportSummary) -> Void) {
+        if plan.rows.isEmpty {
+            onDone(CsvImportSummary(inserted: 0, updated: 0, imageWarnings: [], errorMessage: nil))
+            return
+        }
+        Task { @MainActor [self] in
+            busy = true
+            csvProgress = nil
+            var inserted = 0
+            var updated = 0
+            var imageWarnings: [String] = []
+            var errorMessage: String?
+            let previousItems: [ItemRow] = if let cached = items[listingId] { cached } else { (try? await ListingsAPI.items(listingId: listingId)) ?? [] }
+            var upsertedResults: [BulkUpsertResult] = []
+            do {
+                var imageCache: [String: MediaPhoto] = [:]
+                var externalSources: [String] = []
+                var seenExternal = Set<String>()
+                var firstRowBySrc: [String: String] = [:]
+                for row in plan.rows {
+                    for src in row.imageSources {
+                        if firstRowBySrc[src] == nil { firstRowBySrc[src] = "\(row.rowNumber) (\(row.name))" }
+                        if !CatalogueCsv.isAlreadyHostedUrl(src, listingId: listingId), seenExternal.insert(src).inserted {
+                            externalSources.append(src)
+                        }
+                    }
+                }
+                if !externalSources.isEmpty {
+                    csvProgress = CsvImportProgress(phase: .uploadingMedia, done: 0, total: externalSources.count)
+                    for (idx, src) in externalSources.enumerated() {
+                        switch await CatalogueMediaImporter.resolveAndUpload(rawUrl: src, listingId: listingId, cache: &imageCache) {
+                        case .ready: break
+                        case .failed(let reason):
+                            imageWarnings.append("Row \(firstRowBySrc[src] ?? ""): \(src) — \(reason)")
+                        }
+                        csvProgress = CsvImportProgress(phase: .uploadingMedia, done: idx + 1, total: externalSources.count)
+                    }
+                }
+                for row in plan.rows {
+                    for src in row.imageSources where CatalogueCsv.isAlreadyHostedUrl(src, listingId: listingId) {
+                        if imageCache[src] == nil { imageCache[src] = MediaPhoto(url: src) }
+                    }
+                }
+                let rpcRows: [[String: Any?]] = plan.rows.map { row in
+                    let resolved = row.imageSources.compactMap { imageCache[$0] }
+                    return row.rpcDictionary(resolvedPhotos: resolved)
+                }
+                let batchSize = 100
+                let totalBatches = (rpcRows.count + batchSize - 1) / batchSize
+                for b in 0..<totalBatches {
+                    let start = b * batchSize
+                    let end = min(start + batchSize, rpcRows.count)
+                    csvProgress = CsvImportProgress(phase: .savingBatch, done: b + 1, total: totalBatches)
+                    let res = try await Backend.shared.bulkUpsertItems(listingId: listingId, rows: Array(rpcRows[start..<end]))
+                    upsertedResults.append(contentsOf: res)
+                    inserted += res.filter { $0.operation == "INSERT" }.count
+                    updated += res.filter { $0.operation == "UPDATE" }.count
+                }
+            } catch {
+                errorMessage = friendlyError(error)
+            }
+            if let latest = try? await ListingsAPI.items(listingId: listingId) {
+                items[listingId] = latest
+                let updatedIds = Set(upsertedResults.filter { $0.operation == "UPDATE" }.map(\.itemId))
+                if !updatedIds.isEmpty {
+                    var usedNow = Set<String>()
+                    for it in latest {
+                        for p in it.photos { usedNow.insert(p.url) }
+                        if let u = it.photoUrl, !u.isEmpty { usedNow.insert(u) }
+                    }
+                    if let lst = listing(listingId) {
+                        if let u = lst.photoUrl, !u.isEmpty { usedNow.insert(u) }
+                        for g in lst.gallery { usedNow.insert(g.url) }
+                    }
+                    var droppedSet = Set<String>()
+                    var dropped: [String] = []
+                    for prev in previousItems {
+                        guard let pid = prev.id, updatedIds.contains(pid) else { continue }
+                        for u in prev.photos.map(\.url) + [prev.photoUrl].compactMap({ $0 }) where !u.isEmpty && !usedNow.contains(u) {
+                            if droppedSet.insert(u).inserted { dropped.append(u) }
+                        }
+                    }
+                    if !dropped.isEmpty { try? await Backend.shared.deleteListingMedia(urls: dropped) }
+                }
+            }
+            if let c = try? await Backend.shared.listingCounts(listingId) {
+                counts[listingId] = c; recommendations[listingId] = c.recommendations
+            }
+            csvProgress = nil
+            busy = false
+            onDone(CsvImportSummary(inserted: inserted, updated: updated, imageWarnings: imageWarnings, errorMessage: errorMessage))
+        }
+    }
+}
+
+public struct CsvImportProgress: Hashable, Sendable {
+    public enum Phase: String, Sendable { case uploadingMedia, savingBatch }
+    public var phase: Phase
+    public var done: Int
+    public var total: Int
+    public init(phase: Phase, done: Int, total: Int) { self.phase = phase; self.done = done; self.total = total }
+}
+
+public struct CsvImportSummary: Hashable, Sendable {
+    public var inserted: Int
+    public var updated: Int
+    public var imageWarnings: [String]
+    public var errorMessage: String?
+    public init(inserted: Int, updated: Int, imageWarnings: [String], errorMessage: String?) {
+        self.inserted = inserted; self.updated = updated; self.imageWarnings = imageWarnings; self.errorMessage = errorMessage
     }
 }
 

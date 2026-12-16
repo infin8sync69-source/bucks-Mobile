@@ -25,6 +25,10 @@ public extension Backend {
         guard let saved = try await update("items", values, filters: [.eq("id", id)], returning: ItemRow.self) else { throw BackendError.decoding("items: empty update result") }
         return saved
     }
+
+    func bulkUpsertItems(listingId: String, rows: [[String: Any?]]) async throws -> [BulkUpsertResult] {
+        try await rpcList("bulk_upsert_items", ["p_listing": listingId, "p_rows": rows])
+    }
     /// How many neighbours have recommended each listing (the community cap counts these).
     func recommendationCounts(_ listingIds: [String]) async throws -> [String: Int] {
         if listingIds.isEmpty { return [:] }
@@ -34,4 +38,13 @@ public extension Backend {
     }
     /// Removes files from a bucket (documents of a deleted vehicle). Row-level security still applies.
     func deleteFiles(bucket: String, paths: [String]) async throws { if !paths.isEmpty { try await deleteObjects(bucket: bucket, paths: paths) } }
+}
+
+public struct BulkUpsertResult: Codable, Hashable, Sendable {
+    public var rowIndex: Int
+    public var itemId: String
+    public var operation: String
+    public init(rowIndex: Int, itemId: String, operation: String) {
+        self.rowIndex = rowIndex; self.itemId = itemId; self.operation = operation
+    }
 }

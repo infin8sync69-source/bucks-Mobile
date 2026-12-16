@@ -20,7 +20,7 @@ struct DestinationScreen: View {
     /// Without a real position the distance to anywhere would be measured from the map's default centre, so the booking waits for one.
     private var noFix: Bool { session.dispatch.enabled && !session.hereKnown }
     private var matches: [(name: String, at: LatLng)] {
-        Geo.places.filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }
+        Geo.places.filter { (query.isEmpty || $0.name.localizedCaseInsensitiveContains(query)) && Geo.distanceKm(me, $0.at) <= 60 }
     }
 
     var body: some View {

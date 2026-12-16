@@ -32,7 +32,7 @@ struct SearchingScreen: View {
             Sheet {
                 if r.status == .searching {
                     HStack(spacing: 12) {
-                        PulseRings { Image(systemName: r.kind.systemImage).font(.system(size: 24)).foregroundStyle(BucksColor.primary).breathe(amount: 0.08) }.frame(width: 56, height: 56)
+                        PulseRings { VehicleArtwork(kind: r.kind.rawValue, size: CGSize(width: 44, height: 32), framed: false).breathe(amount: 0.08) }.frame(width: 56, height: 56)
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Looking for nearby \(r.kind.label.lowercased()) drivers").bucks(.titleLarge).foregroundStyle(BucksColor.onSurface)
                             Muted(r.picked > 0 ? "\(r.kind.label) · only the ones you picked are rung · first to accept gets the ride" : "\(r.kind.label) · drivers nearby are rung · first to accept gets the ride")

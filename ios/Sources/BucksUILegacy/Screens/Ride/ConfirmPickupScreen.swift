@@ -109,7 +109,15 @@ struct ConfirmPickupScreen: View {
             Muted(movedM > 50 ? "\(mapsDistance(movedM)) from where you are. The rider comes to the pin. Riders within 5 km of it are rung."
                               : "Drag the map to move the pin. Riders within 5 km are rung; the first to accept comes here.").padding(.vertical, 8)
             if noFix || (waiting && !moved) { LocationNotice().padding(.bottom, 12) }
-            DarkButton(busy ? "Checking the route…" : "Confirm pick-up", enabled: !busy && !session.dispatch.busy, action: confirm)
+            if let err = session.dispatch.bookError {
+                Text("Couldn't book the ride: \(err)")
+                    .bucks(.bodyMedium).foregroundStyle(BucksColor.bad)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(12)
+                    .background(RoundedRectangle(cornerRadius: BucksRadius.medium, style: .continuous).fill(BucksColor.badTint))
+                    .padding(.bottom, 10)
+            }
+            DarkButton(busy ? "Checking the route…" : (session.dispatch.bookError != nil ? "Try again" : "Confirm pick-up"), enabled: !busy && !session.dispatch.busy, action: confirm)
         }
     }
 
