@@ -8,7 +8,7 @@ import android.util.LruCache
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan
@@ -33,6 +33,8 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
@@ -183,23 +185,62 @@ internal fun ReplyQuote(vm: BucksViewModel, sender: String, text: String, thumb:
 
 /**
  * Swipe a message right to reply: it follows the finger, a reply arrow shows behind it, and past the threshold a haptic tick says
- * letting go will reply. Only sideways drags count, so scrolling the chat is left alone. [enabled] false for deleted messages.
+ * letting go will reply. The row only takes the touch once it has moved mostly rightward, so a vertical or diagonal scroll stays with
+ * the chat; a drag that starts in the left system-gesture strip stays the back gesture; and a drag the system cancels (it took the touch
+ * for back) never replies. [enabled] false for deleted messages.
  */
 @Composable
 internal fun SwipeToReply(enabled: Boolean, onReply: () -> Unit, content: @Composable () -> Unit) {
     val scope = rememberCoroutineScope(); val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
-    val replyAt = with(LocalDensity.current) { 60.dp.toPx() }
+    val density = LocalDensity.current
+    val replyAt = with(density) { 60.dp.toPx() }
+    // The back-gesture strip: the system's own inset where gesture navigation is on, and never narrower than 24 dp.
+    val edge = maxOf(WindowInsets.systemGestures.getLeft(density, androidx.compose.ui.unit.LayoutDirection.Ltr).toFloat(), with(density) { 24.dp.toPx() })
     val drag = remember { androidx.compose.animation.core.Animatable(0f) }
-    var pulled by remember { mutableFloatStateOf(0f) }; var armed by remember { mutableStateOf(false) }
-    val state = androidx.compose.foundation.gestures.rememberDraggableState { d ->
-        pulled = (pulled + d).coerceAtLeast(0f)
-        val shown = if (pulled < replyAt) pulled else replyAt + (pulled - replyAt) * 0.2f
-        scope.launch { drag.snapTo(shown) }
-        if (pulled >= replyAt && !armed) { armed = true; haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress) } else if (pulled < replyAt && armed) armed = false
-    }
+    var armed by remember { mutableStateOf(false) }
+    var leftInWindow by remember { mutableFloatStateOf(0f) }
+    val latestReply by androidx.compose.runtime.rememberUpdatedState(onReply)
     val progress = (drag.value / replyAt).coerceIn(0f, 1f)
-    Box(Modifier.fillMaxWidth().draggable(state, androidx.compose.foundation.gestures.Orientation.Horizontal, enabled = enabled,
-        onDragStopped = { if (armed) onReply(); armed = false; pulled = 0f; drag.animateTo(0f, androidx.compose.animation.core.spring(dampingRatio = 0.8f)) })) {
+    Box(Modifier.fillMaxWidth()
+        .onGloballyPositioned { leftInWindow = it.positionInWindow().x }
+        .pointerInput(enabled, edge) {
+            if (!enabled) return@pointerInput
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                if (leftInWindow + down.position.x < edge) return@awaitEachGesture
+                // Decide once the finger has moved past touch slop: mostly rightward takes the touch, anything else is left to scrolling.
+                var moved = androidx.compose.ui.geometry.Offset.Zero
+                var claimed = false
+                while (true) {
+                    val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: return@awaitEachGesture
+                    if (!change.pressed || change.isConsumed) return@awaitEachGesture
+                    moved += change.position - change.previousPosition
+                    if (moved.getDistance() > viewConfiguration.touchSlop) {
+                        claimed = moved.x > 0 && moved.x > kotlin.math.abs(moved.y) * 1.6f
+                        if (claimed) change.consume()
+                        break
+                    }
+                }
+                if (!claimed) return@awaitEachGesture
+                // Measured from where the finger went down, so the distance it took to decide counts too (a quick flick covers most
+                // of the threshold before then).
+                var pulled = moved.x
+                fun follow() {
+                    val shown = if (pulled < replyAt) pulled else replyAt + (pulled - replyAt) * 0.2f
+                    scope.launch { drag.snapTo(shown) }
+                    if (pulled >= replyAt && !armed) { armed = true; haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress) } else if (pulled < replyAt && armed) armed = false
+                }
+                follow()
+                val lifted = horizontalDrag(down.id) { c ->
+                    pulled = (pulled + (c.position.x - c.previousPosition.x)).coerceAtLeast(0f)
+                    follow()
+                    c.consume()
+                }
+                if (armed && lifted) latestReply()
+                armed = false
+                scope.launch { drag.animateTo(0f, androidx.compose.animation.core.spring(dampingRatio = 0.8f)) }
+            }
+        }) {
         if (progress > 0f) Box(Modifier.align(Alignment.CenterStart).padding(start = 4.dp).size(32.dp).graphicsLayer { alpha = progress; scaleX = 0.6f + 0.4f * progress; scaleY = scaleX }
             .clip(androidx.compose.foundation.shape.CircleShape).background(if (armed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
             Icon(Icons.Rounded.Reply, null, tint = if (armed) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))

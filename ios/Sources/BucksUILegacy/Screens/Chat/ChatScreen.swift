@@ -302,7 +302,7 @@ private struct MessageBubble: View {
                         if m.deletedAt != nil {
                             Text("Message deleted").font(.bucks(.bodyMedium)).fontWeight(.regular).foregroundStyle(fg.opacity(0.7)).padding(.horizontal, 10).padding(.vertical, 8)
                         } else if !m.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                            Text(m.body).bucks(.bodyMedium).foregroundStyle(fg).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 10).padding(.top, m.momentId != nil ? 2 : 8).padding(.bottom, 8)
+                            Text(Links.attributed(m.body, color: mine ? fg : BucksColor.primary)).bucks(.bodyMedium).foregroundStyle(fg).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 10).padding(.top, m.momentId != nil ? 2 : 8).padding(.bottom, 8)
                         }
                     }
                     Text([feedAgo(m.createdAt), m.editedAt != nil ? "edited" : nil].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))

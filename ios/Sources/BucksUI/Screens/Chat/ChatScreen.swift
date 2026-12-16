@@ -414,8 +414,8 @@ private struct MessageBubble: View {
     let onLongPress: () -> Void
     var onReply: (() -> Void)?
     let onOpen: (ChatAttachment) -> Void
-    /// Swipe right to reply: the bubble follows the finger, a reply arrow shows behind it, and past `replyAt` a tap of haptics says
-    /// letting go will reply. Only a mostly sideways drag counts, so scrolling the chat is left alone.
+    /// Swipe right to reply (ReplySwipe): the bubble follows the finger, a reply arrow shows behind it, and past `replyAt` a tap of
+    /// haptics says letting go will reply. Scrolling and the back swipe from the left edge are left alone.
     @State private var swipe: CGFloat = 0
     @State private var armed = false
     private let replyAt: CGFloat = 60
@@ -442,7 +442,7 @@ private struct MessageBubble: View {
                         if m.deletedAt != nil {
                             Text("Message deleted").font(.bucks(.bodyMedium)).italic().foregroundStyle(fg.opacity(0.7)).padding(.horizontal, 9).padding(.vertical, 6)
                         } else if !m.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                            Text(m.body).bucks(.bodyLarge).foregroundStyle(fg).fixedSize(horizontal: false, vertical: true).textSelection(.enabled).padding(.horizontal, 9).padding(.top, m.momentId != nil ? 2 : 5)
+                            Text(Links.attributed(m.body, color: accent)).bucks(.bodyLarge).foregroundStyle(fg).fixedSize(horizontal: false, vertical: true).textSelection(.enabled).padding(.horizontal, 9).padding(.top, m.momentId != nil ? 2 : 5)
                         }
                     }
                     // Time, "edited" and, on my messages, the ticks: bottom right of the bubble.
@@ -472,18 +472,7 @@ private struct MessageBubble: View {
         }
         .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(BucksColor.primary.opacity(highlighted ? 0.16 : 0)).padding(.horizontal, -6).padding(.vertical, -2))
         .animation(.easeOut(duration: 0.25), value: highlighted)
-        .simultaneousGesture(DragGesture(minimumDistance: 14).onChanged { v in
-            guard onReply != nil else { return }
-            let dx = v.translation.width, dy = v.translation.height
-            if swipe == 0 && !(dx > 0 && dx > abs(dy) * 1.6) { return }
-            let x = max(0, dx)
-            swipe = x < replyAt ? x : replyAt + (x - replyAt) * 0.2
-            if x >= replyAt && !armed { armed = true; Haptics.light() } else if x < replyAt && armed { armed = false }
-        }.onEnded { _ in
-            if armed { onReply?() }
-            armed = false
-            withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { swipe = 0 }
-        })
+        .modifier(ReplySwipe(enabled: onReply != nil, swipe: $swipe, armed: $armed, replyAt: replyAt) { onReply?() })
     }
 
     @ViewBuilder private func attachmentView(_ a: ChatAttachment, _ fg: Color) -> some View {
