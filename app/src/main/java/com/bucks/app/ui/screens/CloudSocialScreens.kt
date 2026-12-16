@@ -735,7 +735,7 @@ fun CloudChatScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onOpenLi
                                             Column(Modifier.padding(start = 10.dp)) { Text(name, style = MaterialTheme.typography.titleSmall, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis); Text(humanSize(a.s("size").toLongOrNull() ?: 0), style = MaterialTheme.typography.labelSmall, color = fg.copy(alpha = .8f)) } }
                                     } }
                                 if (m.deletedAt != null) Text(stringResource(R.string.g2_message_deleted), style = MaterialTheme.typography.bodyMedium.copy(fontStyle = androidx.compose.ui.text.font.FontStyle.Italic), color = fg.copy(alpha = .7f), modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp))
-                                else if (m.body.isNotBlank()) Text(m.body, style = MaterialTheme.typography.bodyLarge, color = fg, modifier = Modifier.padding(start = 9.dp, end = 9.dp, top = 5.dp))
+                                else if (m.body.isNotBlank()) Text(com.bucks.app.ui.components.Links.annotate(m.body, accent), style = MaterialTheme.typography.bodyLarge, color = fg, modifier = Modifier.padding(start = 9.dp, end = 9.dp, top = 5.dp))
                                 // Time, "edited" and, on my messages, the ticks: bottom right of the bubble.
                                 Row(Modifier.align(Alignment.End).padding(start = 9.dp, end = 7.dp, bottom = 3.dp, top = 1.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Text(listOfNotNull(if (m.editedAt != null) stringResource(R.string.g2_edited) else null, chatClock(ctx, m.createdAt)).joinToString(" · "), style = MaterialTheme.typography.labelSmall, color = fg.copy(alpha = .7f))
