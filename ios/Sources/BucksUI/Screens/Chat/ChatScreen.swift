@@ -440,7 +440,7 @@ private struct MessageBubble: View {
                         if m.deletedAt != nil {
                             Text("Message deleted").font(.bucks(.bodyMedium)).italic().foregroundStyle(fg.opacity(0.7)).padding(.horizontal, 9).padding(.vertical, 6)
                         } else if !m.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                            Text(m.body).bucks(.bodyLarge).foregroundStyle(fg).fixedSize(horizontal: false, vertical: true).textSelection(.enabled).padding(.horizontal, 9).padding(.top, 5)
+                            Text(Links.attributed(m.body, color: accent)).bucks(.bodyLarge).foregroundStyle(fg).fixedSize(horizontal: false, vertical: true).textSelection(.enabled).padding(.horizontal, 9).padding(.top, 5)
                         }
                     }
                     // Time, "edited" and, on my messages, the ticks: bottom right of the bubble.
