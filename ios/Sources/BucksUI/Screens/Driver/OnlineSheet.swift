@@ -90,7 +90,7 @@ struct OnlineSheet: View {
         let k = v.vehicleKind
         let detail = d.online ? (k == .bike ? "Receiving delivery requests" : "Receiving ride requests") : (switching ? "Going online…" : "Offline")
         return HStack(spacing: 12) {
-            VehicleArtwork(kind: v.kind, width: 56, height: 40)
+            VehicleArtwork(kind: v.kind, size: CGSize(width: 56, height: 40))
             VStack(alignment: .leading, spacing: 0) {
                 Text("\(v.model.isEmpty ? k.label : v.model) · \(v.plate)").bucks(.titleSmall).foregroundStyle(BucksColor.onSurface).lineLimit(2)
                 Muted(detail)

@@ -197,7 +197,7 @@ class CatalogueCsvTest {
             sku,name,price,mrp,image_urls
             S1,Low Mrp Item,100,90,
             S2,Folder Item,100,120,https://drive.google.com/drive/folders/1AbCdEfGh
-            S3,Base64 Item,100,120,data:image/png;base64,iVBORw0KGgo=
+            S3,Base64 Item,100,120,"data:image/png;base64,iVBORw0KGgo="
             S4,Http Item,100,120,http://example.com/a.jpg
             S5,Good Drive Item,100,120,https://drive.google.com/file/d/1XyZ_99AbC/view?usp=sharing
         """.trimIndent()
@@ -210,5 +210,39 @@ class CatalogueCsvTest {
         assertEquals(2, plan.rows.size)
         assertEquals(listOf("S4", "S5"), plan.rows.map { it.details["sku"]?.jsonPrimitive?.contentOrNull })
         assertEquals(1, plan.imagesToFetchCount)
+    }
+
+    @Test fun shortFileUpdatesPricesAndKeepsEverythingElse() {
+        val listing = shopListing()
+        val hostedUrl = "https://x.supabase.co/storage/v1/object/public/listing-media/listing-1/rice.jpg"
+        val existing = ItemRow(
+            id = "22222222-2222-4222-8222-222222222222", listingId = listing.id, kind = "PRODUCT", name = "Sona Masoori Rice",
+            price = 62, mrp = 75, unit = "1 kg", group = "Rice", photoUrl = hostedUrl, inStock = true, sort = 4,
+            description = "Aged raw rice", stock = 20, photos = listOf(MediaPhoto(hostedUrl)),
+            details = buildJsonObject { put("sku", "RICE-1KG"); put("brand", "Organic Valley"); put("tags", "rice") },
+        )
+        // Only sku, name and price: a price update must not wipe photos, description, unit, group, stock, sort or brand.
+        val plan = CatalogueCsv.parse("sku,name,price\r\nRICE-1KG,Sona Masoori Rice,70\r\n", listing, listOf(existing))
+        assertTrue(plan.errors.toString(), plan.errors.isEmpty())
+        val row = plan.rows.single()
+        assertEquals(existing.id, row.existingId)
+        assertEquals(70, row.price)
+        assertEquals(75, row.mrp)
+        assertEquals("1 kg", row.unit); assertEquals("Rice", row.group); assertEquals("Aged raw rice", row.description)
+        assertEquals(20, row.stock); assertEquals(4, row.sort); assertTrue(row.inStock)
+        assertEquals(listOf(hostedUrl), row.imageSources)
+        assertEquals(0, plan.imagesToFetchCount)
+        assertEquals("Organic Valley", row.details["brand"]?.jsonPrimitive?.contentOrNull)
+        assertEquals("RICE-1KG", row.details["sku"]?.jsonPrimitive?.contentOrNull)
+
+        // A new price above the saved MRP clears the MRP (with a warning) instead of failing the row on the server.
+        val pricier = CatalogueCsv.parse("sku,name,price\nRICE-1KG,Sona Masoori Rice,90\n", listing, listOf(existing))
+        assertEquals(null, pricier.rows.single().mrp)
+        assertTrue(pricier.warnings.any { it.message.contains("MRP") })
+
+        // A present column still sets the value, blank included (a full export edited and imported again).
+        val cleared = CatalogueCsv.parse("sku,name,price,description,image_urls\nRICE-1KG,Sona Masoori Rice,70,,\n", listing, listOf(existing))
+        assertEquals("", cleared.rows.single().description)
+        assertEquals(listOf(hostedUrl), cleared.rows.single().imageSources)   // a blank image cell keeps the photos
     }
 }

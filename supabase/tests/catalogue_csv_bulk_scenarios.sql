@@ -33,10 +33,10 @@ insert into public.listings (kind, owner_id, title, category, area, type_key)
 values ('BUSINESS', public.me(), 'CSV Test Store', 'Grocery', 'Indiranagar', 'RETAIL_SHOP');
 
 -- 1. Bulk insert two rows (one with stock=0 forcing in_stock=false)
-with lid as (select id from public.listings where title = 'CSV Test Store' limit 1),
-ins as (
+-- The function's writes are not visible to the statement that called it, so the checks run in the next statement.
+create temp table csv_ins on commit preserve rows as
   select * from public.bulk_upsert_items(
-    (select id from lid),
+    (select id from public.listings where title = 'CSV Test Store' limit 1),
     jsonb_build_array(
       jsonb_build_object(
         'kind', 'PRODUCT',
@@ -67,19 +67,17 @@ ins as (
         'details', jsonb_build_object('sku', 'DAL-1KG')
       )
     )
-  )
-)
+  );
 select pg_temp.check(
-  (select count(*) from ins where operation = 'INSERT') = 2
-  and (select not in_stock from public.items where listing_id = (select id from lid) and name = 'Toor Dal'),
+  (select count(*) from csv_ins where operation = 'INSERT') = 2
+  and (select not in_stock from public.items where listing_id = (select id from public.listings where title = 'CSV Test Store' limit 1) and name = 'Toor Dal'),
   'bulk_upsert_items inserts 2 rows and forces stock=0 in_stock=false'
 );
 
 -- 2. SKU-matched case-insensitive update preserves identity and updates details + catalog_items projection
-with lid as (select id from public.listings where title = 'CSV Test Store' limit 1),
-upd as (
+create temp table csv_upd on commit preserve rows as
   select * from public.bulk_upsert_items(
-    (select id from lid),
+    (select id from public.listings where title = 'CSV Test Store' limit 1),
     jsonb_build_array(
       jsonb_build_object(
         'kind', 'PRODUCT',
@@ -100,29 +98,33 @@ upd as (
         )
       )
     )
-  )
-)
+  );
 select pg_temp.check(
-  (select operation from upd limit 1) = 'UPDATE'
-  and (select details->'specs'->>'Origin' from public.catalog_items((select id from lid)) where price = 68 limit 1) = 'Karnataka'
-  and (select details->>'tags' from public.catalog_items((select id from lid)) where price = 68 limit 1) = 'rice,organic,premium',
+  (select operation from csv_upd limit 1) = 'UPDATE'
+  and (select count(*) from public.items where listing_id = (select id from public.listings where title = 'CSV Test Store' limit 1)) = 2
+  and (select details->'specs'->>'Origin' from public.catalog_items((select id from public.listings where title = 'CSV Test Store' limit 1)) where price = 68 limit 1) = 'Karnataka'
+  and (select details->>'tags' from public.catalog_items((select id from public.listings where title = 'CSV Test Store' limit 1)) where price = 68 limit 1) = 'rice,organic,premium',
   'case-insensitive SKU update and catalog_items projection for tags and specs'
 );
 
--- 3. Permission check: non-manager cannot upsert
+-- 3. Permission check: non-manager cannot upsert. The id is taken as the owner (a stranger may not see the listing at all), so the
+-- call really reaches the manager check.
+select set_config('csv.lid', (select id::text from public.listings where title = 'CSV Test Store' limit 1), false) is not null;
 select pg_temp.as_user('csv_other');
 do $$
 declare
   v_lid uuid;
   v_denied boolean := false;
+  v_err text := 'no error';
 begin
-  select id into v_lid from public.listings where title = 'CSV Test Store' limit 1;
+  v_lid := current_setting('csv.lid')::uuid;
   begin
     perform public.bulk_upsert_items(v_lid, jsonb_build_array(jsonb_build_object('name', 'Hacked', 'price', 1)));
   exception when others then
+    v_err := sqlerrm;
     v_denied := position('do not manage' in sqlerrm) > 0;
   end;
-  if not v_denied then raise exception 'FAIL non-manager was allowed to upsert items'; end if;
+  if not v_denied then raise exception 'FAIL non-manager was not refused as expected (listing %, got: %)', v_lid, v_err; end if;
 end $$;
 select 'ok, non-manager blocked from bulk_upsert_items';
 

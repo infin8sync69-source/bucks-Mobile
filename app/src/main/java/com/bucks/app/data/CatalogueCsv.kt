@@ -83,7 +83,6 @@ object CatalogueCsv {
         "in_stock", "veg", "tags", "specs", "image_urls", "sort",
     )
 
-    private val LEGACY_SHOPIFY_CDN = Regex("^https://cdn\\.shopify\\.com/s/files/1/0635/7716/1771/\\S+$")
 
     fun allowedKindsFor(listing: ListingRow): List<String> {
         val k = PageTypes.catalogue(listing).kinds
@@ -387,22 +386,42 @@ object CatalogueCsv {
                 }
             }
 
+            // Updating an existing item: a column the file doesn't have keeps the item's current value, and a blank image cell keeps
+            // its photos (photos are removed in the app). So a short file, say sku,name,price, changes prices without wiping photos,
+            // descriptions or stock; a full export edited and imported again still sets every column it has.
+            val ex = resolvedExisting
+            fun has(c: Int) = c >= 0
+            val finalKind = if (ex != null && !has(cKind) && ex.kind in allowedKinds) ex.kind else kind
+            val finalStock = if (ex != null && !has(cStock)) ex.stock else stock
+            val finalInStock = (if (ex != null && !has(cInStock)) ex.inStock else inStock).let { if (finalStock == 0) false else it }
+            val finalMrp = if (ex != null && !has(cMrp)) ex.mrp?.takeIf { it >= finalPrice }.also { kept ->
+                if (kept == null && ex.mrp != null) warnings += CsvIssue(rowNo, name, "Saved MRP (₹${ex.mrp}) is below the new price, so it was cleared.")
+            } else mrp
+            val finalImages = if (ex != null && normalizedImgs.isEmpty()) keptPhotoUrls(ex) else normalizedImgs
+            val columnKeys = buildSet {
+                if (has(cProductId) || has(cProductName)) { add("product_id"); add("product") }
+                if (has(cVariant)) add("variant"); if (has(cSku)) add("sku"); if (has(cBrand)) add("brand"); if (has(cVeg)) add("veg")
+                if (has(cTags)) add("tags"); if (has(cSpecs)) add("specs"); if (has(cPricing)) add("pricing"); if (has(cDuration)) add("duration")
+            }
+            val finalDetails = if (ex == null) details
+                else JsonObject(ex.details.filterKeys { it !in columnKeys } + (if (finalKind == kind) details.filterKeys { it in columnKeys } else emptyMap()))
+
             out += CsvPlannedRow(
                 rowNumber = rowNo,
-                existingId = resolvedExisting?.id,
-                isUpdate = resolvedExisting != null,
-                kind = kind,
+                existingId = ex?.id,
+                isUpdate = ex != null,
+                kind = finalKind,
                 name = name,
                 price = finalPrice,
-                mrp = mrp,
-                unit = unit,
-                group = group,
-                description = desc,
-                stock = stock,
-                inStock = inStock,
-                sort = sort,
-                imageSources = normalizedImgs,
-                details = details,
+                mrp = finalMrp,
+                unit = if (ex != null && !has(cUnit)) ex.unit else unit,
+                group = if (ex != null && !has(cGroup)) ex.group else group,
+                description = if (ex != null && !has(cDesc)) ex.description else desc,
+                stock = finalStock,
+                inStock = finalInStock,
+                sort = if (ex != null && !has(cSort)) ex.sort else sort,
+                imageSources = finalImages,
+                details = finalDetails,
             )
         }
         return CsvImportPlan(CsvDetectedFormat.BUCKS_NATIVE, out, errors, warnings, 0)
@@ -592,7 +611,8 @@ object CatalogueCsv {
                     stock = stock,
                     inStock = rowInStock,
                     sort = sortCounter++,
-                    imageSources = normalizedImgs,
+                    // A blank image on an existing item keeps its photos, as in the native format.
+                    imageSources = if (existing != null && normalizedImgs.isEmpty()) keptPhotoUrls(existing) else normalizedImgs,
                     details = details,
                 )
             }
@@ -600,12 +620,18 @@ object CatalogueCsv {
         return CsvImportPlan(CsvDetectedFormat.SHOPIFY, out, errors, warnings, 0)
     }
 
-    /** True when URL already points to this listing's Supabase storage folder or allowed CDN. */
+    /** An existing item's photos, already in this listing's storage, for a row that leaves them unchanged. */
+    private fun keptPhotoUrls(item: ItemRow): List<String> =
+        item.photos.map { it.url }.ifEmpty { listOfNotNull(item.photoUrl?.takeIf { it.isNotBlank() }) }.take(8)
+
+    /**
+     * True when the URL already points into this listing's storage folder, the only place the server accepts item photos from
+     * (media_urls_ok). Anything else, Shopify's CDN included, is downloaded and stored there first.
+     */
     fun isAlreadyHostedUrl(url: String, listingId: String): Boolean {
         val clean = url.trim()
         return clean.contains("/storage/v1/object/public/listing-media/$listingId/") &&
-            !clean.substringAfter("/storage/v1/object/public/listing-media/$listingId/").contains('/') ||
-            LEGACY_SHOPIFY_CDN.matches(clean)
+            !clean.substringAfter("/storage/v1/object/public/listing-media/$listingId/").contains('/')
     }
 
     /** Resolves Google Drive/Dropbox links and separates valid HTTPS image candidates from malformed URLs. */
@@ -646,6 +672,8 @@ object CatalogueCsv {
 
     internal fun splitImageCell(cell: String): List<String> {
         if (cell.isBlank()) return emptyList()
+        // Inline image data contains ';' and ',' itself: keep it whole so it gets one clear error, not two.
+        if (cell.trim().startsWith("data:", ignoreCase = true)) return listOf(cell.trim())
         return cell
             .replace(Regex(",(?=https?://)", RegexOption.IGNORE_CASE), "|")
             .split('|', ';', '\n', '\r')

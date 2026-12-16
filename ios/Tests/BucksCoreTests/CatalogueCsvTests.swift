@@ -117,6 +117,40 @@ import Testing
                 == ["https://www.dropbox.com/s/1/a.jpg?raw=1"]
         )
     }
+
+    @Test func shortFileUpdatesPricesAndKeepsEverythingElse() throws {
+        let listing = try makeListing()
+        let hostedUrl = "https://x.supabase.co/storage/v1/object/public/listing-media/listing-1/rice.jpg"
+        let existing = ItemRow(
+            id: "22222222-2222-4222-8222-222222222222", listingId: listing.id, kind: "PRODUCT", name: "Sona Masoori Rice",
+            price: 62, mrp: 75, unit: "1 kg", groupName: "Rice", photoUrl: hostedUrl, inStock: true, sort: 4,
+            description: "Aged raw rice", stock: 20, photos: [MediaPhoto(url: hostedUrl)],
+            details: .object(["sku": .string("RICE-1KG"), "brand": .string("Organic Valley"), "tags": .string("rice")])
+        )
+        // Only sku, name and price, with Windows line endings: a price update must not wipe anything else.
+        let plan = CatalogueCsv.parse(rawText: "sku,name,price\r\nRICE-1KG,Sona Masoori Rice,70\r\n", listing: listing, existingItems: [existing])
+        #expect(plan.errors.isEmpty)
+        let row = try #require(plan.rows.first)
+        #expect(plan.rows.count == 1)
+        #expect(row.existingId == existing.id)
+        #expect(row.price == 70 && row.mrp == 75)
+        #expect(row.unit == "1 kg" && row.group == "Rice" && row.description == "Aged raw rice")
+        #expect(row.stock == 20 && row.sort == 4 && row.inStock)
+        #expect(row.imageSources == [hostedUrl])
+        #expect(plan.imagesToFetchCount == 0)
+        #expect(row.details.object?["brand"] == .string("Organic Valley"))
+        #expect(row.details.object?["sku"] == .string("RICE-1KG"))
+
+        // A new price above the saved MRP clears the MRP (with a warning) instead of failing the row on the server.
+        let pricier = CatalogueCsv.parse(rawText: "sku,name,price\nRICE-1KG,Sona Masoori Rice,90\n", listing: listing, existingItems: [existing])
+        #expect(pricier.rows.first?.mrp == nil)
+        #expect(pricier.warnings.contains { $0.message.contains("MRP") })
+
+        // A present column still sets the value, blank included; a blank image cell keeps the photos.
+        let cleared = CatalogueCsv.parse(rawText: "sku,name,price,description,image_urls\nRICE-1KG,Sona Masoori Rice,70,,\n", listing: listing, existingItems: [existing])
+        #expect(cleared.rows.first?.description == "")
+        #expect(cleared.rows.first?.imageSources == [hostedUrl])
+    }
 }
 
 @MainActor @Suite(.serialized) struct BulkUpsertWireTests {

@@ -365,22 +365,50 @@ public enum CatalogueCsv {
                 if !duration.isEmpty { detailsObj["duration"] = .string(duration) }
             }
 
+            // Updating an existing item: a column the file doesn't have keeps the item's current value, and a blank image cell keeps
+            // its photos (photos are removed in the app). So a short file, say sku,name,price, changes prices without wiping photos,
+            // descriptions or stock; a full export edited and imported again still sets every column it has.
+            let ex = resolvedExisting
+            func has(_ c: Int) -> Bool { c >= 0 }
+            let finalKind = if let ex, !has(cKind), allowed.contains(ex.kind) { ex.kind } else { kind }
+            let finalStock = if let ex, !has(cStock) { ex.stock } else { stock }
+            var finalInStock = if let ex, !has(cInStock) { ex.inStock } else { inStock }
+            if finalStock == 0 { finalInStock = false }
+            var finalMrp = mrp
+            if let ex, !has(cMrp) {
+                finalMrp = ex.mrp.flatMap { $0 >= finalPrice ? $0 : nil }
+                if finalMrp == nil, let old = ex.mrp {
+                    warnings.append(CsvIssue(rowNumber: rowNo, itemName: name, message: "Saved MRP (₹\(old)) is below the new price, so it was cleared."))
+                }
+            }
+            let finalImages = if let ex, normalizedImgs.isEmpty { keptPhotoUrls(ex) } else { normalizedImgs }
+            var columnKeys: Set<String> = []
+            if has(cProductId) || has(cProductName) { columnKeys.formUnion(["product_id", "product"]) }
+            for (c, key) in [(cVariant, "variant"), (cSku, "sku"), (cBrand, "brand"), (cVeg, "veg"), (cTags, "tags"), (cSpecs, "specs"), (cPricing, "pricing"), (cDuration, "duration")] where has(c) {
+                columnKeys.insert(key)
+            }
+            var finalDetails = detailsObj
+            if let ex {
+                finalDetails = (ex.details.object ?? [:]).filter { !columnKeys.contains($0.key) }
+                if finalKind == kind { for (k, v) in detailsObj where columnKeys.contains(k) { finalDetails[k] = v } }
+            }
+
             out.append(CsvPlannedRow(
                 rowNumber: rowNo,
-                existingId: resolvedExisting?.id,
-                isUpdate: resolvedExisting != nil,
-                kind: kind,
+                existingId: ex?.id,
+                isUpdate: ex != nil,
+                kind: finalKind,
                 name: name,
                 price: finalPrice,
-                mrp: mrp,
-                unit: unit,
-                group: group,
-                description: desc,
-                stock: stock,
-                inStock: inStock,
-                sort: sort,
-                imageSources: normalizedImgs,
-                details: .object(detailsObj)
+                mrp: finalMrp,
+                unit: ex != nil && !has(cUnit) ? ex!.unit : unit,
+                group: ex != nil && !has(cGroup) ? ex!.groupName : group,
+                description: ex != nil && !has(cDesc) ? ex!.description : desc,
+                stock: finalStock,
+                inStock: finalInStock,
+                sort: ex != nil && !has(cSort) ? ex!.sort : sort,
+                imageSources: finalImages,
+                details: .object(finalDetails)
             ))
         }
         return CsvImportPlan(format: .bucksNative, rows: out, errors: errors, warnings: warnings, imagesToFetchCount: 0)
@@ -563,13 +591,22 @@ public enum CatalogueCsv {
                     stock: stock,
                     inStock: rowInStock,
                     sort: sortCounter,
-                    imageSources: normalizedImgs,
+                    // A blank image on an existing item keeps its photos, as in the native format.
+                    imageSources: existing != nil && normalizedImgs.isEmpty ? keptPhotoUrls(existing!) : normalizedImgs,
                     details: .object(detailsObj)
                 ))
                 sortCounter += 1
             }
         }
         return CsvImportPlan(format: .shopify, rows: out, errors: errors, warnings: warnings, imagesToFetchCount: 0)
+    }
+
+    /// An existing item's photos, already in this listing's storage, for a row that leaves them unchanged.
+    private static func keptPhotoUrls(_ item: ItemRow) -> [String] {
+        let urls = item.photos.map(\.url)
+        if !urls.isEmpty { return Array(urls.prefix(8)) }
+        if let p = item.photoUrl, !p.isEmpty { return [p] }
+        return []
     }
 
     public static func isAlreadyHostedUrl(_ url: String, listingId: String) -> Bool {
@@ -614,6 +651,8 @@ public enum CatalogueCsv {
     static func splitImageCell(_ cell: String) -> [String] {
         let trimmed = cell.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty { return [] }
+        // Inline image data contains ";" and "," itself: keep it whole so it gets one clear error, not two.
+        if trimmed.lowercased().hasPrefix("data:") { return [trimmed] }
         let prepared = trimmed.replacingOccurrences(of: #",(?=https?://)"#, with: "|", options: [.regularExpression, .caseInsensitive])
         return prepared.components(separatedBy: CharacterSet(charactersIn: "|;\n\r")).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
     }
@@ -691,16 +730,18 @@ public enum CatalogueCsv {
         var inQuotes = false
         var line = 1
         var rowStartLine = 1
-        let chars = Array(text)
+        // Unicode scalars, not Characters: Swift makes "\r\n" one Character, equal to neither "\r" nor "\n", so a file with Windows
+        // line endings (Excel, Google Sheets and our own exports) would read as a single row.
+        let chars = Array(text.unicodeScalars)
         var i = 0
         while i < chars.count {
             let ch = chars[i]
             if inQuotes {
                 if ch == "\"" {
-                    if i + 1 < chars.count && chars[i + 1] == "\"" { field.append("\""); i += 1 } else { inQuotes = false }
+                    if i + 1 < chars.count && chars[i + 1] == "\"" { field.unicodeScalars.append("\""); i += 1 } else { inQuotes = false }
                 } else {
                     if ch == "\n" || (ch == "\r" && (i + 1 >= chars.count || chars[i + 1] != "\n")) { line += 1 }
-                    field.append(ch)
+                    field.unicodeScalars.append(ch)
                 }
             } else {
                 if ch == "\"" {
@@ -717,7 +758,7 @@ public enum CatalogueCsv {
                     line += 1
                     rowStartLine = line
                 } else {
-                    field.append(ch)
+                    field.unicodeScalars.append(ch)
                 }
             }
             i += 1
@@ -736,7 +777,7 @@ public enum CatalogueCsv {
         for (rIdx, cols) in rows.enumerated() {
             for (cIdx, cell) in cols.enumerated() {
                 if cIdx > 0 { out.append(",") }
-                let needsQuotes = cell.contains(",") || cell.contains("\"") || cell.contains("\n") || cell.contains("\r")
+                let needsQuotes = cell.unicodeScalars.contains { $0 == "," || $0 == "\"" || $0 == "\n" || $0 == "\r" }
                     || (!cell.isEmpty && (cell.first == " " || cell.last == " "))
                 if needsQuotes {
                     out.append("\"")
