@@ -46,19 +46,21 @@ Android release run. iOS: the iOS release run number. They don't need to match e
 | 1.1.4 | `3e40e0a` (tag `ios-v1.1.4`) | — | Failed (7 Dec, run 17): `PageTypes.swift` called `JSONValue.sBool`, which doesn't exist. Never uploaded | iOS only |
 | 1.1.5 | `e79a81b` (tag `ios-v1.1.5`) | — | **18** (7 Dec): vehicle artwork, dropdowns, page creation (IT, non-IT, school, organisation) and the You hub; fixes the 1.1.4 build | iOS only |
 | 1.1.6 | `1b01133` (tag `ios-v1.1.6`) | — | **19** (7 Dec): the You tab opens your own profile; the top avatar opens the You hub | iOS only. Android stayed on 1.1.0 |
-| **1.1.7** | **`bfe3d88`** (tag `release-v1.1.7`) | **1010715** (9 Dec): QA fixes from the bug tracker, maps fall back to public servers only when Mapbox can't be reached, App Check and Crashlytics on iOS, `ride_completed` event | Not uploaded (9 Dec, run 20): the release stopped because the signed build had no `appattest-environment`; App Attest isn't turned on for `com.bucksios.app`. Turn it on, then re-run the failed job (it keeps build 20) | Android and iOS from one tag; first Android build since 1.1.0 |
+| **1.1.7** | **`bfe3d88`** (tag `release-v1.1.7`) | **1010715** (9 Dec): QA fixes from the bug tracker, maps fall back to public servers only when Mapbox can't be reached, App Check and Crashlytics on iOS, `ride_completed` event | Not uploaded (9 Dec, run 20): the release stopped because the signed build had no `appattest-environment`; App Attest isn't turned on for `com.bucksios.app`. Turn it on, then re-run the failed job (it keeps build 20) | Android and iOS from one tag; first Android build since 1.1.0. **Android 1010715 published to Production on 12 Dec** (first public release, India). iOS: the check read the entitlement wrongly (`plutil` treats the dots in the key as a key path); fixed with PlistBuddy in `d63e0a5`, tag `ios-v1.1.7` → **build 21** (9 Dec), submitted for review, withdrawn on 14 Dec for 1.1.9 |
+| 1.1.8 | `4ac28c6` (tag `release-v1.1.8`) | 1010816 (10 Dec): messaging v2 (delivered and read ticks, message info, replies, PDF preview and reader, chat redesign) | 22 (10 Dec): the same, plus iOS swipe back | Submitted to both stores on 14 Dec and withdrawn the same day for 1.1.9, which has everything merged since. Never published |
+| **1.1.9** | **`592bae9`** (tag `release-v1.1.9`) | **1010917** (14 Dec): everything on `main` through PR 57: choose your ride (free autos and cabs with prices, ring all or the ones picked), Ask Bucks assistant UI, listings dashboard, map search, store ops, profile tabs, Pro about and account, vehicle art, caching, re-login skips onboarding, QA fixes. **Published to Production on 14 Dec** | **23** (14 Dec): built from the same tag. Submitted for review on 14 Dec | Both apps from one tag. Before submitting, `ride_picker` (with `p_picks` on live's own `request_ride`) was applied to live and the `trip` function redeployed (see "Backend") |
 
-## Where things stand (14 November 2026)
+## Where things stand (16 December 2026)
 
 | | Android | iOS |
 |---|---|---|
-| Public store page | None. play.google.com returns 404 for `com.bucks.app` | None. Apple's lookup finds no `com.bucksios.app` |
-| Latest build | 1.0.9 (1000913), artifact `bucks-play-1.0.9-1000913` of Android release run 13. Upload it to Play | 1.0.9 (12) uploaded to App Store Connect (TestFlight after Apple processes it) |
-| Test track | Closed testing ran before Revision 1 (12 Nov). Check Play Console for the current track and tester count | TestFlight. Check App Store Connect for the testers and whether a version was submitted for review |
+| Public store page | Live on Google Play (`com.bucks.app`), India. Name change to **bucks: SuperApp** in Google's review since 16 Dec (it showed "Bucks: Local people & services") | Not yet: the first version has not been approved |
+| Latest build | 1.1.9 (1010917), on Production at 100% since 14 Dec. Managed publishing is off, so approved changes go live straight away | 1.1.9 (23), Waiting for Review since 14 Dec, set to release automatically when approved |
+| Test track | Open and closed testing are on 1.1.0 | TestFlight groups Team and Team2 have every build since 1.0 |
 
 ## Backend: what the apps need on live
 
-The apps run against the live Supabase project (`bucks-app`). Checked and updated on 14 November 2026:
+The apps run against the live Supabase project (`bucks-app`). Checked and updated on 14 November 2026, with the 14 December changes added:
 
 | Piece | In the repo | On live | Effect |
 |---|---|---|---|
@@ -67,4 +69,6 @@ The apps run against the live Supabase project (`bucks-app`). Checked and update
 | `anon` table grants | revoked at the end of `apply_all.sh` | revoked 14 Nov on the three trip-safety tables, which had been applied on their own | Signed-out users hold no table privileges |
 | `billing.sql` | since 13 Nov | not applied | The licence card on Bucks ID and the page dashboards stays empty (both apps ignore the error). Apply it with `docs/BILLING_SETUP.md` when licences start |
 | `trip_safety.sql`, `trip` function | uncommitted | applied 13 Nov, `bucks-ride-watch` runs every minute | No released app has the SOS or "Are you OK?" screens yet, and live `notify` doesn't push them |
+| `ride_picker.sql` and `p_picks` on `request_ride` (PR 57) | since 14 Dec (`592bae9`) | applied 14 Dec, written against live's own `request_ride` (keeps its advisory lock and the expiry of stale searches, which `security_hardening.sql` on `main` lacks); 1.1.7 and 1.1.8 still call it with 9 arguments | 1.1.9's "choose your ride" list (`ride_options`, `ride_ring_all`) works; without it 1.1.9 couldn't book a ride. Still to be added to the backend line live runs from, or its next deploy drops it |
+| `trip` function reading the `x-trip-token` header | since `d3c5123` | deployed 14 Dec (version 3); still reads `?t=` | Shared trip links work again: the page on GitHub Pages (served from `main`) sends the header, which live's version 2 ignored |
 | On-device intent model (Android assistant Tier 1, `feat/ondevice-intent-tier1`) | `settings` row `intent_tier1_enabled` read by `ai/IntentModel.kt`; model file `bucks-intent-run4_q8_ekv1024.litertlm` (285 MB, SHA-256 `430cf431…d236`) | neither: the row is missing (reads as off) and the file is not hosted | The app behaves as before (rules, then search). To turn it on: host the file at `INTENT_MODEL_URL`, then insert the row with value 1 (`ml/intent/README.md`, "Shipping") |
