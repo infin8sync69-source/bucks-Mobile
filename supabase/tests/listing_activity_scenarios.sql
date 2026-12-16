@@ -22,13 +22,14 @@ insert into listings (kind, owner_id, title, category, area, location) values ('
 reset role;
 update listings set status = 'LIVE' where owner_id = pg_temp.pid('la_owner');
 insert into listing_members (listing_id, profile_id, role) values (pg_temp.shop('Meena Stores'), pg_temp.pid('la_admin'), 'ADMIN') on conflict do nothing;
-insert into orders (listing_id, buyer_id, lines, subtotal, status, created_at, accept_by, delivery_mode, payment) select l, b, j::jsonb, sub, st, c, now() + interval '10 minutes', 'PICKUP', 'UPI' from (values
-  (pg_temp.shop('Meena Stores'), pg_temp.pid('la_buyer'), '[]', 300, 'PLACED', now() - interval '5 minutes'),
-  (pg_temp.shop('Meena Stores'), pg_temp.pid('la_buyer'), '[]', 450, 'PLACED', now() - interval '2 minutes'),
-  (pg_temp.shop('Meena Stores'), pg_temp.pid('la_buyer'), '[]', 200, 'ACCEPTED', now() - interval '1 hour'),
-  (pg_temp.shop('Meena Stores'), pg_temp.pid('la_buyer'), '[]', 500, 'DELIVERED', now() - interval '2 days'),
-  (pg_temp.shop('Meena Stores'), pg_temp.pid('la_buyer'), '[]', 900, 'DELIVERED', now() - interval '20 days'),
-  (pg_temp.shop('Meena Stores'), pg_temp.pid('la_buyer'), '[]', 100, 'CANCELLED', now() - interval '1 day')) v(l, b, j, sub, st, c);
+insert into orders (listing_id, buyer_id, lines, subtotal, status, created_at, accept_by, delivery_mode, payment) select l, b, j::jsonb, sub, st, c, exp, 'PICKUP', 'UPI' from (values
+  (pg_temp.shop('Meena Stores'), pg_temp.pid('la_buyer'), '[]', 300, 'PLACED', now() - interval '5 minutes', now() + interval '10 minutes'),
+  (pg_temp.shop('Meena Stores'), pg_temp.pid('la_buyer'), '[]', 450, 'PLACED', now() - interval '2 minutes', now() + interval '10 minutes'),
+  (pg_temp.shop('Meena Stores'), pg_temp.pid('la_buyer'), '[]', 150, 'PLACED', now() - interval '30 minutes', now() - interval '5 minutes'),
+  (pg_temp.shop('Meena Stores'), pg_temp.pid('la_buyer'), '[]', 200, 'ACCEPTED', now() - interval '1 hour', now() + interval '10 minutes'),
+  (pg_temp.shop('Meena Stores'), pg_temp.pid('la_buyer'), '[]', 500, 'DELIVERED', now() - interval '2 days', now() + interval '10 minutes'),
+  (pg_temp.shop('Meena Stores'), pg_temp.pid('la_buyer'), '[]', 900, 'DELIVERED', now() - interval '20 days', now() + interval '10 minutes'),
+  (pg_temp.shop('Meena Stores'), pg_temp.pid('la_buyer'), '[]', 100, 'CANCELLED', now() - interval '1 day', now() + interval '10 minutes')) v(l, b, j, sub, st, c, exp);
 update orders set cancelled_by = 'BUYER' where status = 'CANCELLED';
 update orders set delivered_at = created_at where status = 'DELIVERED';
 insert into jobs (listing_id, created_by, title) values (pg_temp.shop('Meena Meals'), pg_temp.pid('la_owner'), 'Cook');
@@ -44,8 +45,8 @@ set role authenticated;
 select pg_temp.as_user('la_owner');
 select pg_temp.check((select count(*) from my_listings_activity()) = 3, 'three pages');
 select pg_temp.check((select title from my_listings_activity() limit 1) = 'Meena Stores', 'the page with two orders waiting comes first');
-select pg_temp.check((select orders_waiting = 2 and orders_active = 1 and orders_week = 4 and sales_week = 500 from my_listings_activity() where title = 'Meena Stores'),
-  'Stores: 2 waiting, 1 on the way, 4 orders this week (not the cancelled one), 500 delivered this week (not the one 20 days ago)');
+select pg_temp.check((select orders_waiting = 2 and orders_active = 1 and orders_week = 5 and sales_week = 500 from my_listings_activity() where title = 'Meena Stores'),
+  'Stores: 2 waiting (expired one ignored), 1 on the way, 5 orders this week (not the cancelled one), 500 delivered this week (not the one 20 days ago)');
 select pg_temp.check((select applications_new = 1 and recs_week = 1 and reviews_up_week = 1 from my_listings_activity() where title = 'Meena Meals'), 'Meals: a new application, a recommendation, a good review');
 select pg_temp.check((select reviews_down_week from my_listings_activity() where title = 'Meena Stores') = 1, 'Stores: a bad review');
 select pg_temp.check((select follow_requests from my_listings_activity() where title = 'Meena tutoring') = 1, 'tutoring: a follow request');

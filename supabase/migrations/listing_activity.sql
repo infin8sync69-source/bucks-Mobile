@@ -19,7 +19,7 @@ language sql stable security definer set search_path = public, extensions as $$
     where l.status <> 'DELETED'),
   o as (
     select o.listing_id,
-           count(*) filter (where o.status = 'PLACED') waiting,
+           count(*) filter (where o.status = 'PLACED' and o.accept_by > now()) waiting,
            count(*) filter (where o.status in ('ACCEPTED', 'READY', 'PICKED_UP', 'SHIPPED')) active,
            count(*) filter (where o.created_at > now() - interval '7 days' and o.status not in ('CANCELLED', 'REJECTED')) week,
            coalesce(sum(o.subtotal) filter (where o.status = 'DELIVERED' and coalesce(o.delivered_at, o.created_at) > now() - interval '7 days'), 0) sales,

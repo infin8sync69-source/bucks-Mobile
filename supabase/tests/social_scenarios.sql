@@ -86,6 +86,10 @@ select 'after viewing one: unseen ' || unseen from moments_tray(12.9063, 77.5857
 select 'reply lands in chat: ' || (reply_to_moment((select id from moments where caption = 'Sunset at Lalbagh'), 'Beautiful!') = current_setting('t.conv')::uuid);
 select pg_temp.as_user('meera');
 select 'Meera nearby sees only the LOCAL moment: ' || string_agg(caption, ', ') from moments_of(pg_temp.pid('priya'), 12.9063, 77.5857);
+select count(*) from open_moments(pg_temp.pid('priya'), 12.9063, 77.5857);
+select 'LOCAL moment reply without sync drops in inbox: ' || exists (select 1 from inbox() where conversation_id = reply_to_moment((select id from moments where caption = 'Sunday market'), 'Still open?'));
+select pg_temp.as_user('troll');
+select 'blocked viewer cannot reply to LOCAL moment -> ' || pg_temp.expect_fail(format('select reply_to_moment(%L, ''hi'')', (select id from moments where caption = 'Sunday market')), 'not available');
 select pg_temp.as_user('priya');
 select 'Priya sees viewers: ' || name || ' reacted ' || coalesce(reaction, '-') from moment_viewers((select id from moments where caption = 'Sunset at Lalbagh'));
 reset role; update moments set expires_at = now() - interval '2 hours'; set role authenticated;
