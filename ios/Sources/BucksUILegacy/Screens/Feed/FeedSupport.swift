@@ -10,7 +10,7 @@ import AppKit
 /// A photo opens full screen when tapped (QA BUG-042).
 struct PostMediaView: View {
     let media: [JSONValue]
-    @State private var opening: AttachmentRef?
+    @Environment(\.openMedia) private var openMedia
     var body: some View {
         let items = postMediaItems(media)
         if !items.isEmpty {
@@ -19,7 +19,7 @@ struct PostMediaView: View {
                     Group {
                         if item.isVideo { PostVideo(path: item.path) }
                         else {
-                            Button { opening = AttachmentRef(bucket: "posts", path: item.path, mime: item.mime.isEmpty ? "image/jpeg" : item.mime) } label: {
+                            Button { openMedia?(.attachment(AttachmentRef(bucket: "posts", path: item.path, mime: item.mime.isEmpty ? "image/jpeg" : item.mime))) } label: {
                                 SignedImage(bucket: "posts", path: item.path).contentShape(Rectangle())
                             }
                             .buttonStyle(.plain).accessibilityLabel("Photo").accessibilityHint("Opens full screen")
@@ -33,7 +33,6 @@ struct PostMediaView: View {
             Group {
                 if items.count > 1 { ScrollView(.horizontal, showsIndicators: false) { row } } else { row }
             }.padding(.top, 10)
-            .bucksAttachmentViewer(item: $opening)
         }
     }
 }

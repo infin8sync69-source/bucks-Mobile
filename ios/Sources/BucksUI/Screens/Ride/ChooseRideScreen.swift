@@ -66,6 +66,8 @@ struct ChooseRideScreen: View {
                 }
             }
         }
+        // The server-configured fares (fare_base, fare_<kind>_per_km) replace fallback constants when available.
+        .task { await session.refreshFareConfig() }
         // The road distance replaces the straight-line one for the fare once the route arrives.
         .task(id: RouteKey(me, dest.at)) {
             await loader.load(from: me, to: dest.at)

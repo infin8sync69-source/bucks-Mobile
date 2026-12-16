@@ -29,9 +29,12 @@ import com.bucks.app.ui.components.*
 private fun Steps(step: Int) = Row(Modifier.fillMaxWidth().padding(bottom = 20.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) { (1..3).forEach { i -> Box(Modifier.weight(1f).height(4.dp).clip(CircleShape).background(if (i <= step) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh)) } }
 
 @Composable
-private fun OptionRow(icon: ImageVector, title: String, detail: String, selected: Boolean, onClick: () -> Unit) =
+private fun OptionRow(icon: ImageVector, title: String, detail: String, selected: Boolean, vehicleKind: String? = null, onClick: () -> Unit) =
     Row(Modifier.fillMaxWidth().padding(bottom = 10.dp).clip(MaterialTheme.shapes.large).background(if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer).clickable(onClick = onClick).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, null, tint = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface); Column(Modifier.padding(start = 14.dp)) { Text(title, style = MaterialTheme.typography.titleMedium); Muted(detail) } }
+        if (vehicleKind != null) VehicleArtwork(vehicleKind, width = 44.dp, height = 32.dp, framed = false)
+        else Icon(icon, null, tint = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface)
+        Column(Modifier.padding(start = 14.dp)) { Text(title, style = MaterialTheme.typography.titleMedium); Muted(detail) }
+    }
 
 @Composable
 fun ProCreateScreen(vm: BucksViewModel, onBack: () -> Unit, onHome: () -> Unit, onListings: (String) -> Unit, onVehicleForm: () -> Unit) {
@@ -45,7 +48,7 @@ fun ProCreateScreen(vm: BucksViewModel, onBack: () -> Unit, onHome: () -> Unit, 
             when {
                 s.proStep == 1 -> {
                     Headline(stringResource(R.string.g7_pro_how_earn)); Muted(stringResource(R.string.g7_pro_add_later), Modifier.padding(top = 6.dp, bottom = 20.dp))
-                    OptionRow(Icons.Rounded.TwoWheeler, stringResource(R.string.g7_pro_vehicle), stringResource(R.string.g7_pro_vehicle_sub), s.proKind == ProKind.VEHICLE) { vm.setProKind(ProKind.VEHICLE) }
+                    OptionRow(Icons.Rounded.TwoWheeler, stringResource(R.string.g7_pro_vehicle), stringResource(R.string.g7_pro_vehicle_sub), s.proKind == ProKind.VEHICLE, vehicleKind = "CAB") { vm.setProKind(ProKind.VEHICLE) }
                     OptionRow(Icons.Rounded.Handyman, stringResource(R.string.g7_pro_skills), stringResource(R.string.g7_pro_skills_sub), s.proKind == ProKind.SKILLS) { vm.setProKind(ProKind.SKILLS) }
                     OptionRow(Icons.Rounded.Storefront, stringResource(R.string.g7_pro_business), stringResource(R.string.g7_pro_business_sub), s.proKind == ProKind.BUSINESS) { vm.setProKind(ProKind.BUSINESS) }
                     PrimaryButton(stringResource(R.string.g7_pro_continue), Modifier.padding(top = 10.dp), enabled = s.proKind != null) { if (s.proKind == ProKind.VEHICLE) onVehicleForm() else vm.setProStep(2) }

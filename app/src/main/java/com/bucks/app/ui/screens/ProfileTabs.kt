@@ -52,11 +52,12 @@ fun MyMediaTab(vm: BucksViewModel) {
         failed -> Muted(stringResource(R.string.g5_media_load_failed), Modifier.padding(Gutter))
         items.isEmpty() -> Column(Modifier.padding(Gutter)) { Text(stringResource(R.string.g5_media_empty_title), style = MaterialTheme.typography.titleMedium); Muted(stringResource(R.string.g5_media_empty), Modifier.padding(top = 4.dp)) }
         else -> Column(Modifier.padding(horizontal = Gutter, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            items.chunked(3).forEach { row ->
+            items.withIndex().chunked(3).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    row.forEach { (path, mime) ->
+                    row.forEach { (idx, item) ->
+                        val (path, mime) = item
                         val video = mime.startsWith("video/") || path.endsWith(".mp4", true)
-                        Box(Modifier.weight(1f).aspectRatio(1f).clip(MaterialTheme.shapes.small).clickable { open = items.indexOf(path to mime) }, contentAlignment = Alignment.Center) {
+                        Box(Modifier.weight(1f).aspectRatio(1f).clip(MaterialTheme.shapes.small).clickable { open = idx }, contentAlignment = Alignment.Center) {
                             if (video) { Box(Modifier.fillMaxSize().background(Color.Black)); Icon(Icons.Rounded.PlayArrow, stringResource(R.string.g5_cd_video), Modifier.size(36.dp), tint = Color.White) }
                             else SignedImage(vm, "posts", path, Modifier.fillMaxSize())
                         }

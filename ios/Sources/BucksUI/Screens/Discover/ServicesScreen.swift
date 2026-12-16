@@ -266,7 +266,7 @@ struct ServicesScreen: View {
         let st = session.services.state(key)
         let locked = !(st?.usable ?? false)
         return ListRow(title, subtitle: locked ? (st?.state == "SOON" ? "Coming soon" : "Not open near you yet") : subtitle,
-                       onTap: { if let onTap { onTap() } else { open(key) } }, leading: { if key == "AUTO" || key == "TAXI" { VehicleArtwork(kind: key == "AUTO" ? "AUTO" : "CAB", size: CGSize(width: 56, height: 40)) } else { RowIcon(icon) } }, trailing: {
+                       onTap: { if let onTap { onTap() } else { open(key) } }, leading: { if key == "AUTO" || key == "TAXI" || key == "PARCEL" { VehicleArtwork(kind: key == "AUTO" ? "AUTO" : key == "PARCEL" ? "BIKE" : "CAB", size: CGSize(width: 56, height: 40)) } else { RowIcon(icon) } }, trailing: {
             Image(systemName: locked ? "lock" : "chevron.right").font(.system(size: 14, weight: .semibold)).foregroundStyle(BucksColor.onSurfaceVariant)
         })
         .accessibilityHint(locked ? "Explains what opens it here" : "")

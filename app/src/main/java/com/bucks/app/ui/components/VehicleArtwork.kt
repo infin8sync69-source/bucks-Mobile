@@ -1,6 +1,7 @@
 package com.bucks.app.ui.components
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
@@ -22,12 +24,31 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.bucks.app.R
+
+/** Maps bike, auto and car/cab kinds to bundled transparent studio WebP drawables; null uses vector fallback. */
+fun vehicleDrawableName(kind: String): String? = when (kind.trim().uppercase()) {
+    "BIKE", "SCOOTER", "MOTO", "TWO_WHEELER" -> "vehicle_bike"
+    "AUTO", "RICKSHAW", "TUK_TUK", "AUTORICKSHAW" -> "vehicle_auto"
+    "CAB", "CAR", "SEDAN", "HATCHBACK", "TAXI" -> "vehicle_cab"
+    else -> null
+}
+
+private fun vehicleDrawableRes(kind: String): Int? = when (vehicleDrawableName(kind)) {
+    "vehicle_bike" -> R.drawable.vehicle_bike
+    "vehicle_auto" -> R.drawable.vehicle_auto
+    "vehicle_cab" -> R.drawable.vehicle_cab
+    else -> null
+}
 
 /**
- * Bespoke multi-tone vector artwork for every vehicle kind across Ride, Parcel,
- * and Fleet flows — avoids >1 MB bundled images or expiring remote Stitch URLs.
+ * Studio artwork for every vehicle kind across Ride, Delivery, Online, Activity,
+ * and Fleet flows. Uses realistic studio PNG/WebP renders for bike, auto, and cab,
+ * and bespoke Canvas vector artwork for commercial Phase 2 vehicles.
  */
 @Composable
 fun VehicleArtwork(
@@ -35,25 +56,38 @@ fun VehicleArtwork(
     modifier: Modifier = Modifier,
     width: Dp = 72.dp,
     height: Dp = 52.dp,
+    framed: Boolean = true,
 ) {
     val norm = kind.trim().uppercase()
-    val topColor = when (norm) {
-        "AUTO" -> Color(0xFFF0FAF3)
-        "AMBULANCE" -> Color(0xFFFDF0F0)
-        "TRACTOR", "CRANE" -> Color(0xFFFDF7E8)
-        "BUS" -> Color(0xFFEDF5FF)
-        else -> Color(0xFFF2F5F9)
-    }
+    val res = vehicleDrawableRes(norm)
     val shape = RoundedCornerShape(14.dp)
-    Box(
+    val boxMod = if (framed) {
+        val topColor = when (norm) {
+            "AUTO" -> Color(0xFFF0FAF3)
+            "AMBULANCE" -> Color(0xFFFDF0F0)
+            "TRACTOR", "CRANE" -> Color(0xFFFDF7E8)
+            "BUS" -> Color(0xFFEDF5FF)
+            else -> Color(0xFFF2F5F9)
+        }
         modifier
             .size(width = width, height = height)
             .clip(shape)
             .background(Brush.linearGradient(listOf(topColor, Color.White.copy(alpha = 0.92f))))
             .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
-            .padding(6.dp)
-    ) {
-        Canvas(Modifier.fillMaxSize()) {
+            .padding(if (res != null) 3.dp else 6.dp)
+    } else {
+        modifier.size(width = width, height = height)
+    }
+    Box(boxMod, contentAlignment = Alignment.Center) {
+        if (res != null) {
+            Image(
+                painter = painterResource(res),
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Fit,
+            )
+        } else {
+            Canvas(Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
             drawOval(
@@ -71,6 +105,7 @@ fun VehicleArtwork(
                 "TRACTOR" -> drawTractor(w, h)
                 "CRANE", "EXCAVATOR", "HEAVY_EQUIPMENT" -> drawCrane(w, h)
                 else -> drawCab(w, h)
+            }
             }
         }
     }

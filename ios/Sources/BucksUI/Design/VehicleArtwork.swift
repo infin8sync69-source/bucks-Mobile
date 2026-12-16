@@ -1,38 +1,68 @@
 import SwiftUI
 
-/// Bespoke multi-tone vector artwork for every vehicle kind across Ride, Parcel,
-/// and Fleet flows — avoids shipping >1 MB raster assets or expiring URLs.
+/// Studio artwork for every vehicle kind across Ride, Delivery, Online, Activity,
+/// and Fleet flows. Uses transparent studio PNG renders for bike, auto, and cab,
+/// and Canvas vector artwork for commercial Phase 2 vehicles.
 public struct VehicleArtwork: View {
     public let kind: String
     public var size: CGSize
+    public var framed: Bool
 
-    public init(kind: String, size: CGSize = CGSize(width: 72, height: 52)) {
+    public init(kind: String, size: CGSize = CGSize(width: 72, height: 52), framed: Bool = true) {
         self.kind = kind
         self.size = size
+        self.framed = framed
+    }
+
+    /// Maps bike, auto and car/cab kinds to bundled studio PNG names; nil uses vector fallback.
+    public static func studioAssetName(for kind: String) -> String? {
+        switch kind.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() {
+        case "BIKE", "SCOOTER", "MOTO", "TWO_WHEELER": return "vehicle_bike"
+        case "AUTO", "RICKSHAW", "TUK_TUK", "AUTORICKSHAW": return "vehicle_auto"
+        case "CAB", "CAR", "SEDAN", "HATCHBACK", "TAXI": return "vehicle_cab"
+        default: return nil
+        }
     }
 
     private var norm: String { kind.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() }
 
     public var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(
-                    LinearGradient(
-                        colors: [backdropTop, backdropBottom],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                )
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(BucksColor.outlineVariant, lineWidth: 1)
+        let asset = Self.studioAssetName(for: norm)
+        Group {
+            if framed {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .fill(
+                            LinearGradient(
+                                colors: [backdropTop, backdropBottom],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .strokeBorder(BucksColor.outlineVariant, lineWidth: 1)
 
-            Canvas { ctx, sz in
-                drawVehicle(in: &ctx, size: sz)
+                    artworkContent(asset).padding(asset != nil ? 3 : 6)
+                }
+            } else {
+                artworkContent(asset)
             }
-            .padding(6)
         }
         .frame(width: size.width, height: size.height)
         .accessibilityHidden(true)
+    }
+
+    @ViewBuilder
+    private func artworkContent(_ asset: String?) -> some View {
+        if let asset {
+            Image(asset, bundle: .module)
+                .resizable()
+                .aspectRatio(contentMode: .fit)
+        } else {
+            Canvas { ctx, sz in
+                drawVehicle(in: &ctx, size: sz)
+            }
+        }
     }
 
     private var backdropTop: Color {

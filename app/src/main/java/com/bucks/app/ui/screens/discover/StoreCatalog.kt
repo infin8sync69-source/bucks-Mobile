@@ -48,9 +48,12 @@ import com.bucks.app.ui.BucksViewModel
 import com.bucks.app.ui.ListingProfile
 import com.bucks.app.ui.components.*
 import com.bucks.app.ui.screens.ago
+import com.bucks.app.ui.list
 import com.bucks.app.ui.str
 import kotlinx.coroutines.launch
 import com.bucks.app.ui.theme.status
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 /*
  * The Products tab of a shop: what a shopper needs to find and buy something in a catalogue of hundreds.
@@ -87,10 +90,32 @@ private class Product(val key: String, val title: String, val group: String, val
     val off: Int? = options.mapNotNull { o -> o.mrp?.takeIf { it > o.price }?.let { ((it - o.price) * 100.0 / it).toInt() } }.maxOrNull()?.takeIf { it >= 1 }
     /** The description without the title the shop repeats at its start. */
     val about: String = options.first().description.trim().removePrefix(title).trim().replace(Regex("\n{3,}"), "\n\n")
-    private val text = (title + " " + group + " " + options.joinToString(" ") { optionLabel(it) + " " + (it.details.str("sku") ?: "") } + " " + about).lowercase()
+    private val text = (title + " " + group + " " + options.joinToString(" ") { productSearchBlob(it) } + " " + about).lowercase()
     fun matches(q: String) = q.lowercase().split(' ').filter { it.isNotBlank() }.all { it in text }
 }
 private fun optionLabel(i: ItemRow) = i.details.str("variant") ?: i.unit.ifBlank { i.name }
+internal fun brandOf(i: ItemRow): String? = i.details.str("brand") ?: i.details.str("vendor")
+internal fun vegFlag(i: ItemRow): Boolean? = when (i.details.str("veg")?.lowercase()) {
+    "true", "yes", "1", "veg" -> true
+    "false", "no", "0", "non-veg", "nonveg" -> false
+    else -> null
+}
+internal fun specsList(i: ItemRow): List<Pair<String, String>> {
+    val obj = i.details["specs"] as? JsonObject ?: return emptyList()
+    return obj.entries.mapNotNull { (k, v) ->
+        val txt = (v as? JsonPrimitive)?.content?.trim()?.takeIf { it.isNotBlank() && it != "null" } ?: return@mapNotNull null
+        k.trim() to txt
+    }
+}
+internal fun tagsList(i: ItemRow): List<String> = i.details.list("tags")
+internal fun productSearchBlob(i: ItemRow): String = listOfNotNull(
+    optionLabel(i),
+    i.unit.takeIf { it.isNotBlank() },
+    i.details.str("sku"),
+    brandOf(i),
+    tagsList(i).takeIf { it.isNotEmpty() }?.joinToString(" "),
+    specsList(i).takeIf { it.isNotEmpty() }?.joinToString(" ") { "${it.first} ${it.second}" },
+).joinToString(" ")
 
 private fun productsOf(items: List<ItemRow>): List<Product> =
     items.groupBy { it.details.str("product_id") ?: it.id ?: it.name }.map { (k, os) -> Product(k, os.first().details.str("product") ?: os.first().name, os.first().group.ifBlank { Str.get(R.string.g5_kind_products) }, os) }
@@ -248,7 +273,11 @@ private fun ProductCard(vm: BucksViewModel, p: ListingProfile, pr: Product, rati
             if (qty > 0) Surface(Modifier.padding(6.dp).align(Alignment.TopEnd), shape = CircleShape, color = MaterialTheme.colorScheme.primary) { Text("$qty", Modifier.padding(horizontal = 8.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimary) }
         }
         Column(Modifier.padding(horizontal = 8.dp, vertical = 8.dp)) {
-            Text(pr.title, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.alpha(dim))
+            Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                vegFlag(one)?.let { isVeg -> VegMark(isVeg, Modifier.padding(top = 3.dp)) }
+                Text(pr.title, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).alpha(dim))
+            }
+            if (!pr.multi && one.unit.isNotBlank()) Muted(one.unit, Modifier.padding(top = 2.dp), maxLines = 1)
             Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(price, style = MaterialTheme.typography.titleSmall, modifier = Modifier.alpha(dim))
                 if (!pr.multi) one.mrp?.takeIf { it > one.price }?.let { Text(rs(it), style = MaterialTheme.typography.labelSmall.copy(textDecoration = TextDecoration.LineThrough), color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -288,12 +317,18 @@ private fun ProductSheet(vm: BucksViewModel, listing: ListingRow, pr: Product, r
                 photos.forEachIndexed { i, u -> ShimmerImage(sized(u, 900), stringResource(R.string.g5_cd_photo_n, pr.title, i + 1, photos.size), Modifier.size(if (photos.size == 1) 200.dp else 168.dp).clip(MaterialTheme.shapes.medium)) }
                 if (loaded == null && !fullFailed) repeat(2) { SkeletonBox(Modifier.size(168.dp), MaterialTheme.shapes.medium) }
             }
-            Text(pr.title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
-            Muted(listOfNotNull(pr.group.takeIf { it != stringResource(R.string.g5_kind_products) }, item.details.str("vendor")).joinToString(" · "))
+            val shownItem = loaded ?: item
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                vegFlag(shownItem)?.let { VegMark(it) }
+                Text(pr.title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f).semantics { heading() })
+            }
+            Muted(listOfNotNull(pr.group.takeIf { it != stringResource(R.string.g5_kind_products) }, brandOf(shownItem)).joinToString(" · "))
             Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(rs(item.price), style = MaterialTheme.typography.headlineSmall)
+                if (!pr.multi && shownItem.unit.isNotBlank()) Muted("· ${shownItem.unit}", maxLines = 1)
                 item.mrp?.takeIf { it > item.price }?.let { Text(rs(it), style = MaterialTheme.typography.bodyMedium.copy(textDecoration = TextDecoration.LineThrough), color = MaterialTheme.colorScheme.onSurfaceVariant); Text(stringResource(R.string.g5_percent_off, ((it - item.price) * 100.0 / it).toInt()), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.status.good) }
             }
+            shownItem.details.str("sku")?.let { sku -> Muted(stringResource(R.string.g5_sku_label, sku), Modifier.padding(top = 2.dp)) }
             rating?.let { r -> shownVote(r.up, r.down)?.let { side -> Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) { VoteMark(r.up, r.down, side = side) } } }
             if (pr.multi) {
                 Label(stringResource(R.string.g5_choose_option))
@@ -311,6 +346,22 @@ private fun ProductSheet(vm: BucksViewModel, listing: ListingRow, pr: Product, r
             when {
                 about.isNotBlank() -> Text(about, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 12.dp))
                 loaded == null && !fullFailed -> SkeletonLines(4, Modifier.padding(top = 14.dp))
+            }
+            val specs = specsList(shownItem)
+            val tags = tagsList(shownItem)
+            if (specs.isNotEmpty() || tags.isNotEmpty()) {
+                Column(Modifier.padding(top = 14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (specs.isNotEmpty()) {
+                        Text(stringResource(R.string.g5_product_details), style = MaterialTheme.typography.titleSmall, modifier = Modifier.semantics { heading() })
+                        specs.forEach { (k, v) ->
+                            Row(Modifier.fillMaxWidth()) {
+                                Muted(k, Modifier.width(120.dp), maxLines = 2)
+                                Text(v, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                            }
+                        }
+                    }
+                    if (tags.isNotEmpty()) Muted(tags.joinToString(" · "), Modifier.padding(top = 2.dp))
+                }
             }
             ProductFeedback(vm, listing, pr, rating, isOwner, onRated)
         }
@@ -388,5 +439,20 @@ private fun ProductFeedback(vm: BucksViewModel, listing: ListingRow, pr: Product
             }
             if (more) OutlinedButton({ load(list.last().updatedAt) }, Modifier.padding(top = 12.dp).fillMaxWidth().heightIn(min = 48.dp)) { Text(stringResource(R.string.g5_show_more_comments)) }
         }
+    }
+}
+
+/** Standard Indian Veg / Non-Veg square dietary indicator dot. */
+@Composable
+private fun VegMark(veg: Boolean, modifier: Modifier = Modifier) {
+    val c = if (veg) Color(0xFF1B8A3D) else Color(0xFFC62828)
+    Box(
+        modifier
+            .size(14.dp)
+            .border(1.5.dp, c, RoundedCornerShape(3.dp))
+            .semantics { contentDescription = Str.get(if (veg) R.string.g5_veg else R.string.g5_non_veg) },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(Modifier.size(7.dp).clip(CircleShape).background(c))
     }
 }

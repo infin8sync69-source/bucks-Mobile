@@ -37,6 +37,7 @@ private func chatEntries(_ msgs: [MessageRow], unreadFrom: String?) -> [ChatEntr
 /// that also moves the ticks (sent, delivered, read).
 struct ChatScreen: View {
     @Environment(\.openPerson) private var openPerson
+    @Environment(\.openMedia) private var openMedia
     let id: String
     @Environment(AppSession.self) private var session
     @Environment(Router.self) private var router
@@ -50,7 +51,6 @@ struct ChatScreen: View {
     @State private var flash: String?   // the original a reply quote jumped to, lit up for a moment
     @State private var actionsFor: MessageRow?
     @State private var infoFor: MessageRow?
-    @State private var viewing: AttachmentRef?
     @State private var conv: ConversationRow?
     @State private var members: [ConversationMemberRow] = []
     @State private var showMembers = false
@@ -121,7 +121,6 @@ struct ChatScreen: View {
         .bucksFilePicker(isPresented: $pickFile) { picked in sendPicked(picked) }
         .bucksCamera(isPresented: $takePhoto, video: false) { sendPicked($0) }
         .bucksCamera(isPresented: $recordVideo, video: true) { sendPicked($0) }
-        .bucksAttachmentViewer(item: $viewing)
         // Long press: everything that can be done to a message.
         .confirmationDialog(actionsFor.map(messageSummary) ?? "Message", isPresented: Binding(get: { actionsFor != nil }, set: { if !$0 { actionsFor = nil } }), titleVisibility: .visible, presenting: actionsFor) { m in
             Button("Reply") { startReply(m) }
@@ -227,7 +226,7 @@ struct ChatScreen: View {
 
     /// Photos, videos and PDFs open inside Bucks; other documents open with the phone's own viewer. Nothing goes to a browser.
     private func open(_ a: ChatAttachment) {
-        if a.isImage || a.isVideo || a.isPDF { viewing = AttachmentRef(bucket: "chat", path: a.path, name: a.name, mime: a.isPDF ? "application/pdf" : a.mime); return }
+        if a.isImage || a.isVideo || a.isPDF { openMedia?(.attachment(AttachmentRef(bucket: "chat", path: a.path, name: a.name, mime: a.isPDF ? "application/pdf" : a.mime))); return }
         session.toast("Opening…")
         Task {
             if let f = try? await FileOpener.download(bucket: "chat", path: a.path, name: a.name) { FileOpener.present(f) }
@@ -437,10 +436,13 @@ private struct MessageBubble: View {
                         }
                         if let q = quote { ReplyQuote(q: q, fg: fg, accent: accent, onTap: onQuote).padding(.horizontal, 1).padding(.top, 1) }
                         if let a = attachment { attachmentView(a, fg) }
+                        if m.deletedAt == nil, m.momentId != nil {
+                            Text("Replied to a moment").bucks(.labelSmall).foregroundStyle(fg.opacity(0.75)).padding(.horizontal, 9).padding(.top, 5)
+                        }
                         if m.deletedAt != nil {
                             Text("Message deleted").font(.bucks(.bodyMedium)).italic().foregroundStyle(fg.opacity(0.7)).padding(.horizontal, 9).padding(.vertical, 6)
                         } else if !m.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                            Text(Links.attributed(m.body, color: accent)).bucks(.bodyLarge).foregroundStyle(fg).fixedSize(horizontal: false, vertical: true).textSelection(.enabled).padding(.horizontal, 9).padding(.top, 5)
+                            Text(Links.attributed(m.body, color: accent)).bucks(.bodyLarge).foregroundStyle(fg).fixedSize(horizontal: false, vertical: true).textSelection(.enabled).padding(.horizontal, 9).padding(.top, m.momentId != nil ? 2 : 5)
                         }
                     }
                     // Time, "edited" and, on my messages, the ticks: bottom right of the bubble.

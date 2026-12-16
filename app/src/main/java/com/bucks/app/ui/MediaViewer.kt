@@ -142,14 +142,18 @@ fun MediaViewer(vm: BucksViewModel, items: List<ViewerMedia>, start: Int = 0, ti
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         // Swipe down (or up) to close, as in iOS Photos: the photo follows the finger and shrinks, the black fades to show what's
         // behind, and letting go past a quarter of the screen, or with a flick, closes it. A zoomed photo pans instead.
-        val drag = remember { Animatable(0f) }
+        val drag = remember(items, start) { Animatable(0f) }
+        var closing by remember(items, start) { mutableStateOf(false) }
         var height by remember { mutableIntStateOf(1) }
         val progress = (abs(drag.value) / height).coerceIn(0f, 1f)
-        val dragState = rememberDraggableState { d -> scope.launch { drag.snapTo(drag.value + d) } }
+        val dragState = rememberDraggableState { d -> if (!closing) scope.launch { drag.snapTo(drag.value + d) } }
         Box(Modifier.fillMaxSize().onSizeChanged { height = it.height.coerceAtLeast(1) }.background(Color.Black.copy(alpha = 1f - progress * 0.9f))
-            .draggable(dragState, Orientation.Vertical, enabled = !zoomed, onDragStopped = { v ->
+            .draggable(dragState, Orientation.Vertical, enabled = !zoomed && !closing, onDragStopped = { v ->
+                if (closing) return@draggable
                 if (abs(drag.value) > height * 0.22f || (abs(v) > 1800f && abs(drag.value) > 40f && sign(v) == sign(drag.value))) {
-                    drag.animateTo(sign(drag.value) * height, tween(180)); onClose()
+                    closing = true
+                    drag.animateTo(sign(drag.value) * height, tween(180))
+                    onClose()
                 } else drag.animateTo(0f, spring(dampingRatio = 0.8f))
             })) {
             HorizontalPager(pager, Modifier.fillMaxSize().graphicsLayer { translationY = drag.value; val s = 1f - progress * 0.25f; scaleX = s; scaleY = s },

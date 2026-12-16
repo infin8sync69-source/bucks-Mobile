@@ -104,7 +104,9 @@ private fun pinIcon(ctx: android.content.Context, p: MapPin, density: Float, sur
 @Composable
 fun BucksMap(modifier: Modifier = Modifier, pins: List<MapPin>, zoom: Double = 13.0, route: List<LatLng> = emptyList(), circle: Pair<LatLng, Double>? = null, onCenter: ((LatLng) -> Unit)? = null,
     commands: MapCommands? = null, satellite: Boolean = false, onLongPress: ((LatLng) -> Unit)? = null, onUserMove: (() -> Unit)? = null, zoomButtons: Boolean = true,
-    recentre: Boolean = true, onPinTap: ((MapPin) -> Unit)? = null, onMyLocation: (() -> Unit)? = null, locating: Boolean = false, glassSource: GlassSource? = null) {
+    recentre: Boolean = true, onPinTap: ((MapPin) -> Unit)? = null, onMyLocation: (() -> Unit)? = null, locating: Boolean = false, glassSource: GlassSource? = null,
+    controlsAlignment: androidx.compose.ui.Alignment = androidx.compose.ui.Alignment.TopEnd,
+    controlsPadding: androidx.compose.foundation.layout.PaddingValues = androidx.compose.foundation.layout.PaddingValues(top = 76.dp, end = 16.dp)) {
     val brand = MaterialTheme.colorScheme.primary.toArgb(); val surface = MaterialTheme.colorScheme.surface.toArgb()
     val ctx = LocalContext.current; val density = LocalDensity.current.density
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
@@ -161,7 +163,7 @@ fun BucksMap(modifier: Modifier = Modifier, pins: List<MapPin>, zoom: Double = 1
         mv.invalidate()
     })
     // Map buttons: one Clear glass column (no text on Clear), 52 wide, each button at least 48 high.
-    if (zoomButtons || onMyLocation != null) GlassSurface(Modifier.align(androidx.compose.ui.Alignment.CenterEnd).padding(end = 16.dp).width(52.dp),
+    if (zoomButtons || onMyLocation != null) GlassSurface(Modifier.align(controlsAlignment).padding(controlsPadding).width(52.dp),
         tier = GlassTier.CLEAR, shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp)) { androidx.compose.foundation.layout.Column {
         @Composable fun round(label: String, busy: Boolean = false, onClick: () -> Unit, icon: androidx.compose.ui.graphics.vector.ImageVector) =
             androidx.compose.foundation.layout.Box(Modifier.width(52.dp).height(50.dp).clickable(enabled = !busy, onClickLabel = label, role = androidx.compose.ui.semantics.Role.Button, onClick = onClick), contentAlignment = androidx.compose.ui.Alignment.Center) {

@@ -58,6 +58,8 @@ public final class FeedStore {
     public private(set) var mutedMoments: [ProfileRow] = []
     /// True while a photo or file is uploading.
     public private(set) var busy = false
+    /// Guards a single in-flight Moment reply against double-taps creating duplicate DMs.
+    public private(set) var replyingMoment = false
 
     /// The Moments bucket's limit.
     public static let maxVideoBytes = 30 * 1024 * 1024
@@ -227,7 +229,15 @@ public final class FeedStore {
     }
     /// Sends a reply to the author as a chat message; `onOpen` gets the conversation id.
     public func replyToMoment(_ id: String, body: String, onOpen: @escaping (String) -> Void) async {
-        do { onOpen(try await Backend.shared.replyToMoment(id, body: body)) } catch { report(error) }
+        guard !replyingMoment else { return }
+        replyingMoment = true
+        defer { replyingMoment = false }
+        do {
+            let conv = try await Backend.shared.replyToMoment(id, body: body)
+            session.toast("Reply sent to inbox.")
+            await session.chat.refreshInboxNow()
+            onOpen(conv)
+        } catch is CancellationError {} catch { report(error) }
     }
     public func momentViewers(_ id: String) async throws -> [ViewerRow] { try await Backend.shared.momentViewers(id) }
     public func deleteMoment(_ id: String) async {

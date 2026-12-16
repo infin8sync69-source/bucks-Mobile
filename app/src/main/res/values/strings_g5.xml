@@ -155,6 +155,7 @@
     <string name="g5_video_mp4_only">Only MP4 videos can be shared.</string>
     <string name="g5_moment_up">Your moment is up for 24 hours.</string>
     <string name="g5_reaction_sent">Sent %1$s</string>
+    <string name="g5_moment_reply_sent">Reply sent to inbox.</string>
     <string name="g5_moments_hidden">Moments from %1$s are hidden. To unmute, tap More on the Moments row.</string>
     <string name="g5_unmuted">Unmuted.</string>
     <string name="g5_acct_tab_activity">Activity</string>
@@ -341,6 +342,10 @@
     <string name="g5_option_price_sold_out">%1$s · %2$s · sold out</string>
     <string name="g5_only_left">Only %1$d left</string>
     <string name="g5_in_your_cart">In your cart</string>
+    <string name="g5_product_details">Product details</string>
+    <string name="g5_sku_label">SKU: %1$s</string>
+    <string name="g5_veg">Veg</string>
+    <string name="g5_non_veg">Non-veg</string>
     <string name="g5_send_failed">Couldn\'t send that. Check your connection and try again.</string>
     <string name="g5_what_people_say">What people say</string>
     <string name="g5_rating_new">New. Only a few people have rated it so far.</string>

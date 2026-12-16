@@ -184,11 +184,15 @@ fun HomeScreenLegacy(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> U
     var showOnline by remember { mutableStateOf(false) }
     var showActivity by remember { mutableStateOf(false) }
     val activity = activityItems(vm)
-    // Keep my orders and listings fresh while Home is on screen, so the activity button and the online button follow the server.
+    // Keep my orders, bookings, and listings fresh while Home is on screen, so the activity button and the online button follow the server.
     LaunchedEffect(vm.social.me?.id) {
         if (vm.social.me != null) {
             if (!vm.myListings.loaded) vm.myListings.refresh()
-            while (true) { vm.commerce.refreshMyOrders(quiet = true); kotlinx.coroutines.delay(20_000) }
+            while (true) {
+                vm.commerce.refreshMyOrders(quiet = true)
+                vm.myListings.refreshBookings()
+                kotlinx.coroutines.delay(20_000)
+            }
         }
     }
     val wide = windowWidth() != Width.COMPACT
@@ -212,7 +216,7 @@ fun HomeScreenLegacy(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> U
     val onPinTap: (MapPin) -> Unit = { pin -> rec.places.firstOrNull { it.key == pin.id }?.let { rec.selected = it; cmds.moveTo(it.at) } }
     val onMapMoved: () -> Unit = { if (rec.on && rec.loaded) rec.stale = true }
     // Drivers with a checked vehicle get the button while offline too (it opens the sheet with their vehicle switch), on every layout.
-    val showFab = s.receiving || vm.cloudVehicle != null
+    // Drivers with a checked vehicle or live listing use Go online on Home while offline.
     run {
         // Provider pins come from the demo seed only (cloud sign-in clears it); cloud listings have no map position here, so the map shows me and the riders online.
         val shopPins = providers.filter { it.scope == Scope.LOCAL }.take(6)
@@ -222,8 +226,8 @@ fun HomeScreenLegacy(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> U
         // Same content on phones (in the sheet) and wide screens (in the side panel): an unfinished ride, the vehicle note, the search pill; services live in the Services tab.
         val panel: @Composable ColumnScope.() -> Unit = {
             s.ride?.let { r -> ActiveRideCard(r, onReturnToRide) }
-            // A cloud vehicle the server hasn't activated yet: say why there is no online button, and where to look.
-            vm.waitingVehicle?.takeIf { !showFab }?.let { v -> Column(Modifier.padding(bottom = 12.dp)) {
+            // A cloud vehicle the server hasn't activated yet: say why there is no Go online action, and where to look.
+            vm.waitingVehicle?.takeIf { !vm.providerOnline && !vm.canGoOnline }?.let { v -> Column(Modifier.padding(bottom = 12.dp)) {
                 val vName = v.model.ifBlank { stringResource(R.string.g3_vehicle_generic) }
                 Notice(if (v.status == "SUSPENDED") stringResource(R.string.g3_vehicle_suspended, vName, v.plate)
                        else stringResource(R.string.gl_vehicle_checking, vName, v.plate))
@@ -238,27 +242,31 @@ fun HomeScreenLegacy(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> U
                 Box(Modifier.weight(1.2f).fillMaxHeight()) { BucksMap(Modifier.fillMaxSize(), pins, commands = cmds, recentre = s.me == null, onPinTap = onPinTap, onUserMove = onMapMoved, onMyLocation = ::locate, locating = locating)
                     if (cloud) RecommendedControls(rec, Modifier.align(Alignment.TopCenter).padding(top = 10.dp))
                     MapFooter(Modifier.align(Alignment.BottomStart).padding(8.dp), shops = shopPins.isNotEmpty())
-                    if (showFab) OnlineFab(Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 32.dp), live = vm.providerOnline) { showOnline = true } }
-                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(Gutter), content = panel) }
+                    if (vm.providerOnline) OnlineFab(Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 32.dp), live = true) { showOnline = true } }
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(Gutter)) {
+                    panel()
+                    if (!vm.providerOnline && vm.canGoOnline) Box(Modifier.padding(top = 6.dp)) { Chip(stringResource(if (vm.waitingVehicle != null) R.string.gl_home_offline_chip_page else R.string.g3_home_offline_chip), icon = Icons.Rounded.PowerSettingsNew) { showOnline = true } }
+                } }
         }
         // Phone: full-bleed map with the wordmark bar laid over it; the sheet holds the search pill, services live in the Services tab.
         else Box(Modifier.fillMaxSize()) {
             BucksMap(Modifier.fillMaxSize(), pins, commands = cmds, recentre = s.me == null, onPinTap = onPinTap, onUserMove = onMapMoved, onMyLocation = ::locate, locating = locating)
             BucksTopBar(onMenu = onMenu, unread = unread, onChat = onMessages)
             if (cloud) RecommendedControls(rec, Modifier.align(Alignment.TopCenter).padding(top = 64.dp))
-            // Kept clear of the top bar; a panel taller than the space left (large text, ride card and notes together) scrolls instead of pushing off screen.
+            // Kept clear of the top bar; a panel taller than the space left scrolls and keeps [ActivityFab, OnlineFab] docked above MapFooter.
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(top = 64.dp)) {
+                if (activity.isNotEmpty() || vm.providerOnline) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = Gutter), verticalAlignment = Alignment.Bottom) {
+                        if (activity.isNotEmpty()) ActivityFab(activity, Modifier.padding(bottom = if (vm.providerOnline) 16.dp else 4.dp)) { if (activity.size == 1) vm.open(activity[0].route) else showActivity = true }
+                        Spacer(Modifier.weight(1f))
+                        if (vm.providerOnline) OnlineFab(live = true) { showOnline = true }
+                    }
+                }
                 MapFooter(Modifier.padding(horizontal = Gutter, vertical = 8.dp), shops = shopPins.isNotEmpty())
                 Sheet(Modifier.weight(1f, fill = false), scrollable = true) { panel()
-                    // A shop or pro owner who is offline gets this small chip; a driver with a checked vehicle has the button instead.
-                    if (vm.canGoOnline && !showFab) Box(Modifier.padding(top = 6.dp)) { Chip(stringResource(if (vm.waitingVehicle != null) R.string.gl_home_offline_chip_page else R.string.g3_home_offline_chip), icon = Icons.Rounded.PowerSettingsNew) { showOnline = true } }
+                    if (!vm.providerOnline && vm.canGoOnline) Box(Modifier.padding(top = 6.dp)) { Chip(stringResource(if (vm.waitingVehicle != null) R.string.gl_home_offline_chip_page else R.string.g3_home_offline_chip), icon = Icons.Rounded.PowerSettingsNew) { showOnline = true } }
                     Spacer(Modifier.height(24.dp)) }
             }
-            // While I'm online as anything, and always for a driver with a checked vehicle (as on tablets and iOS): going online is one tap,
-            // not a chip at the bottom of the sheet under the Recommended list. The rings show only while online.
-            if (vm.providerOnline || showFab) OnlineFab(Modifier.align(Alignment.BottomEnd).padding(end = Gutter - 16.dp, bottom = 174.dp), live = vm.providerOnline) { showOnline = true }
-            // A customer with a ride or an order open: what is happening, one tap away.
-            if (activity.isNotEmpty()) ActivityFab(activity, Modifier.align(Alignment.BottomStart).padding(start = Gutter - 4.dp, bottom = 198.dp)) { if (activity.size == 1) vm.open(activity[0].route) else showActivity = true }
         }
     }
     // A ringing request is a card over whichever screen is showing (BucksAppUi), so nothing rings here.

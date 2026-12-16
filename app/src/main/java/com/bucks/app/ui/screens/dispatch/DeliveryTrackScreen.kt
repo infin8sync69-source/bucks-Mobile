@@ -95,8 +95,11 @@ private fun DeliveryBody(vm: BucksViewModel, t: TaskGeoRow, rider: TaskDriverRow
         Box(Modifier.weight(1f).fillMaxWidth()) { BucksMap(Modifier.fillMaxSize(), pins, zoom = 14.0, route = if (route.size >= 2) route else emptyList()); MapAttribution(Modifier.align(Alignment.BottomEnd).padding(8.dp)) }
         Sheet { Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (t.status == "SEARCHING" && !stale) PulseRings(Modifier.size(48.dp)) { Icon(Icons.Rounded.TwoWheeler, null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.primary) }
-                else Avatar(icon = when (t.status) { "COMPLETED", "PAID" -> Icons.Rounded.CheckCircle; "CANCELLED", "NO_DRIVER", "SEARCHING" -> Icons.Rounded.Block; else -> Icons.Rounded.TwoWheeler }, size = 48)
+                when {
+                    t.status == "SEARCHING" && !stale -> PulseRings(Modifier.size(52.dp)) { VehicleArtwork("BIKE", width = 42.dp, height = 30.dp, framed = false) }
+                    t.status in setOf("MATCHED", "ARRIVED", "IN_PROGRESS") -> VehicleArtwork("BIKE", width = 56.dp, height = 40.dp)
+                    else -> Avatar(icon = when (t.status) { "COMPLETED", "PAID" -> Icons.Rounded.CheckCircle; else -> Icons.Rounded.Block }, size = 48)
+                }
                 Column(Modifier.padding(start = 12.dp).weight(1f)) { Text(headline, style = MaterialTheme.typography.titleLarge); Muted(detail) }
             }
             HorizontalDivider(Modifier.padding(vertical = 12.dp), color = MaterialTheme.colorScheme.outline)

@@ -29,6 +29,8 @@ extension Backend {
     }
     /// Presence off by profile, without needing the vehicle (the presence row is the driver's own).
     public func setOffline(me: String) async throws { try await update("driver_presence", ["online": false], filters: [.eq("profile_id", me)]) }
+    /// Server-truth presence check (`my_presence_status`).
+    public func myPresenceStatus() async throws -> PresenceStatusRow? { (try await rpcList("my_presence_status") as [PresenceStatusRow]).first }
     public func updateLocation(_ at: LatLng) async throws { try await rpcVoid("update_location", ["lat": at.lat, "lng": at.lng]) }
 
     // MARK: tasks

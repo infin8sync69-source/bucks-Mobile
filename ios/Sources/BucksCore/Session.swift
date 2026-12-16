@@ -54,6 +54,10 @@ public final class AppSession: DispatchHost {
     /// request meanwhile would text a second code and replace the first, so the first code would no longer work.
     public private(set) var sendingOtp = false
     public var names: [String: String] = [:]
+    /// Profile picture URLs cached for loaded profiles (nil means no picture).
+    public var photos: [String: String?] = [:]
+    /// Server-configured fare parameters (fare_base, fare_<kind>_per_km); empty until fetched or when offline.
+    public private(set) var fareConfig: [String: Double] = [:]
     /// True when I'm signed in but the server has no date of birth for me yet: the app asks for it before anything else.
     public private(set) var needsBirthDate = false
     /// Under 18 with no guardian consent yet: the guardian step comes before anything else (Safety.pendingStep on Android).
@@ -68,6 +72,14 @@ public final class AppSession: DispatchHost {
     /// Cloud features need Supabase and Firebase configured.
     public var cloud: Bool { Backend.shared.enabled }
     public var firebaseProject: String? { auth?.projectName }
+    /// True strictly when I'm actively online as a vehicle driver or a live BUSINESS / SKILL listing (gating Home's floating OnlineFab).
+    public var providerOnline: Bool {
+        dispatch.online || listings.listings.contains { $0.status == "LIVE" && $0.online && ($0.kind == "BUSINESS" || $0.kind == "SKILL") }
+    }
+    /// True when I have an eligible offline vehicle or live BUSINESS / SKILL listing to switch online inside the Home sheet.
+    public var canGoOnline: Bool {
+        !providerOnline && (dispatch.vehicles.contains { $0.status == "ACTIVE" } || listings.listings.contains { $0.status == "LIVE" && ($0.kind == "BUSINESS" || $0.kind == "SKILL") })
+    }
 
     // MARK: where I am
     public private(set) var here: LatLng = Geo.center
@@ -166,7 +178,7 @@ public final class AppSession: DispatchHost {
         while true {
             do {
                 let p = try await Backend.shared.ensureProfile(name: name, phone: phone.isEmpty ? nil : phone)
-                me = p; names[p.id] = p.name
+                me = p; names[p.id] = p.name; photos[p.id] = p.photoUrl
                 // Before the first screen loads, so a reviewer's Home opens at the demo world.
                 if let a = try? await Backend.shared.reviewAnchor() { useReviewAnchor(a) }
                 // A returning person on a new phone already has a name and area on the server.
@@ -191,7 +203,7 @@ public final class AppSession: DispatchHost {
             let p: ProfileRow
             if let m = me { p = m } else { p = try await Backend.shared.ensureProfile(name: name, phone: u.phone.isEmpty ? nil : u.phone) }
             try await Backend.shared.updateProfile(id: p.id, name: name, bio: bio, area: area, home: home)
-            var q = p; q.name = name; q.area = area; q.bio = bio; me = q; names[q.id] = name
+            var q = p; q.name = name; q.area = area; q.bio = bio; me = q; names[q.id] = name; photos[q.id] = q.photoUrl
             // Gender is private (profile_private, profile_details.sql) and saved quietly: a database without the column keeps it on the phone.
             if let code = ["Woman": "WOMAN", "Man": "MAN", "Non-binary": "NON_BINARY", "Prefer not to say": "UNSAID"][gender] {
                 try? await Backend.shared.setGender(id: p.id, code: code)
@@ -269,7 +281,7 @@ public final class AppSession: DispatchHost {
     private func clearLocalState() {
         // Cart, orders, search results, listings, jobs, chats and the feed belong to the person who signed out, not the next account on this phone.
         commerce.signedOut(); discover.signedOut(); listings.signedOut(); services.signedOut(); jobs.signedOut(); social.signedOut(); chat.signedOut(); feed.clear()
-        me = nil; user = nil; names = [:]; reviewAnchor = nil; needsBirthDate = false; needsGuardian = false; termsNeeded = nil; reportTarget = nil; tempPhone = ""; otpStatus = ""; rideDest = nil; ridePickup = nil; pending = nil; earningsToday = 0
+        me = nil; user = nil; names = [:]; photos = [:]; fareConfig = [:]; reviewAnchor = nil; needsBirthDate = false; needsGuardian = false; termsNeeded = nil; reportTarget = nil; tempPhone = ""; otpStatus = ""; rideDest = nil; ridePickup = nil; pending = nil; earningsToday = 0
         defaults.removeObject(forKey: "storedUser")
         Task { await MediaCache.clear() }   // signed links and kept pictures (private chat and post media) go with the account
     }
@@ -323,9 +335,25 @@ public final class AppSession: DispatchHost {
 
     // MARK: ride planning
 
-    /// Same fare formula as Android: per-km rate plus a ₹20 base.
-    /// The fare the server charges (request_ride): base 20 plus the per-km rate on the distance rounded to 0.1 km (QA BUG-055).
-    public func fare(_ k: VehicleKind, km: Double) -> Int { Int((Double(k.farePerKm) * ((km * 10).rounded() / 10) + 20).rounded()) }
+    /// Fetches server-configured base and per-km fares (matching Android ChooseRideScreen).
+    public func refreshFareConfig() async {
+        var next: [String: Double] = [:]
+        for key in ["fare_base", "fare_bike_per_km", "fare_auto_per_km", "fare_cab_per_km"] {
+            if let v = (try? await Backend.shared.settingValue(key)) ?? nil { next[key] = v }
+        }
+        if !next.isEmpty { fareConfig = next }
+    }
+
+    public func perKm(_ k: VehicleKind) -> Int {
+        Int((fareConfig["fare_\(k.rawValue.lowercased())_per_km"] ?? Double(k.farePerKm)).rounded())
+    }
+
+    /// Same fare formula as Android: per-km rate plus the server base (₹20 fallback).
+    public func fare(_ k: VehicleKind, km: Double) -> Int {
+        let base = fareConfig["fare_base"] ?? 20.0
+        let rate = fareConfig["fare_\(k.rawValue.lowercased())_per_km"] ?? Double(k.farePerKm)
+        return Int((rate * ((km * 10).rounded() / 10) + base).rounded())
+    }
     public func onlineCount(_ k: VehicleKind) -> Int { dispatch.ring(from: pickupAt, kind: k).count }
 
     public func startRide() { rideDest = nil; ridePickup = nil; pending = nil }

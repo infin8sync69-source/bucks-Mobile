@@ -8,6 +8,7 @@ struct ItemEditScreen: View {
     var item: String?
     @Environment(AppSession.self) private var session
     @Environment(Router.self) private var router
+    @State private var showCsv = false
 
     var body: some View {
         if item == nil { ItemsScreen(listingId: listing) } else { editor }
@@ -46,6 +47,7 @@ struct ItemsScreen: View {
     let listingId: String
     @Environment(AppSession.self) private var session
     @Environment(Router.self) private var router
+    @State private var showCsv = false
 
     var body: some View {
         let m = session.listings
@@ -68,11 +70,15 @@ struct ItemsScreen: View {
                     Spacer(minLength: 0)
                 }
             }
-            PrimaryButton("Add \(noun)") { router.push(.itemEdit(listing: listingId, item: "new")) }.padding(.horizontal, Gutter).padding(.vertical, 12)
+            VStack(alignment: .leading, spacing: 0) {
+                PrimaryButton("Add \(noun)") { router.push(.itemEdit(listing: listingId, item: "new")) }
+                if let l, l.kind != "DRIVER" { TintButton("Bulk CSV") { showCsv = true }.padding(.top, 8) }
+            }.padding(.horizontal, Gutter).padding(.vertical, 12)
         }
         .frame(maxHeight: .infinity, alignment: .top)
         .bucksBackground().bucksHideNavigationBar()
         .task(id: listingId) { if !m.loaded { m.refresh() }; m.loadItems(listingId) }
+        .sheet(isPresented: $showCsv) { if let l { CatalogueCsvSheet(listing: l) } }
     }
 
     private func list(_ m: ListingsStore, _ rows: [ItemRow], service: Bool, noun: String) -> some View {
@@ -112,6 +118,7 @@ private struct ItemForm: View {
     let existing: ItemRow?
     @Environment(AppSession.self) private var session
     @Environment(Router.self) private var router
+    @State private var showCsv = false
 
     @State private var name: String
     @State private var description: String
@@ -125,6 +132,10 @@ private struct ItemForm: View {
     @State private var pricing: String
     @State private var duration: String
     @State private var brand: String
+    @State private var sku: String
+    @State private var vegChoice: String
+    @State private var tags: String
+    @State private var specsText: String
     /// Photos it already has (older items only have photo_url) and new ones picked here; the first is the main photo.
     @State private var keep: [MediaPhoto]
     @State private var added: [Picked] = []
@@ -145,7 +156,16 @@ private struct ItemForm: View {
         _stock = State(initialValue: existing?.stock.map(String.init) ?? "")
         _pricing = State(initialValue: d.sStr("pricing").isEmpty ? "FIXED" : d.sStr("pricing"))
         _duration = State(initialValue: d.sStr("duration"))
-        _brand = State(initialValue: d.sStr("brand"))
+        _brand = State(initialValue: d.sStr("brand").isEmpty ? d.sStr("vendor") : d.sStr("brand"))
+        _sku = State(initialValue: d.sStr("sku"))
+        let vegRaw = d.sStr("veg").lowercased()
+        _vegChoice = State(initialValue: vegRaw == "true" ? "VEG" : (vegRaw == "false" ? "NON_VEG" : "NONE"))
+        _tags = State(initialValue: d.sStr("tags"))
+        let specLines = (d["specs"]?.object ?? [:]).keys.sorted().compactMap { k -> String? in
+            let v = (d["specs"]?.object?[k]?.string ?? "").trimmingCharacters(in: .whitespaces)
+            return v.isEmpty ? nil : "\(k): \(v)"
+        }
+        _specsText = State(initialValue: specLines.joined(separator: "\n"))
         let own = existing?.photos ?? []
         _keep = State(initialValue: !own.isEmpty ? own : (existing?.photoUrl).flatMap { $0.isEmpty ? nil : [MediaPhoto(url: $0)] } ?? [])
     }
@@ -181,7 +201,17 @@ private struct ItemForm: View {
                             BucksField($unit.limited(30), label: service ? "Charged per" : "Pack size or unit", placeholder: service ? "per visit" : "1 kg")
                             ChipRow(service ? Studio.units.filter { $0.hasPrefix("per") } : Studio.units.filter { !$0.hasPrefix("per") }, selected: unit.isEmpty ? nil : unit) { unit = $0 }.padding(.bottom, 14)
                             if service { BucksField($duration.limited(40), label: "Takes about (optional)", placeholder: "1 hour, 2 days") }
-                            else { BucksField($brand.limited(40), label: "Brand (optional)", placeholder: "Aashirvaad, Nandini") }
+                            else {
+                                BucksField($brand.limited(40), label: "Brand (optional)", placeholder: "Aashirvaad, Nandini")
+                                BucksField($sku.limited(40), label: "SKU (optional)", placeholder: "RICE-1KG, SKU-101")
+                                FieldLabel("Dietary type (optional)")
+                                let dietOpts = ["NONE": "Not set", "VEG": "Veg", "NON_VEG": "Non-veg"]
+                                ChipRow(["Not set", "Veg", "Non-veg"], selected: dietOpts[vegChoice]) { lbl in
+                                    vegChoice = dietOpts.first(where: { $0.value == lbl })?.key ?? "NONE"
+                                }.padding(.bottom, 12)
+                                BucksField($tags.limited(160), label: "Tags (optional)", placeholder: "organic, handpicked, bestseller")
+                                BucksField($specsText.limited(500), label: "Highlights / Specs (optional)", placeholder: "Material: Brass\nWeight: 450 g", singleLine: false, minLines: 2)
+                            }
                             BucksField($group.limited(40), label: service ? "Group (optional)" : "Group or section (optional)", placeholder: service ? "Repairs" : "Rice and grains")
                             if !existingGroups.isEmpty { ChipRow(existingGroups, selected: group.trimmingCharacters(in: .whitespaces).isEmpty ? nil : group.trimmingCharacters(in: .whitespaces)) { group = $0 }.padding(.bottom, 14) }
                             SectionTitle("Availability").padding(.top, 4).padding(.bottom, 2)
@@ -236,11 +266,27 @@ private struct ItemForm: View {
         if let mp, let p, mp < p { session.toast("MRP should be the same as or more than the selling price."); return }
         if countStock && st == nil { session.toast("Enter how many you have, or switch off stock counting."); return }
         var d = existing?.details.object ?? [:]
-        for k in ["pricing", "duration", "brand"] { d.removeValue(forKey: k) }
+        for k in ["pricing", "duration", "brand", "vendor", "sku", "veg", "tags", "specs"] { d.removeValue(forKey: k) }
         if service {
             d["pricing"] = .string(pricing)
             if !duration.trimmingCharacters(in: .whitespaces).isEmpty { d["duration"] = .string(duration.trimmingCharacters(in: .whitespaces)) }
-        } else if !brand.trimmingCharacters(in: .whitespaces).isEmpty { d["brand"] = .string(brand.trimmingCharacters(in: .whitespaces)) }
+        } else {
+            let cleanBrand = brand.trimmingCharacters(in: .whitespaces)
+            if !cleanBrand.isEmpty { d["brand"] = .string(cleanBrand) }
+            let cleanSku = sku.trimmingCharacters(in: .whitespaces)
+            if !cleanSku.isEmpty { d["sku"] = .string(cleanSku) }
+            if vegChoice == "VEG" { d["veg"] = .bool(true) } else if vegChoice == "NON_VEG" { d["veg"] = .bool(false) }
+            let cleanTags = tags.trimmingCharacters(in: .whitespaces)
+            if !cleanTags.isEmpty { d["tags"] = .string(cleanTags) }
+            var specObj: [String: JSONValue] = [:]
+            for line in specsText.components(separatedBy: .newlines) {
+                guard let colon = line.firstIndex(of: ":") else { continue }
+                let k = String(line[..<colon]).trimmingCharacters(in: .whitespaces)
+                let v = String(line[line.index(after: colon)...]).trimmingCharacters(in: .whitespaces)
+                if !k.isEmpty && !v.isEmpty { specObj[k] = .string(v) }
+            }
+            if !specObj.isEmpty { d["specs"] = .object(specObj) }
+        }
         let row = ItemRow(id: existing?.id, listingId: listingId, kind: service ? "SERVICE" : "PRODUCT", name: n, price: p ?? 0, mrp: service ? nil : mp, unit: unit.trimmingCharacters(in: .whitespaces),
                           groupName: group.trimmingCharacters(in: .whitespaces), photoUrl: existing?.photoUrl, inStock: inStock, sort: existing?.sort ?? (m.items[listingId] ?? []).count,
                           description: description.trimmingCharacters(in: .whitespacesAndNewlines), stock: countStock ? st : nil, photos: existing?.photos ?? [], details: .object(d))

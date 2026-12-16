@@ -248,11 +248,14 @@ fun BucksCard(modifier: Modifier = Modifier, tint: Boolean = false, onClick: (()
  * taller than that scrolls instead of pushing off screen. [source]: the map, when this sheet is one of the screen's two blurred surfaces.
  */
 @Composable
-private fun SheetGlass(modifier: Modifier = Modifier, scrollable: Boolean = false, source: GlassSource? = null, content: @Composable ColumnScope.() -> Unit) =
+private fun SheetGlass(modifier: Modifier = Modifier, scrollable: Boolean = false, source: GlassSource? = null, pinned: @Composable ColumnScope.() -> Unit = {}, content: @Composable ColumnScope.() -> Unit) =
     GlassSurface(modifier.fillMaxWidth(), tier = GlassTier.THICK, shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp), source = source) {
-        Column(Modifier.then(if (scrollable) Modifier.verticalScroll(rememberScrollState()) else Modifier).padding(horizontal = Gutter, vertical = 12.dp)) {
+        Column(Modifier.padding(horizontal = Gutter, vertical = 12.dp)) {
             Box(Modifier.fillMaxWidth().heightIn(min = 12.dp), contentAlignment = Alignment.Center) { Box(Modifier.width(32.dp).height(4.dp).clip(CircleShape).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.2f))) }
-            Spacer(Modifier.height(12.dp)); content() }
+            Spacer(Modifier.height(12.dp))
+            pinned()
+            Column(Modifier.then(if (scrollable) Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()) else Modifier)) { content() }
+        }
     }
 @Composable fun Divider() = HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
@@ -544,7 +547,7 @@ fun SmallButton(text: String, modifier: Modifier = Modifier, tonal: Boolean = fa
 
 /** Glass switch (GlassUi): the glass body when on, the pre-redesign one when off. */
 @Composable
-fun Sheet(modifier: Modifier = Modifier, scrollable: Boolean = false, source: GlassSource? = null, content: @Composable ColumnScope.() -> Unit) { if (GlassUi.on) SheetGlass(modifier = modifier, scrollable = scrollable, source = source, content = content) else SheetLegacy(modifier = modifier, scrollable = scrollable, content = content) }
+fun Sheet(modifier: Modifier = Modifier, scrollable: Boolean = false, source: GlassSource? = null, pinned: @Composable ColumnScope.() -> Unit = {}, content: @Composable ColumnScope.() -> Unit) { if (GlassUi.on) SheetGlass(modifier = modifier, scrollable = scrollable, source = source, pinned = pinned, content = content) else SheetLegacy(modifier = modifier, scrollable = scrollable, pinned = pinned, content = content) }
 
 /** Glass switch (GlassUi): the glass body when on, the pre-redesign one when off. */
 @Composable

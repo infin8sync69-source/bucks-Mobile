@@ -206,7 +206,7 @@ fun ChooseRideScreen(vm: BucksViewModel, onBack: () -> Unit, onConfirm: () -> Un
                         Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).background(if (on) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer).border(if (on) 2.dp else 0.dp, if (on) MaterialTheme.colorScheme.primary else Color.Transparent, MaterialTheme.shapes.small).clickable(enabled = nearest != null) { vm.setRideKind(k) }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                             VehicleArtwork(k.name, Modifier.alpha(if (nearest != null) 1f else 0.45f), width = 64.dp, height = 46.dp)
                             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) { Text(k.label, style = MaterialTheme.typography.titleSmall)
-                                Muted(if (away != null) pluralStringResource(R.plurals.g4_ride_mins_away_eta, away, away, eta.orEmpty()) else stringResource(R.string.g4_ride_no_riders)); Muted(stringResource(R.string.g4_ride_max_seats_fare, when (k) { VehicleKind.BIKE -> 1; VehicleKind.AUTO -> 3; VehicleKind.CAB -> 4 }, Money.format(k.farePerKm))) }
+                                Muted(if (away != null) pluralStringResource(R.plurals.g4_ride_mins_away_eta, away, away, eta.orEmpty()) else stringResource(R.string.g4_ride_no_riders)); Muted(stringResource(R.string.g4_ride_max_seats_fare, when (k) { VehicleKind.BIKE -> 1; VehicleKind.AUTO -> 3; VehicleKind.CAB -> 4 }, Money.format(Math.round(fareCfg["fare_${k.name.lowercase()}_per_km"] ?: k.farePerKm.toDouble()).toInt()))) }
                             // One exact fare (spec v1.2): no range, no "from", no "best offer".
                             Text(Money.format(f), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold))
                         } }
@@ -322,7 +322,7 @@ fun SearchingScreen(vm: BucksViewModel, onChangeType: () -> Unit, onBack: () -> 
             MapAttribution(Modifier.align(Alignment.BottomEnd).padding(8.dp)) }
         Sheet {
             if (r.status == RideStatus.SEARCHING) {
-                Row(verticalAlignment = Alignment.CenterVertically) { PulseRings(Modifier.size(56.dp)) { Icon(r.kind.icon, null, Modifier.size(26.dp).breathe(amount = 0.08f), tint = MaterialTheme.colorScheme.primary) }; Column(Modifier.padding(start = 12.dp)) { Text(stringResource(R.string.g4_ride_looking, r.kind.label.lowercase()), style = MaterialTheme.typography.titleLarge); Muted(if (r.picked > 0) stringResource(R.string.gr_looking_sub_picked, r.kind.label) else stringResource(R.string.g4_ride_looking_sub, r.kind.label)) } }
+                Row(verticalAlignment = Alignment.CenterVertically) { PulseRings(Modifier.size(56.dp)) { VehicleArtwork(r.kind.name, Modifier.breathe(amount = 0.08f), width = 44.dp, height = 32.dp, framed = false) }; Column(Modifier.padding(start = 12.dp)) { Text(stringResource(R.string.g4_ride_looking, r.kind.label.lowercase()), style = MaterialTheme.typography.titleLarge); Muted(if (r.picked > 0) stringResource(R.string.gr_looking_sub_picked, r.kind.label) else stringResource(R.string.g4_ride_looking_sub, r.kind.label)) } }
                 RingEveryone(vm, r)
                 BadButton(if (cancelling) stringResource(R.string.g4_ride_cancelling) else stringResource(R.string.g4_ride_cancel_request), Modifier.padding(top = if (r.picked > 0) 10.dp else 14.dp), enabled = !cancelling) { cancel = true }
             } else {

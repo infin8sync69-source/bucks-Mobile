@@ -1002,14 +1002,51 @@ language sql stable security definer set search_path = public, extensions as $$
   select v.viewer_id, p.name, v.reaction, v.viewed_at from moment_views v join profiles p on p.id = v.viewer_id join moments m on m.id = v.moment_id
   where v.moment_id = p_moment and m.author_id = me() order by v.viewed_at desc
 $$;
--- Reply to a moment: lands in a direct chat with the author.
+-- Reply to a moment: lands in a direct chat with the author (adults on visible LOCAL/CLOSE/SYNCED moments even with SYNCED message setting; respects NOBODY and minors).
 create or replace function public.reply_to_moment(p_moment uuid, p_body text) returns uuid language plpgsql security definer set search_path = public, extensions as $$
-declare m moments; c uuid;
+declare
+  my uuid := me();
+  m moments;
+  c uuid;
+  k text;
+  wcm text;
+  clean_body text := btrim(coalesce(p_body, ''));
 begin
+  if my is null then raise exception 'sign in first'; end if;
+  if length(clean_body) = 0 then raise exception 'write a message first'; end if;
+  if length(clean_body) > 1000 then raise exception 'message is too long (1000 characters at most)'; end if;
+
   select * into m from moments where id = p_moment;
-  if not found or m.author_id = me() or not (synced(me(), m.author_id) or m.audience = 'LOCAL') then raise exception 'not available'; end if;
-  c := start_direct(m.author_id);
-  insert into messages (conversation_id, sender_id, body, moment_id) values (c, me(), p_body, p_moment);
+  if not found or m.author_id = my or blocked_between(my, m.author_id) or not can_see_moment(m, null, null) then
+    raise exception 'not available';
+  end if;
+
+  k := least(my::text, m.author_id::text) || ':' || greatest(my::text, m.author_id::text);
+  select id into c from conversations where direct_key = k;
+  if c is null then
+    select who_can_message into wcm from public.settings_of(m.author_id);
+    if wcm = 'NOBODY' then
+      raise exception 'this person is not accepting messages';
+    end if;
+    if not synced(my, m.author_id) and (is_minor(my) or is_minor(m.author_id)) then
+      raise exception 'this person only takes messages from people they have synced with';
+    end if;
+    insert into conversations (kind, direct_key, created_by)
+    values ('DIRECT', k, my)
+    on conflict (direct_key) do nothing
+    returning id into c;
+    if c is null then
+      select id into c from conversations where direct_key = k;
+    end if;
+  end if;
+
+  insert into conversation_members (conversation_id, profile_id)
+  values (c, my), (c, m.author_id)
+  on conflict do nothing;
+
+  insert into messages (conversation_id, sender_id, body, moment_id)
+  values (c, my, clean_body, p_moment);
+
   return c;
 end $$;
 -- Hourly cleanup of expired moments (schedule with pg_cron; media files are removed by the storage cleanup job).

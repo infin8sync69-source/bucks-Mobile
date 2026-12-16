@@ -229,13 +229,15 @@ public final class CommerceStore {
     /// Order id -> the latest full row seen, shared by the order page and the lists.
     public private(set) var orders: [String: CloudOrderRow] = [:]
 
-    public func refreshMyOrders() {
-        go {
-            guard let me = self.session.me else { return }
-            let rows = try await Backend.shared.myOrders(me: me.id)
-            if self.session.me?.id != me.id { return }
-            self.myOrders = rows; self.myOrdersLoaded = true
-            await self.titlesFor(rows.map(\.listingId))
+    public func refreshMyOrders(quiet: Bool = false) {
+        Task { @MainActor in
+            do {
+                guard let me = self.session.me else { return }
+                let rows = try await Backend.shared.myOrders(me: me.id)
+                if self.session.me?.id != me.id { return }
+                self.myOrders = rows; self.myOrdersLoaded = true
+                await self.titlesFor(rows.map(\.listingId))
+            } catch is CancellationError {} catch { if !quiet { self.toast(friendlyError(error)) } }
         }
     }
     public func titlesFor(_ ids: [String]) async {

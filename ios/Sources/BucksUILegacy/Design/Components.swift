@@ -327,9 +327,13 @@ public struct LoadError: View {
 
 public struct Avatar: View {
     private enum Face { case text(String), icon(String) }
-    private let face: Face; let size: CGFloat; let tinted: Bool
-    public init(initials: String, size: CGFloat = 44, tinted: Bool = true) { face = .text(initials.isEmpty ? "?" : initials); self.size = size; self.tinted = tinted }
-    public init(systemImage: String, size: CGFloat = 44, tinted: Bool = true) { face = .icon(systemImage); self.size = size; self.tinted = tinted }
+    private let face: Face; let size: CGFloat; let tinted: Bool; let photoUrl: String?
+    public init(initials: String, size: CGFloat = 44, tinted: Bool = true, photoUrl: String? = nil) {
+        face = .text(initials.isEmpty ? "?" : initials); self.size = size; self.tinted = tinted; self.photoUrl = photoUrl
+    }
+    public init(systemImage: String, size: CGFloat = 44, tinted: Bool = true) {
+        face = .icon(systemImage); self.size = size; self.tinted = tinted; self.photoUrl = nil
+    }
     public var body: some View {
         ZStack {
             Circle().fill(tinted ? BucksColor.primaryContainer : BucksColor.surfaceContainerHigh)
@@ -337,7 +341,12 @@ public struct Avatar: View {
             case .icon(let n): Image(systemName: n).font(.system(size: size * 0.45)).foregroundStyle(tinted ? BucksColor.onPrimaryContainer : BucksColor.onSurfaceVariant)
             case .text(let t): Text(t).bucks(size >= 64 ? .headlineSmall : .titleSmall).foregroundStyle(tinted ? BucksColor.onPrimaryContainer : BucksColor.onSurface)
             }
-        }.frame(width: size, height: size).accessibilityHidden(true)
+            if let url = photoUrl.flatMap({ URL(string: $0) }) {
+                CachedImage(url: url) { phase in
+                    if case .success(let image) = phase { image.resizable().scaledToFill() }
+                }
+            }
+        }.frame(width: size, height: size).clipShape(Circle()).accessibilityHidden(true)
     }
 }
 
@@ -526,8 +535,10 @@ public extension EnvironmentValues {
 /// Opens a person's profile from wherever their name or picture shows (Android's LocalOpenPerson): my own id goes to the Profile tab,
 /// anyone else to their profile. Provided once by the signed-in shell.
 private struct OpenPersonKey: EnvironmentKey { static let defaultValue: ((String) -> Void)? = nil }
+private struct OpenMediaKey: EnvironmentKey { static let defaultValue: ((MediaRequest) -> Void)? = nil }
 public extension EnvironmentValues {
     var openPerson: ((String) -> Void)? { get { self[OpenPersonKey.self] } set { self[OpenPersonKey.self] = newValue } }
+    var openMedia: ((MediaRequest) -> Void)? { get { self[OpenMediaKey.self] } set { self[OpenMediaKey.self] = newValue } }
 }
 public extension View {
     /// Makes a name or picture open that person's profile. Nil or empty `id` leaves it as it is.

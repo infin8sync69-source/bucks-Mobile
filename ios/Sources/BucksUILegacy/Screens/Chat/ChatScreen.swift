@@ -4,6 +4,7 @@ import BucksCore
 /// One conversation: a direct chat, a group or a listing inbox. Messages load once, then stay current through Realtime plus a light poll.
 struct ChatScreen: View {
     @Environment(\.openPerson) private var openPerson
+    @Environment(\.openMedia) private var openMedia
     let id: String
     @Environment(AppSession.self) private var session
     @Environment(Router.self) private var router
@@ -13,7 +14,6 @@ struct ChatScreen: View {
     @State private var seen: String?
     @State private var editing: MessageRow?
     @State private var menuFor: MessageRow?
-    @State private var viewing: AttachmentRef?
     @State private var conv: ConversationRow?
     @State private var members: [ConversationMemberRow] = []
     @State private var showMembers = false
@@ -69,7 +69,6 @@ struct ChatScreen: View {
         .bucksFilePicker(isPresented: $pickFile) { picked in sendPicked(picked) }
         .bucksCamera(isPresented: $takePhoto, video: false) { sendPicked($0) }
         .bucksCamera(isPresented: $recordVideo, video: true) { sendPicked($0) }
-        .bucksAttachmentViewer(item: $viewing)
         .confirmationDialog(menuFor?.senderId == meId ? "Your message" : "Message", isPresented: Binding(get: { menuFor != nil }, set: { if !$0 { menuFor = nil } }), titleVisibility: .visible, presenting: menuFor) { m in
             if m.senderId == meId {
                 if !m.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { Button("Edit") { editing = m; text = m.body } }
@@ -136,7 +135,7 @@ struct ChatScreen: View {
 
     /// Photos and videos open inside Bucks; documents open with the phone's own viewer. Nothing goes to a browser.
     private func open(_ a: ChatAttachment) {
-        if a.isImage || a.isVideo { viewing = AttachmentRef(bucket: "chat", path: a.path, name: a.name, mime: a.mime); return }
+        if a.isImage || a.isVideo { openMedia?(.attachment(AttachmentRef(bucket: "chat", path: a.path, name: a.name, mime: a.mime))); return }
         session.toast("Opening…")
         Task {
             if let f = try? await FileOpener.download(bucket: "chat", path: a.path, name: a.name) { FileOpener.present(f) }
@@ -297,10 +296,13 @@ private struct MessageBubble: View {
                             Text(sender).bucks(.labelSmall).foregroundStyle(BucksColor.primary).padding(.leading, 10).padding(.top, 6).onTapGesture { onSender?() }.accessibilityAddTraits(.isButton).accessibilityHint("Opens \(sender)'s profile")
                         }
                         if let a = attachment { attachmentView(a, fg) }
+                        if m.deletedAt == nil, m.momentId != nil {
+                            Text("Replied to a moment").bucks(.labelSmall).foregroundStyle(fg.opacity(0.75)).padding(.horizontal, 10).padding(.top, 6)
+                        }
                         if m.deletedAt != nil {
                             Text("Message deleted").font(.bucks(.bodyMedium)).fontWeight(.regular).foregroundStyle(fg.opacity(0.7)).padding(.horizontal, 10).padding(.vertical, 8)
                         } else if !m.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                            Text(Links.attributed(m.body, color: mine ? fg : BucksColor.primary)).bucks(.bodyMedium).foregroundStyle(fg).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 10).padding(.vertical, 8)
+                            Text(Links.attributed(m.body, color: mine ? fg : BucksColor.primary)).bucks(.bodyMedium).foregroundStyle(fg).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 10).padding(.top, m.momentId != nil ? 2 : 8).padding(.bottom, 8)
                         }
                     }
                     Text([feedAgo(m.createdAt), m.editedAt != nil ? "edited" : nil].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))

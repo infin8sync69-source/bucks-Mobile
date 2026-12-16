@@ -268,29 +268,49 @@ fun HomeSearchScreen(vm: BucksViewModel, onBack: () -> Unit, onSearchAll: (Strin
     }
 }
 
-/** Home's top capsule (Regular glass): the search entry, the cart, alerts when there are any, Messages, and me (the menu). */
+/** Home's top row (Regular glass): You Pro Hub avatar on the start, then Cart + Inbox on the end (no search bar up top). */
 @Composable
-private fun HomeTopCapsule(vm: BucksViewModel, source: GlassSource?, unread: Int, onSearch: () -> Unit, onVoice: () -> Unit, onMessages: () -> Unit, onMenu: () -> Unit, modifier: Modifier = Modifier) {
-    val hint = stringResource(R.string.ai_home_hint)
-    GlassSurface(modifier.fillMaxWidth(), tier = GlassTier.REGULAR, shape = RoundedCornerShape(28.dp), source = source) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp)).clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = hint, onClick = onSearch).padding(start = 12.dp, end = 4.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.Search, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSurface); Spacer(Modifier.width(12.dp))
-                Text(hint, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                // The assistant is in this bar: type or say anything. The mic opens search already listening.
-                IconButton(onClick = onVoice) { Icon(Icons.Rounded.Mic, stringResource(R.string.ai_speak), Modifier.size(21.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
-            }
-            // The cart is always here, empty or not, so shopping is one tap from Home (QA BUG-061).
-            LocalCartAction.current?.let { c -> IconButton(onClick = c.open) { BadgedIcon(Icons.Outlined.ShoppingCart, pluralStringResource(R.plurals.g4_cd_cart_items, c.count, c.count), c.count, size = 22) } }
-            // Inbox (Messages + Alerts in one place): one icon, its badge counts both; alerts-only opens on the Alerts side.
-            val alerts = LocalNotifAction.current
-            val total = unread + (alerts?.count ?: 0)
-            IconButton(onClick = { if (unread == 0 && alerts != null && alerts.count > 0) alerts.open() else onMessages() }) { BadgedIcon(Icons.Outlined.Inbox, if (total > 0) pluralStringResource(R.plurals.gl_cd_inbox_new, total, total) else stringResource(R.string.gl_inbox_title), total, size = 22, ring = true) }
-            val me = vm.social.me; val name = me?.name ?: vm.state.collectAsState().value.user?.name.orEmpty()
-            Box(Modifier.size(44.dp).clip(CircleShape).clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = stringResource(R.string.gl_cd_you_menu), onClick = onMenu).semantics { contentDescription = Str.get(R.string.gl_cd_you_menu) }, contentAlignment = Alignment.Center) {
+private fun HomeTopBar(vm: BucksViewModel, source: GlassSource?, unread: Int, onYouHub: () -> Unit, onMessages: () -> Unit, modifier: Modifier = Modifier) {
+    val me = vm.social.me; val name = me?.name ?: vm.state.collectAsState().value.user?.name.orEmpty()
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        GlassSurface(Modifier.size(48.dp).clip(CircleShape).clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = stringResource(R.string.you_title), onClick = onYouHub),
+            tier = GlassTier.REGULAR, shape = CircleShape, source = source) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Avatar(initials(name.ifBlank { "?" }), size = 40, tinted = true, photoUrl = me?.photoUrl)
             }
+        }
+        Spacer(Modifier.weight(1f))
+        GlassSurface(tier = GlassTier.REGULAR, shape = RoundedCornerShape(28.dp), source = source) {
+            Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                // The cart is always here, empty or not, so shopping is one tap from Home (QA BUG-061).
+                LocalCartAction.current?.let { c -> IconButton(onClick = c.open) { BadgedIcon(Icons.Outlined.ShoppingCart, pluralStringResource(R.plurals.g4_cd_cart_items, c.count, c.count), c.count, size = 22) } }
+                // Inbox (Messages + Alerts in one place): one icon, its badge counts both; alerts-only opens on the Alerts side.
+                val alerts = LocalNotifAction.current
+                val total = unread + (alerts?.count ?: 0)
+                IconButton(onClick = { if (unread == 0 && alerts != null && alerts.count > 0) alerts.open() else onMessages() }) {
+                    BadgedIcon(Icons.Outlined.Inbox, if (total > 0) pluralStringResource(R.plurals.gl_cd_inbox_new, total, total) else stringResource(R.string.gl_inbox_title), total, size = 22, ring = true)
+                }
+            }
+        }
+    }
+}
+
+/** Pinned search entry inside the Home bottom sheet: search icon, "Search or ask" placeholder, and mic button. */
+@Composable
+private fun HomeBottomSearchPill(onSearch: () -> Unit, onVoice: () -> Unit, modifier: Modifier = Modifier) {
+    val hint = stringResource(R.string.ai_home_hint)
+    Surface(
+        modifier.fillMaxWidth().padding(bottom = 10.dp).heightIn(min = 52.dp).clip(RoundedCornerShape(26.dp))
+            .clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = hint, onClick = onSearch),
+        shape = RoundedCornerShape(26.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Row(Modifier.padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.Search, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurface)
+            Spacer(Modifier.width(10.dp))
+            Text(hint, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            IconButton(onClick = onVoice) { Icon(Icons.Rounded.Mic, stringResource(R.string.ai_speak), Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
     }
 }
@@ -344,14 +364,17 @@ private fun ActiveRideCard(r: Ride, onReturn: () -> Unit) {
 }
 
 @Composable
-fun HomeScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Unit, onSearch: () -> Unit, onRide: () -> Unit, onQuery: (String) -> Unit, onServices: () -> Unit, onProCreate: () -> Unit, onEarnings: () -> Unit, onListings: () -> Unit, onChatWith: (String, String) -> Unit, onCall: (String, String) -> Unit = { _, _ -> }, onPlace: () -> Unit = {}, onReturnToRide: () -> Unit = {}, onListing: (String) -> Unit = {}, onPost: () -> Unit = {}) {
+fun HomeScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Unit, onSearch: () -> Unit, onRide: () -> Unit, onQuery: (String) -> Unit, onServices: () -> Unit, onProCreate: () -> Unit, onEarnings: () -> Unit, onListings: () -> Unit, onChatWith: (String, String) -> Unit, onCall: (String, String) -> Unit = { _, _ -> }, onPlace: () -> Unit = {}, onReturnToRide: () -> Unit = {}, onListing: (String) -> Unit = {}, onPost: () -> Unit = {}, onYouHub: () -> Unit = onMenu) {
     if (!GlassUi.on) { HomeScreenLegacy(vm = vm, onMenu = onMenu, onMessages = onMessages, onSearch = onSearch, onRide = onRide, onQuery = onQuery, onServices = onServices, onProCreate = onProCreate, onEarnings = onEarnings, onListings = onListings, onChatWith = onChatWith, onCall = onCall, onPlace = onPlace, onReturnToRide = onReturnToRide, onListing = onListing, onPost = onPost); return }
     val s by vm.state.collectAsState(); val drivers by vm.repo.drivers.collectAsState(); val providers by vm.repo.providers.collectAsState(); val chats by vm.repo.chats.collectAsState()
     // Back on Home while on duty or with a trip open puts Bucks in the background instead of closing it (closing would take the driver off the map).
     val hostActivity = LocalContext.current.findActivity()
     BackHandler(enabled = hostActivity != null && (s.vehicleOnline || s.driverRide != null || s.ride != null)) { hostActivity?.moveTaskToBack(true) }
-    // The button and the "being checked" note follow the server: reload my vehicles whenever Home comes back on screen.
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { if (vm.dispatch.enabled && s.user != null) vm.dispatch.reloadVehicles() }
+    // The button and the "being checked" note follow the server: reload vehicles & presence, listings, orders, and Phase 2 bookings whenever Home resumes.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        if (vm.dispatch.enabled && s.user != null) vm.dispatch.reloadVehicles()
+        if (vm.social.me != null) { vm.myListings.refresh(); vm.commerce.refreshMyOrders(quiet = true); vm.myListings.refreshBookings() }
+    }
     // An accepted ride takes over Home until it's closed.
     if (s.driverRide != null && s.driverRide?.status != DriverRideStatus.RINGING) { DriverTripScreen(vm, onChatWith, onCall); return }
     // Cloud dispatch polls online drivers every 15 s only while a map is on screen.
@@ -361,11 +384,15 @@ fun HomeScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Unit, o
     var listenOnOpen by remember { mutableStateOf(false) }
     var showActivity by remember { mutableStateOf(false) }
     val activity = activityItems(vm)
-    // Keep my orders and listings fresh while Home is on screen, so the activity button and the online button follow the server.
+    // Keep orders, listings and bookings fresh while Home is on screen, so ActivityFab and OnlineFab follow the server.
     LaunchedEffect(vm.social.me?.id) {
         if (vm.social.me != null) {
-            if (!vm.myListings.loaded) vm.myListings.refresh()
-            while (true) { vm.commerce.refreshMyOrders(quiet = true); kotlinx.coroutines.delay(20_000) }
+            vm.myListings.refresh()
+            while (true) {
+                vm.commerce.refreshMyOrders(quiet = true)
+                vm.myListings.refreshBookings()
+                kotlinx.coroutines.delay(20_000)
+            }
         }
     }
     val wide = windowWidth() != Width.COMPACT
@@ -388,8 +415,7 @@ fun HomeScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Unit, o
     }
     val onPinTap: (MapPin) -> Unit = { pin -> rec.places.firstOrNull { it.key == pin.id }?.let { rec.selected = it; cmds.moveTo(it.at) } }
     val onMapMoved: () -> Unit = { if (rec.on && rec.loaded) rec.stale = true }
-    // Drivers with a checked vehicle get the button while offline too (it opens the sheet with their vehicle switch), on every layout.
-    val showFab = s.receiving || vm.cloudVehicle != null
+    // Map taps and dragging are separated cleanly from the controls above the sheet.
     run {
         // Provider pins come from the demo seed only (cloud sign-in clears it); cloud listings have no map position here, so the map shows me and the riders online.
         val shopPins = providers.filter { it.scope == Scope.LOCAL }.take(6)
@@ -399,8 +425,8 @@ fun HomeScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Unit, o
         // Same content on phones (in the sheet) and wide screens (in the side panel): an unfinished ride, the vehicle note, the search pill; services live in the Services tab.
         val panel: @Composable ColumnScope.() -> Unit = {
             s.ride?.let { r -> ActiveRideCard(r, onReturnToRide) }
-            // A cloud vehicle the server hasn't activated yet: say why there is no online button, and where to look.
-            vm.waitingVehicle?.takeIf { !showFab }?.let { v -> Column(Modifier.padding(bottom = 12.dp)) {
+            // A cloud vehicle the server hasn't activated yet: say why there is no Go online action, and where to look.
+            vm.waitingVehicle?.takeIf { !vm.providerOnline && !vm.canGoOnline }?.let { v -> Column(Modifier.padding(bottom = 12.dp)) {
                 val vName = v.model.ifBlank { stringResource(R.string.g3_vehicle_generic) }
                 Notice(if (v.status == "SUSPENDED") stringResource(R.string.g3_vehicle_suspended, vName, v.plate)
                        else stringResource(R.string.gl_vehicle_checking, vName, v.plate))
@@ -412,29 +438,47 @@ fun HomeScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Unit, o
         if (wide) Column(Modifier.fillMaxSize()) {
             BucksTopBar(onMenu = onMenu, unread = unread, onChat = onMessages)
             Row(Modifier.weight(1f)) {
-                Box(Modifier.weight(1.2f).fillMaxHeight()) { BucksMap(Modifier.fillMaxSize(), pins, commands = cmds, recentre = s.me == null, onPinTap = onPinTap, onUserMove = onMapMoved, onMyLocation = ::locate, locating = locating)
+                Box(Modifier.weight(1.2f).fillMaxHeight()) { BucksMap(Modifier.fillMaxSize(), pins, commands = cmds, recentre = s.me == null, onPinTap = onPinTap, onUserMove = onMapMoved, onMyLocation = ::locate, locating = locating, controlsPadding = PaddingValues(top = 16.dp, end = 16.dp))
                     if (cloud) RecommendedControls(rec, Modifier.align(Alignment.TopCenter).padding(top = 10.dp))
                     MapFooter(Modifier.align(Alignment.BottomStart).padding(8.dp), shops = shopPins.isNotEmpty())
-                    if (showFab) OnlineFab(Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 32.dp), live = vm.providerOnline) { showOnline = true } }
-                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(Gutter), content = panel) }
+                    if (vm.providerOnline) OnlineFab(Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 32.dp), live = true) { showOnline = true } }
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(Gutter)) {
+                    panel()
+                    if (!vm.providerOnline && vm.canGoOnline) Box(Modifier.padding(top = 8.dp)) { Chip(stringResource(R.string.you_home_go_online), icon = Icons.Rounded.PowerSettingsNew) { showOnline = true } }
+                } }
         }
-        // Phone (Android Home board): full-bleed map; a Regular glass capsule on top with the search entry, Messages and me; the map buttons
-        // on Clear glass; a Thick glass sheet at the bottom; the floating tab bar (BucksAppUi) sits over the sheet. The capsule and the sheet
-        // are the screen's two blurred surfaces (Glass.kt); everything else draws the solid glass fallback.
+        // Phone: full-bleed map; Top-left You Pro avatar, Top-right Cart+Inbox, TopEnd map buttons; docked [ActivityFab, OnlineFab]; bottom sheet with pinned Search bar.
         else Box(Modifier.fillMaxSize()) {
             val glass = rememberGlassSource()
             val tabBar = LocalTabBarInset.current
-            BucksMap(Modifier.fillMaxSize(), pins, commands = cmds, recentre = s.me == null, onPinTap = onPinTap, onUserMove = onMapMoved, onMyLocation = ::locate, locating = locating, glassSource = glass)
-            HomeTopCapsule(vm, glass, unread, onSearch = { listenOnOpen = false; searching = true }, onVoice = { listenOnOpen = true; searching = true }, onMessages = onMessages, onMenu = onMenu, Modifier.align(Alignment.TopCenter).padding(horizontal = Gutter, vertical = 8.dp))
-            if (cloud) RecommendedControls(rec, Modifier.align(Alignment.TopCenter).padding(top = 76.dp))
-            // Kept clear of the capsule; a panel taller than the space left (large text, ride card and notes together) scrolls instead of pushing off screen.
+            BucksMap(Modifier.fillMaxSize(), pins, commands = cmds, recentre = s.me == null, onPinTap = onPinTap, onUserMove = onMapMoved, onMyLocation = ::locate, locating = locating, glassSource = glass,
+                controlsPadding = PaddingValues(top = if (cloud) 132.dp else 76.dp, end = 16.dp))
+            HomeTopBar(vm, glass, unread, onYouHub = onYouHub, onMessages = onMessages, modifier = Modifier.align(Alignment.TopCenter).padding(horizontal = Gutter, vertical = 8.dp))
+            if (cloud) RecommendedControls(rec, Modifier.align(Alignment.TopCenter).padding(top = 68.dp))
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(top = 76.dp)) {
+                if (activity.isNotEmpty() || vm.providerOnline) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = Gutter), verticalAlignment = Alignment.Bottom) {
+                        if (activity.isNotEmpty()) {
+                            ActivityFab(activity, Modifier.padding(bottom = if (vm.providerOnline) 16.dp else 4.dp)) { if (activity.size == 1) vm.open(activity[0].route) else showActivity = true }
+                        }
+                        Spacer(Modifier.weight(1f))
+                        if (vm.providerOnline) OnlineFab(live = true) { showOnline = true }
+                    }
+                }
                 MapFooter(Modifier.padding(horizontal = Gutter, vertical = 8.dp), shops = shopPins.isNotEmpty())
-                Sheet(Modifier.weight(1f, fill = false), scrollable = true, source = glass) {
+                Sheet(Modifier.weight(1f, fill = false), scrollable = true, source = glass,
+                    pinned = {
+                        if (vm.social.enabled) HomeBottomSearchPill(onSearch = { listenOnOpen = false; searching = true }, onVoice = { listenOnOpen = true; searching = true })
+                        else { SearchBar(stringResource(R.string.g3_home_search_hint), onClick = onSearch); Spacer(Modifier.height(10.dp)) }
+                    }) {
                     val online = drivers.count { it.online }
-                    if (online > 0) Row(Modifier.padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(8.dp).clip(CircleShape).background(MaterialTheme.status.good)); Spacer(Modifier.width(6.dp))
-                        Text(pluralStringResource(R.plurals.gl_drivers_nearby, online, online), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (online > 0 || (!vm.providerOnline && vm.canGoOnline)) Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (online > 0) Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(8.dp).clip(CircleShape).background(MaterialTheme.status.good)); Spacer(Modifier.width(6.dp))
+                            Text(pluralStringResource(R.plurals.gl_drivers_nearby, online, online), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Spacer(Modifier.weight(1f))
+                        if (!vm.providerOnline && vm.canGoOnline) Chip(stringResource(R.string.you_home_go_online), icon = Icons.Rounded.PowerSettingsNew) { showOnline = true }
                     }
                     s.ride?.let { r -> ActiveRideCard(r, onReturnToRide) }
                     // Recent (Home board): where my last rides went, newest first, from the rides this app knows (s.rides). A tap opens the place.
@@ -444,22 +488,14 @@ fun HomeScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Unit, o
                         recent.forEach { (name, at) -> ListRow(name, null, leading = { Box(Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) { Icon(Icons.Outlined.History, null, Modifier.size(20.dp)) } },
                             onClick = { com.bucks.app.ui.screens.MapsPick.place = com.bucks.app.data.MapServices.PlaceHit(name, "", at); onPlace() }) }
                     }
-                    vm.waitingVehicle?.takeIf { !showFab }?.let { v -> Column(Modifier.padding(bottom = 12.dp)) {
+                    vm.waitingVehicle?.takeIf { !vm.providerOnline && !vm.canGoOnline }?.let { v -> Column(Modifier.padding(bottom = 12.dp)) {
                         val vName = v.model.ifBlank { stringResource(R.string.g3_vehicle_generic) }
                         Notice(if (v.status == "SUSPENDED") stringResource(R.string.g3_vehicle_suspended, vName, v.plate) else stringResource(R.string.gl_vehicle_checking, vName, v.plate))
                         SmallButton(stringResource(R.string.g3_menu_manage_listings), Modifier.padding(top = 8.dp), tonal = true, onClick = onListings) } }
                     if (cloud) RecommendedSheetContent(vm, rec, s.me, onListing = onListing, onPlace = onPlace, onPost = onPost)
-                    else if (!vm.social.enabled) SearchBar(stringResource(R.string.g3_home_search_hint), onClick = onSearch)
-                    // A shop or pro owner who is offline gets this small chip; a driver with a checked vehicle has the button instead.
-                    if (vm.canGoOnline && !showFab) Box(Modifier.padding(top = 6.dp)) { Chip(stringResource(if (vm.waitingVehicle != null) R.string.gl_home_offline_chip_page else R.string.g3_home_offline_chip), icon = Icons.Rounded.PowerSettingsNew) { showOnline = true } }
                     // Room for the floating tab bar, which sits over the bottom of the sheet.
                     Spacer(Modifier.height(tabBar + 8.dp)) }
             }
-            // While I'm online as anything, and always for a driver with a checked vehicle (as on tablets and iOS): going online is one tap,
-            // not a chip at the bottom of the sheet under the Recommended list. The rings show only while online.
-            if (vm.providerOnline || showFab) OnlineFab(Modifier.align(Alignment.BottomEnd).padding(end = Gutter - 16.dp, bottom = 174.dp + tabBar), live = vm.providerOnline) { showOnline = true }
-            // A customer with a ride or an order open: what is happening, one tap away.
-            if (activity.isNotEmpty()) ActivityFab(activity, Modifier.align(Alignment.BottomStart).padding(start = Gutter - 4.dp, bottom = 198.dp + tabBar)) { if (activity.size == 1) vm.open(activity[0].route) else showActivity = true }
             if (searching) HomeSearchScreen(vm, onBack = { searching = false }, onSearchAll = { q -> searching = false; onQuery(q) }, onPlace = { searching = false; onPlace() }, startListening = listenOnOpen)
         }
     }
@@ -621,7 +657,7 @@ fun ServicesScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Uni
                 @Composable fun svcRow(key: String, title: String? = null, subtitle: String? = null, onTap: (() -> Unit)? = null) {
                     val def = serviceDef(key) ?: return; val st = vm.services.state(key); val locked = st == null || !st.usable
                     ListRow(title ?: def.label, if (locked) stringResource(if (st?.state == "SOON") R.string.gl_svc_row_soon else R.string.gl_svc_row_locked) else subtitle,
-                        leading = { if (key == "TAXI" || key == "AUTO") VehicleArtwork(if (key == "AUTO") "AUTO" else "CAB", width = 56.dp, height = 40.dp) else rowIcon(def.icon) },
+                        leading = { if (key == "TAXI" || key == "AUTO" || key == "PARCEL") VehicleArtwork(when (key) { "AUTO" -> "AUTO"; "PARCEL" -> "BIKE"; else -> "CAB" }, width = 56.dp, height = 40.dp) else rowIcon(def.icon) },
                         trailing = { Icon(if (locked) Icons.Rounded.Lock else Icons.Rounded.ChevronRight, null, Modifier.size(if (locked) 18.dp else 24.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) },
                         onClick = onTap ?: { open(key) })
                 }

@@ -392,12 +392,12 @@ fun MomentViewerScreen(vm: BucksViewModel, author: String, onClose: () -> Unit, 
     var viewers by remember { mutableStateOf<List<ViewerRow>?>(null) }
     val mine = author == social.me?.id
     // Photos and videos both wait while the reply field is in use or the viewers list is open.
-    val paused = replyFocused || reply.isNotBlank() || viewers != null
+    val paused = replyFocused || reply.isNotBlank() || social.replyingMoment || viewers != null
     LaunchedEffect(author) { slides = runCatching { social.momentsOf(author) }.getOrDefault(emptyList()); if (slides.isEmpty()) onClose() }
     val cur = slides.getOrNull(index)
     val isVideo = cur?.first?.mediaType == "VIDEO"
     fun next() { if (index < slides.lastIndex) index++ else onClose() }
-    LaunchedEffect(cur?.first?.id) { progress = 0f; cur?.let { if (!mine) social.viewMoment(it.first.id) } }
+    LaunchedEffect(cur?.first?.id) { progress = 0f; reply = ""; replyFocused = false; cur?.let { if (!mine) social.viewMoment(it.first.id) } }
     // Photos: 6 seconds each. Videos: the player drives the bar and moves on when the clip ends.
     LaunchedEffect(cur?.first?.id, paused, isVideo) { if (cur == null || paused || isVideo) return@LaunchedEffect
         while (progress < 1f) { delay(50); progress += 50f / 6000f }
@@ -417,15 +417,15 @@ fun MomentViewerScreen(vm: BucksViewModel, author: String, onClose: () -> Unit, 
                     if (!mine) com.bucks.app.ui.social.LocalReporter.current?.let { rep -> IconButton({ val t = com.bucks.app.ui.social.ReportTarget("MOMENT", m.id, m.authorId, social.nameOf(m.authorId)); onClose(); rep(t) }) { Icon(Icons.Rounded.OutlinedFlag, stringResource(R.string.g2_cd_report_moment), tint = Color.White) } }
                     IconButton(onClose) { Icon(Icons.Rounded.Close, stringResource(R.string.g2_close), tint = Color.White) } }
             }
-            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .7f)))).navigationBarsPadding().imePadding().padding(16.dp)) {
+            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .7f)))).clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) {}.navigationBarsPadding().imePadding().padding(16.dp)) {
                 if (m.caption.isNotBlank()) Text(m.caption, color = Color.White, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(bottom = 10.dp))
                 if (mine) TextButton({ scope.launch { viewers = runCatching { social.momentViewers(m.id) }.getOrDefault(emptyList()) } }) { Icon(Icons.Rounded.Visibility, null, tint = Color.White); Text("  " + stringResource(R.string.g2_seen_by), color = Color.White) }
                 else {
                     Row(Modifier.padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) { listOf("❤️", "🔥", "👏", "😂", "😮").forEach { e -> Text(e, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.clip(CircleShape).clickable { social.viewMoment(m.id, e) }.padding(6.dp)) } }
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedTextField(reply, { reply = it }, placeholder = { Text(stringResource(R.string.g2_reply_to, social.nameOf(m.authorId).substringBefore(' ')), color = Color.White.copy(alpha = .7f)) }, modifier = Modifier.weight(1f).onFocusChanged { replyFocused = it.isFocused }, shape = CircleShape, singleLine = true,
+                        OutlinedTextField(reply, { reply = it }, enabled = !social.replyingMoment, placeholder = { Text(stringResource(R.string.g2_reply_to, social.nameOf(m.authorId).substringBefore(' ')), color = Color.White.copy(alpha = .7f)) }, modifier = Modifier.weight(1f).onFocusChanged { replyFocused = it.isFocused }, shape = CircleShape, singleLine = true,
                             colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White, focusedBorderColor = Color.White, unfocusedBorderColor = Color.White.copy(alpha = .5f), cursorColor = Color.White))
-                        Spacer(Modifier.width(8.dp)); FilledIconButton({ val t = reply.trim(); if (t.isNotEmpty()) social.replyToMoment(m.id, t, onOpenChat) }, enabled = reply.isNotBlank()) { Icon(Icons.AutoMirrored.Rounded.Send, stringResource(R.string.g2_cd_send)) }
+                        Spacer(Modifier.width(8.dp)); FilledIconButton({ val t = reply.trim(); if (t.isNotEmpty()) social.replyToMoment(m.id, t) { conv -> reply = ""; replyFocused = false; onOpenChat(conv) } }, enabled = reply.isNotBlank() && !social.replyingMoment) { Icon(Icons.AutoMirrored.Rounded.Send, stringResource(R.string.g2_cd_send)) }
                     }
                 }
             }
@@ -527,7 +527,7 @@ fun CloudMessagesScreen(vm: BucksViewModel, onBack: (() -> Unit)?, onOpen: (Stri
             val customerRow = c.kind == "LISTING" && c.otherName != null
             val name = c.otherName ?: c.title ?: stringResource(if (c.kind == "GROUP") R.string.g2_group else R.string.g2_chat)
             ListRow(name, listOfNotNull(if (customerRow) c.title?.let { stringResource(R.string.g2_about, it) } else null, c.lastBody?.take(60), ago(c.lastAt)).joinToString("  ·  "),
-                leading = { Box { if (c.kind == "GROUP") Avatar(icon = Icons.Rounded.Group) else if (c.kind == "DIRECT") Box(Modifier.opensProfile(c.otherId, name)) { Avatar(initials(name)) } else Avatar(initials(name)); if (c.kind == "LISTING") Icon(Icons.Rounded.Storefront, null, Modifier.align(Alignment.BottomEnd).size(16.dp), tint = MaterialTheme.colorScheme.primary) } },
+                leading = { Box { if (c.kind == "GROUP") Avatar(icon = Icons.Rounded.Group) else if (c.kind == "DIRECT") Box(Modifier.opensProfile(c.otherId, name)) { Avatar(initials(name), photoUrl = c.otherId?.let { social.photoOf(it) }) } else Avatar(initials(name)); if (c.kind == "LISTING") Icon(Icons.Rounded.Storefront, null, Modifier.align(Alignment.BottomEnd).size(16.dp), tint = MaterialTheme.colorScheme.primary) } },
                 trailing = { Row(verticalAlignment = Alignment.CenterVertically) { if (c.muted) Icon(Icons.Rounded.NotificationsOff, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant); CountBadge(c.unread, Modifier.padding(start = 6.dp)); IconButton({ menuFor = c }) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.g2_more)) } } },
                 onClick = { onOpen(c.conversationId) })
             Divider() } }
@@ -562,7 +562,7 @@ private fun PeoplePicker(people: List<ProfileRow>, selected: Set<String>, onTogg
             shown.isEmpty() -> Muted(stringResource(R.string.g2_picker_no_match, q.trim()), Modifier.padding(Gutter))
         }
         LazyColumn(Modifier.weight(1f, fill = false).padding(top = 4.dp)) { items(shown, key = { it.id }) { p ->
-            ListRow(p.name, p.area.ifBlank { pretty(p.shortCode) }, leading = { Avatar(initials(p.name), size = 40) }, trailing = { Checkbox(checked = p.id in selected, onCheckedChange = { onToggle(p.id) }) }, onClick = { onToggle(p.id) })
+            ListRow(p.name, p.area.ifBlank { pretty(p.shortCode) }, leading = { Avatar(initials(p.name), size = 40, photoUrl = p.photoUrl) }, trailing = { Checkbox(checked = p.id in selected, onCheckedChange = { onToggle(p.id) }) }, onClick = { onToggle(p.id) })
             Divider() } }
     }
 }
@@ -734,8 +734,9 @@ fun CloudChatScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onOpenLi
                                             Icon(if (mime.startsWith("video/")) Icons.Rounded.PlayCircle else Icons.Rounded.Description, null, tint = fg, modifier = Modifier.size(28.dp))
                                             Column(Modifier.padding(start = 10.dp)) { Text(name, style = MaterialTheme.typography.titleSmall, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis); Text(humanSize(a.s("size").toLongOrNull() ?: 0), style = MaterialTheme.typography.labelSmall, color = fg.copy(alpha = .8f)) } }
                                     } }
+                                if (m.deletedAt == null && m.momentId != null) Text(stringResource(R.string.chat_moment_reply), style = MaterialTheme.typography.labelSmall, color = fg.copy(alpha = .75f), modifier = Modifier.padding(start = 9.dp, end = 9.dp, top = 5.dp))
                                 if (m.deletedAt != null) Text(stringResource(R.string.g2_message_deleted), style = MaterialTheme.typography.bodyMedium.copy(fontStyle = androidx.compose.ui.text.font.FontStyle.Italic), color = fg.copy(alpha = .7f), modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp))
-                                else if (m.body.isNotBlank()) Text(com.bucks.app.ui.components.Links.annotate(m.body, accent), style = MaterialTheme.typography.bodyLarge, color = fg, modifier = Modifier.padding(start = 9.dp, end = 9.dp, top = 5.dp))
+                                else if (m.body.isNotBlank()) Text(com.bucks.app.ui.components.Links.annotate(m.body, accent), style = MaterialTheme.typography.bodyLarge, color = fg, modifier = Modifier.padding(start = 9.dp, end = 9.dp, top = if (m.momentId != null) 2.dp else 5.dp))
                                 // Time, "edited" and, on my messages, the ticks: bottom right of the bubble.
                                 Row(Modifier.align(Alignment.End).padding(start = 9.dp, end = 7.dp, bottom = 3.dp, top = 1.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Text(listOfNotNull(if (m.editedAt != null) stringResource(R.string.g2_edited) else null, chatClock(ctx, m.createdAt)).joinToString(" · "), style = MaterialTheme.typography.labelSmall, color = fg.copy(alpha = .7f))

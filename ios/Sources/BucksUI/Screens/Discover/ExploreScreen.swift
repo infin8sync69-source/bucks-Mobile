@@ -44,6 +44,7 @@ struct ExploreScreen: View {
     @Environment(AppSession.self) private var session
     @Environment(Router.self) private var router
     @Environment(\.openBucksMenu) private var openMenu
+    @Environment(\.openMedia) private var openMedia
     @State private var kind: ExploreKind = .all
     @State private var q = ""
     @State private var rows: [FeedRow]?
@@ -51,7 +52,6 @@ struct ExploreScreen: View {
     @State private var places: [ForYouItem] = []
     @State private var commentsFor: String?
     @State private var viewing: Int?
-    @State private var opening: AttachmentRef?
     /// Phase 1b cold start (explore_v2 switch): pages near me that are popular and not mine or synced (popular_pages_near).
     @State private var popularPages: [PopularPage] = []
 
@@ -97,7 +97,6 @@ struct ExploreScreen: View {
         .bucksFullScreenCover(isPresented: Binding(get: { viewing != nil }, set: { if !$0 { viewing = nil } })) {
             if let start = viewing, !flat.isEmpty { ExploreViewer(items: flat, start: min(start, flat.count - 1), votes: { id in list.first { $0.id == id } }, onVote: vote, onClose: { viewing = nil }) }
         }
-        .bucksAttachmentViewer(item: $opening)
     }
 
     private var searchField: some View {
@@ -153,7 +152,7 @@ struct ExploreScreen: View {
                         let ext = String((m.path.split(separator: ".").last.map(String.init) ?? "").uppercased().prefix(5))
                         let name = p.headline("Shared by \(p.who)")
                         ListRow(name, subtitle: [ext.isEmpty ? nil : ext, p.who, feedAgo(p.createdAt)].compactMap { $0 }.joined(separator: " · "),
-                                onTap: { opening = AttachmentRef(bucket: "posts", path: m.path, name: name, mime: m.mime) },
+                                onTap: { openMedia?(.attachment(AttachmentRef(bucket: "posts", path: m.path, name: name, mime: m.mime))) },
                                 leading: { Avatar(systemImage: m.mime == "application/pdf" ? "doc.richtext" : "doc", size: 44) },
                                 trailing: { if p.recommenders > 0 { upCount(p.recommenders, dark: false) } })
                         BucksDivider()

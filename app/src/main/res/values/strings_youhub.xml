@@ -1,0 +1,44 @@
+<resources>
+    <string name="you_title">You</string>
+    <string name="you_pro_id_label">BUCKS PRO ID</string>
+    <string name="you_valid_until_label">VALID UNTIL</string>
+    <string name="you_pro_licence_card">Pro licence</string>
+    <string name="you_public_profile">Public profile</string>
+    <string name="you_my_listings">My listings</string>
+    <string name="you_orders">Orders</string>
+    <string name="you_payment_qr">Payment QR</string>
+    <string name="you_earn_title">Earn with 0% commission</string>
+    <string name="you_earn_suggested">Suggested</string>
+    <string name="you_earn_body">Launch a Pro profile, local storefront, or skills page.</string>
+    <string name="you_earn_onboard">Onboard to Pro</string>
+    <string name="you_earn_biz">Create business or org</string>
+    <string name="you_earn_skills">Add skills</string>
+    <string name="you_row_licence">Pro Licence &amp; status</string>
+    <string name="you_row_add_vehicle">Add a vehicle</string>
+    <string name="you_row_add_skills">Add your skills</string>
+    <string name="you_row_create_biz">Create business or org</string>
+    <string name="you_row_create_biz_sub">IT, Schools, Shops</string>
+    <string name="you_row_jobs">Jobs and applications</string>
+    <string name="you_row_invites">Invites</string>
+    <string name="you_row_recommend">Recommend a local</string>
+    <string name="you_row_fleet">Fleet dashboard</string>
+    <string name="you_row_vehicle_jobs">Vehicle jobs</string>
+    <string name="you_row_activity">Activity (rides &amp; orders)</string>
+    <string name="you_row_settings">Account settings</string>
+    <string name="you_row_help">Help and support</string>
+    <string name="you_row_logout">Log out</string>
+    <string name="you_status_active">Active</string>
+    <string name="you_status_expired">Expired</string>
+    <string name="you_status_renew_soon">Renew soon</string>
+    <string name="you_home_go_online">Go online</string>
+    <string name="you_cd_qr">Bucks ID QR</string>
+    <string name="you_more_count"> · and %1$d more</string>
+
+    <string name="act_vendor_waiting_active">%1$d waiting · %2$d active</string>
+    <string name="act_vendor_waiting">%1$d waiting to accept</string>
+    <string name="act_vendor_active">%1$d active orders</string>
+    <string name="act_booking_title">Booking · %1$s</string>
+    <string name="act_vehicle_job_title">Vehicle job · %1$s</string>
+    <string name="act_invites_title">Team invites</string>
+    <string name="act_invites_count">%1$d waiting for your answer</string>
+</resources>

@@ -41,11 +41,24 @@ struct OnlineSheet: View {
     private var d: Dispatch { session.dispatch }
 
     var body: some View {
+        let liveListings = session.listings.listings.filter { $0.status == "LIVE" && ($0.kind == "BUSINESS" || $0.kind == "SKILL") }
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                Text(d.online ? "You're online" : "You're offline").bucks(.titleLarge).foregroundStyle(BucksColor.onSurface)
+                Text(session.providerOnline ? "You're online" : "You're offline").bucks(.titleLarge).foregroundStyle(BucksColor.onSurface)
                 Muted("Only online listings receive rides, orders and service requests.")
-                if let cv = d.cloudVehicle { vehicleRow(cv).padding(.vertical, 14) } else { Spacer().frame(height: 14) }
+                VStack(alignment: .leading, spacing: 10) {
+                    if let cv = d.cloudVehicle { vehicleRow(cv) }
+                    ForEach(liveListings) { l in
+                        HStack(spacing: 12) {
+                            Avatar(systemImage: Studio.icon(l), size: 44)
+                            VStack(alignment: .leading, spacing: 0) {
+                                Text(l.title).bucks(.titleSmall).foregroundStyle(BucksColor.onSurface).lineLimit(1)
+                                Muted(Studio.onlineLabel(l.kind, l.online))
+                            }.frame(maxWidth: .infinity, alignment: .leading)
+                            ListingSwitch(Binding(get: { l.online }, set: { session.listings.setOnline(l.id, $0) }))
+                        }
+                    }
+                }.padding(.vertical, 14)
                 if session.mockLocation { Notice("Mock location is on. Turn it off to take rides.").padding(.bottom, 10) }
                 // A request rings a driver outside the app only through a notification: say so when they can't.
                 if d.online, let p = alertProblem {

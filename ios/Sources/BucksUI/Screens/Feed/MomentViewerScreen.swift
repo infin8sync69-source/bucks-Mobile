@@ -20,7 +20,7 @@ struct MomentViewerScreen: View {
     private var feed: FeedStore { session.feed }
     private var mine: Bool { author == session.me?.id }
     /// Photos and videos both wait while the reply field is in use or the viewers list is open.
-    private var paused: Bool { replyFocused || !reply.trimmingCharacters(in: .whitespaces).isEmpty || viewers != nil }
+    private var paused: Bool { replyFocused || !reply.trimmingCharacters(in: .whitespaces).isEmpty || feed.replyingMoment || viewers != nil }
     private var cur: Slide? { slides.indices.contains(index) ? slides[index] : nil }
     private var isVideo: Bool { cur?.moment.mediaType == "VIDEO" }
 
@@ -48,6 +48,8 @@ struct MomentViewerScreen: View {
         }
         .task(id: cur?.id) {
             progress = 0
+            reply = ""
+            replyFocused = false
             if let cur, !mine { await feed.viewMoment(cur.moment.id) }
         }
         // Photos: 6 seconds each. Videos: the player drives the bar and moves on when the clip ends.
@@ -140,24 +142,32 @@ struct MomentViewerScreen: View {
                 }.padding(.bottom, 8)
                 HStack(spacing: 8) {
                     TextField("", text: $reply, prompt: Text("Reply to \(feed.nameOf(m.authorId).split(separator: " ").first.map(String.init) ?? "")…").foregroundStyle(.white.opacity(0.7)))
-                        .font(.bucks(.bodyLarge)).foregroundStyle(.white).tint(.white).focused($replyFocused).submitLabel(.send).onSubmit { sendReply(m) }
+                        .font(.bucks(.bodyLarge)).foregroundStyle(.white).tint(.white).focused($replyFocused).disabled(feed.replyingMoment).submitLabel(.send).onSubmit { sendReply(m) }
                         .padding(.horizontal, 16).frame(height: 56)
                         .overlay(Capsule().strokeBorder(replyFocused ? .white : .white.opacity(0.5), lineWidth: replyFocused ? 2 : 1))
                     Button { sendReply(m) } label: {
                         Image(systemName: "paperplane.fill").font(.system(size: 18)).foregroundStyle(BucksColor.onPrimary).frame(width: 48, height: 48)
                             .background(Circle().fill(reply.trimmingCharacters(in: .whitespaces).isEmpty ? Color.white.opacity(0.12) : BucksColor.primary))
-                    }.buttonStyle(.plain).disabled(reply.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty).accessibilityLabel("Send")
+                    }.buttonStyle(.plain).disabled(feed.replyingMoment || reply.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty).accessibilityLabel("Send")
                 }
             }
         }
         .padding(16).frame(maxWidth: .infinity, alignment: .leading)
         .background(LinearGradient(colors: [.clear, .black.opacity(0.7)], startPoint: .top, endPoint: .bottom).allowsHitTesting(false))
+        .contentShape(Rectangle()).onTapGesture {}
     }
 
     private func sendReply(_ m: MomentRow) {
         let t = reply.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !t.isEmpty else { return }
-        Task { await feed.replyToMoment(m.id, body: t) { conv in router.popToRoot(); router.push(.chat(conv)) } }
+        guard !t.isEmpty, !feed.replyingMoment else { return }
+        Task {
+            await feed.replyToMoment(m.id, body: t) { conv in
+                reply = ""
+                replyFocused = false
+                router.pop()
+                router.push(.chat(conv))
+            }
+        }
     }
 
     private func viewersDialog(_ list: [ViewerRow]) -> some View {

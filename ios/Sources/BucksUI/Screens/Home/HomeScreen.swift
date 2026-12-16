@@ -12,12 +12,12 @@ struct HomeScreen: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.bucksCartAction) private var cart
     @State private var showOnline = false
+    @State private var showActivity = false
     @State private var showAi = false
     /// Home's mic: the assistant opens already listening.
     @State private var aiListening = false
     /// The sheet's handle row: shows the Recommended layer's rows under the search pill.
     @State private var expanded = false
-    @Environment(\.openBucksMenu) private var openMenu
     // The map: centred on me once, then mine to move. My location re-centres it; the Recommended layer adds places (RecommendedMap.swift).
     @State private var cmds = MapCommands()
     @State private var rec = RecommendedLayer()
@@ -32,9 +32,37 @@ struct HomeScreen: View {
         }
         .bucksBackground()
         .bucksHideNavigationBar()
-        // The button and the "being checked" note follow the server: reload my vehicles whenever Home comes back on screen.
-        .task { await d.refreshVehicles() }
-        .onChange(of: scenePhase) { _, p in if p == .active { Task { await d.refreshVehicles() } } }
+        // Keep vehicles, presence, listings, buyer orders, and Phase 2 bookings fresh on appear and foreground resume.
+        .task {
+            await d.refreshVehicles()
+            await d.syncPresenceFromServer()
+            if session.cloud, session.me != nil {
+                session.listings.refresh()
+                session.commerce.refreshMyOrders(quiet: true)
+                session.listings.refreshBookings()
+            }
+        }
+        .onChange(of: scenePhase) { _, p in
+            if p == .active {
+                Task {
+                    await d.refreshVehicles()
+                    await d.syncPresenceFromServer()
+                    if session.cloud, session.me != nil {
+                        session.listings.refresh()
+                        session.commerce.refreshMyOrders(quiet: true)
+                        session.listings.refreshBookings()
+                    }
+                }
+            }
+        }
+        .task(id: session.me?.id) {
+            guard session.cloud, session.me != nil else { return }
+            while !Task.isCancelled {
+                session.commerce.refreshMyOrders(quiet: true)
+                session.listings.refreshBookings()
+                try? await Task.sleep(nanoseconds: 20_000_000_000)
+            }
+        }
     }
 
     // Glass Home (design board "Main"): the map runs full-bleed under two glass capsules (You, Inbox), the map controls on the
@@ -61,9 +89,24 @@ struct HomeScreen: View {
                 .bucksGlass(.clear, in: Capsule(style: .continuous))
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-            .padding(.trailing, BucksSpace.edge).padding(.top, (recommended ? 150 : 96) + (d.online ? 56 : 0))
+            .padding(.trailing, BucksSpace.edge).padding(.top, (recommended ? 132 : 76) + (d.online ? 56 : 0))
             VStack(spacing: 0) {
                 Spacer(minLength: 64)
+                let activity = activityItems(session)
+                if !activity.isEmpty || session.providerOnline {
+                    HStack(alignment: .bottom, spacing: 0) {
+                        if !activity.isEmpty {
+                            ActivityFab(items: activity) {
+                                if activity.count == 1 { router.push(activity[0].route) } else { showActivity = true }
+                            }
+                            .padding(.bottom, session.providerOnline ? 16 : 4)
+                        }
+                        Spacer(minLength: 0)
+                        if session.providerOnline { OnlineFab(live: true) { showOnline = true } }
+                    }
+                    .padding(.horizontal, BucksSpace.edge)
+                    .padding(.bottom, BucksSpace.s)
+                }
                 homeSheet
             }
         }
@@ -72,27 +115,36 @@ struct HomeScreen: View {
         }
         .onDisappear { d.mapHidden() }
         .sheet(isPresented: $showOnline) { OnlineSheet(onEarnings: { router.push(.vehicleStats) }) }
+        .sheet(isPresented: $showActivity) { ActivitySheet(items: activityItems(session)) { item in showActivity = false; router.push(item.route) } }
         .sheet(isPresented: $showAi) { AskAiSheet(startListening: aiListening) }
         .sheet(item: $rec.postsFor) { p in PlacePostsSheet(place: p) }
         .task(id: recommended ? rec.loadKey : "off") { if recommended { await rec.load(cmds) } }
     }
 
-    /// You (my initials; opens the Stitch You hub), the search pill, the cart and Inbox (Messages + Alerts, with the unread dot), as on
-    /// Android: search sits at the top (QA BUG-044) and the cart is always one tap away (QA BUG-061). A driver online gets a second row.
+    /// Top-left avatar opens You Pro Hub; top-right holds Cart and Inbox (Search lives pinned inside the bottom sheet).
     private var topCapsules: some View {
         VStack(spacing: BucksSpace.s) {
         HStack(spacing: BucksSpace.s) {
             Button { router.select(.account, accountTab: "hub") } label: {
-                Text(myInitials).font(.bucks(.labelLarge)).foregroundStyle(BucksColor.onSurface)
-                    .frame(width: 36, height: 36).background(Circle().fill(BucksColor.surfaceVariant))
-                    .frame(width: 48, height: 48).bucksGlass(.regular, in: Circle()).contentShape(Circle())
+                ZStack {
+                    Text(myInitials).font(.bucks(.labelLarge)).foregroundStyle(BucksColor.onSurface)
+                    if let urlStr = session.me?.photoUrl, let url = URL(string: urlStr) {
+                        RemotePhoto(url: url) { Color.clear }
+                    }
+                }
+                .frame(width: 36, height: 36).background(Circle().fill(BucksColor.surfaceVariant)).clipShape(Circle())
+                .frame(width: 48, height: 48).bucksGlass(.regular, in: Circle()).contentShape(Circle())
             }
             .buttonStyle(.plain).accessibilityLabel("You")
-            searchPill.layoutPriority(1)
-            if let cart {
-                GlassIconButton("cart", label: cart.count > 0 ? "Cart, \(cart.count) \(cart.count == 1 ? "item" : "items")" : "Cart", size: 48, dot: cart.count > 0, action: cart.open)
+            Spacer(minLength: 0)
+            HStack(spacing: 4) {
+                if let cart {
+                    GlassIconButton("cart", label: cart.count > 0 ? "Cart, \(cart.count) \(cart.count == 1 ? "item" : "items")" : "Cart", size: 44, dot: cart.count > 0, action: cart.open)
+                }
+                GlassIconButton("tray", label: inboxCount > 0 ? "Inbox, \(inboxCount) new" : "Inbox", size: 44, dot: inboxCount > 0) { router.push(.messages) }
             }
-            GlassIconButton("tray", label: inboxCount > 0 ? "Inbox, \(inboxCount) new" : "Inbox", size: 48, dot: inboxCount > 0) { router.push(.messages) }
+            .padding(.horizontal, 4)
+            .bucksGlass(.regular, in: Capsule(style: .continuous))
         }
         HStack {
             // Driver online (board "Driver"): the status and today's earnings in one Regular-glass capsule; a tap opens the online sheet.
@@ -131,10 +183,10 @@ struct HomeScreen: View {
         .buttonStyle(.plain).disabled(busy).accessibilityLabel(label)
     }
 
-    /// The floating sheet: handle row (shows or hides the extra rows), "Where to?" with Go online (drivers) or the drivers nearby,
-    /// the search pill, then the ride in progress, notices and the Recommended layer.
+    /// Bottom floating sheet: handle, pinned "Search or ask" pill, then scrollable "Where to?", status, and Recommended rows.
     private var homeSheet: some View {
-        VStack(alignment: .leading, spacing: BucksSpace.m) {
+        let showExpanded = recommended && (expanded || rec.selected != nil)
+        return VStack(alignment: .leading, spacing: BucksSpace.m) {
             Button { withAnimation(.snappy(duration: 0.25)) { expanded.toggle() } } label: {
                 Capsule().fill(BucksColor.onSurface.opacity(0.22)).frame(width: 36, height: 5)
                     .frame(maxWidth: .infinity, minHeight: 28).contentShape(Rectangle())
@@ -142,26 +194,37 @@ struct HomeScreen: View {
             .buttonStyle(.plain)
             .accessibilityLabel(expanded ? "Collapse sheet" : "Show more").accessibilityAddTraits(.isButton)
             .padding(.bottom, -BucksSpace.s)
-            HStack(spacing: BucksSpace.s) {
-                Text("Where to?").glass(.section).foregroundStyle(BucksColor.onSurface).accessibilityAddTraits(.isHeader)
-                Spacer(minLength: 0)
-                if showFab { goOnlinePill } else { driversNearby }
-            }
-            .padding(.horizontal, 6).frame(minHeight: 36)
-            if let r = d.ride { ActiveRideCard(ride: r) { if let route = Route.ride(for: r.status) { router.showRide(route) } } }
-            // A vehicle the server hasn't activated yet: say why there is no Go online, and where to look.
-            if let v = d.waitingVehicle, !showFab {
-                VStack(alignment: .leading, spacing: 8) {
-                    Notice(v.status == "SUSPENDED" ? "Your \(v.model.isEmpty ? "vehicle" : v.model) (\(v.plate)) is suspended, so you can't go online with it. Open Manage listings for details."
-                           : "Bucks is still checking your \(v.model.isEmpty ? "vehicle" : v.model) (\(v.plate)). Go online appears here once it's active.")
-                    SmallButton("Manage listings", tonal: true) { router.push(.vehicles) }
+
+            // Pinned non-scrolling bottom search pill + mic
+            searchPill
+
+            let bodyContent = VStack(alignment: .leading, spacing: BucksSpace.m) {
+                HStack(spacing: BucksSpace.s) {
+                    Text("Where to?").glass(.section).foregroundStyle(BucksColor.onSurface).accessibilityAddTraits(.isHeader)
+                    Spacer(minLength: 0)
+                    if !session.providerOnline && session.canGoOnline { goOnlinePill } else { driversNearby }
+                }
+                .padding(.horizontal, 6).frame(minHeight: 36)
+                if let r = d.ride { ActiveRideCard(ride: r) { if let route = Route.ride(for: r.status) { router.showRide(route) } } }
+                if let v = d.waitingVehicle, !session.providerOnline && !session.canGoOnline {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Notice(v.status == "SUSPENDED" ? "Your \(v.model.isEmpty ? "vehicle" : v.model) (\(v.plate)) is suspended, so you can't go online with it. Open Manage listings for details."
+                               : "Bucks is still checking your \(v.model.isEmpty ? "vehicle" : v.model) (\(v.plate)). Go online appears here once it's active.")
+                        SmallButton("Manage listings", tonal: true) { router.push(.vehicles) }
+                    }
+                }
+                if !session.locationGranted && session.location.denied { HomeLocationNotice() }
+                if showExpanded {
+                    RecommendedSheetContent(layer: rec, me: session.hereKnown ? session.here : nil, onListing: { router.push(.listing($0)) },
+                                            onDirections: { p in MapsPick.place = MapServices.PlaceHit(name: p.name, detail: "", at: p.at); router.push(.maps) },
+                                            onPost: { router.push(.createPost) })
                 }
             }
-            if !session.locationGranted && session.location.denied { HomeLocationNotice() }
-            if recommended && (expanded || rec.selected != nil) {
-                RecommendedSheetContent(layer: rec, me: session.hereKnown ? session.here : nil, onListing: { router.push(.listing($0)) },
-                                        onDirections: { p in MapsPick.place = MapServices.PlaceHit(name: p.name, detail: "", at: p.at); router.push(.maps) },
-                                        onPost: { router.push(.createPost) })
+
+            if showExpanded || d.ride != nil {
+                ScrollView { bodyContent }.frame(maxHeight: 260)
+            } else {
+                bodyContent
             }
         }
         .padding(.horizontal, 14).padding(.bottom, 14)
@@ -240,9 +303,6 @@ struct HomeScreen: View {
             cmds.moveTo(ok ? session.here : session.mePos, zoom: 15)
         }
     }
-
-    /// Drivers with a checked vehicle get the button while offline too (it opens the sheet with their vehicle switch).
-    private var showFab: Bool { d.online || d.cloudVehicle != nil }
 
     private var onlineRiders: [Driver] { d.drivers.filter { $0.online && $0.at != nil } }
     private var riderCount: Int { onlineRiders.count }

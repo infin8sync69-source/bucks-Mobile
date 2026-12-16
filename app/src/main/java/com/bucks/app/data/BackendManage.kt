@@ -55,6 +55,19 @@ suspend fun Backend.updateItem(item: ItemRow): ItemRow {
         set("description", item.description); set("stock", item.stock); set("photos", mediaJson(item.photos)); set("details", item.details)
     }) { select(); filter { eq("id", id) } }.decodeSingle()
 }
+
+@Serializable
+data class BulkUpsertResult(
+    @SerialName("row_index") val rowIndex: Int,
+    @SerialName("item_id") val itemId: String,
+    val operation: String,
+)
+
+suspend fun Backend.bulkUpsertItems(listingId: String, rows: List<JsonObject>): List<BulkUpsertResult> =
+    mdb.rpc("bulk_upsert_items", buildJsonObject {
+        put("p_listing", listingId)
+        put("p_rows", buildJsonArray { rows.forEach { add(it) } })
+    }).decodeList()
 /** How many neighbours have recommended each listing (the community cap counts these; it goes live at 7). */
 suspend fun Backend.recommendationCounts(listingIds: Collection<String>): Map<String, Int> =
     if (listingIds.isEmpty()) emptyMap()

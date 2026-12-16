@@ -95,6 +95,7 @@ struct MainStack: View {
     @State private var showIntro = IntroState.pending
     @State private var locDisclosure = false
     @State private var notifHelp: RingAlert.Problem?
+    @State private var viewingMedia: MediaRequest?
 
     private struct RideKey: Equatable { var id: String?; var status: RideStatus? }
 
@@ -131,7 +132,7 @@ struct MainStack: View {
                 }
             }
             if showBottomBar {
-                BucksBottomBar(current: router.tab) { router.select($0) }
+                BucksBottomBar(current: currentTab) { router.select($0) }
                     .frame(maxHeight: .infinity, alignment: .bottom)
                     .ignoresSafeArea(.keyboard, edges: .bottom)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -150,6 +151,9 @@ struct MainStack: View {
         .environment(\.openPerson, { id in
             if id == session.me?.id { router.select(.account, accountTab: "profile") } else if router.path.last != .person(id) { router.push(.person(id)) }
         })
+        // Single top-level full-screen media viewer so opening attachments/photos inside Profile tabs never traps touch routing.
+        .environment(\.openMedia, { viewingMedia = $0 })
+        .bucksMediaViewer(item: $viewingMedia)
         // The notifications bell beside it: sync requests, invites, orders... with their own count.
         .environment(\.bucksNotifAction, session.cloud ? NotifAction(count: session.chat.notesUnread) { if router.path.last != .notifications { router.push(.notifications) } } : nil)
         .animation(.easeOut(duration: 0.25), value: session.dispatch.driverRide?.id)

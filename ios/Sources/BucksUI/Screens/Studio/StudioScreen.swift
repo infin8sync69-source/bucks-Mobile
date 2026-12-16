@@ -207,7 +207,11 @@ private struct CreateRow: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 12) {
-                Image(systemName: option.systemImage).foregroundStyle(BucksColor.onPrimaryContainer).frame(width: 44, height: 44).background(Circle().fill(BucksColor.primaryContainer))
+                if option.kind == "VEHICLE" || option.kind == "DRIVER" {
+                    VehicleArtwork(kind: option.kind == "VEHICLE" ? "BIKE" : "CAB", size: CGSize(width: 44, height: 32), framed: false)
+                } else {
+                    Image(systemName: option.systemImage).foregroundStyle(BucksColor.onPrimaryContainer).frame(width: 44, height: 44).background(Circle().fill(BucksColor.primaryContainer))
+                }
                 VStack(alignment: .leading, spacing: 0) {
                     Text(option.title).bucks(.titleSmall).foregroundStyle(BucksColor.onSurface)
                     Muted(option.detail)

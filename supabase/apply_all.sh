@@ -85,6 +85,8 @@ files=(
   migrations/auto_verify.sql
   migrations/listing_activity.sql
   migrations/ride_picker.sql
+  migrations/parity_and_activity_fixes.sql
+  migrations/catalogue_csv_bulk.sql
 )
 
 case "${1:-}" in

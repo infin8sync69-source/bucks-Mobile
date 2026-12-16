@@ -88,8 +88,17 @@ language sql stable set search_path = public, extensions as $$
   select i.id, i.listing_id, i.kind, i.name, i.price, i.mrp, i.unit, i.group_name, i.photo_url, i.in_stock, i.sort, i.created_at,
          ''::text as description, i.stock,
          case when jsonb_array_length(i.photos) > 0 then jsonb_build_array(i.photos -> 0) else '[]'::jsonb end as photos,
-         jsonb_strip_nulls(jsonb_build_object('product_id', i.details -> 'product_id', 'product', i.details -> 'product', 'variant', i.details -> 'variant',
-                                              'sku', i.details -> 'sku', 'vendor', i.details -> 'vendor', 'brand', i.details -> 'brand', 'veg', i.details -> 'veg')) as details
+         jsonb_strip_nulls(jsonb_build_object(
+           'product_id', i.details -> 'product_id',
+           'product', i.details -> 'product',
+           'variant', i.details -> 'variant',
+           'sku', i.details -> 'sku',
+           'vendor', i.details -> 'vendor',
+           'brand', i.details -> 'brand',
+           'veg', i.details -> 'veg',
+           'tags', i.details -> 'tags',
+           'specs', i.details -> 'specs'
+         )) as details
   from public.items i where i.listing_id = p_listing order by i.sort
 $$;
 grant execute on function public.catalog_items(uuid) to authenticated;

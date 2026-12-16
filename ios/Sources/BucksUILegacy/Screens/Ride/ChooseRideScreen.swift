@@ -47,6 +47,8 @@ struct ChooseRideScreen: View {
                 DarkButton(bookTitle, enabled: problem == nil && (session.onlineCount(session.rideKind) > 0 || !session.dispatch.rideOptions.isEmpty)) { router.push(.confirmPickup) }.padding(.top, 14)
             }
         }
+        // The server-configured fares (fare_base, fare_<kind>_per_km) replace fallback constants when available.
+        .task { await session.refreshFareConfig() }
         // The road distance replaces the straight-line one for the fare once the route arrives.
         .task(id: RouteKey(me, dest.at)) {
             await loader.load(from: me, to: dest.at)
@@ -85,7 +87,7 @@ struct ChooseRideScreen: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(k.label).bucks(.titleSmall).foregroundStyle(BucksColor.onSurface)
                     Muted(away.map { "\($0) \($0 == 1 ? "min" : "mins") away · ETA \(eta ?? "")" } ?? "No riders online nearby")
-                    Muted("Max \(k.maxPassengers) · ₹\(k.farePerKm)/per km")
+                    Muted("Max \(k.maxPassengers) · ₹\(session.perKm(k))/per km")
                 }.frame(maxWidth: .infinity, alignment: .leading)
                 Text("₹\(f)–\(Int(Double(f) * 1.15))").bucks(.titleSmall).foregroundStyle(BucksColor.onSurface)
             }

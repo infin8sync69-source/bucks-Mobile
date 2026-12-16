@@ -301,12 +301,14 @@ private fun ItemsTab(m: MyListings, l: ListingRow, onItem: (String, String?) -> 
     val rows = m.items[l.id]
     var q by rememberSaveable(l.id) { mutableStateOf("") }; var group by rememberSaveable(l.id) { mutableStateOf<String?>(null) }
     var deleting by remember { mutableStateOf<ItemRow?>(null) }
+    var showCsv by remember { mutableStateOf(false) }
     val groups = rows.orEmpty().map { it.group.trim() }.filter { it.isNotBlank() }.distinct().sorted()
     val shown = rows.orEmpty().filter { (q.isBlank() || it.name.contains(q.trim(), true)) && (group == null || it.group.trim() == group) }
     LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
         item {
             Column(Modifier.padding(horizontal = Gutter, vertical = 12.dp)) {
                 AddItemButton(l) { onItem(l.id, null) }
+                if (l.kind != "DRIVER") SecondaryButton(stringResource(R.string.g8_csv_button), Modifier.padding(top = 8.dp)) { showCsv = true }
                 if (rows.orEmpty().size > 6) BucksField(q, { q = it }, placeholder = when (itemKind) { "SERVICE" -> stringResource(R.string.g7_dash_search_services); "PROGRAM" -> stringResource(R.string.g7_dash_search_programs); "EVENT" -> stringResource(R.string.g7_dash_search_events); else -> stringResource(R.string.g7_dash_search_products) }, modifier = Modifier.padding(top = 12.dp))
                 if (groups.size > 1) { val all = stringResource(R.string.g7_dash_all); ChipRow(listOf(all) + groups, group ?: all, Modifier.padding(top = 4.dp)) { group = if (it == all) null else it } }
                 if (rows != null && rows.isNotEmpty()) Muted(stringResource(R.string.g7_dash_items_count_line, when (itemKind) { "SERVICE" -> pluralStringResource(R.plurals.g7_dash_n_services, rows.size, rows.size); "PROGRAM" -> pluralStringResource(R.plurals.g7_dash_n_programs, rows.size, rows.size); "EVENT" -> pluralStringResource(R.plurals.g7_dash_n_events, rows.size, rows.size); else -> pluralStringResource(R.plurals.g7_dash_n_products, rows.size, rows.size) }, rows.count { it.inStock }, itemOnLabel(itemKind, true).lowercase()), Modifier.padding(top = 8.dp))
@@ -325,6 +327,7 @@ private fun ItemsTab(m: MyListings, l: ListingRow, onItem: (String, String?) -> 
         }
     }
     deleting?.let { r -> ConfirmDialog(stringResource(R.string.g7_dash_remove_item_title, r.name), stringResource(R.string.g7_dash_remove_item_body), stringResource(R.string.g7_dash_remove), onConfirm = { m.deleteItem(r) {} }, onDismiss = { deleting = null }) }
+    if (showCsv) CatalogueCsvSheet(m, l) { showCsv = false }
 }
 
 @Composable

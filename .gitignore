@@ -18,3 +18,4 @@ ml/intent/out/
 ml/intent/dataset.jsonl
 ml/intent/review.csv
 ml/intent/__pycache__/
+supabase/.temp/

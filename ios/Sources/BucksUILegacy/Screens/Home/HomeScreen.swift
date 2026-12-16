@@ -26,9 +26,9 @@ struct HomeScreen: View {
         }
         .bucksBackground()
         .bucksHideNavigationBar()
-        // The button and the "being checked" note follow the server: reload my vehicles whenever Home comes back on screen.
-        .task { await d.refreshVehicles() }
-        .onChange(of: scenePhase) { _, p in if p == .active { Task { await d.refreshVehicles() } } }
+        // Keep vehicles & presence aligned with the server on load and foreground resume.
+        .task { await d.refreshVehicles(); await d.syncPresenceFromServer(); if session.cloud, session.me != nil { session.listings.refresh(); session.commerce.refreshMyOrders(quiet: true) } }
+        .onChange(of: scenePhase) { _, p in if p == .active { Task { await d.refreshVehicles(); await d.syncPresenceFromServer() } } }
     }
 
     private var home: some View {
@@ -53,8 +53,8 @@ struct HomeScreen: View {
                 MapLegend(riders: riderCount).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, Gutter).padding(.vertical, 8)
                 Sheet { panel }
             }
-            if showFab {
-                OnlineFab(live: d.online) { showOnline = true }
+            if session.providerOnline {
+                OnlineFab(live: true) { showOnline = true }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                     .padding(.trailing, Gutter - 16).padding(.bottom, 174)
             }
@@ -84,9 +84,6 @@ struct HomeScreen: View {
         }
     }
 
-    /// Drivers with a checked vehicle get the button while offline too (it opens the sheet with their vehicle switch).
-    private var showFab: Bool { d.online || d.cloudVehicle != nil }
-
     private var onlineRiders: [Driver] { d.drivers.filter { $0.online && $0.at != nil } }
     private var riderCount: Int { onlineRiders.count }
 
@@ -99,7 +96,7 @@ struct HomeScreen: View {
         VStack(alignment: .leading, spacing: 0) {
             if let r = d.ride { ActiveRideCard(ride: r) { if let route = Route.ride(for: r.status) { router.showRide(route) } }.padding(.bottom, 12) }
             // A vehicle the server hasn't activated yet: say why there is no online button, and where to look.
-            if let v = d.waitingVehicle, !showFab {
+            if let v = d.waitingVehicle, !session.providerOnline && !session.canGoOnline {
                 VStack(alignment: .leading, spacing: 8) {
                     Notice(v.status == "SUSPENDED" ? "Your \(v.model.isEmpty ? "vehicle" : v.model) (\(v.plate)) is suspended, so you can't go online with it. Open Manage listings for details."
                            : "Bucks is still checking your \(v.model.isEmpty ? "vehicle" : v.model) (\(v.plate)). The online button appears here once it's active.")

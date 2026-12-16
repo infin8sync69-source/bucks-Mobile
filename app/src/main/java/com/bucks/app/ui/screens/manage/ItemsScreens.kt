@@ -42,7 +42,10 @@ import com.bucks.app.ui.BucksViewModel
 import com.bucks.app.ui.PageTypes
 import com.bucks.app.ui.components.*
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
 
 /*
@@ -107,6 +110,7 @@ fun ItemsScreen(vm: BucksViewModel, listingId: String, onBack: () -> Unit, onEdi
     val l = m.listing(listingId); val itemKind = itemKindOf(l); val noun = itemNoun(itemKind)
     val title = l?.let { PageTypes.catalogue(it).label } ?: kindStr(itemKind, R.string.g8_items_product, R.string.g8_items_service, R.string.g8_items_program, R.string.g8_items_event)
     val rows = m.items[listingId]
+    var showCsv by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
         ContentColumn(Modifier.weight(1f)) {
             BucksTopBar(title, onBack = onBack)
@@ -136,8 +140,12 @@ fun ItemsScreen(vm: BucksViewModel, listingId: String, onBack: () -> Unit, onEdi
                 }
             }
         }
-        AddItemButton(l, Modifier.padding(horizontal = Gutter, vertical = 12.dp)) { onEdit(listingId, null) }
+        Column(Modifier.padding(horizontal = Gutter, vertical = 12.dp)) {
+            AddItemButton(l) { onEdit(listingId, null) }
+            if (l != null && l.kind != "DRIVER") SecondaryButton(stringResource(R.string.g8_csv_button), Modifier.padding(top = 8.dp)) { showCsv = true }
+        }
     }
+    if (showCsv && l != null) CatalogueCsvSheet(m, l) { showCsv = false }
 }
 
 /** Add or edit one catalogue entry; its kind comes from the listing (an existing item keeps its own). */
@@ -184,7 +192,11 @@ private fun ItemForm(vm: BucksViewModel, listingId: String, itemKind: String, ex
     var stock by remember { mutableStateOf(existing?.stock?.toString() ?: "") }
     var pricing by remember { mutableStateOf(d.str("pricing").ifBlank { "FIXED" }) }
     var duration by remember { mutableStateOf(d.str("duration")) }
-    var brand by remember { mutableStateOf(td.str("brand")) }
+    var brand by remember { mutableStateOf(td.str("brand").ifBlank { td.str("vendor") }) }
+    var sku by remember { mutableStateOf(d.str("sku")) }
+    var vegChoice by remember { mutableStateOf(when { (d["veg"] as? JsonPrimitive)?.booleanOrNull == true || d.str("veg").equals("true", true) -> "VEG"; (d["veg"] as? JsonPrimitive)?.booleanOrNull == false || d.str("veg").equals("false", true) -> "NON_VEG"; else -> "NONE" }) }
+    var tags by remember { mutableStateOf(d.str("tags")) }
+    var specsText by remember { mutableStateOf((d["specs"] as? JsonObject)?.entries?.joinToString("\n") { (k, v) -> "$k: ${(v as? JsonPrimitive)?.contentOrNull.orEmpty()}" }.orEmpty()) }
     // Photos it already has (older items only have photo_url) and new ones picked here; the first is the main photo.
     val keep = remember { mutableStateListOf<MediaPhoto>().apply { addAll(existing?.photos?.ifEmpty { null } ?: listOfNotNull(existing?.photoUrl?.takeIf { it.isNotBlank() }?.let { MediaPhoto(it) })) } }
     val added = remember { mutableStateListOf<Pair<Picked, Uri>>() }
@@ -205,12 +217,22 @@ private fun ItemForm(vm: BucksViewModel, listingId: String, itemKind: String, ex
         if (mp != null && p != null && mp < p) { vm.toast(Str.get(R.string.g8_mrp_too_low)); return }
         if (product && countStock && st == null) { vm.toast(Str.get(R.string.g8_stock_needed)); return }
         val details = buildJsonObject {
-            d.forEach { (k, v) -> if (k !in setOf("pricing", "duration", "brand", "variant", "product_id", "product")) put(k, v) }
+            d.forEach { (k, v) -> if (k !in setOf("pricing", "duration", "brand", "vendor", "variant", "product_id", "product", "sku", "veg", "tags", "specs")) put(k, v) }
             if (product) {
                 // Same key as the server's item_product_key: product_id, else the first row's own id, so that row needs no change.
                 val pid = d.str("product_id").ifBlank { null } ?: template?.let { t -> t.details.str("product_id").ifBlank { null } ?: t.id }
                 if (pid != null) { put("product_id", pid); put("product", (d.str("product").ifBlank { null } ?: template?.let { t -> t.details.str("product").ifBlank { null } ?: t.name } ?: n)) }
                 if (variant.isNotBlank()) put("variant", variant.trim())
+                if (sku.isNotBlank()) put("sku", sku.trim())
+                if (vegChoice == "VEG") put("veg", true) else if (vegChoice == "NON_VEG") put("veg", false)
+                if (tags.isNotBlank()) put("tags", tags.trim())
+                val specPairs = specsText.lines().mapNotNull { line ->
+                    val idx = line.indexOf(':')
+                    if (idx <= 0) null else line.substring(0, idx).trim().takeIf { it.isNotEmpty() }?.let { k ->
+                        line.substring(idx + 1).trim().takeIf { it.isNotEmpty() }?.let { v -> k to v }
+                    }
+                }
+                if (specPairs.isNotEmpty()) put("specs", buildJsonObject { specPairs.forEach { (k, v) -> put(k, v) } })
             }
             if (service) { put("pricing", pricing); if (duration.isNotBlank()) put("duration", duration.trim()) }
             else if (product && brand.isNotBlank()) put("brand", brand.trim())
@@ -256,6 +278,14 @@ private fun ItemForm(vm: BucksViewModel, listingId: String, itemKind: String, ex
                 else if (product) {
                     BucksField(variant, { variant = it.take(30) }, if (template != null || d.str("product_id").isNotBlank()) stringResource(R.string.g8_this_option) else stringResource(R.string.g8_option_optional), stringResource(R.string.g8_option_hint))
                     BucksField(brand, { brand = it.take(40) }, stringResource(R.string.g8_brand_optional), "Aashirvaad, Nandini")
+                    BucksField(sku, { sku = it.take(40) }, stringResource(R.string.g8_sku_optional), stringResource(R.string.g8_sku_hint))
+                    val dietOpts = listOf("NONE" to stringResource(R.string.g8_dietary_none), "VEG" to stringResource(R.string.g8_dietary_veg), "NON_VEG" to stringResource(R.string.g8_dietary_non_veg))
+                    Label(stringResource(R.string.g8_dietary_optional))
+                    ChipRow(dietOpts.map { it.second }, dietOpts.firstOrNull { it.first == vegChoice }?.second, Modifier.padding(bottom = 12.dp)) { lbl ->
+                        vegChoice = dietOpts.first { it.second == lbl }.first
+                    }
+                    BucksField(tags, { tags = it.take(160) }, stringResource(R.string.g8_tags_optional), stringResource(R.string.g8_tags_hint))
+                    BucksField(specsText, { specsText = it.take(500) }, stringResource(R.string.g8_specs_optional), stringResource(R.string.g8_specs_hint), singleLine = false, minLines = 2)
                 }
                 BucksField(group, { group = it.take(40) }, kindStr(itemKind, R.string.g8_group_label_product, R.string.g8_group_label_service, R.string.g8_group_label_program, R.string.g8_group_label_event),
                     kindStr(itemKind, R.string.g8_group_hint_product, R.string.g8_group_hint_service, R.string.g8_group_hint_program, R.string.g8_group_hint_event))

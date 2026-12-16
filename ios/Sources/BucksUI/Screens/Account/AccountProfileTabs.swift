@@ -1,8 +1,6 @@
 import SwiftUI
 import BucksCore
 
-private struct OpenFile: Identifiable { let bucket: String, path: String, mime: String; var id: String { bucket + path } }
-
 /// Which attachments a tab shows: photos and videos, files (documents), or both (a page's Media tab).
 enum MediaPart { case all, visual, files }
 
@@ -15,8 +13,7 @@ struct AccountMediaTab: View {
     let failed: Bool
     var emptyText = "Photos, videos and files added to posts collect here."
     var part: MediaPart = .all
-    @State private var open: OpenFile?
-    @State private var opening: AttachmentRef?
+    @Environment(\.openMedia) private var openMedia
 
     init(posts: [PostRow]?, failed: Bool, emptyText: String? = nil, part: MediaPart = .all) {
         media = posts.map { $0.flatMap(\.media) }; self.failed = failed; self.part = part
@@ -66,22 +63,18 @@ struct AccountMediaTab: View {
                         if part == .all { GlassSectionLabel("Files").padding(.horizontal, Gutter) } else { Spacer().frame(height: 8) }
                         ForEach(Array(files.enumerated()), id: \.offset) { _, f in
                             let name = String(f.path.split(separator: "/").last ?? Substring(f.path))
-                            ListRow(name, subtitle: f.mime.isEmpty ? nil : f.mime, onTap: { opening = AttachmentRef(bucket: "posts", path: f.path, name: name, mime: f.mime) },
+                            ListRow(name, subtitle: f.mime.isEmpty ? nil : f.mime, onTap: { openMedia?(.attachment(AttachmentRef(bucket: "posts", path: f.path, name: name, mime: f.mime))) },
                                     leading: { RowIcon(f.mime == "application/pdf" ? "doc.richtext" : "doc") })
                         }
                     }
                 }
             }
         }
-        .bucksFullScreenCover(isPresented: Binding(get: { open != nil }, set: { if !$0 { open = nil } })) {
-            if let o = open { AccountAttachmentViewer(bucket: o.bucket, path: o.path, mime: o.mime) { open = nil } }
-        }
-        .bucksAttachmentViewer(item: $opening)
     }
 
     private func tile(_ path: String, _ mime: String) -> some View {
         let video = Self.isVideo(path, mime)
-        return Button { open = OpenFile(bucket: "posts", path: path, mime: video ? "video/mp4" : "image/jpeg") } label: {
+        return Button { openMedia?(.attachment(AttachmentRef(bucket: "posts", path: path, mime: video ? "video/mp4" : (mime.isEmpty ? "image/jpeg" : mime)))) } label: {
             ZStack {
                 if video { Color.black; Image(systemName: "play.fill").font(.system(size: 28)).foregroundStyle(.white) }
                 else { SignedImage(bucket: "posts", path: path) }

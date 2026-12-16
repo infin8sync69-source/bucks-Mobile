@@ -55,6 +55,9 @@ class MyListings(private val scope: CoroutineScope, private val social: Social, 
     /** The Studio's Activity section (listing_activity.sql): per page what needs me and the last 7 days, and the latest events on all of them. */
     var activity by mutableStateOf<List<com.bucks.app.data.ListingActivity>>(emptyList()); private set
     var feed by mutableStateOf<List<com.bucks.app.data.ActivityEvent>>(emptyList()); private set
+    /** Phase 2 customer bookings and vehicle jobs (cached for Home's ActivityFab). */
+    var bookings by mutableStateOf<List<Booking>>(emptyList()); private set
+    var vehicleJobs by mutableStateOf<List<VehicleJob>>(emptyList()); private set
     /** The current recommendation token while the QR screen is open. */
     var token by mutableStateOf<String?>(null); private set
     var loading by mutableStateOf(false); private set
@@ -64,9 +67,11 @@ class MyListings(private val scope: CoroutineScope, private val social: Social, 
     var error by mutableStateOf<String?>(null); private set
     /** True while a photo or document is uploading or a save is in flight. */
     var busy by mutableStateOf(false); private set
+    var csvProgress by mutableStateOf<CsvImportProgress?>(null); private set
     val pendingCount: Int get() = invites.size
 
     fun listing(id: String) = listings.firstOrNull { it.id == id }
+    fun notifyToast(msg: String) = toast(msg)
     fun vehicle(id: String) = vehicles.firstOrNull { it.id == id }
     fun roleIn(listingId: String): String? = roles[listingId] ?: listing(listingId)?.takeIf { it.ownerId == me?.id }?.let { "OWNER" }
     fun isOwner(listingId: String) = roleIn(listingId) == "OWNER"
@@ -88,7 +93,8 @@ class MyListings(private val scope: CoroutineScope, private val social: Social, 
         listings = emptyList(); roles = emptyMap(); vehicles = emptyList(); vehicleDocs = emptyMap()
         items.clear(); members.clear(); vehicleMembers.clear(); recommendations.clear(); posts.clear(); reviews.clear(); counts.clear()
         invites = emptyList(); sentInvites = emptyList(); stats = emptyList(); token = null; activity = emptyList(); feed = emptyList()
-        loading = false; loaded = false; error = null; busy = false
+        bookings = emptyList(); vehicleJobs = emptyList()
+        loading = false; loaded = false; error = null; busy = false; csvProgress = null
     }
 
     // ---------- loading ----------
@@ -112,6 +118,19 @@ class MyListings(private val scope: CoroutineScope, private val social: Social, 
     private suspend fun loadActivity() {
         runCatching { com.bucks.app.data.ActivityApi.activity() }.getOrNull()?.let { activity = it }
         runCatching { com.bucks.app.data.ActivityApi.feed(30) }.getOrNull()?.let { feed = it }
+        refreshBookingsNow()
+    }
+    fun refreshBookings() = go { refreshBookingsNow() }
+    private suspend fun refreshBookingsNow() {
+        val id = me?.id ?: return
+        if (Features.has(Features.BOOKINGS)) {
+            val rows = runCatching { Phase2.myBookings() }.getOrNull()
+            if (me?.id == id && rows != null) bookings = rows
+        }
+        if (Features.has(Features.FLEET)) {
+            val jobs = runCatching { Phase2.vehicleBookings() }.getOrNull()
+            if (me?.id == id && jobs != null) vehicleJobs = jobs
+        }
     }
     private suspend fun loadRecommendations() {
         val pending = listings.filter { it.status == "PENDING" }.map { it.id }
@@ -320,4 +339,112 @@ class MyListings(private val scope: CoroutineScope, private val social: Social, 
         val n = Backend.recommend(token, at)
         com.bucks.app.data.Analytics.log(com.bucks.app.data.Analytics.RECOMMEND_GIVEN, "count" to n)
         toast(if (n >= NEEDED) Str.get(R.string.g4_ml_recommend_live, n, NEEDED) else Str.get(R.string.g4_ml_recommend_count, n, NEEDED)); onDone(n) }
+
+    // ---------- bulk CSV import & export ----------
+    suspend fun ensureItemsLoaded(listingId: String): List<ItemRow> {
+        items[listingId]?.let { return it }
+        return Backend.items(listingId).also { items[listingId] = it }
+    }
+
+    fun importCatalogueCsv(listingId: String, plan: CsvImportPlan, onDone: (CsvImportSummary) -> Unit) {
+        if (plan.rows.isEmpty()) {
+            onDone(CsvImportSummary(0, 0, emptyList(), null))
+            return
+        }
+        scope.launch {
+            busy = true
+            csvProgress = null
+            var inserted = 0
+            var updated = 0
+            val imageWarnings = mutableListOf<String>()
+            var errorMessage: String? = null
+            val previousItems = items[listingId] ?: runCatching { Backend.items(listingId) }.getOrDefault(emptyList())
+            val upsertedResults = mutableListOf<BulkUpsertResult>()
+            try {
+                val imageCache = mutableMapOf<String, MediaPhoto>()
+                val externalSources = plan.rows.flatMap { r ->
+                    r.imageSources.filter { !CatalogueCsv.isAlreadyHostedUrl(it, listingId) }
+                }.distinct()
+                val firstRowBySrc = buildMap {
+                    plan.rows.forEach { r ->
+                        r.imageSources.forEach { src -> putIfAbsent(src, "${r.rowNumber} (${r.name})") }
+                    }
+                }
+                if (externalSources.isNotEmpty()) {
+                    csvProgress = CsvImportProgress(CsvImportProgress.Phase.UPLOADING_MEDIA, 0, externalSources.size)
+                    externalSources.forEachIndexed { idx, src ->
+                        when (val res = CatalogueMediaImporter.resolveAndUpload(src, listingId, imageCache)) {
+                            is ImageIngestResult.Ready -> Unit
+                            is ImageIngestResult.Failed -> {
+                                imageWarnings += "Row ${firstRowBySrc[src].orEmpty()}: $src — ${res.reason}"
+                            }
+                        }
+                        csvProgress = CsvImportProgress(CsvImportProgress.Phase.UPLOADING_MEDIA, idx + 1, externalSources.size)
+                    }
+                }
+                plan.rows.forEach { r ->
+                    r.imageSources.filter { CatalogueCsv.isAlreadyHostedUrl(it, listingId) }.forEach { hosted ->
+                        imageCache.putIfAbsent(hosted, MediaPhoto(hosted))
+                    }
+                }
+                val rpcRows = plan.rows.map { r ->
+                    r.toRpcJson(r.imageSources.mapNotNull { imageCache[it] }.take(8))
+                }
+                val chunks = rpcRows.chunked(100)
+                chunks.forEachIndexed { idx, batch ->
+                    csvProgress = CsvImportProgress(CsvImportProgress.Phase.SAVING_BATCH, idx + 1, chunks.size)
+                    val res = Backend.bulkUpsertItems(listingId, batch)
+                    upsertedResults += res
+                    inserted += res.count { it.operation == "INSERT" }
+                    updated += res.count { it.operation == "UPDATE" }
+                }
+            } catch (e: Exception) {
+                errorMessage = friendly(e)
+            } finally {
+                val latest = runCatching { Backend.items(listingId) }.getOrNull()
+                if (latest != null) {
+                    items[listingId] = latest
+                    val updatedIds = upsertedResults.filter { it.operation == "UPDATE" }.map { it.itemId }.toSet()
+                    if (updatedIds.isNotEmpty()) {
+                        val usedNow = buildSet {
+                            latest.forEach { item ->
+                                item.photos.forEach { add(it.url) }
+                                item.photoUrl?.takeIf { it.isNotBlank() }?.let { add(it) }
+                            }
+                            listing(listingId)?.let { lst ->
+                                lst.photoUrl?.takeIf { it.isNotBlank() }?.let { add(it) }
+                                lst.gallery.forEach { add(it.url) }
+                            }
+                        }
+                        val dropped = previousItems.filter { it.id in updatedIds }.flatMap { prev ->
+                            prev.photos.map { it.url } + listOfNotNull(prev.photoUrl)
+                        }.filter { it.isNotBlank() && it !in usedNow }.distinct()
+                        if (dropped.isNotEmpty()) {
+                            runCatching { Backend.deleteListingMedia(dropped) }
+                        }
+                    }
+                }
+                runCatching {
+                    Backend.listingCounts(listingId)?.let {
+                        counts[listingId] = it
+                        recommendations[listingId] = it.recommendations
+                    }
+                }
+                csvProgress = null
+                busy = false
+            }
+            onDone(CsvImportSummary(inserted, updated, imageWarnings, errorMessage))
+        }
+    }
 }
+
+data class CsvImportProgress(val phase: Phase, val done: Int, val total: Int) {
+    enum class Phase { UPLOADING_MEDIA, SAVING_BATCH }
+}
+
+data class CsvImportSummary(
+    val inserted: Int,
+    val updated: Int,
+    val imageWarnings: List<String>,
+    val errorMessage: String?,
+)
