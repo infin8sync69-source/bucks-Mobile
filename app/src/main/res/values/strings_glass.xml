@@ -285,6 +285,16 @@
     <string name="gl_bk_best_match">Best match</string>
     <string name="gl_bk_up_to_kg">up to %1$d kg</string>
     <string name="gl_bk_seats">%1$d seats</string>
+    <string name="gl_bk_when">When</string>
+    <string name="gl_bk_later">Later</string>
+    <string name="gl_bk_scheduled_for">Pickup: %1$s</string>
+    <string name="gl_bk_change_time">Change date &amp; time</string>
+    <string name="gl_bk_part_base">Base %1$s</string>
+    <string name="gl_bk_part_distance">Distance %1$s</string>
+    <string name="gl_bk_part_night">Night %1$s</string>
+    <string name="gl_bk_part_min_fare">Minimum fare</string>
+    <string name="gl_bk_part_tolls_extra">Tolls extra</string>
+    <string name="gl_bk_part_tolls_included">Tolls included</string>
     <string name="gl_bk_book_offer">Book %1$s · %2$s</string>
     <string name="gl_bk_book_best">Book the best match</string>
     <string name="gl_bk_cancel">Cancel</string>

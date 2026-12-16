@@ -115,10 +115,9 @@ class BucksViewModel(val repo: BucksRepository) : ViewModel() {
     /** The simulated parts (fake ring, "Simulate a ride request", the PIN shown on screen, auto-accepting riders) exist only in debug builds without the cloud. */
     val demoTools get() = BuildConfig.DEMO && !dispatch.enabled
     /** True while I'm online as anything that takes work: my vehicle, or a live shop or pro listing. The Home button shows only then. */
-    val providerOnline: Boolean get() = s.vehicleOnline || (!dispatch.enabled && s.receiving) || myListings.listings.any { it.status == "LIVE" && it.online && (it.kind == "BUSINESS" || it.kind == "SKILL") }
+    val providerOnline: Boolean get() = isProviderOnline(s.vehicleOnline, !dispatch.enabled && s.receiving, myListings.listings)
     /** Offline but able to go online (a checked vehicle, a live shop or pro listing): Home offers a small "Go online" chip instead of the button. */
-    val canGoOnline: Boolean get() = !providerOnline && (cloudVehicle != null || myListings.listings.any { it.status == "LIVE" && (it.kind == "BUSINESS" || it.kind == "SKILL") }
-        || (!dispatch.enabled && (s.pro?.vehicle != null || s.businesses.isNotEmpty() || !s.pro?.skillListings.isNullOrEmpty())))
+    val canGoOnline: Boolean get() = canProviderGoOnline(providerOnline, cloudVehicle != null, myListings.listings, !dispatch.enabled && (s.pro?.vehicle != null || s.businesses.isNotEmpty() || !s.pro?.skillListings.isNullOrEmpty()))
     /** A fresh UiState for sign-out and account deletion; cloud builds keep reading the online state from dispatch. */
     private fun freshState() = UiState(dispatchOnline = if (dispatch.enabled) false else null)
 
@@ -761,6 +760,12 @@ class BucksViewModel(val repo: BucksRepository) : ViewModel() {
     fun unlinkDevice(id: String) = _s.update { it.copy(devices = it.devices.filterNot { d -> d.id == id && !d.thisDevice }) }
 
     companion object {
+        internal fun isProviderOnline(vehicleOnline: Boolean, demoReceiving: Boolean, listings: List<ListingRow>): Boolean =
+            vehicleOnline || demoReceiving || listings.any { it.status == "LIVE" && it.online && (it.kind == "BUSINESS" || it.kind == "SKILL") }
+
+        internal fun canProviderGoOnline(providerOnline: Boolean, hasCheckedVehicle: Boolean, listings: List<ListingRow>, hasDemoListings: Boolean): Boolean =
+            !providerOnline && (hasCheckedVehicle || listings.any { it.status == "LIVE" && (it.kind == "BUSINESS" || it.kind == "SKILL") } || hasDemoListings)
+
         /** The ride screen for a status (null for a cancelled ride): where a rider goes as it moves along, and what Home's "Return" opens. */
         fun rideRoute(st: RideStatus): String? = when (st) {
             RideStatus.SEARCHING, RideStatus.NO_DRIVER -> Routes.SEARCHING

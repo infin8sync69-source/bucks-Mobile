@@ -59,6 +59,8 @@ class Social(private val scope: CoroutineScope, private val repo: BucksRepositor
     var mutedMoments by mutableStateOf<List<ProfileRow>>(emptyList()); private set
     /** True while a photo or file is uploading. */
     var busy by mutableStateOf(false); private set
+    /** Guards a single in-flight Moment reply from creating duplicate DMs on double-tap. */
+    var replyingMoment by mutableStateOf(false); private set
     /** Profile id -> display name, filled as rows arrive. */
     val names: SnapshotStateMap<String, String> = mutableStateMapOf()
     /** Profile picture links of the people in [names] (null: no picture), for avatars on posts, comments and chats. */
@@ -135,7 +137,7 @@ class Social(private val scope: CoroutineScope, private val repo: BucksRepositor
         val inIds = rows.filter { it.status == "PENDING" && it.addresseeId == p.id }.map { it.requesterId }
         val okIds = rows.filter { it.status == "ACCEPTED" }.map { if (it.requesterId == p.id) it.addresseeId else it.requesterId }
         val people = Backend.profiles((inIds + okIds).distinct()).associateBy { it.id }
-        people.values.forEach { names[it.id] = it.name }
+        people.values.forEach { names[it.id] = it.name; photos[it.id] = it.photoUrl }
         incoming = inIds.mapNotNull { people[it] }; synced = okIds.mapNotNull { people[it] }
         closeFriends = Backend.closeFriends().toSet()
     }
@@ -155,7 +157,13 @@ class Social(private val scope: CoroutineScope, private val repo: BucksRepositor
     fun saveSettings(row: SettingsRow) = go { Backend.saveSettings(row); settings = row; toast(Str.get(R.string.g5_saved)) }
 
     // ---------- inbox and chat ----------
-    fun refreshInbox() = go { inbox = Backend.inbox(); notes = runCatching { Backend.notifications() }.getOrDefault(notes); runCatching { Backend.markChatsDelivered() } }
+    fun refreshInbox() = go {
+        val rows = Backend.inbox()
+        inbox = rows
+        namesFor(rows.mapNotNull { it.otherId })
+        notes = runCatching { Backend.notifications() }.getOrDefault(notes)
+        runCatching { Backend.markChatsDelivered() }
+    }
     fun markNoteRead(id: String) { notes = notes.map { if (it.id == id && it.readAt == null) it.copy(readAt = "now") else it }; scope.launch { runCatching { Backend.markNotificationsRead(listOf(id)) } } }
     fun markAllNotesRead() = go { notes = notes.map { if (it.readAt == null) it.copy(readAt = "now") else it }; Backend.markNotificationsRead() }
     fun deleteNote(id: String) = go { notes = notes.filterNot { it.id == id }; Backend.deleteNotification(id) }
@@ -235,7 +243,20 @@ class Social(private val scope: CoroutineScope, private val repo: BucksRepositor
     /** Opening (not just listing) grants access to nearby moments from people I'm not synced with, so their media can be signed. */
     suspend fun momentsOf(author: String): List<Pair<MomentRow, String>> = Backend.openMoments(author, here).map { it to Backend.signedUrl("moments", it.mediaPath) }
     fun viewMoment(id: String, reaction: String? = null) = go { Backend.viewMoment(id, reaction); if (reaction != null) toast(Str.get(R.string.g5_reaction_sent, reaction)) }
-    fun replyToMoment(id: String, body: String, onOpen: (String) -> Unit) = go { onOpen(Backend.replyToMoment(id, body)) }
+    fun replyToMoment(id: String, body: String, onOpen: (String) -> Unit) {
+        if (replyingMoment) return
+        replyingMoment = true
+        go {
+            try {
+                val conv = Backend.replyToMoment(id, body)
+                toast(Str.get(R.string.g5_moment_reply_sent))
+                refreshInbox().join()
+                onOpen(conv)
+            } finally {
+                replyingMoment = false
+            }
+        }
+    }
     suspend fun momentViewers(id: String) = Backend.momentViewers(id)
     fun deleteMoment(id: String) = go { Backend.deleteMoment(id); refreshTray() }
     fun muteMoments(author: String, on: Boolean) = go { val p = me ?: return@go; Backend.muteMoments(p.id, author, on); toast(if (on) Str.get(R.string.g5_moments_hidden, nameOf(author)) else Str.get(R.string.g5_unmuted)); refreshTray(); refreshMutedMoments() }

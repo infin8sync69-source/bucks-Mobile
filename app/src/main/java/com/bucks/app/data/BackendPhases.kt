@@ -111,9 +111,10 @@ object Phase1b {
     suspend fun rateBuyer(order: String, vote: Int, comment: String, reason: String?) {
         pdb.rpc("rate_buyer", buildJsonObject { put("p_order", order); put("p_vote", vote); put("p_comment", comment); reason?.let { put("p_reason", it) } })
     }
-    suspend fun searchV2(q: String, at: LatLng, radiusM: Int = 10_000, kinds: List<String>? = null, openNow: Boolean = false): List<SearchV2Row> =
+    suspend fun searchV2(q: String, at: LatLng, radiusM: Int = 10_000, kinds: List<String>? = null, services: List<String>? = null, openNow: Boolean = false): List<SearchV2Row> =
         pdb.rpc("search_v2", buildJsonObject { put("q", q); put("lat", at.lat); put("lng", at.lng); put("radius_m", radiusM); put("p_open_now", openNow)
-            kinds?.let { k -> put("kinds", buildJsonArray { k.forEach { add(JsonPrimitive(it)) } }) } }).decodeList()
+            kinds?.let { k -> put("kinds", buildJsonArray { k.forEach { add(JsonPrimitive(it)) } }) }
+            services?.let { s -> put("services", buildJsonArray { s.forEach { add(JsonPrimitive(it)) } }) } }).decodeList()
 }
 
 /** A scalar RPC result ("ACCEPTED", "\"PENDING\"") as plain text. */

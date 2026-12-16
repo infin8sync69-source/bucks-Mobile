@@ -476,12 +476,29 @@ class Dispatch(private val scope: CoroutineScope, private val social: Social, pr
     // =====================================================================
     // Resume, map feed, payment link, lifecycle
     // =====================================================================
-    /** After sign-in: pick up the trip a killed app was on, as rider or driver. */
+    /** After sign-in: pick up the trip a killed app was on, as rider or driver, and align presence with the server. */
     fun resume() = go {
         waitForMe() ?: return@go
         refreshVehicles()
+        syncPresenceFromServer()
         runCatching { Backend.settingValue("ring_window_seconds") }.getOrNull()?.takeIf { it >= 30 }?.let { ringWindowS = it.toLong() }
         restoreFromServer()
+    }
+    /** Reconciles local online state with fresh server presence (my_presence_status). */
+    suspend fun syncPresenceFromServer() {
+        val me = social.me ?: return
+        val status = runCatching { Backend.myPresenceStatus() }.getOrElse { return }
+        if (status?.online == true) {
+            val active = vehicles.firstOrNull { it.id == status.vehicleId && it.status == "ACTIVE" }
+                ?: vehicles.firstOrNull { it.status == "ACTIVE" }
+            if (active != null) {
+                vehicle = active
+                Presence.meId = me.id
+                if (!online) { markOnline(true); startDriverLoops(me.id, active) }
+                return
+            }
+        }
+        if (online) { stopDriverLoops(); markOnline(false); Presence.meId = null }
     }
     /** Follows my open trip on the server, as rider or driver, unless this phone already has it. */
     private suspend fun restoreFromServer() {
@@ -509,9 +526,9 @@ class Dispatch(private val scope: CoroutineScope, private val social: Social, pr
         loadCustomerPhone(t.id); followDriverTask(t.id)
     }
 
-    /** Reloads [vehicles] (after sign-in and when Home opens; the manage screens keep their own list). */
+    /** Reloads [vehicles] and reconciles server presence (after sign-in and when Home opens; the manage screens keep their own list). */
     suspend fun refreshVehicles() { runCatching { Backend.myVehicles() }.onSuccess { vehicles = it } }
-    fun reloadVehicles() { scope.launch { refreshVehicles() } }
+    fun reloadVehicles() { scope.launch { refreshVehicles(); syncPresenceFromServer() } }
 
     private var driversJob: Job? = null; private var mapViewers = 0
     /** Polls `online_drivers_near` every 15 s while a map is showing (45 s otherwise) so pins and "n riders nearby" stay fresh. */

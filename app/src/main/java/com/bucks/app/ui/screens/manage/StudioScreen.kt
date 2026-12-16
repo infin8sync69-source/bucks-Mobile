@@ -150,7 +150,8 @@ private fun StudioEmpty(filter: StudioFilter, onCreate: (String) -> Unit) = Buck
 
 @Composable
 private fun CreateRow(o: CreateOption, onClick: () -> Unit) = Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable(onClick = onClick).padding(vertical = 10.dp, horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-    Box(Modifier.size(44.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) { Icon(o.icon, null, tint = MaterialTheme.colorScheme.onPrimaryContainer) }
+    if (o.kind == "VEHICLE" || o.kind == "DRIVER") VehicleArtwork(if (o.kind == "VEHICLE") "BIKE" else "CAB", width = 44.dp, height = 34.dp, framed = false)
+    else Box(Modifier.size(44.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) { Icon(o.icon, null, tint = MaterialTheme.colorScheme.onPrimaryContainer) }
     Column(Modifier.weight(1f).padding(horizontal = 12.dp)) { Text(stringResource(o.title), style = MaterialTheme.typography.titleSmall); Muted(stringResource(o.detail)) }
     Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
 }

@@ -34,10 +34,23 @@ data class ActivityItem(val key: String, val icon: ImageVector, val title: Strin
 
 /** Order states that are still moving; once delivered, rejected or cancelled the order leaves the activity button. */
 private val OPEN_ORDER = setOf("PLACED", "ACCEPTED", "READY", "PICKED_UP", "SHIPPED")
+private val OPEN_BOOKING = setOf("OPEN", "OFFERED", "BOOKED", "IN_PROGRESS")
+private val OPEN_VEHICLE_JOB = setOf("OFFERED", "BOOKED", "IN_PROGRESS")
+
+/** True when a buyer order is active and (if still PLACED) its accept window has not expired yet. */
+internal fun isOrderStillWaiting(status: String, acceptBy: String, nowMs: Long = System.currentTimeMillis()): Boolean {
+    if (status !in OPEN_ORDER) return false
+    if (status != "PLACED") return true
+    val ms = epochMillis(acceptBy)
+    return ms == 0L || ms >= nowMs
+}
+
+internal fun isBookingActive(status: String): Boolean = status in OPEN_BOOKING
+internal fun isVehicleJobActive(status: String): Boolean = status in OPEN_VEHICLE_JOB
 
 /**
- * The customer's open ride and orders, for the Home activity button. Reads the ride from the view model and the orders the
- * Home screen keeps refreshing; recomposes whenever either changes.
+ * Everything open for me right now (customer rides & orders & Phase 2 bookings, vendor incoming/active orders,
+ * owner/driver vehicle jobs, and pending team invites). Recomputes whenever any underlying store changes.
  */
 @Composable
 fun activityItems(vm: BucksViewModel): List<ActivityItem> {
@@ -57,7 +70,8 @@ fun activityItems(vm: BucksViewModel): List<ActivityItem> {
         }
         if (text != null && route != null) items += ActivityItem("ride", r.kind.icon, stringResource(R.string.g4_act_ride_to, r.dest.name), text, route, needsYou = r.status == RideStatus.ARRIVED || r.status == RideStatus.COMPLETED)
     }
-    vm.commerce.myOrders.filter { it.status in OPEN_ORDER && (me == null || it.buyerId == me) && !(it.status == "PLACED" && epochMillis(it.acceptBy) < System.currentTimeMillis()) }.forEach { o ->
+    val nowMs = System.currentTimeMillis()
+    vm.commerce.myOrders.filter { (me == null || it.buyerId == me) && isOrderStillWaiting(it.status, it.acceptBy, nowMs) }.forEach { o ->
         val shop = vm.commerce.titleOf(o.listingId)
         val pickup = o.deliveryMode == "PICKUP"
         val text = when (o.status) {
@@ -69,6 +83,25 @@ fun activityItems(vm: BucksViewModel): List<ActivityItem> {
             else -> o.status.lowercase()
         }
         items += ActivityItem("order-${o.id}", Icons.Rounded.Storefront, stringResource(R.string.g4_act_order_from, shop), text, Routes.cloudOrder(o.id), needsYou = o.status == "READY" && pickup)
+    }
+    vm.myListings.activity.filter { it.ordersWaiting > 0 || it.ordersActive > 0 }.forEach { a ->
+        val status = when {
+            a.ordersWaiting > 0 && a.ordersActive > 0 -> stringResource(R.string.act_vendor_waiting_active, a.ordersWaiting, a.ordersActive)
+            a.ordersWaiting > 0 -> stringResource(R.string.act_vendor_waiting, a.ordersWaiting)
+            else -> stringResource(R.string.act_vendor_active, a.ordersActive)
+        }
+        items += ActivityItem("vendor-${a.listingId}", Icons.Rounded.ReceiptLong, a.title, status, Routes.vendorOrders(a.listingId), needsYou = a.ordersWaiting > 0)
+    }
+    vm.myListings.bookings.filter { isBookingActive(it.status) }.forEach { b ->
+        val dest = b.dropLabel.ifBlank { b.pickupLabel }.ifBlank { b.use }
+        items += ActivityItem("booking-${b.id}", Icons.Rounded.LocalShipping, stringResource(R.string.act_booking_title, dest), b.status.lowercase().replace('_', ' '), Routes.booking(b.id), needsYou = b.status == "OFFERED")
+    }
+    vm.myListings.vehicleJobs.filter { isVehicleJobActive(it.status) }.forEach { j ->
+        val label = j.plate.ifBlank { j.use }
+        items += ActivityItem("vjob-${j.id}", Icons.Rounded.DirectionsCar, stringResource(R.string.act_vehicle_job_title, label), j.status.lowercase().replace('_', ' '), Routes.VEHICLE_JOBS, needsYou = j.status == "OFFERED")
+    }
+    if (vm.myListings.pendingCount > 0) {
+        items += ActivityItem("invites", Icons.Rounded.MailOutline, stringResource(R.string.act_invites_title), stringResource(R.string.act_invites_count, vm.myListings.pendingCount), Routes.INVITES, needsYou = true)
     }
     return items
 }

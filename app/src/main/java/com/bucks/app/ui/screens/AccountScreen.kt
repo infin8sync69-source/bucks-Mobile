@@ -42,13 +42,13 @@ import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AccountScreen(vm: BucksViewModel, initialTab: String, onMenu: () -> Unit, onMessages: () -> Unit, onProCreate: () -> Unit, onOrder: (String) -> Unit, onRequest: (String) -> Unit, onEditProfile: () -> Unit, onToggleTheme: () -> Unit, onLogout: () -> Unit, onDeleted: () -> Unit, onCreatePost: () -> Unit = {}, onOpen: (String) -> Unit = {}, showToast: (String) -> Unit) {
+fun AccountScreen(vm: BucksViewModel, initialTab: String, onMenu: () -> Unit, onMessages: () -> Unit, onProCreate: () -> Unit, onOrder: (String) -> Unit, onRequest: (String) -> Unit, onEditProfile: () -> Unit, onToggleTheme: () -> Unit, onLogout: () -> Unit, onDeleted: () -> Unit, onCreatePost: () -> Unit = {}, onOpen: (String) -> Unit = {}, onYouHub: () -> Unit = onMenu, showToast: (String) -> Unit) {
     if (!GlassUi.on) { AccountScreenLegacy(vm = vm, initialTab = initialTab, onMenu = onMenu, onMessages = onMessages, onProCreate = onProCreate, onOrder = onOrder, onRequest = onRequest, onEditProfile = onEditProfile, onToggleTheme = onToggleTheme, onLogout = onLogout, onDeleted = onDeleted, onCreatePost = onCreatePost, onOpen = onOpen, showToast = showToast); return }
     val s by vm.state.collectAsState(); val chats by vm.repo.chats.collectAsState(); val people by vm.repo.people.collectAsState(); val communities by vm.repo.communities.collectAsState(); val u = s.user ?: return
     val tabs = listOf("activity" to stringResource(R.string.g5_acct_tab_activity), "settings" to stringResource(R.string.g5_acct_tab_settings))
     var tab by remember(initialTab) { mutableStateOf(initialTab) }
     // Cloud builds: my real profile and posts (the demo profile writes to the local demo store, which no neighbour ever sees).
-    if (tab == "profile") { if (vm.social.enabled) CloudPersonalProfile(vm, onEditProfile, onOpen, onMenu, onProCreate) else PersonalProfile(vm, onEditProfile, onCreatePost); return }
+    if (tab == "profile") { if (vm.social.enabled) CloudPersonalProfile(vm, onEditProfile, onOpen, onMenu, onYouHub, onProCreate) else PersonalProfile(vm, onEditProfile, onCreatePost); return }
     ContentColumn(Modifier.fillMaxHeight()) { BucksTopBar(stringResource(R.string.g5_acct_title), onMenu = onMenu, unread = vm.unreadCount(chats), onChat = onMessages)
         PrimaryTabRow(selectedTabIndex = tabs.indexOfFirst { it.first == tab }.coerceAtLeast(0), containerColor = MaterialTheme.colorScheme.surface, divider = { Divider() }) { tabs.forEach { (k, l) -> Tab(selected = tab == k, onClick = { tab = k }, text = { Text(l, style = MaterialTheme.typography.labelLarge) }) } }
         // Settings is the shared list, edge to edge; the activity tab keeps the page gutter.
@@ -86,7 +86,7 @@ fun AccountScreen(vm: BucksViewModel, initialTab: String, onMenu: () -> Unit, on
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun CloudPersonalProfile(vm: BucksViewModel, onEditProfile: () -> Unit, onOpen: (String) -> Unit, onMenu: () -> Unit, onProCreate: () -> Unit) {
+private fun CloudPersonalProfile(vm: BucksViewModel, onEditProfile: () -> Unit, onOpen: (String) -> Unit, onMenu: () -> Unit, onYouHub: () -> Unit, onProCreate: () -> Unit) {
     val social = vm.social; val s by vm.state.collectAsState(); val u = s.user ?: return; val ctx = LocalContext.current; val scope = rememberCoroutineScope()
     val me = social.me
     var compose by remember { mutableStateOf(false) }; var comments by remember { mutableStateOf<String?>(null) }
@@ -103,7 +103,7 @@ private fun CloudPersonalProfile(vm: BucksViewModel, onEditProfile: () -> Unit, 
             onPick = { slot, picked -> social.setMyPicture(slot, picked) }, onRemove = { social.clearMyPicture(it) }, avatarSize = 88.dp,
             topEnd = { Row(Modifier.padding(top = 8.dp, end = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 GlassIconButton(Icons.Outlined.Settings, stringResource(R.string.gl_cd_settings)) { onOpen(Routes.SETTINGS) }
-                GlassIconButton(Icons.Rounded.Menu, stringResource(R.string.gl_cd_you_menu), onClick = onMenu) } },
+                GlassIconButton(Icons.Rounded.GridView, stringResource(R.string.g3_menu_pro_home), onClick = onYouHub) } },
             bottomEnd = { Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.heightIn(min = 44.dp).clip(CircleShape).background(card).border(1.dp, line, CircleShape).clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onEditProfile).padding(horizontal = 16.dp, vertical = 10.dp), contentAlignment = Alignment.Center) {
                     Text(stringResource(R.string.g5_edit_profile), style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold), color = ink) }

@@ -76,6 +76,9 @@ suspend fun Backend.onlineDriversNear(at: LatLng, radiusM: Int = 5000): List<Nea
 suspend fun Backend.taskDriver(taskId: String): TaskDriverRow? = client.postgrest.rpc("task_driver", buildJsonObject { put("p_task", taskId) }).decodeList<TaskDriverRow>().firstOrNull()
 suspend fun Backend.myPaymentLink(me: String): String? = client.postgrest.from("profile_private").select { filter { eq("profile_id", me) } }.decodeSingleOrNull<PrivateRow>()?.upiUri?.takeIf { it.isNotBlank() }
 suspend fun Backend.clearPaymentLink(me: String) { client.postgrest.from("profile_private").update({ set("upi_uri", null as String?) }) { filter { eq("profile_id", me) } } }
+@Serializable data class PresenceStatusRow(val online: Boolean = false, @SerialName("vehicle_id") val vehicleId: String? = null, val kind: String = "")
+/** Server-truth driver presence check: true only when presence row is online, updated within claim_fresh_seconds, and vehicle is ACTIVE. */
+suspend fun Backend.myPresenceStatus(): PresenceStatusRow? = client.postgrest.rpc("my_presence_status").decodeList<PresenceStatusRow>().firstOrNull()
 /** Presence off by profile, without needing the vehicle (the presence row is the driver's own). */
 suspend fun Backend.setOffline(me: String) { client.postgrest.from("driver_presence").update({ set("online", false) }) { filter { eq("profile_id", me) } } }
 @Serializable private data class RingSetting(val key: String, val value: Double)

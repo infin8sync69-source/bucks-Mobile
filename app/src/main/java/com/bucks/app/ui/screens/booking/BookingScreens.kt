@@ -24,13 +24,26 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import android.app.DatePickerDialog
+import android.app.TimePickerDialog
 import com.bucks.app.R
 import com.bucks.app.data.*
 import com.bucks.app.ui.BucksViewModel
 import com.bucks.app.ui.components.*
 import com.bucks.app.ui.dial
+import java.text.DateFormat
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.jsonPrimitive
 
 /*
  * Phase 2 bookings with offers (docs/backend/PHASE_2.md; boards "Send goods", "Offers from owners"; switch app_bookings).
@@ -68,7 +81,7 @@ fun bookingStatusLabel(s: String): String = stringResource(when (s) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun NewBookingScreen(vm: BucksViewModel, initialUse: String, onBack: () -> Unit, onCreated: (String) -> Unit) {
-    val scope = rememberCoroutineScope(); val st by vm.state.collectAsState()
+    val scope = rememberCoroutineScope(); val ctx = LocalContext.current; val st by vm.state.collectAsState()
     val uses = Phase2.USES
     var use by rememberSaveable { mutableStateOf(initialUse.takeIf { it in uses } ?: "GOODS") }
     var kinds by remember(use) { mutableStateOf(setOf<String>()) }
@@ -78,6 +91,7 @@ fun NewBookingScreen(vm: BucksViewModel, initialUse: String, onBack: () -> Unit,
     var size by rememberSaveable { mutableStateOf<String?>(null) }; var kg by rememberSaveable { mutableStateOf("") }; var what by rememberSaveable { mutableStateOf("") }
     var passengers by rememberSaveable { mutableStateOf("1") }; var hours by rememberSaveable { mutableStateOf("") }
     var loadingHelp by rememberSaveable { mutableStateOf(false) }; var helpers by rememberSaveable { mutableIntStateOf(0) }; var notes by rememberSaveable { mutableStateOf("") }
+    var later by rememberSaveable { mutableStateOf(false) }; var whenMs by rememberSaveable { mutableLongStateOf(System.currentTimeMillis() + 3_600_000L) }
     var busy by remember { mutableStateOf(false) }
     val needsDrop = use == "PEOPLE" || use == "GOODS"
     val needsHours = use == "RENT" || use == "EQUIPMENT"
@@ -109,6 +123,28 @@ fun NewBookingScreen(vm: BucksViewModel, initialUse: String, onBack: () -> Unit,
                 }
                 else -> OutlinedTextField(hours, { hours = it.filter { c -> c.isDigit() || c == '.' }.take(5) }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.gl_bk_hours)) }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
             }
+            Label(stringResource(R.string.gl_bk_when))
+            SwitchLine(stringResource(R.string.gl_bk_later), later) {
+                later = it
+                if (it && whenMs < System.currentTimeMillis() + 300_000L) whenMs = System.currentTimeMillis() + 3_600_000L
+            }
+            if (later) {
+                val formatted = remember(whenMs) { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(whenMs)) }
+                SecondaryButton(stringResource(R.string.gl_bk_scheduled_for, formatted)) {
+                    val cal = Calendar.getInstance().apply { timeInMillis = whenMs }
+                    DatePickerDialog(ctx, { _, y, m, d ->
+                        val pickedCal = Calendar.getInstance().apply { timeInMillis = whenMs; set(y, m, d) }
+                        TimePickerDialog(ctx, { _, h, min ->
+                            pickedCal.set(Calendar.HOUR_OF_DAY, h); pickedCal.set(Calendar.MINUTE, min); pickedCal.set(Calendar.SECOND, 0)
+                            val maxMs = System.currentTimeMillis() + 30L * 86_400_000L
+                            whenMs = pickedCal.timeInMillis.coerceIn(System.currentTimeMillis() + 300_000L, maxMs)
+                        }, cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE), false).show()
+                    }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH)).apply {
+                        datePicker.minDate = System.currentTimeMillis() - 1000
+                        datePicker.maxDate = System.currentTimeMillis() + 30L * 86_400_000L
+                    }.show()
+                }
+            }
             OutlinedTextField(notes, { notes = it.take(500) }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.gl_bk_notes)) }, minLines = 2)
             Muted(stringResource(R.string.gl_bk_pay_direct))
             Spacer(Modifier.height(8.dp))
@@ -117,7 +153,8 @@ fun NewBookingScreen(vm: BucksViewModel, initialUse: String, onBack: () -> Unit,
             PrimaryButton(stringResource(R.string.gl_bk_see_offers), enabled = ready) {
                 busy = true; scope.launch {
                     val p = pickup?.at ?: here
-                    runCatching { Phase2.createBooking(BookingDraft(use, kinds.toList(), p to pickupLabel, drop?.let { it.at to it.name }, null, hours.toDoubleOrNull(), null,
+                    runCatching { Phase2.createBooking(BookingDraft(use, kinds.toList(), p to pickupLabel, drop?.let { it.at to it.name }, null, hours.toDoubleOrNull(),
+                        if (later) formatBookingScheduledAt(whenMs) else null,
                         passengers.toIntOrNull()?.takeIf { use == "PEOPLE" }, size, kg.toIntOrNull(), what, loadingHelp, if (loadingHelp) helpers else 0, notes)) }
                         .onSuccess { onCreated(it.id) }.onFailure { vm.toast(errText(it)) }
                     busy = false }
@@ -226,7 +263,7 @@ private fun OfferCard(o: BookingOffer, on: Boolean, onPick: () -> Unit) {
     Column(Modifier.fillMaxWidth().clip(shape).background(MaterialTheme.colorScheme.surface).border(if (on) 2.dp else 1.dp, if (on) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline, shape)
         .clickable(role = Role.RadioButton, onClick = onPick).padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Avatar(initials(o.ownerName.ifBlank { "?" }), size = 44)
+            VehicleArtwork(o.kind, width = 56.dp, height = 40.dp)
             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                 Text(o.ownerName, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Muted(listOfNotNull(if (total > 0) stringResource(R.string.gl_rec_pct, o.ownerTrustUp * 100 / total) else null, kindLabel(o.kind), o.model.ifBlank { null }).joinToString(" · "), maxLines = 1)
@@ -237,7 +274,52 @@ private fun OfferCard(o: BookingOffer, on: Boolean, onPick: () -> Unit) {
             }
         }
         Muted(listOfNotNull(o.areaLabel.ifBlank { null }, o.capacityKg?.let { stringResource(R.string.gl_bk_up_to_kg, it) }, o.seats?.let { stringResource(R.string.gl_bk_seats, it) }).joinToString(" · "))
+        offerPartsLine(o)?.let { Muted(it) }
     }
+}
+
+internal fun formatBookingScheduledAt(epochMs: Long): String =
+    SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date(epochMs))
+
+/** Formats the fare breakdown components returned by booking_offers (base, distance, night, min fare, tolls). */
+internal fun parseOfferParts(
+    parts: JsonElement?,
+    currency: String,
+    baseLabel: (String) -> String,
+    distanceLabel: (String) -> String,
+    nightLabel: (String) -> String,
+    minFareLabel: String,
+    tollsExtraLabel: String,
+    tollsIncludedLabel: String,
+): String? {
+    val obj = parts as? JsonObject ?: return null
+    fun num(k: String): Double? = obj[k]?.let { runCatching { it.jsonPrimitive.doubleOrNull }.getOrNull() }
+    val out = buildList {
+        num("base")?.takeIf { it > 0 }?.let { add(baseLabel(Money.formatIn(currency, it))) }
+        num("distance")?.takeIf { it > 0 }?.let { add(distanceLabel(Money.formatIn(currency, it))) }
+        num("night")?.takeIf { it > 0 }?.let { add(nightLabel(Money.formatIn(currency, it))) }
+        if (obj["min_fare_applied"]?.let { runCatching { it.jsonPrimitive.booleanOrNull }.getOrNull() } == true) add(minFareLabel)
+        when (obj["tolls"]?.let { runCatching { it.jsonPrimitive.content }.getOrNull() }) {
+            "CUSTOMER" -> add(tollsExtraLabel)
+            "INCLUDED" -> add(tollsIncludedLabel)
+        }
+    }
+    return out.takeIf { it.isNotEmpty() }?.joinToString(" · ")
+}
+
+@Composable
+private fun offerPartsLine(o: BookingOffer): String? {
+    val ctx = LocalContext.current
+    return parseOfferParts(
+        parts = o.parts,
+        currency = o.currency,
+        baseLabel = { ctx.getString(R.string.gl_bk_part_base, it) },
+        distanceLabel = { ctx.getString(R.string.gl_bk_part_distance, it) },
+        nightLabel = { ctx.getString(R.string.gl_bk_part_night, it) },
+        minFareLabel = stringResource(R.string.gl_bk_part_min_fare),
+        tollsExtraLabel = stringResource(R.string.gl_bk_part_tolls_extra),
+        tollsIncludedLabel = stringResource(R.string.gl_bk_part_tolls_included),
+    )
 }
 
 /** ↑/↓ on the other side once a booking is completed (rate_booking; a ↓ needs a reason). Once. */
