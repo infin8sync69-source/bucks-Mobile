@@ -207,7 +207,13 @@ private fun VehicleForm(vm: BucksViewModel, existing: VehicleRow?, initialKind: 
                             value = kind.ifBlank { null },
                             options = allKinds,
                             optionLabel = { k -> VEHICLE_KINDS.firstOrNull { it.first == k }?.second ?: vehicleKindLabel(k) },
-                            onPick = { kind = it },
+                            onPick = { picked ->
+                                kind = picked
+                                if (picked == "BIKE") {
+                                    if (basePrice.isBlank()) basePrice = "20"
+                                    if (perKmPrice.isBlank()) perKmPrice = "8"
+                                }
+                            },
                             placeholder = stringResource(R.string.g5_veh_type)
                         )
                     } else {
@@ -233,6 +239,9 @@ private fun VehicleForm(vm: BucksViewModel, existing: VehicleRow?, initialKind: 
                     }
                     BucksField(model, { if (owner) model = it.take(60) }, stringResource(R.string.g5_veh_model), stringResource(R.string.g5_veh_model_hint), readOnly = !owner)
                     BucksField(plate, { if (owner) plate = it.uppercase().filter { c -> c.isLetterOrDigit() }.take(12) }, stringResource(R.string.g5_veh_plate), "KA05AB1234", readOnly = !owner, keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.Characters))
+                    if (owner && plate.isNotBlank() && plate.length < 6) {
+                        Muted("Enter at least 6 characters (e.g. KA05AB1234).", Modifier.padding(bottom = 8.dp))
+                    }
                     if (kind == "BIKE") {
                         SectionTitle(stringResource(R.string.veh_rate_title), Modifier.padding(top = 8.dp, bottom = 4.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

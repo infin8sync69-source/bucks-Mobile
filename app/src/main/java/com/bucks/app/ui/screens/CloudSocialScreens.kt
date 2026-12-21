@@ -696,11 +696,34 @@ fun CloudChatScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onOpenLi
     }
 
     Column(Modifier.fillMaxSize().imePadding()) {
+        var startingCall by remember { mutableStateOf(false) }
+        fun placeCall(callKind: String) {
+            if (startingCall || com.bucks.app.ui.calls.CallController.active != null) return
+            startingCall = true
+            scope.launch {
+                runCatching { Backend.startCall(id, callKind) }
+                    .onSuccess { row ->
+                        com.bucks.app.ui.calls.CallController.active =
+                            com.bucks.app.ui.calls.ActiveCall(row, peerName = title, incoming = false)
+                    }
+                    .onFailure { e -> vm.toast(e.message ?: "Could not start call.") }
+                startingCall = false
+            }
+        }
         when (kind) {
             "DIRECT" -> { val openPerson = com.bucks.app.ui.social.LocalOpenPerson.current
-                ChatTopBar(title, if (inboxRow?.otherId != null) stringResource(R.string.r1_tap_for_profile) else null, onBack, onTitle = inboxRow?.otherId?.let { o -> { openPerson(o) } }, actions = {}) }
+                ChatTopBar(title, if (inboxRow?.otherId != null) stringResource(R.string.r1_tap_for_profile) else null, onBack, onTitle = inboxRow?.otherId?.let { o -> { openPerson(o) } },
+                    actions = {
+                        IconButton({ placeCall("AUDIO") }, enabled = !startingCall) { Icon(Icons.Rounded.Call, "Voice call") }
+                        IconButton({ placeCall("VIDEO") }, enabled = !startingCall) { Icon(Icons.Rounded.Videocam, "Video call") }
+                    }) }
             "LISTING" -> ChatTopBar(title, when { customer != null -> stringResource(R.string.g2_chat_customer_about, listingTitle); listingId != null -> stringResource(R.string.g2_chat_shop_tap); else -> null }, onBack, onTitle = listingId?.let { l -> { onOpenListing(l) } },
-                actions = { if (listingId != null) IconButton({ onOpenListing(listingId) }) { Icon(Icons.Rounded.Storefront, stringResource(R.string.g2_open_listing)) }; IconButton({ showMembers = true }) { Icon(Icons.Rounded.Group, stringResource(R.string.g2_cd_people_in_chat)) } })
+                actions = {
+                    IconButton({ placeCall("AUDIO") }, enabled = !startingCall) { Icon(Icons.Rounded.Call, "Voice call") }
+                    IconButton({ placeCall("VIDEO") }, enabled = !startingCall) { Icon(Icons.Rounded.Videocam, "Video call") }
+                    if (listingId != null) IconButton({ onOpenListing(listingId) }) { Icon(Icons.Rounded.Storefront, stringResource(R.string.g2_open_listing)) }
+                    IconButton({ showMembers = true }) { Icon(Icons.Rounded.Group, stringResource(R.string.g2_cd_people_in_chat)) }
+                })
             else -> ChatTopBar(title, if (members.isEmpty()) stringResource(R.string.g2_group) else pluralStringResource(R.plurals.g2_members_tap, members.size, members.size), onBack, onTitle = { showMembers = true },
                 actions = { IconButton({ showMembers = true }) { Icon(Icons.Rounded.Group, stringResource(R.string.g2_cd_members)) } })
         }
@@ -901,6 +924,9 @@ private fun noteIcon(kind: String) = when (kind) {
     "BOOKING_OFFER", "BOOKING_DECLINED", "BOOKING_CONFIRMED", "BOOKING_COMPLETED", "BOOKING_CANCELLED" -> Icons.Rounded.DirectionsCar
     "RECOMMENDED" -> Icons.Rounded.ArrowUpward
     "LISTING_LIVE" -> Icons.Rounded.Verified
+    "NEW_BUSINESS" -> Icons.Rounded.Storefront
+    "NEW_PRODUCT" -> Icons.Rounded.NewReleases
+    "PRO" -> Icons.Rounded.WorkspacePremium
     "LISTING_PAUSED" -> Icons.Rounded.Block
     "DOCUMENT_VERIFIED", "DOCUMENT_REJECTED" -> Icons.Rounded.Description
     "REVIEW" -> Icons.Rounded.SwapVert

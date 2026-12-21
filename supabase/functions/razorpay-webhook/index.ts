@@ -57,6 +57,23 @@ Deno.serve(async (req: Request) => {
     "sha256:" + hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(raw)));
 
   try {
+    // If this webhook is for an in-app Bucks Pro checkout order (pro_orders), activate the user's Pro account automatically.
+    const payEntity = (event as { payload?: { payment?: { entity?: { id?: string; order_id?: string } } } })
+      ?.payload?.payment?.entity;
+    const orderId = payEntity?.order_id;
+    const paymentId = payEntity?.id;
+    if ((event.event === "payment.captured" || event.event === "order.paid") && typeof orderId === "string" && orderId.startsWith("order_")) {
+      const checkRes = await fetch(`${SUPABASE_URL}/rest/v1/pro_orders?order_id=eq.${encodeURIComponent(orderId)}&select=order_id&limit=1`, {
+        headers: { apikey: SERVICE_KEY, Authorization: `Bearer ${SERVICE_KEY}` },
+      });
+      const matched = (await checkRes.json().catch(() => [])) as Array<{ order_id: string }>;
+      if (matched.length > 0 && typeof paymentId === "string") {
+        const proResult = await rpc("pro_activate_order", { p_order_id: orderId, p_payment_id: paymentId, p_signature: null });
+        console.log(JSON.stringify({ event: event.event, id: eventId, proResult }));
+        return json({ ok: true, proResult });
+      }
+    }
+
     const result = await rpc("billing_apply_event", { p_event_id: eventId, p_event: event });
     console.log(JSON.stringify({ event: event.event, id: eventId, result }));
     return json({ ok: true, result });

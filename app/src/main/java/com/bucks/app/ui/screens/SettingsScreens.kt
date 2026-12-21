@@ -105,7 +105,7 @@ fun PrivacyScreen(vm: BucksViewModel, onBack: () -> Unit) {
 }
 
 // Keys the notify Edge Function checks (supabase/functions/notify/index.ts, NotifyKey); a missing key means on, except offers.
-private val NOTIFY_KEYS = listOf("messages" to R.string.g1_notify_messages, "sync_requests" to R.string.g1_notify_sync, "moments" to R.string.g1_notify_moments, "comments" to R.string.g1_notify_comments, "my_orders" to R.string.g1_notify_my_orders, "my_trips" to R.string.g1_notify_my_trips, "orders" to R.string.g1_notify_orders, "tasks" to R.string.g1_notify_tasks, "offers" to R.string.g1_notify_offers)
+private val NOTIFY_KEYS = listOf("messages" to R.string.g1_notify_messages, "sync_requests" to R.string.g1_notify_sync, "moments" to R.string.g1_notify_moments, "comments" to R.string.g1_notify_comments, "my_orders" to R.string.g1_notify_my_orders, "my_trips" to R.string.g1_notify_my_trips, "orders" to R.string.g1_notify_orders, "tasks" to R.string.g1_notify_tasks, "offers" to R.string.g1_notify_offers, "new_businesses" to R.string.g1_notify_new_businesses, "new_products" to R.string.g1_notify_new_products)
 
 @Composable
 fun NotificationsScreen(vm: BucksViewModel, onBack: () -> Unit) {

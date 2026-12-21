@@ -13,9 +13,13 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import com.bucks.app.data.Push
 import com.bucks.app.ui.BucksAppUi
 import com.bucks.app.ui.BucksViewModel
+import com.bucks.app.ui.pro.RazorpayBridge
+import com.razorpay.Checkout
+import com.razorpay.PaymentData
+import com.razorpay.PaymentResultWithDataListener
 
 // AppCompatActivity (a FragmentActivity, so BiometricPrompt still works) applies the per-app language on every Android version.
-class MainActivity : AppCompatActivity() {
+class MainActivity : AppCompatActivity(), PaymentResultWithDataListener {
     override fun onResume() { super.onResume(); com.bucks.app.data.Push.appVisible = true }
     override fun onPause() { com.bucks.app.data.Push.appVisible = false; super.onPause() }
 
@@ -26,6 +30,7 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()   // purple launch field (Theme.Bucks.Starting), then Theme.Bucks
         super.onCreate(savedInstanceState)
+        runCatching { Checkout.preload(applicationContext) }
         enableEdgeToEdge()
         // Only a fresh launch takes the route from the intent; after a rotation the screen is already where it should be.
         if (savedInstanceState == null) startRoute = Push.routeFrom(intent)
@@ -38,5 +43,13 @@ class MainActivity : AppCompatActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         Push.routeFrom(intent)?.let { startRoute = it }
+    }
+
+    override fun onPaymentSuccess(razorpayPaymentID: String?, paymentData: PaymentData?) {
+        RazorpayBridge.dispatchSuccess(razorpayPaymentID, paymentData)
+    }
+
+    override fun onPaymentError(code: Int, response: String?, paymentData: PaymentData?) {
+        RazorpayBridge.dispatchError(code, response)
     }
 }

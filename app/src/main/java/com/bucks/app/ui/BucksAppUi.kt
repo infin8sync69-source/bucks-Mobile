@@ -17,6 +17,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.bucks.app.data.liveIncomingCalls
 import com.bucks.app.ui.components.*
 import com.bucks.app.ui.nav.Routes
 import com.bucks.app.ui.screens.*
@@ -188,8 +189,37 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, onStartRouteHandl
         LaunchedEffect(vm.social.me?.id) { if (vm.social.me != null) safety.refresh() }
         // The glass UI switch (settings.glass_ui_android); what it says now applies at the next start.
         LaunchedEffect(vm.social.me?.id) { GlassUi.refresh(vm.social.me?.id) }
+        // Global Realtime listener for incoming 1:1 LiveKit voice/video calls.
+        DisposableEffect(vm.social.me?.id) {
+            val myId = vm.social.me?.id
+            if (myId == null) { onDispose {} } else {
+                val (ch, flow) = com.bucks.app.data.Backend.liveIncomingCalls(myId)
+                val job = scope.launch {
+                    runCatching {
+                        flow.collect { incoming ->
+                            if (incoming.status == "RINGING" && com.bucks.app.ui.calls.CallController.active == null) {
+                                vm.social.namesFor(listOf(incoming.callerId))
+                                com.bucks.app.ui.calls.CallController.active =
+                                    com.bucks.app.ui.calls.ActiveCall(incoming, peerName = vm.social.nameOf(incoming.callerId), incoming = true)
+                            }
+                        }
+                    }
+                }
+                onDispose { job.cancel(); com.bucks.app.data.Backend.releaseChannel(ch) }
+            }
+        }
         // Switches for the backend Phase 1b / Phase 2 / global calls (all off until those functions are live), and the countries list.
-        LaunchedEffect(vm.social.me?.id) { if (vm.social.me != null) { com.bucks.app.data.Features.refresh(); if (com.bucks.app.data.Features.has(com.bucks.app.data.Features.COUNTRIES)) com.bucks.app.data.Global.refresh() } else { com.bucks.app.data.Features.signedOut(); com.bucks.app.data.Global.signedOut() } }
+        LaunchedEffect(vm.social.me?.id) {
+            if (vm.social.me != null) {
+                com.bucks.app.data.ProState.refresh()
+                com.bucks.app.data.Features.refresh()
+                if (com.bucks.app.data.Features.has(com.bucks.app.data.Features.COUNTRIES)) com.bucks.app.data.Global.refresh()
+            } else {
+                com.bucks.app.data.ProState.signedOut()
+                com.bucks.app.data.Features.signedOut()
+                com.bucks.app.data.Global.signedOut()
+            }
+        }
         // Analytics only for adults who haven't opted out; screen names are route patterns (no ids).
         LaunchedEffect(Prefs.shareUsage, safety.band) { safety.applyAnalytics() }
         LaunchedEffect(current) { com.bucks.app.data.Analytics.screen(current.substringBefore('/').substringBefore('?')) }
@@ -504,11 +534,25 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, onStartRouteHandl
                                     navArgument("service") { type = NavType.StringType; nullable = true; defaultValue = null },
                                     navArgument("type") { type = NavType.StringType; nullable = true; defaultValue = null })) { e ->
                                 val editingId = e.arguments?.getString("id")
-                                ListingEditScreen(vm, kind = e.arguments?.getString("kind") ?: "BUSINESS", id = editingId, onBack = { nav.popBackStack() }, onDone = { nav.popBackStack() },
-                                    service = e.arguments?.getString("service"), typeKey = e.arguments?.getString("type"),
-                                    onDocs = { id -> nav.navigate(Routes.listingDocs(id)) },
-                                    // A just-created listing opens its dashboard (with the go-live checklist) in place of the empty "Add" form.
-                                    onCreated = { id -> nav.navigate(Routes.studioListing(id)) { popUpTo(Routes.LISTING_EDIT) { inclusive = true } } }) }
+                                val kindArg = e.arguments?.getString("kind") ?: "BUSINESS"
+                                if (editingId == null && kindArg in setOf("BUSINESS", "SKILL") && !com.bucks.app.data.ProState.isPro) {
+                                    com.bucks.app.ui.screens.pro.ProOnboardingScreen(
+                                        vm,
+                                        onBack = { nav.popBackStack() },
+                                        onProducts = { nav.navigate(Routes.listingEdit(null, "BUSINESS", "SHOPPING", "RETAIL_SHOP")) },
+                                        onServices = { nav.navigate(Routes.listingEdit(null, "BUSINESS", "LOCAL_SERVICES", "LOCAL_SERVICE")) },
+                                        onBucksId = { nav.navigate(Routes.BUCKS_ID) },
+                                        onAttachBike = { nav.navigate(Routes.vehicleEdit(null, "BIKE")) },
+                                        gateReason = "Start your 1-month FREE trial (then ₹499/mo) to list your business.",
+                                        initialTrack = "BUSINESS"
+                                    )
+                                } else {
+                                    ListingEditScreen(vm, kind = kindArg, id = editingId, onBack = { nav.popBackStack() }, onDone = { nav.popBackStack() },
+                                        service = e.arguments?.getString("service"), typeKey = e.arguments?.getString("type"),
+                                        onDocs = { id -> nav.navigate(Routes.listingDocs(id)) },
+                                        // A just-created listing opens its dashboard (with the go-live checklist) in place of the empty "Add" form.
+                                        onCreated = { id -> nav.navigate(Routes.studioListing(id)) { popUpTo(Routes.LISTING_EDIT) { inclusive = true } } })
+                                } }
                             composable(Routes.LISTING_DOCS, arguments = listOf(navArgument("id") { type = NavType.StringType })) { e -> ListingDocsScreen(vm, e.arguments!!.getString("id")!!, onBack = { nav.popBackStack() }) }
                             composable(Routes.SHOWCASE_DOCS, arguments = listOf(navArgument("id") { type = NavType.StringType })) { e -> ShowcaseDocsManageScreen(vm, e.arguments!!.getString("id")!!, onBack = { nav.popBackStack() }) }
                             composable(Routes.STAFF_REVIEW) { StaffReviewScreen(vm, onBack = { nav.popBackStack() }) }
@@ -520,7 +564,23 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, onStartRouteHandl
                             composable(Routes.VEHICLE_EDIT, arguments = listOf(
                                 navArgument("id") { type = NavType.StringType; nullable = true; defaultValue = null },
                                 navArgument("kind") { type = NavType.StringType; nullable = true; defaultValue = null }
-                            )) { e -> VehicleEditScreen(vm, e.arguments?.getString("id"), onBack = { nav.popBackStack() }, initialKind = e.arguments?.getString("kind")) }
+                            )) { e ->
+                                val vId = e.arguments?.getString("id")
+                                if (vId == null && !com.bucks.app.data.ProState.isBikePro) {
+                                    com.bucks.app.ui.screens.pro.ProOnboardingScreen(
+                                        vm,
+                                        onBack = { nav.popBackStack() },
+                                        onProducts = { nav.navigate(Routes.listingEdit(null, "BUSINESS", "SHOPPING", "RETAIL_SHOP")) },
+                                        onServices = { nav.navigate(Routes.listingEdit(null, "BUSINESS", "LOCAL_SERVICES", "LOCAL_SERVICE")) },
+                                        onBucksId = { nav.navigate(Routes.BUCKS_ID) },
+                                        onAttachBike = { nav.navigate(Routes.vehicleEdit(null, "BIKE")) },
+                                        gateReason = "Activate 2-Wheeler Delivery Pro (starts at ₹199/mo) to attach your 2-wheeler for delivery.",
+                                        initialTrack = "BIKE"
+                                    )
+                                } else {
+                                    VehicleEditScreen(vm, vId, onBack = { nav.popBackStack() }, initialKind = e.arguments?.getString("kind"))
+                                }
+                            }
                             composable(Routes.RECOMMEND_SHOW, arguments = listOf(navArgument("id") { type = NavType.StringType })) { e -> RecommendShowScreen(vm, e.arguments!!.getString("id")!!, onBack = { nav.popBackStack() }) }
                             composable(Routes.RECOMMEND_SCAN) { RecommendScanScreen(vm, onBack = { nav.popBackStack() }) }
                             // MEMBERS convention: a plain id is a listing; "v:<vehicleId>" (built with Routes.members("v:$vehicleId")) is a vehicle.
@@ -549,7 +609,8 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, onStartRouteHandl
                             composable(Routes.PRO_ONBOARD) { com.bucks.app.ui.screens.pro.ProOnboardingScreen(vm, onBack = { nav.popBackStack() },
                                 onProducts = { nav.navigate(Routes.listingEdit(null, "BUSINESS", "SHOPPING", "RETAIL_SHOP")) },
                                 onServices = { nav.navigate(Routes.listingEdit(null, "BUSINESS", "LOCAL_SERVICES", "LOCAL_SERVICE")) },
-                                onBucksId = { nav.navigate(Routes.BUCKS_ID) }) }
+                                onBucksId = { nav.navigate(Routes.BUCKS_ID) },
+                                onAttachBike = { nav.navigate(Routes.vehicleEdit(null, "BIKE")) }) }
                             composable(Routes.PRO_PROFILE) { com.bucks.app.ui.screens.pro.ProProfileScreen(vm, null, onBack = { nav.popBackStack() }, onOpenListing = { nav.navigate(Routes.listing(it)) }, onAddService = { nav.navigate(Routes.listingEdit(null, "SKILL")) }, onOpenChat = { nav.navigate(Routes.chat(it)) }) }
                             composable(Routes.PRO_PERSON, arguments = listOf(navArgument("id") { type = NavType.StringType })) { e -> com.bucks.app.ui.screens.pro.ProProfileScreen(vm, e.arguments!!.getString("id")!!, onBack = { nav.popBackStack() }, onOpenListing = { nav.navigate(Routes.listing(it)) }, onAddService = { nav.navigate(Routes.listingEdit(null, "SKILL")) }, onOpenChat = { nav.navigate(Routes.chat(it)) }) }
                             composable(Routes.APP_VERSIONS) { AppVersionsScreen(vm, onBack = { nav.popBackStack() }) }
@@ -562,6 +623,9 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, onStartRouteHandl
                         if (loggedIn) s.driverRide?.takeIf { it.status == DriverRideStatus.RINGING && it.kind == com.bucks.app.data.VehicleKind.BIKE }?.let { dr ->
                             RideRequestCard(dr, onAccept = { vm.driverAccept() }, onDecline = { vm.driverDecline() }, busy = vm.dispatch.busy, modifier = Modifier.align(Alignment.Center).imePadding()) }
                         if (s.call != null) CallOverlay(vm)
+                        com.bucks.app.ui.calls.CallController.active?.let { ac ->
+                            com.bucks.app.ui.calls.LiveKitCallScreen(vm, ac) { com.bucks.app.ui.calls.CallController.active = null }
+                        }
                         ConfirmationSheet(vm, toast)
                         }
                     }

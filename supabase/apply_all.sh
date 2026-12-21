@@ -88,6 +88,9 @@ files=(
   migrations/parity_and_activity_fixes.sql
   migrations/catalogue_csv_bulk.sql
   migrations/delivery_2wheeler_pricing.sql
+  migrations/calls.sql
+  migrations/pro_razorpay.sql
+  migrations/business_alerts.sql
 )
 
 case "${1:-}" in

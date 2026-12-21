@@ -66,6 +66,8 @@ fun YouHubScreen(
     )
     val primaryLicence = licences.firstOrNull { it.state != "EXPIRED" } ?: licences.firstOrNull()
     val hasVehicles = vm.myListings.vehicles.isNotEmpty()
+    val isPro = com.bucks.app.data.ProState.isPro
+    val isBikePro = com.bucks.app.data.ProState.isBikePro
     var showAddresses by remember { mutableStateOf(false) }
 
     LaunchedEffect(me?.id) {
@@ -133,44 +135,76 @@ fun YouHubScreen(
                 QuickHubTile(Icons.Rounded.QrCode2, stringResource(R.string.you_payment_qr), Modifier.weight(1f)) { onOpen(Routes.PAYMENT_QR) }
             }
 
-            if (!onboarded) {
+            val proSt = com.bucks.app.data.ProState.status
+            if (proSt != null && proSt.isPro && proSt.isTrial && proSt.daysLeft in 0..7) {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).clickable(role = Role.Button) { onOpen(Routes.PRO_ONBOARD) }
+                ) {
+                    Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Icon(Icons.Rounded.Schedule, null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
+                        Column(Modifier.weight(1f)) {
+                            Text("Free trial ends in ${proSt.daysLeft} day${if (proSt.daysLeft == 1) "" else "s"}", style = MaterialTheme.typography.titleSmall)
+                            Muted("Extend at ₹499/mo or save up to 25% on 6 & 12 months · No auto-debit")
+                        }
+                        Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
+                    }
+                }
+            }
+
+            if (!isPro || !onboarded) {
                 BucksCard {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text(stringResource(R.string.you_earn_title), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), modifier = Modifier.weight(1f))
-                        Surface(shape = CircleShape, color = MaterialTheme.status.goodTint) {
+                        Text(
+                            if (isPro) stringResource(R.string.you_earn_title) else "Upgrade to Bucks Pro",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            modifier = Modifier.weight(1f)
+                        )
+                        Surface(shape = CircleShape, color = if (isPro) MaterialTheme.status.goodTint else MaterialTheme.colorScheme.primaryContainer) {
                             Text(
-                                stringResource(R.string.you_earn_suggested),
+                                if (isPro) "PRO ACTIVE" else "PRO",
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.status.good,
+                                color = if (isPro) MaterialTheme.status.good else MaterialTheme.colorScheme.onPrimaryContainer,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                             )
                         }
                     }
-                    Muted(stringResource(R.string.you_earn_body), Modifier.padding(top = 4.dp))
-                    Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Muted(
+                        if (isPro) stringResource(R.string.you_earn_body)
+                        else "New users get 1 month FREE, then ₹499/mo (save up to 25% on 6 & 12 months). Pro unlocks business listings & 2-wheeler delivery.",
+                        Modifier.padding(top = 4.dp)
+                    )
+                    Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
                             onClick = { onOpen(Routes.PRO_ONBOARD) },
                             shape = CircleShape,
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
-                        ) { Text(stringResource(R.string.you_earn_onboard), style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)) }
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.surfaceVariant,
-                            modifier = Modifier.clip(CircleShape).clickable { onOpen(Routes.listingEdit(null, "BUSINESS", "SHOPPING", "RETAIL_SHOP")) }
-                        ) { Text(stringResource(R.string.you_earn_biz), style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) }
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.surfaceVariant,
-                            modifier = Modifier.clip(CircleShape).clickable { onOpen(Routes.listingEdit(null, "BUSINESS", "LOCAL_SERVICES", "LOCAL_SERVICE")) }
-                        ) { Text(stringResource(R.string.you_earn_skills), style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) }
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
+                        ) {
+                            Text(
+                                if (isPro) stringResource(R.string.you_row_create_biz)
+                                else if (com.bucks.app.data.ProState.status?.trialEligible != false) "Start 1 Month Free"
+                                else "Upgrade with Razorpay",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
+                            )
+                        }
+                        if (isPro) {
+                            OutlinedButton(
+                                onClick = { onOpen(Routes.vehicleEdit(null, "BIKE")) },
+                                shape = CircleShape,
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
+                            ) { Text(stringResource(R.string.you_row_attach_bike), style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)) }
+                        }
                     }
                 }
             }
 
             HubGroupCard {
-                HubMenuRow(stringResource(R.string.you_row_create_biz), badge = stringResource(R.string.you_row_create_biz_sub)) { onOpen(Routes.PRO_ONBOARD) }
+                HubMenuRow(stringResource(R.string.you_row_create_biz), badge = if (isPro) stringResource(R.string.you_row_create_biz_sub) else "PRO") { onOpen(Routes.PRO_ONBOARD) }
                 Divider()
-                HubMenuRow(stringResource(R.string.you_row_attach_bike), badge = stringResource(R.string.you_row_attach_bike_sub)) { onOpen(Routes.vehicleEdit(null, "BIKE")) }
+                HubMenuRow(stringResource(R.string.you_row_attach_bike), badge = if (isBikePro) stringResource(R.string.you_row_attach_bike_sub) else "₹199/mo") {
+                    onOpen(Routes.vehicleEdit(null, "BIKE"))
+                }
                 if (hasVehicles) {
                     Divider()
                     HubMenuRow(stringResource(R.string.you_row_manage_vehicles)) { onOpen(Routes.MY_VEHICLES) }
@@ -228,14 +262,27 @@ private fun YouProIdCard(
     val expired = info?.expired == true
     val inkCard = Color(0xFF18181B)
     val qr = remember(me.shortCode) { qrBitmap(BucksQr.forBucksId(me.shortCode), 240) }
+    val proStatus = com.bucks.app.data.ProState.status
     val statusText = when {
+        proStatus?.isPro == true && proStatus.bikePro -> "Business + 2W Pro"
+        proStatus?.isPro == true -> if (proStatus.isTrial) "Business Pro · Trial" else "Business Pro · Active"
+        proStatus?.bikePro == true -> "2-Wheeler Pro · Active"
         primaryLicence != null -> "${primaryLicence.planLabel} · ${primaryLicence.state.lowercase().replaceFirstChar { it.uppercase() }}"
         expired -> stringResource(R.string.you_status_expired)
         info?.renewable == true -> stringResource(R.string.you_status_renew_soon)
         else -> stringResource(R.string.you_status_active)
     }
-    val validText = primaryLicence?.validTill?.let { licenceDay(it) } ?: info?.validTill ?: "–"
-    val sub = primaryLicence?.let { "${it.planLabel} · ${area.ifBlank { "Bucks Pro" }}" } ?: area.ifBlank { "Bucks ID" }
+    val validText = when {
+        proStatus?.isPro == true -> licenceDay(proStatus.validTill)
+        proStatus?.bikePro == true -> licenceDay(proStatus.bikeValidTill)
+        else -> primaryLicence?.validTill?.let { licenceDay(it) } ?: info?.validTill ?: "–"
+    }
+    val sub = when {
+        proStatus?.isPro == true && proStatus.bikePro -> "2W till ${licenceDay(proStatus.bikeValidTill)} · ${area.ifBlank { "Bucks Pro" }}"
+        proStatus?.isPro == true -> "Business Pro · ${area.ifBlank { "Bucks Pro" }}"
+        proStatus?.bikePro == true -> "2-Wheeler Pro · ${area.ifBlank { "Bucks Pro" }}"
+        else -> primaryLicence?.let { "${it.planLabel} · ${area.ifBlank { "Bucks Pro" }}" } ?: area.ifBlank { "Bucks ID" }
+    }
 
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(inkCard)

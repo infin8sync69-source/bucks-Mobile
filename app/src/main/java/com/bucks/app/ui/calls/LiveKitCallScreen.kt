@@ -1,0 +1,459 @@
+package com.bucks.app.ui.calls
+
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.media.AudioManager
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
+import com.bucks.app.data.Backend
+import com.bucks.app.data.CallRow
+import com.bucks.app.data.answerCall
+import com.bucks.app.data.endCall
+import com.bucks.app.data.fetchCallToken
+import com.bucks.app.data.liveCallUpdates
+import com.bucks.app.ui.BucksViewModel
+import com.bucks.app.ui.components.Avatar
+import com.bucks.app.ui.components.initials
+import io.livekit.android.LiveKit
+import io.livekit.android.events.RoomEvent
+import io.livekit.android.events.collect
+import io.livekit.android.renderer.SurfaceViewRenderer
+import io.livekit.android.room.Room
+import io.livekit.android.room.track.LocalVideoTrack
+import io.livekit.android.room.track.Track
+import io.livekit.android.room.track.VideoTrack
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/** Active call session shared across BucksAppUi (started from chat or received via Realtime). */
+data class ActiveCall(
+    val row: CallRow,
+    val peerName: String,
+    val incoming: Boolean,
+)
+
+/** Global call holder so CloudChatScreen and BucksAppUi share one live call state cleanly. */
+object CallController {
+    var active by mutableStateOf<ActiveCall?>(null)
+}
+
+/**
+ * Full-screen 1:1 LiveKit audio & video call screen:
+ * - Requests mic (+ camera for video) runtime permissions.
+ * - Incoming ringing state with Accept / Decline.
+ * - Outgoing ringing state with 45s auto-timeout.
+ * - Connected state with remote & PiP local video, mute, speaker, camera toggle, camera flip, and hang up.
+ */
+@Composable
+fun LiveKitCallScreen(
+    vm: BucksViewModel,
+    call: ActiveCall,
+    onClose: () -> Unit,
+) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val isVideo = call.row.kind == "VIDEO"
+    val audioMgr = remember { ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
+
+    var status by remember(call.row.id) { mutableStateOf(call.row.status) }
+    var acceptedLocally by remember(call.row.id) { mutableStateOf(!call.incoming) }
+    var errorMsg by remember(call.row.id) { mutableStateOf<String?>(null) }
+    var connected by remember(call.row.id) { mutableStateOf(false) }
+    var muted by remember(call.row.id) { mutableStateOf(false) }
+    var speaker by remember(call.row.id) { mutableStateOf(isVideo) }
+    var camOn by remember(call.row.id) { mutableStateOf(isVideo) }
+    var secs by remember(call.row.id) { mutableIntStateOf(0) }
+    var remoteVideo by remember(call.row.id) { mutableStateOf<VideoTrack?>(null) }
+    var localVideo by remember(call.row.id) { mutableStateOf<LocalVideoTrack?>(null) }
+    var retryTick by remember(call.row.id) { mutableIntStateOf(0) }
+    var confirmEnd by remember(call.row.id) { mutableStateOf(false) }
+
+    val room: Room = remember(call.row.id) { LiveKit.create(ctx.applicationContext) }
+
+    fun finish(endStatus: String = "ENDED") {
+        scope.launch {
+            runCatching { Backend.endCall(call.row.id, endStatus) }
+            runCatching { room.disconnect() }
+            runCatching { room.release() }
+            runCatching {
+                audioMgr.isSpeakerphoneOn = false
+                audioMgr.mode = AudioManager.MODE_NORMAL
+            }
+            onClose()
+        }
+    }
+
+    // Intercept hardware Back so users don't navigate behind the full-screen call overlay.
+    BackHandler {
+        when {
+            connected -> confirmEnd = true
+            call.incoming && !acceptedLocally -> finish("DECLINED")
+            else -> finish("ENDED")
+        }
+    }
+
+    // Track remote updates for this call (hangup, decline, answer).
+    DisposableEffect(call.row.id) {
+        val (ch, flow) = Backend.liveCallUpdates(call.row.id)
+        val job = scope.launch {
+            runCatching {
+                flow.collect { upd ->
+                    status = upd.status
+                    if (upd.status in setOf("DECLINED", "MISSED", "ENDED", "BUSY")) {
+                        runCatching { room.disconnect() }
+                        runCatching { room.release() }
+                        onClose()
+                    }
+                }
+            }
+        }
+        onDispose {
+            job.cancel()
+            Backend.releaseChannel(ch)
+            runCatching { room.disconnect() }
+            runCatching { room.release() }
+            runCatching {
+                audioMgr.isSpeakerphoneOn = false
+                audioMgr.mode = AudioManager.MODE_NORMAL
+            }
+        }
+    }
+
+    // Permission check helper
+    val neededPerms = remember(isVideo) {
+        if (isVideo) arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)
+        else arrayOf(Manifest.permission.RECORD_AUDIO)
+    }
+    var permsGranted by remember(call.row.id) {
+        mutableStateOf(neededPerms.all { ContextCompat.checkSelfPermission(ctx, it) == PackageManager.PERMISSION_GRANTED })
+    }
+    val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { res ->
+        permsGranted = res.values.all { it }
+        if (!permsGranted) errorMsg = "Microphone${if (isVideo) " and camera" else ""} permission is required for calls."
+    }
+
+    // Connect LiveKit room once accepted and permissions granted
+    LaunchedEffect(call.row.id, acceptedLocally, permsGranted, retryTick) {
+        if (!acceptedLocally) return@LaunchedEffect
+        if (!permsGranted) {
+            permLauncher.launch(neededPerms)
+            return@LaunchedEffect
+        }
+        errorMsg = null
+        launch {
+            runCatching {
+                room.events.collect { ev ->
+                    when (ev) {
+                        is RoomEvent.TrackSubscribed -> {
+                            val t = ev.track
+                            if (t is VideoTrack) remoteVideo = t
+                        }
+                        is RoomEvent.TrackUnsubscribed -> {
+                            if (ev.track == remoteVideo) remoteVideo = null
+                        }
+                        is RoomEvent.Connected -> connected = true
+                        is RoomEvent.Disconnected -> {
+                            if (connected) finish("ENDED")
+                        }
+                        else -> {}
+                    }
+                }
+            }
+        }
+        runCatching {
+            if (call.incoming) Backend.answerCall(call.row.id)
+            val tok = Backend.fetchCallToken(call.row.id)
+            audioMgr.mode = AudioManager.MODE_IN_COMMUNICATION
+            audioMgr.isSpeakerphoneOn = speaker
+            room.connect(tok.url, tok.token)
+            connected = true
+            room.localParticipant.setMicrophoneEnabled(true)
+            if (isVideo) {
+                room.localParticipant.setCameraEnabled(true)
+                val pub = room.localParticipant.getTrackPublication(Track.Source.CAMERA)
+                localVideo = pub?.track as? LocalVideoTrack
+            }
+        }.onFailure { e ->
+            errorMsg = e.message ?: "Could not connect the call."
+        }
+    }
+
+    // Duration timer once connected
+    LaunchedEffect(connected) {
+        if (!connected) return@LaunchedEffect
+        while (true) {
+            delay(1000)
+            secs++
+        }
+    }
+
+    // Auto-timeout ringing calls after 45 seconds (paused when showing an error with Retry)
+    LaunchedEffect(call.row.id, connected, acceptedLocally, errorMsg) {
+        if (connected || errorMsg != null) return@LaunchedEffect
+        delay(45_000)
+        if (!connected && errorMsg == null) finish("MISSED")
+    }
+
+    Surface(Modifier.fillMaxSize(), color = Color(0xFF0B0B0F)) {
+        Box(
+            Modifier.fillMaxSize().background(
+                Brush.verticalGradient(listOf(Color(0xFF1A1B26), Color(0xFF101016), Color(0xFF09090D)))
+            )
+        ) {
+            // Remote video background (video calls)
+            remoteVideo?.let { rv ->
+                LiveKitVideoView(room, rv, Modifier.fillMaxSize())
+            }
+
+            // Center peer avatar & call state (voice calls or before remote video arrives)
+            if (remoteVideo == null) {
+                Column(
+                    Modifier.align(Alignment.Center).padding(horizontal = 32.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Box(
+                        Modifier.size(116.dp).clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.06f))
+                            .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Avatar(initials(call.peerName), size = 92)
+                    }
+                    Spacer(Modifier.height(18.dp))
+                    Text(
+                        call.peerName,
+                        style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                        color = Color.White,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        when {
+                            errorMsg != null -> errorMsg!!
+                            connected -> "%d:%02d".format(secs / 60, secs % 60)
+                            call.incoming && !acceptedLocally -> if (isVideo) "Incoming video call…" else "Incoming voice call…"
+                            status == "ANSWERED" -> "Connecting…"
+                            else -> if (isVideo) "Video calling…" else "Calling…"
+                        },
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = if (errorMsg != null) Color(0xFFFFB4AB) else Color.White.copy(alpha = 0.78f),
+                        textAlign = TextAlign.Center
+                    )
+                    if (errorMsg != null) {
+                        Spacer(Modifier.height(14.dp))
+                        FilledTonalButton(
+                            onClick = {
+                                if (!permsGranted) permLauncher.launch(neededPerms)
+                                else retryTick++
+                            },
+                            colors = ButtonDefaults.filledTonalButtonColors(
+                                containerColor = Color.White.copy(alpha = 0.16f),
+                                contentColor = Color.White
+                            )
+                        ) {
+                            Icon(Icons.Rounded.Refresh, null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(if (!permsGranted) "Grant permission" else "Try again")
+                        }
+                    } else if (connected) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            "Encrypted via LiveKit · Bucks",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White.copy(alpha = 0.52f)
+                        )
+                    }
+                }
+            } else {
+                // Compact top overlay during active video call
+                Column(
+                    Modifier.align(Alignment.TopStart).statusBarsPadding().padding(20.dp)
+                ) {
+                    Text(call.peerName, style = MaterialTheme.typography.titleMedium, color = Color.White)
+                    Text("%d:%02d".format(secs / 60, secs % 60), style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.8f))
+                }
+            }
+
+            // Picture-in-Picture local video preview
+            if (isVideo && camOn && localVideo != null) {
+                Box(
+                    Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 20.dp, end = 16.dp)
+                        .size(width = 104.dp, height = 148.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .border(1.dp, Color.White.copy(alpha = 0.3f), RoundedCornerShape(18.dp))
+                ) {
+                    LiveKitVideoView(room, localVideo!!, Modifier.fillMaxSize())
+                }
+            }
+
+            // Bottom controls
+            Column(
+                Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 36.dp, start = 20.dp, end = 20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(22.dp)
+            ) {
+                if (call.incoming && !acceptedLocally) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(48.dp), verticalAlignment = Alignment.CenterVertically) {
+                        CallRoundAction(
+                            icon = Icons.Rounded.CallEnd,
+                            label = "Decline",
+                            container = Color(0xFFDC2626),
+                            content = Color.White,
+                            big = true
+                        ) { finish("DECLINED") }
+                        CallRoundAction(
+                            icon = if (isVideo) Icons.Rounded.Videocam else Icons.Rounded.Call,
+                            label = "Accept",
+                            container = Color(0xFF16A34A),
+                            content = Color.White,
+                            big = true
+                        ) { acceptedLocally = true }
+                    }
+                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) {
+                        CallRoundAction(
+                            icon = if (muted) Icons.Rounded.MicOff else Icons.Rounded.Mic,
+                            label = if (muted) "Unmute" else "Mute",
+                            container = if (muted) Color.White else Color.White.copy(alpha = 0.16f),
+                            content = if (muted) Color.Black else Color.White
+                        ) {
+                            val next = !muted
+                            muted = next
+                            scope.launch { runCatching { room.localParticipant.setMicrophoneEnabled(!next) } }
+                        }
+                        CallRoundAction(
+                            icon = if (speaker) Icons.Rounded.VolumeUp else Icons.Rounded.Hearing,
+                            label = if (speaker) "Speaker" else "Earpiece",
+                            container = if (speaker) Color.White else Color.White.copy(alpha = 0.16f),
+                            content = if (speaker) Color.Black else Color.White
+                        ) {
+                            speaker = !speaker
+                            audioMgr.isSpeakerphoneOn = speaker
+                        }
+                        if (isVideo) {
+                            CallRoundAction(
+                                icon = if (camOn) Icons.Rounded.Videocam else Icons.Rounded.VideocamOff,
+                                label = if (camOn) "Camera off" else "Camera on",
+                                container = if (!camOn) Color.White else Color.White.copy(alpha = 0.16f),
+                                content = if (!camOn) Color.Black else Color.White
+                            ) {
+                                val next = !camOn
+                                camOn = next
+                                scope.launch {
+                                    runCatching {
+                                        room.localParticipant.setCameraEnabled(next)
+                                        if (next) {
+                                            localVideo = room.localParticipant.getTrackPublication(Track.Source.CAMERA)?.track as? LocalVideoTrack
+                                        }
+                                    }
+                                }
+                            }
+                            CallRoundAction(
+                                icon = Icons.Rounded.Cameraswitch,
+                                label = "Flip",
+                                container = Color.White.copy(alpha = 0.16f),
+                                content = Color.White
+                            ) {
+                                runCatching { localVideo?.switchCamera() }
+                            }
+                        }
+                    }
+                    CallRoundAction(
+                        icon = Icons.Rounded.CallEnd,
+                        label = "End",
+                        container = Color(0xFFDC2626),
+                        content = Color.White,
+                        big = true
+                    ) { finish("ENDED") }
+                }
+            }
+        }
+    }
+    if (confirmEnd) {
+        AlertDialog(
+            onDismissRequest = { confirmEnd = false },
+            title = { Text("End call?") },
+            text = { Text("You are currently in a call with ${call.peerName}.") },
+            confirmButton = {
+                TextButton(onClick = { confirmEnd = false; finish("ENDED") }) {
+                    Text("End call", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmEnd = false }) { Text("Keep talking") }
+            }
+        )
+    }
+}
+
+@Composable
+private fun CallRoundAction(
+    icon: ImageVector,
+    label: String,
+    container: Color,
+    content: Color,
+    big: Boolean = false,
+    onClick: () -> Unit,
+) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        FilledIconButton(
+            onClick = onClick,
+            modifier = Modifier.size(if (big) 70.dp else 56.dp),
+            shape = CircleShape,
+            colors = IconButtonDefaults.filledIconButtonColors(containerColor = container, contentColor = content)
+        ) {
+            Icon(icon, label, Modifier.size(if (big) 30.dp else 24.dp))
+        }
+        Text(label, style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.8f))
+    }
+}
+
+@Composable
+private fun LiveKitVideoView(room: Room, track: VideoTrack, modifier: Modifier = Modifier) {
+    AndroidView(
+        modifier = modifier,
+        factory = { context ->
+            SurfaceViewRenderer(context).apply {
+                room.initVideoRenderer(this)
+                track.addRenderer(this)
+                tag = track
+            }
+        },
+        update = { view ->
+            val prev = view.tag as? VideoTrack
+            if (prev !== track) {
+                runCatching { prev?.removeRenderer(view) }
+                runCatching { track.addRenderer(view) }
+                view.tag = track
+            }
+        },
+        onRelease = { view ->
+            val prev = view.tag as? VideoTrack
+            runCatching { prev?.removeRenderer(view) }
+            runCatching { view.release() }
+        }
+    )
+}

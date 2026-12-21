@@ -59,6 +59,8 @@ fun BucksIdScreen(vm: BucksViewModel, onBack: () -> Unit, onSync: () -> Unit) {
         val qr = remember(me.shortCode) { qrBitmap(BucksQr.forBucksId(me.shortCode), 480) }
         val bar = remember(me.shortCode) { barcodeBitmap(BucksQr.forBucksId(me.shortCode)) }
         val licences = rememberMyLicences(me.id).orEmpty()
+        val proStatus = com.bucks.app.data.ProState.status
+        LaunchedEffect(me.id) { com.bucks.app.data.ProState.refresh() }
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = Gutter).padding(bottom = 24.dp)) {
             // The card: natural height (no fixed ratio, so nothing is cut off at large font sizes), brand gradient.
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
@@ -92,12 +94,30 @@ fun BucksIdScreen(vm: BucksViewModel, onBack: () -> Unit, onSync: () -> Unit) {
                     Column(Modifier.weight(1f)) { Text(stringResource(R.string.g8_valid_from).uppercase(), color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.sp)); Text(info?.validFrom ?: "–", color = Color.White, style = MaterialTheme.typography.titleSmall) }
                     Column(Modifier.weight(1f)) { Text(stringResource(R.string.g8_valid_till).uppercase(), color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.sp)); Text(info?.validTill ?: "–", color = Color.White, style = MaterialTheme.typography.titleSmall) }
                 }
-                // Licences on the card itself: code and VALID TILL for each listing or vehicle (at most three; the list below has all).
-                if (licences.isNotEmpty()) {
+                // Pro account licence validities (Business Pro + 2-Wheeler Delivery Pro) on the card itself.
+                if (proStatus != null && (proStatus.isPro || proStatus.bikePro || licences.isNotEmpty())) {
                     HorizontalDivider(Modifier.padding(vertical = 14.dp), color = Color.White.copy(alpha = 0.2f))
                     Row {
                         Text(stringResource(R.string.lic_section).uppercase(), color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.sp), modifier = Modifier.weight(1f))
                         Text(stringResource(R.string.lic_valid_till_label).uppercase(), color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.sp))
+                    }
+                    if (proStatus.isPro) {
+                        Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Business Pro", color = Color.White, style = MaterialTheme.typography.titleSmall)
+                                Text(if (proStatus.isTrial) "1 month free trial" else (proStatus.planLabel ?: "Active"), color = Color.White.copy(alpha = 0.72f), style = MaterialTheme.typography.labelSmall)
+                            }
+                            Text(licenceDay(proStatus.validTill), color = Color(0xFF86EFAC), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(start = 10.dp))
+                        }
+                    }
+                    if (proStatus.bikePro) {
+                        Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("2-Wheeler Delivery Pro", color = Color.White, style = MaterialTheme.typography.titleSmall)
+                                Text(proStatus.bikePlanLabel ?: "Active", color = Color.White.copy(alpha = 0.72f), style = MaterialTheme.typography.labelSmall)
+                            }
+                            Text(licenceDay(proStatus.bikeValidTill), color = Color(0xFF86EFAC), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(start = 10.dp))
+                        }
                     }
                     licences.take(3).forEach { lic ->
                         val lapsed = lic.state == "GRACE" || lic.state == "EXPIRED"

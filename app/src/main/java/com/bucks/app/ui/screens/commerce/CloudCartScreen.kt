@@ -68,10 +68,14 @@ fun CloudCartScreen(vm: BucksViewModel, onBack: () -> Unit, onPlaced: (List<Stri
             ?: savedAddresses.firstOrNull { it.isDefault }
             ?: if (s.me == null) savedAddresses.firstOrNull { it.pin != null } ?: savedAddresses.firstOrNull() else null
     val here = dropAddr?.pin ?: s.me
-    LaunchedEffect(dropAddr?.id) {
-        val a = dropAddr ?: return@LaunchedEffect
-        if (dropLabel.isBlank() || dropLabel == social.me?.area) {
-            dropLabel = listOf(a.label, a.line1, a.line2, a.city).filter { it.isNotBlank() }.joinToString(", ").take(120)
+    LaunchedEffect(dropAddr?.id, s.hereLabel) {
+        val a = dropAddr
+        if (a != null) {
+            if (dropLabel.isBlank() || dropLabel == social.me?.area) {
+                dropLabel = listOf(a.label, a.line1, a.line2, a.city).filter { it.isNotBlank() }.joinToString(", ").take(120)
+            }
+        } else if (dropLabel.isBlank() && !s.hereLabel.isNullOrBlank()) {
+            dropLabel = s.hereLabel.orEmpty().take(120)
         }
     }
     // A shop is "near" when it is inside its own delivery radius (5 km when it hasn't set one); farther away only shipping works.
@@ -192,6 +196,8 @@ fun CloudCartScreen(vm: BucksViewModel, onBack: () -> Unit, onPlaced: (List<Stri
                                 selected = payment == "COD",
                                 onClick = { payments[shop.id] = "COD" }
                             )
+                        } else if (shop.details.flag("cod") && mode == "MARKETPLACE") {
+                            Muted("COD is available only for store delivery or shipping from this shop.")
                         }
                     }
                     Muted(when {
@@ -222,7 +228,7 @@ fun CloudCartScreen(vm: BucksViewModel, onBack: () -> Unit, onPlaced: (List<Stri
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Chip(stringResource(R.string.cart_use_current_loc), selected = dropAddr == null, icon = Icons.Rounded.MyLocation) {
                         useGpsExplicit = true; dropAddrId = null
-                        dropLabel = social.me?.area ?: ""
+                        dropLabel = s.hereLabel?.takeIf { it.isNotBlank() } ?: social.me?.area.orEmpty()
                     }
                     savedAddresses.forEach { a ->
                         val chipLabel = listOfNotNull(a.label.ifBlank { a.line1.take(18) }, if (a.isDefault) "★" else null).joinToString(" ")

@@ -168,6 +168,8 @@
     <string name="g1_notify_orders">New orders for my businesses</string>
     <string name="g1_notify_tasks">Trips I drive (cancellations, payments)</string>
     <string name="g1_notify_offers">Offers and deals nearby</string>
+    <string name="g1_notify_new_businesses">New businesses opened nearby</string>
+    <string name="g1_notify_new_products">New products added by nearby shops</string>
     <string name="g1_card_ships_india">Ships across India</string>
     <string name="g1_card_by">by %1$s</string>
     <string name="g1_card_driver_fare">%1$s · %2$s/km</string>

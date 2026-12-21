@@ -49,7 +49,7 @@ fun AddressSheet(vm: BucksViewModel, selectedId: String?, startNew: Boolean = fa
     var confirmDelete by remember { mutableStateOf<AddressRow?>(null) }
     val st by vm.state.collectAsState()
     ModalBottomSheet(onDismissRequest = onDismiss, dragHandle = { SheetCloseHandle(onDismiss) }) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = Gutter).padding(bottom = 28.dp)) {
+        Column(Modifier.imePadding().verticalScroll(rememberScrollState()).padding(horizontal = Gutter).padding(bottom = 28.dp)) {
             if (adding || editing != null) {
                 AddressForm(vm, editing, first = commerce.addresses.isEmpty(), here = st.me, onCancel = { adding = false; editing = null }) { saved ->
                     commerce.saveAddress(saved) { r -> adding = false; editing = null; onPick?.invoke(r); if (onPick != null) onDismiss() }
@@ -90,6 +90,7 @@ private fun AddressForm(vm: BucksViewModel, existing: AddressRow?, first: Boolea
     var city by remember { mutableStateOf(existing?.city ?: "") }; var state by remember { mutableStateOf(existing?.state ?: "") }; var default by remember { mutableStateOf(existing?.isDefault ?: first) }
     var tried by remember { mutableStateOf(false) }; var looking by remember { mutableStateOf(false) }
     var locating by remember { mutableStateOf(false) }; var pendingLocFill by remember { mutableStateOf(false) }
+    var locNote by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val locFixer = rememberLocationFixer(vm)
     // Pin this spot as the drop point, so riders can deliver here from wherever I order. Default on for new addresses when GPS is ready.
@@ -97,6 +98,7 @@ private fun AddressForm(vm: BucksViewModel, existing: AddressRow?, first: Boolea
     fun fillFrom(at: com.bucks.app.data.LatLng) {
         pinHere = true
         locating = true
+        locNote = null
         scope.launch {
             val g = MapServices.reverseAddress(at)
             if (g != null) {
@@ -105,6 +107,9 @@ private fun AddressForm(vm: BucksViewModel, existing: AddressRow?, first: Boolea
                 if (g.city.isNotBlank()) city = g.city.take(60)
                 if (g.state.isNotBlank()) state = g.state.take(60)
                 if (g.pincode.length == 6) pin = g.pincode
+                if (g.line1.isBlank() && g.pincode.isBlank()) locNote = "Pin saved. Please enter your house/flat number and pincode."
+            } else {
+                locNote = "GPS pin saved, but street details couldn't load. Please enter your address below."
             }
             locating = false
         }
@@ -130,6 +135,7 @@ private fun AddressForm(vm: BucksViewModel, existing: AddressRow?, first: Boolea
         Spacer(Modifier.width(8.dp))
         Text(stringResource(if (locating || locFixer.busy) R.string.cart_getting_loc else R.string.cart_use_current_loc))
     }
+    locNote?.let { Muted(it, Modifier.padding(top = 6.dp)) }
     Label(stringResource(R.string.g7_addr_save_as))
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { listOf("Home", "Work", "Other").forEach { l -> Chip(when (l) { "Home" -> stringResource(R.string.g7_addr_home); "Work" -> stringResource(R.string.g7_addr_work); else -> stringResource(R.string.g7_addr_other) }, selected = label == l) { label = if (label == l) "" else l } } }
     Spacer(Modifier.height(12.dp))
@@ -143,8 +149,14 @@ private fun AddressForm(vm: BucksViewModel, existing: AddressRow?, first: Boolea
     if (tried && line1.trim().length < 3) Muted(stringResource(R.string.g7_addr_err_line1), Modifier.padding(bottom = 8.dp))
     BucksField(line2, { line2 = it.take(150) }, stringResource(R.string.g7_addr_line2), stringResource(R.string.g7_addr_line2_hint))
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Column(Modifier.weight(1f)) { BucksField(city, { city = it.take(60) }, stringResource(R.string.g7_addr_city), "") }
-        Column(Modifier.weight(1f)) { BucksField(state, { state = it.take(60) }, stringResource(R.string.g7_addr_state), "") }
+        Column(Modifier.weight(1f)) {
+            BucksField(city, { city = it.take(60) }, stringResource(R.string.g7_addr_city), "")
+            if (tried && city.isBlank()) Muted("Enter your city.", Modifier.padding(bottom = 6.dp))
+        }
+        Column(Modifier.weight(1f)) {
+            BucksField(state, { state = it.take(60) }, stringResource(R.string.g7_addr_state), "")
+            if (tried && state.isBlank()) Muted("Enter your state.", Modifier.padding(bottom = 6.dp))
+        }
     }
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(default, role = Role.Switch, onClick = { default = !default }), verticalAlignment = Alignment.CenterVertically) {
         Text(stringResource(R.string.cart_save_preferred), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge); Switch(default, null)

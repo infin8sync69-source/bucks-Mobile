@@ -35,6 +35,7 @@ import androidx.compose.foundation.border
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.semantics.heading
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -370,6 +371,7 @@ private fun ActiveRideCard(r: Ride, onReturn: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     vm: BucksViewModel,
@@ -421,13 +423,22 @@ fun HomeScreen(
 
     var nearby by remember { mutableStateOf<List<SearchHit>>(emptyList()) }
     var nearbyLoading by remember { mutableStateOf(false) }
+    var nearbyError by remember { mutableStateOf<String?>(null) }
+    var refreshTick by remember { mutableIntStateOf(0) }
+    var refreshing by remember { mutableStateOf(false) }
+    var showAddresses by remember { mutableStateOf(false) }
+    var startVoiceSearch by rememberSaveable { mutableStateOf(false) }
     val locKey = s.me?.let { (it.lat * 200).toInt() to (it.lng * 200).toInt() }
-    LaunchedEffect(locKey) {
+    LaunchedEffect(locKey, refreshTick) {
         val at = s.me ?: return@LaunchedEffect
         if (!vm.social.enabled) return@LaunchedEffect
         nearbyLoading = true
-        nearby = runCatching { Backend.search("", at, radiusM = 10_000, kinds = listOf("BUSINESS")) }.getOrDefault(emptyList())
+        nearbyError = null
+        runCatching { Backend.search("", at, radiusM = 10_000, kinds = listOf("BUSINESS")) }
+            .onSuccess { nearby = it }
+            .onFailure { e -> nearbyError = e.message ?: "Could not load nearby businesses." }
         nearbyLoading = false
+        refreshing = false
     }
 
     var showOnline by remember { mutableStateOf(false) }
@@ -436,6 +447,8 @@ fun HomeScreen(
     val activity = activityItems(vm)
     val hasBike = vm.myListings.vehicles.any { it.kind == "BIKE" } || vm.canGoOnline || vm.providerOnline
     val hasBiz = vm.myListings.listings.isNotEmpty()
+    val isPro = com.bucks.app.data.ProState.isPro
+    val isBikePro = com.bucks.app.data.ProState.isBikePro
     val locality = areaOf(s.hereLabel) ?: me?.area?.substringBefore(',')?.ifBlank { null } ?: "Set location"
     val cart = LocalCartAction.current
     val alerts = LocalNotifAction.current
@@ -472,7 +485,7 @@ fun HomeScreen(
                 Row(
                     Modifier.weight(1f).heightIn(min = 40.dp).clip(CircleShape)
                         .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                        .clickable { locFixer.turnOn() }
+                        .clickable { if (s.me == null) locFixer.turnOn() else showAddresses = true }
                         .padding(horizontal = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -506,31 +519,49 @@ fun HomeScreen(
                 }
             }
 
+            PullToRefreshBox(
+                isRefreshing = refreshing,
+                onRefresh = {
+                    refreshing = true
+                    refreshTick++
+                    if (vm.social.me != null) { vm.myListings.refresh(); vm.commerce.refreshMyOrders(quiet = true) }
+                },
+                modifier = Modifier.weight(1f)
+            ) {
             Column(
-                Modifier.weight(1f).verticalScroll(rememberScrollState())
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState())
                     .padding(horizontal = Gutter)
                     .padding(bottom = tabBarPadding + if (activity.isNotEmpty() || (cart?.count ?: 0) > 0) 76.dp else 16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                // Hero Search Pill
+                // Hero Search Pill (with voice mic shortcut & accessibility label)
+                val searchHint = "Search vegetables, meat, food, shops…"
                 Surface(
                     Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedCornerShape(26.dp))
-                        .clickable(role = androidx.compose.ui.semantics.Role.Button) { if (vm.social.enabled) searching = true else onSearch() },
+                        .clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = searchHint) {
+                            startVoiceSearch = false
+                            if (vm.social.enabled) searching = true else onSearch()
+                        },
                     shape = RoundedCornerShape(26.dp),
                     color = MaterialTheme.colorScheme.surface,
                     border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                 ) {
-                    Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.Search, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurface)
                         Spacer(Modifier.width(10.dp))
                         Text(
-                            "Search vegetables, meat, food, shops…",
+                            searchHint,
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
                         )
+                        if (vm.social.enabled) {
+                            IconButton(onClick = { startVoiceSearch = true; searching = true }) {
+                                Icon(Icons.Rounded.Mic, stringResource(R.string.ai_speak), Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
                     }
                 }
 
@@ -614,23 +645,43 @@ fun HomeScreen(
                                 color = MaterialTheme.colorScheme.onSurface
                             ) {
                                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Icon(Icons.Rounded.Storefront, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.surface)
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(Icons.Rounded.Storefront, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.surface)
+                                        if (!isPro) {
+                                            Surface(shape = CircleShape, color = Color(0xFFFDE047)) {
+                                                Text("PRO", style = MaterialTheme.typography.labelSmall, color = Color.Black, modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp))
+                                            }
+                                        } else {
+                                            Icon(Icons.Rounded.ArrowForward, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f))
+                                        }
+                                    }
                                     Text("Create business", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.surface)
-                                    Text("Products · Services", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f))
+                                    Text(if (isPro) "Products · Services" else "1 mo free · then ₹499/mo", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f))
                                 }
                             }
                         }
                         if (!hasBike) {
                             Surface(
                                 Modifier.weight(1f).clip(RoundedCornerShape(20.dp))
-                                    .clickable { vm.open(com.bucks.app.ui.nav.Routes.vehicleEdit(null, "BIKE")) },
+                                    .clickable {
+                                        vm.open(com.bucks.app.ui.nav.Routes.vehicleEdit(null, "BIKE"))
+                                    },
                                 shape = RoundedCornerShape(20.dp),
                                 color = MaterialTheme.colorScheme.surfaceContainerHigh
                             ) {
                                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Icon(Icons.Rounded.TwoWheeler, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurface)
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(Icons.Rounded.TwoWheeler, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurface)
+                                        if (!isBikePro) {
+                                            Surface(shape = CircleShape, color = MaterialTheme.accent.colour) {
+                                                Text("PRO", style = MaterialTheme.typography.labelSmall, color = Color.White, modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp))
+                                            }
+                                        } else {
+                                            Icon(Icons.Rounded.ArrowForward, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                    }
                                     Text("Attach 2-wheeler", style = MaterialTheme.typography.titleSmall)
-                                    Muted("Deliver · 3 km alerts")
+                                    Muted(if (isBikePro) "Deliver · 3 km alerts" else "From ₹199/mo · 3 km alerts")
                                 }
                             }
                         }
@@ -639,13 +690,20 @@ fun HomeScreen(
 
                 // Nearby Businesses Spotlight
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        if (locality != "Set location") "Businesses in $locality" else "Businesses near you",
-                        style = MaterialTheme.typography.titleMedium
-                    )
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            if (locality != "Set location") "Businesses in $locality" else "Businesses near you",
+                            style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (nearby.size > 4) {
+                            TextButton(onClick = { vm.discover.useService(null); onServices() }) { Text("See all") }
+                        }
+                    }
                     when {
                         s.me == null && vm.social.enabled -> LocationNeeded(vm, stringResource(R.string.svc_loc_prompt))
                         nearbyLoading && nearby.isEmpty() -> SkeletonLines(3)
+                        nearbyError != null && nearby.isEmpty() -> com.bucks.app.ui.screens.manage.LoadError(nearbyError!!) { refreshTick++ }
                         nearby.isEmpty() -> BucksCard {
                             Text("No businesses listed nearby yet", style = MaterialTheme.typography.titleSmall)
                             Muted("Be the first to list your shop or local service with 0% commission.", Modifier.padding(top = 4.dp, bottom = 10.dp))
@@ -677,6 +735,7 @@ fun HomeScreen(
                     }
                 }
             }
+            }
         }
 
         // Bottom Floating Pills (Activity FAB + Cart Shortcut) hovering cleanly above bottom navbar
@@ -701,14 +760,22 @@ fun HomeScreen(
         if (searching) {
             HomeSearchScreen(
                 vm,
-                onBack = { searching = false },
-                onSearchAll = { q -> searching = false; onQuery(q) },
-                onPlace = { searching = false; onPlace() },
-                startListening = false
+                onBack = { searching = false; startVoiceSearch = false },
+                onSearchAll = { q -> searching = false; startVoiceSearch = false; onQuery(q) },
+                onPlace = { searching = false; startVoiceSearch = false; onPlace() },
+                startListening = startVoiceSearch
             )
         }
     }
 
+    if (showAddresses) {
+        com.bucks.app.ui.screens.commerce.AddressSheet(
+            vm = vm,
+            selectedId = null,
+            onPick = null,
+            onDismiss = { showAddresses = false }
+        )
+    }
     if (showOnline) OnlineSheet(vm, onDismiss = { showOnline = false }, onListings = onListings, onEarnings = onEarnings)
     if (showActivity) ActivitySheet(activity, onOpen = { showActivity = false; vm.open(it.route) }, onDismiss = { showActivity = false })
 }
@@ -866,6 +933,7 @@ private fun Modifier.bleed(x: androidx.compose.ui.unit.Dp) = this.layout { m, c 
     val p = m.measure(c.copy(minWidth = w, maxWidth = w)); layout(p.width - 2 * px, p.height) { p.place(-px, 0) }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ServicesScreen(
     vm: BucksViewModel,
@@ -888,24 +956,36 @@ fun ServicesScreen(
     var localAll by remember { mutableStateOf<List<SearchHit>>(emptyList()) }
     var localCat by remember { mutableStateOf<List<SearchHit>?>(null) }
     var localLoading by remember { mutableStateOf(false) }
+    var localError by remember { mutableStateOf<String?>(null) }
+    var refreshTick by remember { mutableIntStateOf(0) }
+    var refreshing by remember { mutableStateOf(false) }
 
     val bizServiceKeys = remember {
         listOf("VEGETABLES", "MEAT", "GROCERY", "FOOD", "SHOPPING", "LOCAL_SERVICES", "BIZ_PRO", "COMMUNITY", "INSTITUTIONS", "PROPERTIES")
     }
     val locKey = s.me?.let { (it.lat * 200).toInt() to (it.lng * 200).toInt() }
-    LaunchedEffect(locKey) {
+    LaunchedEffect(locKey, refreshTick) {
         val at = s.me ?: return@LaunchedEffect
         if (!vm.social.enabled) return@LaunchedEffect
         localLoading = true
-        localAll = runCatching { Backend.search("", at, radiusM = 10_000, kinds = listOf("BUSINESS")) }.getOrDefault(emptyList())
+        localError = null
+        runCatching { Backend.search("", at, radiusM = 10_000, kinds = listOf("BUSINESS")) }
+            .onSuccess { localAll = it }
+            .onFailure { e -> localError = e.message ?: "Could not load businesses." }
         localLoading = false
+        refreshing = false
     }
-    LaunchedEffect(bizCat, locKey) {
+    LaunchedEffect(bizCat, locKey, refreshTick) {
         val at = s.me ?: return@LaunchedEffect
         if (!vm.social.enabled || bizCat == "ALL") { localCat = null; return@LaunchedEffect }
+        localCat = null
         localLoading = true
-        localCat = runCatching { Backend.search("", at, radiusM = 10_000, kinds = listOf("BUSINESS"), services = listOf(bizCat)) }.getOrDefault(emptyList())
+        localError = null
+        runCatching { Backend.search("", at, radiusM = 10_000, kinds = listOf("BUSINESS"), services = listOf(bizCat)) }
+            .onSuccess { localCat = it }
+            .onFailure { e -> localError = e.message ?: "Could not load this category." }
         localLoading = false
+        refreshing = false
     }
 
     fun serviceKeyOf(h: SearchHit): String =
@@ -931,8 +1011,13 @@ fun ServicesScreen(
                 IconButton(onClick = onMessages) { BadgedIcon(Icons.Outlined.Inbox, stringResource(R.string.g4_cd_messages), unread, size = 22) }
             }
 
+            PullToRefreshBox(
+                isRefreshing = refreshing,
+                onRefresh = { refreshing = true; refreshTick++ },
+                modifier = Modifier.weight(1f)
+            ) {
             Column(
-                Modifier.weight(1f).verticalScroll(rememberScrollState())
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState())
                     .padding(horizontal = Gutter)
                     .padding(bottom = tabBarPadding + if ((cart?.count ?: 0) > 0) 76.dp else 16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -959,15 +1044,19 @@ fun ServicesScreen(
                 when {
                     s.me == null && vm.social.enabled -> LocationNeeded(vm, stringResource(R.string.svc_loc_prompt))
                     localLoading && shown.isEmpty() -> SkeletonLines(4)
+                    localError != null && shown.isEmpty() -> com.bucks.app.ui.screens.manage.LoadError(localError!!) { refreshTick++ }
                     shown.isEmpty() -> BucksCard {
                         val catName = if (bizCat == "ALL") null else serviceDef(bizCat)?.label
                         Text(
-                            if (catName != null) stringResource(R.string.svc_no_biz_cat, catName)
-                            else stringResource(R.string.svc_no_biz_all),
+                            when {
+                                catName != null && locality != null -> "No $catName shop in $locality yet"
+                                catName != null -> stringResource(R.string.svc_no_biz_cat, catName)
+                                else -> stringResource(R.string.svc_no_biz_all)
+                            },
                             style = MaterialTheme.typography.titleSmall
                         )
-                        Muted("Add your shop or service in under a minute — direct UPI & COD orders.", Modifier.padding(top = 4.dp, bottom = 12.dp))
-                        PrimaryButton(stringResource(R.string.svc_list_your_biz)) {
+                        Muted("Be the first to list — 1 month FREE Business Pro (0% commission), then ₹499/mo.", Modifier.padding(top = 4.dp, bottom = 12.dp))
+                        PrimaryButton(if (com.bucks.app.data.ProState.isPro) stringResource(R.string.svc_list_your_biz) else "Start 1 Month Free") {
                             vm.open(com.bucks.app.ui.nav.Routes.PRO_ONBOARD)
                         }
                     }
@@ -975,8 +1064,26 @@ fun ServicesScreen(
                         shown.forEach { hit ->
                             V1BusinessCard(hit) { vm.open(com.bucks.app.ui.nav.Routes.listing(hit.id)) }
                         }
+                        if (!com.bucks.app.data.ProState.isPro) {
+                            Surface(
+                                Modifier.fillMaxWidth().padding(top = 6.dp).clip(RoundedCornerShape(18.dp))
+                                    .clickable { vm.open(com.bucks.app.ui.nav.Routes.PRO_ONBOARD) },
+                                shape = RoundedCornerShape(18.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh
+                            ) {
+                                Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Rounded.Storefront, null, Modifier.size(20.dp), tint = MaterialTheme.accent.colour)
+                                    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                                        Text("Run a shop in your area?", style = MaterialTheme.typography.titleSmall)
+                                        Muted("List free for 1 month (0% commission) · then ₹499/mo")
+                                    }
+                                    Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
                     }
                 }
+            }
             }
         }
 
