@@ -29,7 +29,11 @@ object Routes {
     /** Bucks staff: documents waiting for review. */
     const val STAFF_REVIEW = "staff/review"
     const val ITEM_EDIT = "edit-item/{listing}?item={item}"; fun itemEdit(listing: String, item: String?) = "edit-item/${Uri.encode(listing)}" + (item?.let { "?item=${Uri.encode(it)}" } ?: "")
-    const val VEHICLE_EDIT = "edit-vehicle?id={id}"; fun vehicleEdit(id: String?) = "edit-vehicle" + (id?.let { "?id=${Uri.encode(it)}" } ?: "")
+    const val VEHICLE_EDIT = "edit-vehicle?id={id}&kind={kind}"
+    fun vehicleEdit(id: String?, kind: String? = null): String {
+        val qs = listOfNotNull(id?.let { "id=${Uri.encode(it)}" }, kind?.let { "kind=${Uri.encode(it)}" })
+        return if (qs.isEmpty()) "edit-vehicle" else "edit-vehicle?" + qs.joinToString("&")
+    }
     const val RECOMMEND_SHOW = "recommend/{id}"; fun recommendShow(id: String) = "recommend/${Uri.encode(id)}"; const val RECOMMEND_SCAN = "recommend-scan"
     const val MEMBERS = "members/{id}"; fun members(id: String) = "members/${Uri.encode(id)}"; const val INVITES = "invites"
     const val CLOUD_CART = "cloud-cart"; const val CLOUD_ORDER = "cloud-order/{id}"; fun cloudOrder(id: String) = "cloud-order/${Uri.encode(id)}"

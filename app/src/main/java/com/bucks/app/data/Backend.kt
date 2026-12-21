@@ -192,8 +192,12 @@ object Backend {
 
     // ---------- vehicles ----------
     suspend fun myVehicles(): List<VehicleRow> = db.from("vehicles").select().decodeList()
-    suspend fun addVehicle(me: String, kind: String, model: String, plate: String): VehicleRow =
-        db.from("vehicles").insert(buildJsonObject { put("owner_id", me); put("kind", kind); put("model", model); put("plate", plate.uppercase().replace(" ", "")) }) { select() }.decodeSingle()
+    suspend fun addVehicle(me: String, kind: String, model: String, plate: String, basePrice: Int? = null, perKmPrice: Int? = null): VehicleRow =
+        db.from("vehicles").insert(buildJsonObject {
+            put("owner_id", me); put("kind", kind); put("model", model); put("plate", plate.uppercase().replace(" ", ""))
+            if (basePrice != null) put("base_price", basePrice)
+            if (perKmPrice != null) put("per_km_price", perKmPrice)
+        }) { select() }.decodeSingle()
     suspend fun updateVehicle(id: String, model: String) { db.from("vehicles").update({ set("model", model) }) { filter { eq("id", id) } } }
     suspend fun deleteVehicle(id: String) { db.from("vehicles").delete { filter { eq("id", id) } } }
     suspend fun vehicleStats(): List<VehicleStat> = db.from("vehicle_stats").select().decodeList()
@@ -421,7 +425,8 @@ object Backend {
     val media: kotlinx.serialization.json.JsonArray = kotlinx.serialization.json.JsonArray(emptyList()), val visibility: String = "LOCAL", val up: Int = 0, val down: Int = 0, val comments: Int = 0, @SerialName("created_at") val createdAt: String)
 @Serializable data class InviteRow(val id: String, @SerialName("listing_id") val listingId: String? = null, @SerialName("vehicle_id") val vehicleId: String? = null,
     @SerialName("inviter_id") val inviterId: String, @SerialName("invitee_id") val inviteeId: String, val role: String, val status: String)
-@Serializable data class VehicleRow(val id: String, @SerialName("owner_id") val ownerId: String, val kind: String, val model: String = "", val plate: String, val status: String = "PENDING")
+@Serializable data class VehicleRow(val id: String, @SerialName("owner_id") val ownerId: String, val kind: String, val model: String = "", val plate: String, val status: String = "PENDING",
+    @SerialName("base_price") val basePrice: Int? = null, @SerialName("per_km_price") val perKmPrice: Int? = null)
 @Serializable data class VehicleStat(@SerialName("vehicle_id") val vehicleId: String, val plate: String, val model: String = "", val kind: String, val accepted: Int = 0, val rejected: Int = 0,
     val completed: Int = 0, val km: Double = 0.0, val earnings: Int = 0)
 @Serializable data class TaskRow(val id: String, val type: String, @SerialName("requester_id") val requesterId: String, @SerialName("order_id") val orderId: String? = null,

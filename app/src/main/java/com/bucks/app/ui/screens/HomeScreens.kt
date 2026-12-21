@@ -50,6 +50,10 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import com.bucks.app.data.*
 import com.bucks.app.ui.BucksViewModel
+import com.bucks.app.data.Backend
+import com.bucks.app.data.SearchHit
+import com.bucks.app.ui.PageTypes
+import com.bucks.app.ui.serviceForCategory
 import com.bucks.app.ui.ServiceDef
 import com.bucks.app.ui.SERVICE_CATALOG
 import com.bucks.app.ui.serviceDef
@@ -615,7 +619,28 @@ fun ServicesScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Uni
     var parcelSoon by remember { mutableStateOf(false) }
     // Services (Services board): a large title, six tiles (Ride, Send, Shop, Skills, Jobs, Spaces) that switch the panel below, each panel
     // built from the existing services and their unlock state. Everything else the catalog offers stays reachable under "All services".
-    var cat by rememberSaveable { mutableStateOf("ride") }
+    var cat by rememberSaveable { mutableStateOf("shop") }
+    var bizCat by rememberSaveable { mutableStateOf("ALL") }
+    var localAll by remember { mutableStateOf<List<SearchHit>>(emptyList()) }
+    var localCat by remember { mutableStateOf<List<SearchHit>?>(null) }
+    var localLoading by remember { mutableStateOf(false) }
+    val bizServiceKeys = remember {
+        listOf("VEGETABLES", "MEAT", "GROCERY", "FOOD", "SHOPPING", "LOCAL_SERVICES", "BIZ_PRO", "COMMUNITY", "INSTITUTIONS", "PROPERTIES")
+    }
+    LaunchedEffect(s.me?.let { (it.lat * 200).toInt() to (it.lng * 200).toInt() }) {
+        val at = s.me ?: return@LaunchedEffect
+        if (!vm.social.enabled) return@LaunchedEffect
+        localLoading = true
+        localAll = runCatching { Backend.search("", at, radiusM = 10_000, kinds = listOf("BUSINESS")) }.getOrDefault(emptyList())
+        localLoading = false
+    }
+    LaunchedEffect(bizCat, s.me?.let { (it.lat * 200).toInt() to (it.lng * 200).toInt() }) {
+        val at = s.me ?: return@LaunchedEffect
+        if (!vm.social.enabled || bizCat == "ALL") { localCat = null; return@LaunchedEffect }
+        localLoading = true
+        localCat = runCatching { Backend.search("", at, radiusM = 10_000, kinds = listOf("BUSINESS"), services = listOf(bizCat)) }.getOrDefault(emptyList())
+        localLoading = false
+    }
     var reach by rememberSaveable { mutableStateOf(0) }
     val drivers by vm.repo.drivers.collectAsState()
     fun open(key: String) { val st = vm.services.state(key)
@@ -738,6 +763,70 @@ fun ServicesScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Uni
                         Box(Modifier.padding(vertical = 12.dp)) { FlowChips(labels) { l -> vm.open(com.bucks.app.ui.nav.Routes.spaces(com.bucks.app.ui.screens.discover.SPACE_DEALS[deal], types[labels.indexOf(l)].first)) } }
                         PrimaryButton(stringResource(R.string.gl_svc_spaces_cta)) { vm.open(com.bucks.app.ui.nav.Routes.spaces(com.bucks.app.ui.screens.discover.SPACE_DEALS[deal])) }
                         SecondaryButton(stringResource(R.string.gl_svc_spaces_list), Modifier.padding(top = 8.dp)) { vm.open(com.bucks.app.ui.nav.Routes.listingEdit(null, "ASSET", "PROPERTIES")) }
+                    }
+                }
+            }
+            if (cat == "shop" && reach == 0) {
+                fun serviceKeyOf(h: SearchHit): String =
+                    PageTypes.of(h)?.service?.takeIf { it in bizServiceKeys } ?: serviceForCategory(h.category)
+                val counts = remember(localAll) { localAll.groupingBy(::serviceKeyOf).eachCount() }
+                val shown = remember(bizCat, localAll, localCat) {
+                    if (bizCat == "ALL") localAll else localCat.orEmpty()
+                }
+                SectionTitle(stringResource(R.string.svc_local_biz_title), Modifier.padding(top = 22.dp, bottom = 8.dp))
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    val allLabel = if (localAll.isNotEmpty()) "${stringResource(R.string.svc_cat_all)} (${localAll.size})" else stringResource(R.string.svc_cat_all)
+                    Chip(allLabel, selected = bizCat == "ALL") { bizCat = "ALL" }
+                    bizServiceKeys.forEach { key ->
+                        val def = serviceDef(key) ?: return@forEach
+                        val n = counts[key] ?: 0
+                        val label = if (n > 0) "${def.label} ($n)" else def.label
+                        Chip(label, selected = bizCat == key, icon = def.icon) { bizCat = key }
+                    }
+                }
+                when {
+                    s.me == null && vm.social.enabled -> LocationNeeded(vm, stringResource(R.string.svc_loc_prompt))
+                    localLoading && shown.isEmpty() -> SkeletonLines(3)
+                    shown.isEmpty() -> BucksCard {
+                        val catName = if (bizCat == "ALL") null else serviceDef(bizCat)?.label
+                        Text(
+                            if (catName != null) stringResource(R.string.svc_no_biz_cat, catName)
+                            else stringResource(R.string.svc_no_biz_all),
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        SmallButton(stringResource(R.string.svc_list_your_biz), tonal = true) {
+                            vm.open(com.bucks.app.ui.nav.Routes.PRO_ONBOARD)
+                        }
+                    }
+                    else -> Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        shown.forEach { hit ->
+                            val sub = listOfNotNull(
+                                hit.category.ifBlank { serviceDef(serviceKeyOf(hit))?.label },
+                                hit.area.ifBlank { null },
+                                if (hit.distanceM > 0) "%.1f km".format(hit.distanceM / 1000.0) else null
+                            ).joinToString(" · ")
+                            BucksCard(onClick = { vm.open(com.bucks.app.ui.nav.Routes.listing(hit.id)) }, padding = 12) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Avatar(
+                                        icon = serviceDef(serviceKeyOf(hit))?.icon ?: Icons.Rounded.Storefront,
+                                        size = 46
+                                    )
+                                    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                                        Text(hit.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        if (sub.isNotBlank()) Muted(sub, maxLines = 1)
+                                    }
+                                    if (hit.trustUp + hit.trustDown > 0) {
+                                        TrustBadge(Trust(hit.trustUp, hit.trustDown), compact = true)
+                                    } else {
+                                        Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }

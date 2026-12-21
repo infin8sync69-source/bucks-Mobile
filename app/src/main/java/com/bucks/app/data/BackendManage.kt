@@ -26,7 +26,8 @@ import kotlinx.serialization.json.put
 @Serializable data class RecommendationRow(@SerialName("listing_id") val listingId: String, @SerialName("recommender_id") val recommenderId: String)
 @Serializable data class VehicleDocsRow(val id: String, val docs: JsonArray = JsonArray(emptyList()))
 @Serializable data class VehicleWithDocsRow(val id: String, @SerialName("owner_id") val ownerId: String, val kind: String, val model: String = "", val plate: String,
-    val status: String = "PENDING", val docs: JsonArray = JsonArray(emptyList()))
+    val status: String = "PENDING", val docs: JsonArray = JsonArray(emptyList()),
+    @SerialName("base_price") val basePrice: Int? = null, @SerialName("per_km_price") val perKmPrice: Int? = null)
 /** One uploaded vehicle document (kind RC, INSURANCE or PERMIT) at [path] in the private "docs" bucket. */
 data class VehicleDoc(val kind: String, val path: String)
 
@@ -85,11 +86,15 @@ suspend fun Backend.vehicleDocs(): Map<String, List<VehicleDoc>> = mdb.from("veh
 /** Vehicles and their documents from one read, so the edit form never sees a vehicle whose documents are still loading. */
 suspend fun Backend.myVehiclesWithDocs(): Pair<List<VehicleRow>, Map<String, List<VehicleDoc>>> {
     val rows = mdb.from("vehicles").select().decodeList<VehicleWithDocsRow>()
-    return rows.map { VehicleRow(it.id, it.ownerId, it.kind, it.model, it.plate, it.status) } to rows.associate { it.id to parseVehicleDocs(it.docs) }
+    return rows.map { VehicleRow(it.id, it.ownerId, it.kind, it.model, it.plate, it.status, it.basePrice, it.perKmPrice) } to rows.associate { it.id to parseVehicleDocs(it.docs) }
 }
 suspend fun Backend.setVehicleDocs(id: String, docs: List<VehicleDoc>) { mdb.from("vehicles").update({ set("docs", vehicleDocsJson(docs)) }) { filter { eq("id", id) } } }
-suspend fun Backend.updateVehicleDetails(id: String, kind: String, model: String, plate: String, docs: List<VehicleDoc>) {
-    mdb.from("vehicles").update({ set("kind", kind); set("model", model); set("plate", plate.uppercase().replace(" ", "")); set("docs", vehicleDocsJson(docs)) }) { filter { eq("id", id) } }
+suspend fun Backend.updateVehicleDetails(id: String, kind: String, model: String, plate: String, docs: List<VehicleDoc>, basePrice: Int? = null, perKmPrice: Int? = null) {
+    mdb.from("vehicles").update({
+        set("kind", kind); set("model", model); set("plate", plate.uppercase().replace(" ", "")); set("docs", vehicleDocsJson(docs))
+        set("base_price", if (kind == "BIKE") basePrice else null)
+        set("per_km_price", if (kind == "BIKE") perKmPrice else null)
+    }) { filter { eq("id", id) } }
 }
 /** Removes files from a bucket (documents of a deleted vehicle). Row-level security still applies. */
 suspend fun Backend.deleteFiles(bucket: String, paths: List<String>) { if (paths.isNotEmpty()) client.storage.from(bucket).delete(paths) }
