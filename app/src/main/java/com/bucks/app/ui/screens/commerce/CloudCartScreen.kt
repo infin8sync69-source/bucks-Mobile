@@ -58,11 +58,21 @@ fun CloudCartScreen(vm: BucksViewModel, onBack: () -> Unit, onPlaced: (List<Stri
     // Today's prices and stock, once each time the cart opens.
     LaunchedEffect(Unit) { commerce.refreshCart() }
     DisposableEffect(Unit) { onDispose { commerce.clearCartNotes() } }
-    // The drop point: where the phone is, or a saved address pinned for deliveries (order home from the office).
+    // The drop point: preferred/selected saved address (uses its pin when saved, else phone GPS), or current location.
     var dropAddrId by rememberSaveable { mutableStateOf<String?>(null) }
-    val pinned = commerce.addresses.filter { it.pin != null }
-    val dropAddr = pinned.firstOrNull { it.id == dropAddrId } ?: if (s.me == null) pinned.firstOrNull { it.isDefault } ?: pinned.firstOrNull() else null
+    var useGpsExplicit by rememberSaveable { mutableStateOf(false) }
+    val savedAddresses = commerce.addresses
+    val dropAddr = if (useGpsExplicit && s.me != null) null
+        else savedAddresses.firstOrNull { it.id == dropAddrId }
+            ?: savedAddresses.firstOrNull { it.isDefault }
+            ?: if (s.me == null) savedAddresses.firstOrNull { it.pin != null } ?: savedAddresses.firstOrNull() else null
     val here = dropAddr?.pin ?: s.me
+    LaunchedEffect(dropAddr?.id) {
+        val a = dropAddr ?: return@LaunchedEffect
+        if (dropLabel.isBlank() || dropLabel == social.me?.area) {
+            dropLabel = listOf(a.label, a.line1, a.line2, a.city).filter { it.isNotBlank() }.joinToString(", ").take(120)
+        }
+    }
     // A shop is "near" when it is inside its own delivery radius (5 km when it hasn't set one); farther away only shipping works.
     // Until the position or the shop's location is known, treat it as near so the usual options show.
     fun near(st: Commerce.StoreCart): Boolean { val at = points[st.listing.id]; if (here == null || at == null) return true
@@ -191,15 +201,34 @@ fun CloudCartScreen(vm: BucksViewModel, onBack: () -> Unit, onPlaced: (List<Stri
                 AddressCard(address) { addressSheet = true }
                 Spacer(Modifier.height(14.dp))
             }
-            // Delivery needs the phone's real position: it is the rider's drop pin and what each fee is worked out from.
+            // Delivery needs a drop pin: pick current location or a saved full address (preferred address remembered for next time).
             if (needsDrop) {
-                if (pinned.isNotEmpty()) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (s.me != null) Chip(stringResource(R.string.g7_cart_where_i_am), selected = dropAddr == null, icon = Icons.Rounded.MyLocation) { dropAddrId = null; dropLabel = social.me?.area ?: "" }
-                    pinned.forEach { a -> Chip(a.label.ifBlank { a.line1.take(18) }, selected = dropAddr?.id == a.id, icon = Icons.Rounded.Home) { dropAddrId = a.id; dropLabel = listOf(a.line1, a.line2).filter { it.isNotBlank() }.joinToString(", ").take(120) } }
+                Text(stringResource(R.string.g7_cart_deliver_to), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 6.dp).semantics { heading() })
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Chip(stringResource(R.string.cart_use_current_loc), selected = dropAddr == null, icon = Icons.Rounded.MyLocation) {
+                        useGpsExplicit = true; dropAddrId = null
+                        dropLabel = social.me?.area ?: ""
+                    }
+                    savedAddresses.forEach { a ->
+                        val chipLabel = listOfNotNull(a.label.ifBlank { a.line1.take(18) }, if (a.isDefault) "★" else null).joinToString(" ")
+                        Chip(chipLabel, selected = dropAddr?.id == a.id, icon = Icons.Rounded.Home) {
+                            useGpsExplicit = false; dropAddrId = a.id; addressId = a.id
+                            dropLabel = listOf(a.label, a.line1, a.line2, a.city).filter { it.isNotBlank() }.joinToString(", ").take(120)
+                        }
+                    }
                 }
+                AddressCard(dropAddr) { addressSheet = true }
+                Spacer(Modifier.height(10.dp))
                 BucksField(dropLabel, { dropLabel = it.take(120) }, stringResource(R.string.g7_cart_deliver_to), stringResource(R.string.g7_cart_deliver_to_hint))
                 if (here == null) Notice(stringResource(R.string.g7_cart_need_location), Modifier.padding(top = 8.dp, bottom = 14.dp))
-                else Muted(if (dropAddr != null) stringResource(R.string.g7_cart_drop_pinned, dropAddr.label.ifBlank { stringResource(R.string.g7_cart_this_address) }) else stringResource(R.string.g7_cart_drop_here), Modifier.padding(top = 6.dp, bottom = 14.dp))
+                else Muted(
+                    when {
+                        dropAddr != null && dropAddr.pin != null -> stringResource(R.string.g7_cart_drop_pinned, dropAddr.label.ifBlank { stringResource(R.string.g7_cart_this_address) })
+                        dropAddr != null -> stringResource(R.string.cart_no_pin_using_gps)
+                        else -> stringResource(R.string.g7_cart_drop_here)
+                    },
+                    Modifier.padding(top = 6.dp, bottom = 14.dp)
+                )
             }
             Spacer(Modifier.height(12.dp))
         }
@@ -236,7 +265,10 @@ fun CloudCartScreen(vm: BucksViewModel, onBack: () -> Unit, onPlaced: (List<Stri
             }
         }
     }
-    if (addressSheet) AddressSheet(vm, address?.id, startNew = addressList.isEmpty(), onPick = { a -> addressId = a.id }, onDismiss = { addressSheet = false })
+    if (addressSheet) AddressSheet(vm, (dropAddr ?: address)?.id, startNew = addressList.isEmpty(), onPick = { a ->
+        addressId = a.id; dropAddrId = a.id; useGpsExplicit = false
+        dropLabel = listOf(a.label, a.line1, a.line2, a.city).filter { it.isNotBlank() }.joinToString(", ").take(120)
+    }, onDismiss = { addressSheet = false })
     if (confirmClear) AlertDialog(onDismissRequest = { confirmClear = false }, title = { Text(stringResource(R.string.g7_cart_empty_title)) }, text = { Text(if (stores.size > 1) pluralStringResource(R.plurals.g7_cart_empty_all, stores.size, stores.size) else stringResource(R.string.g7_cart_empty_from, stores.firstOrNull()?.listing?.title ?: stringResource(R.string.g7_cart_this_shop))) },
         confirmButton = { TextButton({ confirmClear = false; commerce.clear() }) { Text(stringResource(R.string.g7_cart_empty_it), color = MaterialTheme.colorScheme.error) } }, dismissButton = { TextButton({ confirmClear = false }) { Text(stringResource(R.string.g7_cart_keep)) } })
 }

@@ -65,7 +65,7 @@ fun YouHubScreen(
         compareBy({ when (it.state) { "EXPIRED" -> 0; "GRACE" -> 1; else -> 2 } }, { it.validTill ?: "9" })
     )
     val primaryLicence = licences.firstOrNull { it.state != "EXPIRED" } ?: licences.firstOrNull()
-    var pickingType by remember { mutableStateOf(false) }
+    val hasVehicles = vm.myListings.vehicles.isNotEmpty()
 
     LaunchedEffect(me?.id) {
         if (me != null && vm.myListings.listings.isEmpty() && vm.myListings.vehicles.isEmpty()) vm.myListings.refresh()
@@ -155,32 +155,34 @@ fun YouHubScreen(
                         Surface(
                             shape = CircleShape,
                             color = MaterialTheme.colorScheme.surfaceVariant,
-                            modifier = Modifier.clip(CircleShape).clickable { pickingType = true }
+                            modifier = Modifier.clip(CircleShape).clickable { onOpen(Routes.listingEdit(null, "BUSINESS", "SHOPPING", "RETAIL_SHOP")) }
                         ) { Text(stringResource(R.string.you_earn_biz), style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) }
                         Surface(
                             shape = CircleShape,
                             color = MaterialTheme.colorScheme.surfaceVariant,
-                            modifier = Modifier.clip(CircleShape).clickable { onOpen(Routes.listingEdit(null, "SKILL")) }
+                            modifier = Modifier.clip(CircleShape).clickable { onOpen(Routes.listingEdit(null, "BUSINESS", "LOCAL_SERVICES", "LOCAL_SERVICE")) }
                         ) { Text(stringResource(R.string.you_earn_skills), style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) }
                     }
                 }
             }
 
             HubGroupCard {
+                HubMenuRow(stringResource(R.string.you_row_create_biz), badge = stringResource(R.string.you_row_create_biz_sub)) { onOpen(Routes.PRO_ONBOARD) }
+                Divider()
+                HubMenuRow(stringResource(R.string.you_row_attach_bike), badge = stringResource(R.string.you_row_attach_bike_sub)) { onOpen(Routes.vehicleEdit(null, "BIKE")) }
+                Divider()
                 HubMenuRow(stringResource(R.string.you_row_licence), badge = primaryLicence?.planLabel, badgeGood = true) { onOpen(Routes.BUCKS_ID) }
-                Divider()
-                HubMenuRow(stringResource(R.string.you_row_add_vehicle)) { onOpen(Routes.vehicleEdit(null)) }
-                Divider()
-                HubMenuRow(stringResource(R.string.you_row_add_skills)) { onOpen(Routes.listingEdit(null, "SKILL")) }
-                Divider()
-                HubMenuRow(stringResource(R.string.you_row_create_biz), badge = stringResource(R.string.you_row_create_biz_sub)) { pickingType = true }
+                if (hasVehicles) {
+                    Divider()
+                    HubMenuRow(stringResource(R.string.you_row_manage_vehicles)) { onOpen(Routes.MY_VEHICLES) }
+                }
                 Divider()
                 HubMenuRow(stringResource(R.string.you_row_jobs)) { onOpen(Routes.MY_APPLICATIONS) }
                 Divider()
                 HubMenuRow(stringResource(R.string.you_row_invites), count = vm.myListings.pendingCount) { onOpen(Routes.INVITES) }
                 Divider()
                 HubMenuRow(stringResource(R.string.you_row_recommend)) { onOpen(Routes.RECOMMEND_SCAN) }
-                if (Features.has(Features.FLEET)) {
+                if (hasVehicles && Features.has(Features.FLEET)) {
                     Divider()
                     HubMenuRow(stringResource(R.string.you_row_fleet)) { onOpen(Routes.FLEET) }
                     Divider()
@@ -206,13 +208,7 @@ fun YouHubScreen(
         }
     }
 
-    if (pickingType) {
-        PageTypePickerSheet(
-            onSkill = { pickingType = false; onOpen(Routes.listingEdit(null, "SKILL")) },
-            onPick = { t -> pickingType = false; onOpen(Routes.listingEdit(null, "BUSINESS", t.service, t.key)) },
-            onDismiss = { pickingType = false }
-        )
-    }
+
 }
 
 @Composable

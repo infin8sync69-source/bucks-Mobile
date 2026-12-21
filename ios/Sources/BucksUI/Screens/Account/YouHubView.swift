@@ -12,8 +12,8 @@ struct YouHubView: View {
     var onSettings: () -> Void
 
     @State private var licences: [LicenceRow] = []
-    @State private var pickingType = false
     @State private var logoutAsk = false
+    private var hasVehicles: Bool { !session.listings.vehicles.isEmpty }
 
     private var name: String {
         session.me.flatMap { $0.name.isEmpty ? nil : $0.name } ?? session.user?.name ?? "You"
@@ -80,21 +80,6 @@ struct YouHubView: View {
             guard session.me != nil else { return }
             if session.listings.listings.isEmpty && session.listings.vehicles.isEmpty { session.listings.refresh() }
             licences = (try? await Backend.shared.myLicences()) ?? licences
-        }
-        .sheet(isPresented: $pickingType) {
-            PageTypePickerSheet(
-                selected: nil,
-                onPick: { t in
-                    pickingType = false
-                    router.push(.listingEdit(id: nil, kind: "BUSINESS", service: t.service, type: t.key))
-                },
-                onPickSkill: {
-                    pickingType = false
-                    router.push(.listingEdit(id: nil, kind: "SKILL", service: nil))
-                },
-                onDismiss: { pickingType = false }
-            )
-            .presentationDetents([.large]).presentationDragIndicator(.visible)
         }
         .bucksConfirm(isPresented: $logoutAsk, title: "Log out?", message: "You can sign back in any time with your mobile number.", confirmTitle: "Log out") {
             Task { await session.logout() }
@@ -210,19 +195,19 @@ struct YouHubView: View {
                         .padding(.horizontal, 10).padding(.vertical, 4)
                         .background(Capsule().fill(BucksColor.goodTint))
                 }
-                Text("Launch a Pro profile, local storefront, or skills page.")
+                Text("Create a business page for your products or services in under a minute.")
                     .font(.bucks(.bodySmall)).foregroundStyle(BucksColor.onSurfaceVariant)
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
                         Button { router.push(.proOnboard) } label: {
-                            Text("Onboard to Pro")
+                            Text("Create business")
                                 .font(.bucks(.labelMedium)).fontWeight(.bold)
                                 .foregroundStyle(BucksColor.onPrimary)
                                 .padding(.horizontal, 14).frame(minHeight: 38)
                                 .background(Capsule().fill(BucksColor.primary))
                         }.buttonStyle(.plain)
-                        earnChip("Create business or org") { pickingType = true }
-                        earnChip("Add skills") { router.push(.listingEdit(id: nil, kind: "SKILL", service: nil)) }
+                        earnChip("Products") { router.push(.listingEdit(id: nil, kind: "BUSINESS", service: "SHOPPING", type: "RETAIL_SHOP")) }
+                        earnChip("Services") { router.push(.listingEdit(id: nil, kind: "BUSINESS", service: "LOCAL_SERVICES", type: "LOCAL_SERVICE")) }
                     }
                     .padding(.top, 4)
                 }
@@ -243,20 +228,22 @@ struct YouHubView: View {
 
     private var menuList: some View {
         VStack(spacing: 0) {
+            hubRow("Create a business", badge: "Products & Services") { router.push(.proOnboard) }
+            BucksDivider()
+            hubRow("Attach 2-wheeler", badge: "Delivery · 3 km") { router.push(.vehicleEdit(nil)) }
+            BucksDivider()
             hubRow("Pro License & status", badge: primaryLicence?.planLabel, badgeGood: true) { router.push(.bucksId) }
-            BucksDivider()
-            hubRow("Add a vehicle") { router.push(.vehicleEdit(nil)) }
-            BucksDivider()
-            hubRow("Add your skills") { router.push(.listingEdit(id: nil, kind: "SKILL", service: nil)) }
-            BucksDivider()
-            hubRow("Create business or org", badge: "IT, Schools, Shops") { pickingType = true }
+            if hasVehicles {
+                BucksDivider()
+                hubRow("My vehicles") { router.push(.vehicles) }
+            }
             BucksDivider()
             hubRow("Jobs and applications") { router.push(.myApplications) }
             BucksDivider()
             hubRow("Invites", count: session.listings.pendingCount) { router.push(.invites) }
             BucksDivider()
             hubRow("Recommend a local") { router.push(.recommendScan) }
-            if Features.shared.isOn(.fleet) {
+            if hasVehicles && Features.shared.isOn(.fleet) {
                 BucksDivider()
                 hubRow("Fleet dashboard") { router.push(.fleet) }
                 BucksDivider()

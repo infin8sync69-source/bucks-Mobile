@@ -27,6 +27,7 @@ object MapServices {
     /** [source]: MAP (OpenStreetMap / Mapbox), or from Bucks (places.sql): BUCKS a live page, AREA an area pages are in,
      *  PEOPLE a pin someone dropped, POST an India Post locality. */
     data class PlaceHit(val name: String, val detail: String, val at: LatLng, val source: String = "MAP")
+    data class GeoAddress(val line1: String = "", val line2: String = "", val city: String = "", val state: String = "", val pincode: String = "")
     data class Step(val text: String, val metres: Double, val at: LatLng, val type: String, val modifier: String)
     data class RoadRoute(val km: Double, val minutes: Int, val points: List<LatLng>, val steps: List<Step> = emptyList())
 
@@ -145,6 +146,36 @@ object MapServices {
         val p = (o["features"] as? JsonArray)?.firstOrNull()?.let { it as? JsonObject }?.get("properties")?.jsonObject ?: return null
         return p.s("district") ?: p.s("locality") ?: p.s("city") ?: p.s("county")
     }
+    /** Full street address at [at] for auto-filling delivery address forms. Null when offline or unavailable. */
+    suspend fun reverseAddress(at: LatLng): GeoAddress? {
+        if (token.isNotBlank()) {
+            val o = get("https://api.mapbox.com/search/geocode/v6/reverse?longitude=${at.lng}&latitude=${at.lat}&types=address,street,neighborhood,locality,postcode,place,region&limit=1&language=en&access_token=$token") as? JsonObject
+            val props = (o?.get("features") as? JsonArray)?.firstOrNull()?.let { it as? JsonObject }?.get("properties")?.jsonObject
+            val ctx = props?.get("context") as? JsonObject
+            if (props != null) {
+                fun cName(k: String): String = (ctx?.get(k) as? JsonObject)?.s("name").orEmpty()
+                val street = props.s("name") ?: cName("street")
+                val line1 = listOf(street, cName("neighborhood")).filter { it.isNotBlank() }.distinct().joinToString(", ")
+                val line2 = cName("locality")
+                val city = cName("place").ifBlank { cName("locality") }
+                val state = cName("region")
+                val pin = cName("postcode").filter { it.isDigit() }.take(6)
+                if (line1.isNotBlank() || city.isNotBlank() || pin.isNotBlank()) {
+                    return GeoAddress(line1, line2, city, state, pin)
+                }
+            }
+        }
+        val o = get("https://photon.komoot.io/reverse?lat=${at.lat}&lon=${at.lng}&limit=1&lang=en") as? JsonObject ?: return null
+        val p = (o["features"] as? JsonArray)?.firstOrNull()?.let { it as? JsonObject }?.get("properties")?.jsonObject ?: return null
+        val street = listOfNotNull(p.s("housenumber"), p.s("street")).joinToString(" ").ifBlank { null }
+        val line1 = listOfNotNull(p.s("name")?.takeIf { it != street }, street).joinToString(", ")
+        val line2 = p.s("district") ?: p.s("locality").orEmpty()
+        val city = p.s("city") ?: p.s("county") ?: p.s("locality").orEmpty()
+        val state = p.s("state").orEmpty()
+        val pin = p.s("postcode").orEmpty().filter { it.isDigit() }.take(6)
+        return GeoAddress(line1, line2, city, state, pin).takeIf { it.line1.isNotBlank() || it.city.isNotBlank() || it.pincode.isNotBlank() }
+    }
+
     /** Mapbox's places at [at] (empty: nothing there); null only when Mapbox couldn't be reached. */
     private suspend fun mapboxPlaceAt(at: LatLng): List<PlaceHit>? {
         val o = get("https://api.mapbox.com/search/geocode/v6/reverse?longitude=${at.lng}&latitude=${at.lat}&types=address,street,neighborhood,locality,place&language=en&access_token=$token") as? JsonObject ?: return null
