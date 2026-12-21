@@ -155,7 +155,7 @@ fun BadgedIcon(icon: ImageVector, description: String, count: Int, size: Int = 2
 
 /** The five tabs (handoff 1.5): Home, Feed, Services, Explore, You. Outline icons, as for all navigation. */
 enum class BottomTab(@StringRes val labelRes: Int, val icon: ImageVector) {
-    HOME(R.string.g4_tab_home, Icons.Outlined.Home), FEED(R.string.g4_tab_feed, Icons.Outlined.VideoLibrary), SERVICES(R.string.g4_tab_services, Icons.Outlined.GridView), RECOMMENDED(R.string.g4_tab_for_you, Icons.Outlined.Explore), ACCOUNT(R.string.g4_tab_profile, Icons.Outlined.Person);
+    HOME(R.string.g4_tab_home, Icons.Outlined.Home), FEED(R.string.g4_tab_feed, Icons.Outlined.VideoLibrary), SERVICES(R.string.g4_tab_services, Icons.Outlined.Storefront), RECOMMENDED(R.string.g4_tab_for_you, Icons.Outlined.Explore), ACCOUNT(R.string.g4_tab_profile, Icons.Outlined.Person);
     val label: String get() = Str.get(labelRes)
 }
 /**

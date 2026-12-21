@@ -208,7 +208,7 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, onStartRouteHandl
         val showBottomBar = !onTrip && width == Width.COMPACT && (current in listOf(Routes.HOME, Routes.FEED, Routes.SERVICES, Routes.RECOMMENDED, Routes.SEARCH) || current.startsWith("provider/") || current.startsWith("account"))
         val showRail = width != Width.COMPACT && loggedIn
         // The tab bar floats over Home's map; a full-screen layer there (Search) can hide it.
-        val floatBar = GlassUi.on && current == Routes.HOME
+        val floatBar = true
         // The end of sign-up: the one-time sync suggestions (glass UI, cloud builds), else Home.
         fun afterSignUp() = if (GlassUi.on && vm.social.enabled && !com.bucks.app.data.Prefs.syncSuggestSeen) Routes.SYNC_SUGGEST else Routes.HOME
         val tabBarState = remember { TabBarState() }
@@ -559,7 +559,7 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, onStartRouteHandl
                         }
                         // A driver's ringing request shows over whichever screen they're on; it never moves them away from what they're doing.
                         // imePadding: with a keyboard up (chat, search) the card sits in the space above it, so Accept is never behind the keys.
-                        if (loggedIn) s.driverRide?.takeIf { it.status == DriverRideStatus.RINGING }?.let { dr ->
+                        if (loggedIn) s.driverRide?.takeIf { it.status == DriverRideStatus.RINGING && it.kind == com.bucks.app.data.VehicleKind.BIKE }?.let { dr ->
                             RideRequestCard(dr, onAccept = { vm.driverAccept() }, onDecline = { vm.driverDecline() }, busy = vm.dispatch.busy, modifier = Modifier.align(Alignment.Center).imePadding()) }
                         if (s.call != null) CallOverlay(vm)
                         ConfirmationSheet(vm, toast)

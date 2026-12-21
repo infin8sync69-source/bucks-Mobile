@@ -64,6 +64,9 @@ import androidx.compose.ui.semantics.semantics
 import com.bucks.app.ui.Role
 import com.bucks.app.ui.components.*
 import com.bucks.app.ui.theme.status
+import com.bucks.app.ui.theme.accent
+import com.bucks.app.ui.screens.commerce.flag
+import androidx.compose.ui.draw.shadow
 import com.bucks.app.data.DriverLocationService
 import com.bucks.app.R
 import androidx.compose.ui.res.stringResource
@@ -368,144 +371,400 @@ private fun ActiveRideCard(r: Ride, onReturn: () -> Unit) {
 }
 
 @Composable
-fun HomeScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Unit, onSearch: () -> Unit, onRide: () -> Unit, onQuery: (String) -> Unit, onServices: () -> Unit, onProCreate: () -> Unit, onEarnings: () -> Unit, onListings: () -> Unit, onChatWith: (String, String) -> Unit, onCall: (String, String) -> Unit = { _, _ -> }, onPlace: () -> Unit = {}, onReturnToRide: () -> Unit = {}, onListing: (String) -> Unit = {}, onPost: () -> Unit = {}, onYouHub: () -> Unit = onMenu) {
-    if (!GlassUi.on) { HomeScreenLegacy(vm = vm, onMenu = onMenu, onMessages = onMessages, onSearch = onSearch, onRide = onRide, onQuery = onQuery, onServices = onServices, onProCreate = onProCreate, onEarnings = onEarnings, onListings = onListings, onChatWith = onChatWith, onCall = onCall, onPlace = onPlace, onReturnToRide = onReturnToRide, onListing = onListing, onPost = onPost); return }
-    val s by vm.state.collectAsState(); val drivers by vm.repo.drivers.collectAsState(); val providers by vm.repo.providers.collectAsState(); val chats by vm.repo.chats.collectAsState()
-    // Back on Home while on duty or with a trip open puts Bucks in the background instead of closing it (closing would take the driver off the map).
+fun HomeScreen(
+    vm: BucksViewModel,
+    onMenu: () -> Unit,
+    onMessages: () -> Unit,
+    onSearch: () -> Unit,
+    onRide: () -> Unit,
+    onQuery: (String) -> Unit,
+    onServices: () -> Unit,
+    onProCreate: () -> Unit,
+    onEarnings: () -> Unit,
+    onListings: () -> Unit,
+    onChatWith: (String, String) -> Unit,
+    onCall: (String, String) -> Unit = { _, _ -> },
+    onPlace: () -> Unit = {},
+    onReturnToRide: () -> Unit = {},
+    onListing: (String) -> Unit = {},
+    onPost: () -> Unit = {},
+    onYouHub: () -> Unit = onMenu,
+) {
+    val s by vm.state.collectAsState()
+    val chats by vm.repo.chats.collectAsState()
+    val me = vm.social.me
+    val name = me?.name?.ifBlank { null } ?: s.user?.name.orEmpty()
+    val unread = vm.unreadCount(chats)
+    val locFixer = rememberLocationFixer(vm)
     val hostActivity = LocalContext.current.findActivity()
-    BackHandler(enabled = hostActivity != null && (s.vehicleOnline || s.driverRide != null || s.ride != null)) { hostActivity?.moveTaskToBack(true) }
-    // The button and the "being checked" note follow the server: reload vehicles & presence, listings, orders, and Phase 2 bookings whenever Home resumes.
+    BackHandler(enabled = hostActivity != null && (s.vehicleOnline || s.driverRide != null)) { hostActivity?.moveTaskToBack(true) }
+
+    // Active 2-wheeler delivery takes over Home once accepted (3 km ring card sits globally in BucksAppUi).
+    if (s.driverRide != null && s.driverRide?.kind == VehicleKind.BIKE && s.driverRide?.status != DriverRideStatus.RINGING) {
+        DriverTripScreen(vm, onChatWith, onCall)
+        return
+    }
+
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         if (vm.dispatch.enabled && s.user != null) vm.dispatch.reloadVehicles()
-        if (vm.social.me != null) { vm.myListings.refresh(); vm.commerce.refreshMyOrders(quiet = true); vm.myListings.refreshBookings() }
+        if (vm.social.me != null) { vm.myListings.refresh(); vm.commerce.refreshMyOrders(quiet = true) }
     }
-    // An accepted ride takes over Home until it's closed.
-    if (s.driverRide != null && s.driverRide?.status != DriverRideStatus.RINGING) { DriverTripScreen(vm, onChatWith, onCall); return }
-    // Cloud dispatch polls online drivers every 15 s only while a map is on screen.
-    DisposableEffect(Unit) { vm.dispatch.mapShown(); onDispose { vm.dispatch.mapHidden() } }
-    var showOnline by remember { mutableStateOf(false) }
-    var searching by rememberSaveable { mutableStateOf(false) }
-    var listenOnOpen by remember { mutableStateOf(false) }
-    var showActivity by remember { mutableStateOf(false) }
-    val activity = activityItems(vm)
-    // Keep orders, listings and bookings fresh while Home is on screen, so ActivityFab and OnlineFab follow the server.
     LaunchedEffect(vm.social.me?.id) {
         if (vm.social.me != null) {
             vm.myListings.refresh()
             while (true) {
                 vm.commerce.refreshMyOrders(quiet = true)
-                vm.myListings.refreshBookings()
                 kotlinx.coroutines.delay(20_000)
             }
         }
     }
-    val wide = windowWidth() != Width.COMPACT
-    val unread = vm.unreadCount(chats)
-    // The map: centred on me once, then mine to move. My location re-centres it; the Recommended layer adds places (RecommendedMap.kt).
-    val cmds = remember { MapCommands() }; val rec = rememberRecommendedLayer(); val ctx = LocalContext.current
-    val cloud = vm.social.enabled && vm.social.me != null
-    if (cloud) RecommendedLoader(rec, cmds, signedIn = true)
-    var locating by remember { mutableStateOf(false) }
-    fun locate() {
-        val ok = androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.ACCESS_FINE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED ||
-            androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.ACCESS_COARSE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED
-        if (!ok) { cmds.moveTo(vm.mePos, 15.0); vm.toast(Str.get(R.string.g8_allow_location_prompt)); return }
-        locating = true
-        runCatching {
-            com.google.android.gms.location.LocationServices.getFusedLocationProviderClient(ctx).getCurrentLocation(com.google.android.gms.location.Priority.PRIORITY_HIGH_ACCURACY, null)
-                .addOnSuccessListener { l -> locating = false; val p = l?.let { com.bucks.app.data.LatLng(it.latitude, it.longitude) }; if (p != null) vm.onLocation(p, false); cmds.moveTo(p ?: vm.mePos, 15.0) }
-                .addOnFailureListener { locating = false; cmds.moveTo(vm.mePos, 15.0) }
-        }.onFailure { locating = false; cmds.moveTo(vm.mePos, 15.0) }
+
+    var nearby by remember { mutableStateOf<List<SearchHit>>(emptyList()) }
+    var nearbyLoading by remember { mutableStateOf(false) }
+    val locKey = s.me?.let { (it.lat * 200).toInt() to (it.lng * 200).toInt() }
+    LaunchedEffect(locKey) {
+        val at = s.me ?: return@LaunchedEffect
+        if (!vm.social.enabled) return@LaunchedEffect
+        nearbyLoading = true
+        nearby = runCatching { Backend.search("", at, radiusM = 10_000, kinds = listOf("BUSINESS")) }.getOrDefault(emptyList())
+        nearbyLoading = false
     }
-    val onPinTap: (MapPin) -> Unit = { pin -> rec.places.firstOrNull { it.key == pin.id }?.let { rec.selected = it; cmds.moveTo(it.at) } }
-    val onMapMoved: () -> Unit = { if (rec.on && rec.loaded) rec.stale = true }
-    // Map taps and dragging are separated cleanly from the controls above the sheet.
-    run {
-        // Provider pins come from the demo seed only (cloud sign-in clears it); cloud listings have no map position here, so the map shows me and the riders online.
-        val shopPins = providers.filter { it.scope == Scope.LOCAL }.take(6)
-        // Me and online riders at their real positions; the demo's sample shops keep their spots on the Bengaluru grid.
-        val pins = listOf(pinAt(vm.mePos, stringResource(R.string.g3_map_you), MeColor, big = true)) + shopPins.map { MapPin(it.x, it.y, it.name, MaterialTheme.colorScheme.primary) } + drivers.filter { it.online }.map { pinAt(it.pos, "", MaterialTheme.status.good) } +
-            (if (cloud) rec.pins(MaterialTheme.colorScheme.primary) else emptyList())
-        // Same content on phones (in the sheet) and wide screens (in the side panel): an unfinished ride, the vehicle note, the search pill; services live in the Services tab.
-        val panel: @Composable ColumnScope.() -> Unit = {
-            s.ride?.let { r -> ActiveRideCard(r, onReturnToRide) }
-            // A cloud vehicle the server hasn't activated yet: say why there is no Go online action, and where to look.
-            vm.waitingVehicle?.takeIf { !vm.providerOnline && !vm.canGoOnline }?.let { v -> Column(Modifier.padding(bottom = 12.dp)) {
-                val vName = v.model.ifBlank { stringResource(R.string.g3_vehicle_generic) }
-                Notice(if (v.status == "SUSPENDED") stringResource(R.string.g3_vehicle_suspended, vName, v.plate)
-                       else stringResource(R.string.gl_vehicle_checking, vName, v.plate))
-                SmallButton(stringResource(R.string.g3_menu_manage_listings), Modifier.padding(top = 8.dp), tonal = true, onClick = onListings) } }
-            if (cloud) RecommendedSheetContent(vm, rec, s.me, onListing = onListing, onPlace = onPlace, onPost = onPost)
-            val hint = stringResource(R.string.g3_home_search_hint)
-            if (vm.social.enabled) HomeSearch(vm, hint, onSearchAll = onQuery, onPlace = onPlace) else SearchBar(hint, onClick = onSearch)
-        }
-        if (wide) Column(Modifier.fillMaxSize()) {
-            BucksTopBar(onMenu = onMenu, unread = unread, onChat = onMessages)
-            Row(Modifier.weight(1f)) {
-                Box(Modifier.weight(1.2f).fillMaxHeight()) { BucksMap(Modifier.fillMaxSize(), pins, commands = cmds, recentre = s.me == null, onPinTap = onPinTap, onUserMove = onMapMoved, onMyLocation = ::locate, locating = locating, controlsPadding = PaddingValues(top = 16.dp, end = 16.dp))
-                    if (cloud) RecommendedControls(rec, Modifier.align(Alignment.TopCenter).padding(top = 10.dp))
-                    MapFooter(Modifier.align(Alignment.BottomStart).padding(8.dp), shops = shopPins.isNotEmpty())
-                    if (vm.providerOnline) OnlineFab(Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 32.dp), live = true) { showOnline = true } }
-                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(Gutter)) {
-                    panel()
-                    if (!vm.providerOnline && vm.canGoOnline) Box(Modifier.padding(top = 8.dp)) { Chip(stringResource(R.string.you_home_go_online), icon = Icons.Rounded.PowerSettingsNew) { showOnline = true } }
-                } }
-        }
-        // Phone: full-bleed map; Top-left You Pro avatar, Top-right Cart+Inbox, TopEnd map buttons; docked [ActivityFab, OnlineFab]; bottom sheet with pinned Search bar.
-        else Box(Modifier.fillMaxSize()) {
-            val glass = rememberGlassSource()
-            val tabBar = LocalTabBarInset.current
-            BucksMap(Modifier.fillMaxSize(), pins, commands = cmds, recentre = s.me == null, onPinTap = onPinTap, onUserMove = onMapMoved, onMyLocation = ::locate, locating = locating, glassSource = glass,
-                controlsPadding = PaddingValues(top = if (cloud) 132.dp else 76.dp, end = 16.dp))
-            HomeTopBar(vm, glass, unread, onYouHub = onYouHub, onMessages = onMessages, modifier = Modifier.align(Alignment.TopCenter).padding(horizontal = Gutter, vertical = 8.dp))
-            if (cloud) RecommendedControls(rec, Modifier.align(Alignment.TopCenter).padding(top = 68.dp))
-            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(top = 76.dp)) {
-                if (activity.isNotEmpty() || vm.providerOnline) {
-                    Row(Modifier.fillMaxWidth().padding(horizontal = Gutter), verticalAlignment = Alignment.Bottom) {
-                        if (activity.isNotEmpty()) {
-                            ActivityFab(activity, Modifier.padding(bottom = if (vm.providerOnline) 16.dp else 4.dp)) { if (activity.size == 1) vm.open(activity[0].route) else showActivity = true }
+
+    var showOnline by remember { mutableStateOf(false) }
+    var searching by rememberSaveable { mutableStateOf(false) }
+    var showActivity by remember { mutableStateOf(false) }
+    val activity = activityItems(vm)
+    val hasBike = vm.myListings.vehicles.any { it.kind == "BIKE" } || vm.canGoOnline || vm.providerOnline
+    val hasBiz = vm.myListings.listings.isNotEmpty()
+    val locality = areaOf(s.hereLabel) ?: me?.area?.substringBefore(',')?.ifBlank { null } ?: "Set location"
+    val cart = LocalCartAction.current
+    val alerts = LocalNotifAction.current
+    val totalAlerts = unread + (alerts?.count ?: 0)
+    val tabBarPadding = if (windowWidth() == Width.COMPACT) 96.dp else 24.dp
+
+    val quickCats = remember {
+        listOf(
+            Triple("VEGETABLES", "Vegetables", Icons.Rounded.Eco),
+            Triple("MEAT", "Meat", Icons.Rounded.KebabDining),
+            Triple("GROCERY", "Grocery", Icons.Rounded.LocalGroceryStore),
+            Triple("FOOD", "Food", Icons.Rounded.Restaurant),
+            Triple("SHOPPING", "Shopping", Icons.Rounded.ShoppingBag),
+            Triple("LOCAL_SERVICES", "Services", Icons.Rounded.Handyman),
+        )
+    }
+
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        ContentColumn(Modifier.fillMaxSize()) {
+            // Crisp V1 Header: Profile (YouHub) · Locality pill · Cart + Inbox
+            Row(
+                Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = Gutter, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    Modifier.size(44.dp).clip(CircleShape)
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                        .clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = stringResource(R.string.you_title), onClick = onYouHub),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Avatar(initials(name.ifBlank { "?" }), size = 40, tinted = true, photoUrl = me?.photoUrl)
+                }
+                Row(
+                    Modifier.weight(1f).heightIn(min = 40.dp).clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .clickable { locFixer.turnOn() }
+                        .padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Rounded.LocationOn, null, Modifier.size(16.dp), tint = MaterialTheme.accent.colour)
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        locality,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    Icon(Icons.Rounded.KeyboardArrowDown, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                ) {
+                    Row(Modifier.heightIn(min = 44.dp).padding(horizontal = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                        cart?.let { c ->
+                            IconButton(onClick = c.open) {
+                                BadgedIcon(Icons.Outlined.ShoppingCart, pluralStringResource(R.plurals.g4_cd_cart_items, c.count, c.count), c.count, size = 21)
+                            }
                         }
-                        Spacer(Modifier.weight(1f))
-                        if (vm.providerOnline) OnlineFab(live = true) { showOnline = true }
+                        IconButton(onClick = { if (unread == 0 && alerts != null && alerts.count > 0) alerts.open() else onMessages() }) {
+                            BadgedIcon(Icons.Outlined.Inbox, stringResource(R.string.gl_inbox_title), totalAlerts, size = 21, ring = true)
+                        }
                     }
                 }
-                MapFooter(Modifier.padding(horizontal = Gutter, vertical = 8.dp), shops = shopPins.isNotEmpty())
-                Sheet(Modifier.weight(1f, fill = false), scrollable = true, source = glass,
-                    pinned = {
-                        if (vm.social.enabled) HomeBottomSearchPill(onSearch = { listenOnOpen = false; searching = true }, onVoice = { listenOnOpen = true; searching = true })
-                        else { SearchBar(stringResource(R.string.g3_home_search_hint), onClick = onSearch); Spacer(Modifier.height(10.dp)) }
-                    }) {
-                    val online = drivers.count { it.online }
-                    if (online > 0 || (!vm.providerOnline && vm.canGoOnline)) Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        if (online > 0) Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(8.dp).clip(CircleShape).background(MaterialTheme.status.good)); Spacer(Modifier.width(6.dp))
-                            Text(pluralStringResource(R.plurals.gl_drivers_nearby, online, online), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Spacer(Modifier.weight(1f))
-                        if (!vm.providerOnline && vm.canGoOnline) Chip(stringResource(R.string.you_home_go_online), icon = Icons.Rounded.PowerSettingsNew) { showOnline = true }
-                    }
-                    s.ride?.let { r -> ActiveRideCard(r, onReturnToRide) }
-                    // Recent (Home board): where my last rides went, newest first, from the rides this app knows (s.rides). A tap opens the place.
-                    val recent = s.rides.mapNotNull { r -> r.dest.at?.let { at -> r.dest.name to at } }.distinctBy { it.first }.take(3)
-                    if (s.ride == null && recent.isNotEmpty()) Column(Modifier.padding(bottom = 8.dp)) {
-                        Text(stringResource(R.string.gl_recent).uppercase(), style = MaterialTheme.typography.labelMedium.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        recent.forEach { (name, at) -> ListRow(name, null, leading = { Box(Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) { Icon(Icons.Outlined.History, null, Modifier.size(20.dp)) } },
-                            onClick = { com.bucks.app.ui.screens.MapsPick.place = com.bucks.app.data.MapServices.PlaceHit(name, "", at); onPlace() }) }
-                    }
-                    vm.waitingVehicle?.takeIf { !vm.providerOnline && !vm.canGoOnline }?.let { v -> Column(Modifier.padding(bottom = 12.dp)) {
-                        val vName = v.model.ifBlank { stringResource(R.string.g3_vehicle_generic) }
-                        Notice(if (v.status == "SUSPENDED") stringResource(R.string.g3_vehicle_suspended, vName, v.plate) else stringResource(R.string.gl_vehicle_checking, vName, v.plate))
-                        SmallButton(stringResource(R.string.g3_menu_manage_listings), Modifier.padding(top = 8.dp), tonal = true, onClick = onListings) } }
-                    if (cloud) RecommendedSheetContent(vm, rec, s.me, onListing = onListing, onPlace = onPlace, onPost = onPost)
-                    // Room for the floating tab bar, which sits over the bottom of the sheet.
-                    Spacer(Modifier.height(tabBar + 8.dp)) }
             }
-            if (searching) HomeSearchScreen(vm, onBack = { searching = false }, onSearchAll = { q -> searching = false; onQuery(q) }, onPlace = { searching = false; onPlace() }, startListening = listenOnOpen)
+
+            Column(
+                Modifier.weight(1f).verticalScroll(rememberScrollState())
+                    .padding(horizontal = Gutter)
+                    .padding(bottom = tabBarPadding + if (activity.isNotEmpty() || (cart?.count ?: 0) > 0) 76.dp else 16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                // Hero Search Pill
+                Surface(
+                    Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedCornerShape(26.dp))
+                        .clickable(role = androidx.compose.ui.semantics.Role.Button) { if (vm.social.enabled) searching = true else onSearch() },
+                    shape = RoundedCornerShape(26.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                ) {
+                    Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.Search, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurface)
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            "Search vegetables, meat, food, shops…",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+
+                // 2-Wheeler Delivery Agent Status Card (when attached or under review)
+                if (vm.providerOnline || vm.canGoOnline) {
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = if (vm.providerOnline) MaterialTheme.status.goodTint else MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).clickable { showOnline = true }
+                    ) {
+                        Row(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(10.dp).clip(CircleShape).background(if (vm.providerOnline) MaterialTheme.status.good else MaterialTheme.colorScheme.onSurfaceVariant))
+                            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                                Text(
+                                    if (vm.providerOnline) "Online for 2-wheeler deliveries" else "2-wheeler is offline",
+                                    style = MaterialTheme.typography.titleSmall
+                                )
+                                Muted(if (vm.providerOnline) "Receiving ring alerts within 3 km" else "Tap to go online and receive orders")
+                            }
+                            SmallButton(if (vm.providerOnline) "Manage" else "Go online", tonal = vm.providerOnline) { showOnline = true }
+                        }
+                    }
+                } else vm.waitingVehicle?.let { v ->
+                    BucksCard(onClick = { vm.open(com.bucks.app.ui.nav.Routes.MY_VEHICLES) }, padding = 14) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.TwoWheeler, null, tint = MaterialTheme.colorScheme.primary)
+                            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                                Text(v.model.ifBlank { "2-wheeler" } + " · " + v.plate, style = MaterialTheme.typography.titleSmall)
+                                Muted(if (v.status == "SUSPENDED") "Needs attention before going online" else "Documents being checked")
+                            }
+                            Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+
+                // Local Business Categories Grid (3×2)
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Shop nearby", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                        TextButton(onClick = { vm.discover.useService(null); onServices() }) { Text("See all") }
+                    }
+                    quickCats.chunked(3).forEach { row ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            row.forEach { (key, label, icon) ->
+                                Surface(
+                                    Modifier.weight(1f).heightIn(min = 84.dp).clip(RoundedCornerShape(20.dp))
+                                        .clickable {
+                                            vm.discover.useService(key)
+                                            onServices()
+                                        },
+                                    shape = RoundedCornerShape(20.dp),
+                                    color = MaterialTheme.colorScheme.surface,
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                                ) {
+                                    Column(
+                                        Modifier.padding(10.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.Center
+                                    ) {
+                                        Box(
+                                            Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                                            contentAlignment = Alignment.Center
+                                        ) { Icon(icon, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurface) }
+                                        Spacer(Modifier.height(6.dp))
+                                        Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Dual Quick Launch Strip (Create Business / Attach 2-Wheeler)
+                if (!hasBiz || !hasBike) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (!hasBiz) {
+                            Surface(
+                                Modifier.weight(1f).clip(RoundedCornerShape(20.dp))
+                                    .clickable { vm.open(com.bucks.app.ui.nav.Routes.PRO_ONBOARD) },
+                                shape = RoundedCornerShape(20.dp),
+                                color = MaterialTheme.colorScheme.onSurface
+                            ) {
+                                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Icon(Icons.Rounded.Storefront, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.surface)
+                                    Text("Create business", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.surface)
+                                    Text("Products · Services", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f))
+                                }
+                            }
+                        }
+                        if (!hasBike) {
+                            Surface(
+                                Modifier.weight(1f).clip(RoundedCornerShape(20.dp))
+                                    .clickable { vm.open(com.bucks.app.ui.nav.Routes.vehicleEdit(null, "BIKE")) },
+                                shape = RoundedCornerShape(20.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh
+                            ) {
+                                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Icon(Icons.Rounded.TwoWheeler, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurface)
+                                    Text("Attach 2-wheeler", style = MaterialTheme.typography.titleSmall)
+                                    Muted("Deliver · 3 km alerts")
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Nearby Businesses Spotlight
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        if (locality != "Set location") "Businesses in $locality" else "Businesses near you",
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    when {
+                        s.me == null && vm.social.enabled -> LocationNeeded(vm, stringResource(R.string.svc_loc_prompt))
+                        nearbyLoading && nearby.isEmpty() -> SkeletonLines(3)
+                        nearby.isEmpty() -> BucksCard {
+                            Text("No businesses listed nearby yet", style = MaterialTheme.typography.titleSmall)
+                            Muted("Be the first to list your shop or local service with 0% commission.", Modifier.padding(top = 4.dp, bottom = 10.dp))
+                            SmallButton("Start your business", tonal = false) { vm.open(com.bucks.app.ui.nav.Routes.PRO_ONBOARD) }
+                        }
+                        else -> nearby.take(8).forEach { hit ->
+                            V1BusinessCard(hit) { onListing(hit.id) }
+                        }
+                    }
+                }
+
+                // Social Pulse Card
+                Surface(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
+                        .clickable { onPost() },
+                    shape = RoundedCornerShape(20.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh
+                ) {
+                    Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surface),
+                            contentAlignment = Alignment.Center
+                        ) { Icon(Icons.Rounded.Edit, null, Modifier.size(18.dp), tint = MaterialTheme.accent.colour) }
+                        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                            Text("Share with your neighbourhood", style = MaterialTheme.typography.titleSmall)
+                            Muted("Post an update, photo, or local recommendation")
+                        }
+                        Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+
+        // Bottom Floating Pills (Activity FAB + Cart Shortcut) hovering cleanly above bottom navbar
+        val cartItems = cart?.count ?: 0
+        if (activity.isNotEmpty() || cartItems > 0) {
+            Row(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding()
+                    .padding(horizontal = Gutter).padding(bottom = tabBarPadding),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (activity.isNotEmpty()) {
+                    ActivityFab(activity) { if (activity.size == 1) vm.open(activity[0].route) else showActivity = true }
+                }
+                Spacer(Modifier.weight(1f))
+                if (cartItems > 0 && cart != null) {
+                    V1CartPill(cartItems, vm.commerce.subtotal, cart.open)
+                }
+            }
+        }
+
+        if (searching) {
+            HomeSearchScreen(
+                vm,
+                onBack = { searching = false },
+                onSearchAll = { q -> searching = false; onQuery(q) },
+                onPlace = { searching = false; onPlace() },
+                startListening = false
+            )
         }
     }
-    // A ringing request is a card over whichever screen is showing (BucksAppUi), so nothing rings here.
+
     if (showOnline) OnlineSheet(vm, onDismiss = { showOnline = false }, onListings = onListings, onEarnings = onEarnings)
     if (showActivity) ActivitySheet(activity, onOpen = { showActivity = false; vm.open(it.route) }, onDismiss = { showActivity = false })
+}
+
+@Composable
+private fun V1CartPill(count: Int, subtotal: Int, onClick: () -> Unit) {
+    Surface(
+        Modifier.heightIn(min = 50.dp).shadow(8.dp, RoundedCornerShape(25.dp)).clip(RoundedCornerShape(25.dp)).clickable(onClick = onClick),
+        shape = RoundedCornerShape(25.dp),
+        color = MaterialTheme.accent.colour
+    ) {
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(Icons.Rounded.ShoppingCart, null, Modifier.size(18.dp), tint = Color.White)
+            Text(
+                if (subtotal > 0) "$count · ${Money.format(subtotal)}" else "$count in cart",
+                style = MaterialTheme.typography.labelLarge,
+                color = Color.White
+            )
+        }
+    }
+}
+
+@Composable
+private fun V1BusinessCard(hit: SearchHit, onClick: () -> Unit) {
+    val svcKey = PageTypes.of(hit)?.service ?: serviceForCategory(hit.category)
+    val def = serviceDef(svcKey)
+    val cod = hit.details.flag("cod")
+    val meta = listOfNotNull(
+        hit.category.ifBlank { def?.label },
+        hit.area.ifBlank { null },
+        if (hit.distanceM > 0) "%.1f km".format(hit.distanceM / 1000.0) else null
+    ).joinToString(" · ")
+    Surface(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).clickable(onClick = onClick),
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Avatar(icon = def?.icon ?: Icons.Rounded.Storefront, size = 50, photoUrl = Backend.listingPhoto(hit.photoUrl))
+            Column(Modifier.weight(1f).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(hit.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (meta.isNotBlank()) Muted(meta, maxLines = 1)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (hit.online) PillGood("Open")
+                    PillGrey("UPI")
+                    if (cod) PillGrey("COD")
+                }
+            }
+            if (hit.trustUp + hit.trustDown > 0) {
+                TrustBadge(Trust(hit.trustUp, hit.trustDown), compact = true)
+            } else {
+                Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
 }
 
 /**
@@ -608,174 +867,84 @@ private fun Modifier.bleed(x: androidx.compose.ui.unit.Dp) = this.layout { m, c 
 }
 
 @Composable
-fun ServicesScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Unit, onSearch: () -> Unit, onRide: () -> Unit, onQuery: (String) -> Unit,
-                   onOpenService: (String) -> Unit = {}, onListService: (String) -> Unit = {}, onRecommend: () -> Unit = {}) {
-    if (!GlassUi.on) { ServicesScreenLegacy(vm = vm, onMenu = onMenu, onMessages = onMessages, onSearch = onSearch, onRide = onRide, onQuery = onQuery, onOpenService = onOpenService, onListService = onListService, onRecommend = onRecommend); return }
-    val s by vm.state.collectAsState(); val chats by vm.repo.chats.collectAsState()
-    // Which services are open here: read when the screen opens and whenever I move a real distance (the counts are per place).
-    LaunchedEffect(s.me?.let { (it.lat * 200).toInt() to (it.lng * 200).toInt() }) { if (s.me != null) vm.services.refresh() }
-    var sheetFor by remember { mutableStateOf<String?>(null) }
-    /** The sheet is for Send a parcel while there is no parcel request yet: "coming soon", whatever the PARCEL tile's state. */
-    var parcelSoon by remember { mutableStateOf(false) }
-    // Services (Services board): a large title, six tiles (Ride, Send, Shop, Skills, Jobs, Spaces) that switch the panel below, each panel
-    // built from the existing services and their unlock state. Everything else the catalog offers stays reachable under "All services".
-    var cat by rememberSaveable { mutableStateOf("shop") }
-    var bizCat by rememberSaveable { mutableStateOf("ALL") }
+fun ServicesScreen(
+    vm: BucksViewModel,
+    onMenu: () -> Unit,
+    onMessages: () -> Unit,
+    onSearch: () -> Unit,
+    onRide: () -> Unit,
+    onQuery: (String) -> Unit,
+    onOpenService: (String) -> Unit = {},
+    onListService: (String) -> Unit = {},
+    onRecommend: () -> Unit = {},
+) {
+    val s by vm.state.collectAsState()
+    val chats by vm.repo.chats.collectAsState()
+    val initialSvc = vm.discover.service ?: "ALL"
+    var bizCat by rememberSaveable { mutableStateOf(initialSvc) }
+    LaunchedEffect(vm.discover.service) {
+        vm.discover.service?.let { bizCat = it }
+    }
     var localAll by remember { mutableStateOf<List<SearchHit>>(emptyList()) }
     var localCat by remember { mutableStateOf<List<SearchHit>?>(null) }
     var localLoading by remember { mutableStateOf(false) }
+
     val bizServiceKeys = remember {
         listOf("VEGETABLES", "MEAT", "GROCERY", "FOOD", "SHOPPING", "LOCAL_SERVICES", "BIZ_PRO", "COMMUNITY", "INSTITUTIONS", "PROPERTIES")
     }
-    LaunchedEffect(s.me?.let { (it.lat * 200).toInt() to (it.lng * 200).toInt() }) {
+    val locKey = s.me?.let { (it.lat * 200).toInt() to (it.lng * 200).toInt() }
+    LaunchedEffect(locKey) {
         val at = s.me ?: return@LaunchedEffect
         if (!vm.social.enabled) return@LaunchedEffect
         localLoading = true
         localAll = runCatching { Backend.search("", at, radiusM = 10_000, kinds = listOf("BUSINESS")) }.getOrDefault(emptyList())
         localLoading = false
     }
-    LaunchedEffect(bizCat, s.me?.let { (it.lat * 200).toInt() to (it.lng * 200).toInt() }) {
+    LaunchedEffect(bizCat, locKey) {
         val at = s.me ?: return@LaunchedEffect
         if (!vm.social.enabled || bizCat == "ALL") { localCat = null; return@LaunchedEffect }
         localLoading = true
         localCat = runCatching { Backend.search("", at, radiusM = 10_000, kinds = listOf("BUSINESS"), services = listOf(bizCat)) }.getOrDefault(emptyList())
         localLoading = false
     }
-    var reach by rememberSaveable { mutableStateOf(0) }
-    val drivers by vm.repo.drivers.collectAsState()
-    fun open(key: String) { val st = vm.services.state(key)
-        when { st == null || !st.usable -> sheetFor = key
-            st.state == "QUIET" && st.minOnline > 0 -> { vm.toast(if (st.delivery) Str.get(R.string.g3_services_quiet_delivery, st.supplyNoun) else Str.get(R.string.g3_services_quiet_online, st.supplyNoun)); onOpenService(key) }
-            else -> onOpenService(key) } }
-    val tiles: @Composable (List<String>) -> Unit = { keys -> Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { keys.mapNotNull { serviceDef(it) }.chunked(4).forEach { row ->
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { row.forEach { def -> ServiceTile(def, vm.services.state(def.key), SERVICE_CATALOG.indexOf(def), Modifier.weight(1f)) { open(def.key) } }; repeat(4 - row.size) { Spacer(Modifier.weight(1f)) } } } } }
-    ContentColumn(Modifier.fillMaxHeight()) {
-        GlassLargeTitle(stringResource(R.string.g3_services_title)) {
-            IconButton(onClick = onSearch) { Icon(Icons.Rounded.Search, stringResource(R.string.gl_cd_search_services)) }
-            IconButton(onClick = onMessages) { BadgedIcon(Icons.Outlined.Inbox, stringResource(R.string.g4_cd_messages), vm.unreadCount(chats), size = 24) }
-        }
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = Gutter).padding(bottom = 24.dp)) {
-            val cats = listOf(Triple("ride", R.string.gl_svc_ride, Icons.Filled.DirectionsCar), Triple("send", R.string.gl_svc_send, Icons.Filled.LocalShipping), Triple("shop", R.string.gl_svc_shop, Icons.Filled.ShoppingBag),
-                Triple("skills", R.string.gl_svc_skills, Icons.Filled.Handyman), Triple("jobs", R.string.gl_svc_jobs, Icons.Filled.Work), Triple("spaces", R.string.gl_svc_spaces, Icons.Filled.Apartment))
-            // Filled icons: Services tiles are the one place they are used. The chosen tile is filled ink and bold, not only a colour change.
-            Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(10.dp)) { cats.chunked(3).forEach { row -> Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { row.forEach { (id, label, icon) ->
-                val on = cat == id; val ink = MaterialTheme.colorScheme.onSurface
-                Column(Modifier.weight(1f).heightIn(min = 88.dp).clip(RoundedCornerShape(20.dp)).background(if (on) ink else MaterialTheme.colorScheme.surface)
-                    .then(if (on) Modifier else Modifier.border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(20.dp)))
-                    .selectable(on, role = androidx.compose.ui.semantics.Role.Tab) { cat = id }.padding(vertical = 12.dp, horizontal = 6.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                    Icon(icon, null, Modifier.size(28.dp), tint = if (on) MaterialTheme.colorScheme.surface else ink)
-                    Text(stringResource(label), style = MaterialTheme.typography.labelMedium.copy(fontWeight = if (on) androidx.compose.ui.text.font.FontWeight.ExtraBold else androidx.compose.ui.text.font.FontWeight.Bold),
-                        color = if (on) MaterialTheme.colorScheme.surface else ink, modifier = Modifier.padding(top = 6.dp), maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                } } } } }
-            if (vm.social.enabled) {
-                if (s.me == null) LocationNeeded(vm, stringResource(R.string.g3_services_need_location), Modifier.padding(top = 12.dp))
-                else Muted(servicesOpenText(vm), Modifier.padding(top = 12.dp))
+
+    fun serviceKeyOf(h: SearchHit): String =
+        PageTypes.of(h)?.service?.takeIf { it in bizServiceKeys } ?: serviceForCategory(h.category)
+
+    val counts = remember(localAll) { localAll.groupingBy(::serviceKeyOf).eachCount() }
+    val shown = remember(bizCat, localAll, localCat) {
+        if (bizCat == "ALL") localAll else localCat.orEmpty()
+    }
+    val cart = LocalCartAction.current
+    val alerts = LocalNotifAction.current
+    val unread = vm.unreadCount(chats) + (alerts?.count ?: 0)
+    val locality = areaOf(s.hereLabel) ?: vm.social.me?.area?.substringBefore(',')?.ifBlank { null }
+    val tabBarPadding = if (windowWidth() == Width.COMPACT) 96.dp else 24.dp
+
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        ContentColumn(Modifier.fillMaxSize()) {
+            GlassLargeTitle(stringResource(R.string.g4_tab_services)) {
+                IconButton(onClick = onSearch) { Icon(Icons.Rounded.Search, stringResource(R.string.gl_cd_search_services)) }
+                cart?.let { c ->
+                    IconButton(onClick = c.open) { BadgedIcon(Icons.Outlined.ShoppingCart, pluralStringResource(R.plurals.g4_cd_cart_items, c.count, c.count), c.count, size = 22) }
+                }
+                IconButton(onClick = onMessages) { BadgedIcon(Icons.Outlined.Inbox, stringResource(R.string.g4_cd_messages), unread, size = 22) }
             }
-            // One panel for the chosen tile, laid out as on iOS (QA BUG-050): a title, rows for what it holds, one ink button.
-            BucksCard(Modifier.padding(top = 14.dp), padding = 16) {
-                val bookings = com.bucks.app.data.Features.has(com.bucks.app.data.Features.BOOKINGS)
-                val chevron: @Composable () -> Unit = { Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) }
-                @Composable fun rowIcon(icon: ImageVector) = Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) { Icon(icon, null, Modifier.size(20.dp)) }
-                @Composable fun title(res: Int) = Text(stringResource(res), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
-                // One service row: open services go in; locked ones say so and explain what unlocks them here.
-                @Composable fun svcRow(key: String, title: String? = null, subtitle: String? = null, onTap: (() -> Unit)? = null) {
-                    val def = serviceDef(key) ?: return; val st = vm.services.state(key); val locked = st == null || !st.usable
-                    ListRow(title ?: def.label, if (locked) stringResource(if (st?.state == "SOON") R.string.gl_svc_row_soon else R.string.gl_svc_row_locked) else subtitle,
-                        leading = { if (key == "TAXI" || key == "AUTO" || key == "PARCEL") VehicleArtwork(when (key) { "AUTO" -> "AUTO"; "PARCEL" -> "BIKE"; else -> "CAB" }, width = 56.dp, height = 40.dp) else rowIcon(def.icon) },
-                        trailing = { Icon(if (locked) Icons.Rounded.Lock else Icons.Rounded.ChevronRight, null, Modifier.size(if (locked) 18.dp else 24.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) },
-                        onClick = onTap ?: { open(key) })
-                }
-                @Composable fun link(text: String, sub: String? = null, icon: ImageVector? = null, kind: String? = null, onTap: () -> Unit) =
-                    ListRow(text, sub, leading = { if (kind != null) VehicleArtwork(kind, width = 56.dp, height = 40.dp) else rowIcon(icon ?: Icons.Rounded.ChevronRight) }, trailing = chevron, onClick = onTap)
-                @Composable fun rows(content: @Composable ColumnScope.() -> Unit) = Column(Modifier.bleed(16.dp).padding(vertical = 6.dp), content = content)
-                // Send a parcel is a pickup → drop request, never a shop search (QA BUG-036). With bookings on (Phase 2, switch app_bookings)
-                // it opens the goods booking; until then nobody can take a parcel from one person to another, so it says so.
-                val sendParcel = { if (bookings) vm.open(com.bucks.app.ui.nav.Routes.book("GOODS")) else { parcelSoon = true; sheetFor = "PARCEL" } }
-                val ownerPrices = stringResource(R.string.gl_bk_owner_prices)
-                when (cat) {
-                    "ride" -> {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.weight(1f)) { title(R.string.gl_svc_ride_title) }
-                            val online = drivers.count { it.online }
-                            Box(Modifier.size(8.dp).clip(CircleShape).background(if (online > 0) MaterialTheme.status.good else MaterialTheme.colorScheme.outline)); Spacer(Modifier.width(6.dp))
-                            Text(pluralStringResource(R.plurals.gl_drivers_nearby, online, online), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Row(Modifier.padding(top = 14.dp).fillMaxWidth().heightIn(min = 52.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant).clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onRide).padding(horizontal = 18.dp),
-                            verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.Search, null, Modifier.size(20.dp)); Spacer(Modifier.width(12.dp))
-                            Text(stringResource(R.string.gl_where_to), style = MaterialTheme.typography.bodyLarge.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold))
-                        }
-                        rows {
-                            listOf("TAXI" to VehicleKind.CAB, "AUTO" to VehicleKind.AUTO).forEach { (key, k) ->
-                                val n = vm.services.state(key)?.online ?: 0; val seats = if (k == VehicleKind.CAB) 4 else 3
-                                svcRow(key, k.label, if (n == 0) stringResource(R.string.gl_svc_ride_none, seats) else pluralStringResource(R.plurals.gl_svc_ride_online, n, n, seats))
-                            }
-                        }
-                        PrimaryButton(stringResource(R.string.gl_svc_choose_ride), onClick = onRide)
-                        if (bookings) rows {
-                            link(stringResource(R.string.gl_bk_offer), ownerPrices, kind = "CAB") { vm.open(com.bucks.app.ui.nav.Routes.book("PEOPLE")) }
-                            link(stringResource(R.string.gl_bk_rent), ownerPrices, kind = "CAB") { vm.open(com.bucks.app.ui.nav.Routes.book("RENT")) }
-                            link(stringResource(R.string.gl_bk_equipment), ownerPrices, kind = "CRANE") { vm.open(com.bucks.app.ui.nav.Routes.book("EQUIPMENT")) }
-                            link(stringResource(R.string.gl_bk_mine), icon = Icons.Outlined.ListAlt) { vm.open(com.bucks.app.ui.nav.Routes.MY_BOOKINGS) }
-                        }
-                    }
-                    "send" -> {
-                        title(R.string.gl_svc_send_title); Muted(stringResource(R.string.gl_svc_send_body), Modifier.padding(top = 4.dp))
-                        rows { svcRow("PARCEL", stringResource(R.string.gl_svc_parcel_row), stringResource(R.string.gl_svc_parcel_row_sub), onTap = sendParcel) }
-                        PrimaryButton(stringResource(R.string.gl_svc_send_cta), onClick = sendParcel)
-                        if (bookings) rows { link(stringResource(R.string.gl_bk_mine), icon = Icons.Outlined.ListAlt) { vm.open(com.bucks.app.ui.nav.Routes.MY_BOOKINGS) } }
-                    }
-                    "shop" -> {
-                        title(R.string.gl_svc_shop); Spacer(Modifier.height(12.dp))
-                        SegmentedControl(listOf(stringResource(R.string.gl_shop_nearby), stringResource(R.string.gl_shop_anywhere)), reach, { reach = it })
-                        val allShops = { vm.discover.useService(null); vm.discover.selectKind(com.bucks.app.ui.KindFilter.SHOPS); vm.open(com.bucks.app.ui.nav.Routes.SEARCH) }
-                        if (reach == 0) {
-                            Muted(stringResource(R.string.gl_shop_nearby_body), Modifier.padding(top = 12.dp))
-                            rows { listOf("FOOD", "GROCERY", "VEGETABLES", "MEAT", "SHOPPING").forEach { k -> serviceDef(k)?.let { svcRow(k, subtitle = it.categories.take(3).joinToString(", ")) } } }
-                            SectionTitle(stringResource(R.string.gl_svc_shop_orgs), Modifier.padding(top = 4.dp))
-                            rows { listOf("LOCAL_SERVICES", "BIZ_PRO", "COMMUNITY", "INSTITUTIONS").forEach { k -> serviceDef(k)?.let { svcRow(k, subtitle = it.categories.take(3).joinToString(", ")) } } }
-                            PrimaryButton(stringResource(R.string.gl_svc_shop_all_stores), onClick = allShops)
-                        } else {
-                            Muted(stringResource(R.string.gl_shop_anywhere_body), Modifier.padding(vertical = 12.dp))
-                            PrimaryButton(stringResource(R.string.gl_shop_anywhere_cta), onClick = allShops)
-                        }
-                    }
-                    "skills" -> {
-                        title(R.string.gl_svc_skills_title); Muted(stringResource(R.string.gl_svc_skills_body), Modifier.padding(top = 4.dp, bottom = 12.dp))
-                        FlowChips(androidx.compose.ui.res.stringArrayResource(R.array.gl_svc_skill_chips).toList()) { onQuery(it.lowercase()) }
-                        rows { link(stringResource(R.string.gl_svc_skills_offer), icon = Icons.Rounded.Add) { vm.open(com.bucks.app.ui.nav.Routes.listingEdit(null, "SKILL")) } }
-                        PrimaryButton(stringResource(R.string.gl_svc_skills_cta)) { open("GIGS") }
-                    }
-                    "jobs" -> {
-                        title(R.string.gl_svc_jobs_title); Muted(stringResource(R.string.gl_svc_jobs_body), Modifier.padding(top = 4.dp))
-                        rows {
-                            link(stringResource(R.string.gl_svc_jobs_mine), icon = Icons.Outlined.Description) { vm.open(com.bucks.app.ui.nav.Routes.MY_APPLICATIONS) }
-                            link(stringResource(R.string.gl_svc_jobs_post), icon = Icons.Rounded.Add) { vm.open(com.bucks.app.ui.nav.Routes.MY_LISTINGS) }
-                        }
-                        PrimaryButton(stringResource(R.string.gl_svc_jobs_cta)) { open("JOBS") }
-                    }
-                    else -> {
-                        var deal by rememberSaveable { mutableStateOf(0) }
-                        title(R.string.gl_svc_spaces_title); Muted(stringResource(R.string.gl_svc_spaces_body), Modifier.padding(top = 4.dp, bottom = 12.dp))
-                        SegmentedControl(listOf(stringResource(R.string.gl_spaces_rent), stringResource(R.string.gl_spaces_lease), stringResource(R.string.gl_spaces_buy)), deal, { deal = it })
-                        val types = com.bucks.app.ui.screens.discover.SPACE_TYPES; val labels = types.map { stringResource(it.second) }
-                        Box(Modifier.padding(vertical = 12.dp)) { FlowChips(labels) { l -> vm.open(com.bucks.app.ui.nav.Routes.spaces(com.bucks.app.ui.screens.discover.SPACE_DEALS[deal], types[labels.indexOf(l)].first)) } }
-                        PrimaryButton(stringResource(R.string.gl_svc_spaces_cta)) { vm.open(com.bucks.app.ui.nav.Routes.spaces(com.bucks.app.ui.screens.discover.SPACE_DEALS[deal])) }
-                        SecondaryButton(stringResource(R.string.gl_svc_spaces_list), Modifier.padding(top = 8.dp)) { vm.open(com.bucks.app.ui.nav.Routes.listingEdit(null, "ASSET", "PROPERTIES")) }
-                    }
-                }
-            }
-            if (cat == "shop" && reach == 0) {
-                fun serviceKeyOf(h: SearchHit): String =
-                    PageTypes.of(h)?.service?.takeIf { it in bizServiceKeys } ?: serviceForCategory(h.category)
-                val counts = remember(localAll) { localAll.groupingBy(::serviceKeyOf).eachCount() }
-                val shown = remember(bizCat, localAll, localCat) {
-                    if (bizCat == "ALL") localAll else localCat.orEmpty()
-                }
-                SectionTitle(stringResource(R.string.svc_local_biz_title), Modifier.padding(top = 22.dp, bottom = 8.dp))
+
+            Column(
+                Modifier.weight(1f).verticalScroll(rememberScrollState())
+                    .padding(horizontal = Gutter)
+                    .padding(bottom = tabBarPadding + if ((cart?.count ?: 0) > 0) 76.dp else 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Muted(
+                    if (locality != null) "Explore businesses listed in $locality"
+                    else "Browse vegetables, meat, grocery, food and services near you"
+                )
+
+                // Horizontal category chips with live local counts
                 Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 12.dp),
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     val allLabel = if (localAll.isNotEmpty()) "${stringResource(R.string.svc_cat_all)} (${localAll.size})" else stringResource(R.string.svc_cat_all)
@@ -783,13 +952,13 @@ fun ServicesScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Uni
                     bizServiceKeys.forEach { key ->
                         val def = serviceDef(key) ?: return@forEach
                         val n = counts[key] ?: 0
-                        val label = if (n > 0) "${def.label} ($n)" else def.label
-                        Chip(label, selected = bizCat == key, icon = def.icon) { bizCat = key }
+                        Chip(if (n > 0) "${def.label} ($n)" else def.label, selected = bizCat == key, icon = def.icon) { bizCat = key }
                     }
                 }
+
                 when {
                     s.me == null && vm.social.enabled -> LocationNeeded(vm, stringResource(R.string.svc_loc_prompt))
-                    localLoading && shown.isEmpty() -> SkeletonLines(3)
+                    localLoading && shown.isEmpty() -> SkeletonLines(4)
                     shown.isEmpty() -> BucksCard {
                         val catName = if (bizCat == "ALL") null else serviceDef(bizCat)?.label
                         Text(
@@ -797,43 +966,24 @@ fun ServicesScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Uni
                             else stringResource(R.string.svc_no_biz_all),
                             style = MaterialTheme.typography.titleSmall
                         )
-                        Spacer(Modifier.height(10.dp))
-                        SmallButton(stringResource(R.string.svc_list_your_biz), tonal = true) {
+                        Muted("Add your shop or service in under a minute — direct UPI & COD orders.", Modifier.padding(top = 4.dp, bottom = 12.dp))
+                        PrimaryButton(stringResource(R.string.svc_list_your_biz)) {
                             vm.open(com.bucks.app.ui.nav.Routes.PRO_ONBOARD)
                         }
                     }
                     else -> Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         shown.forEach { hit ->
-                            val sub = listOfNotNull(
-                                hit.category.ifBlank { serviceDef(serviceKeyOf(hit))?.label },
-                                hit.area.ifBlank { null },
-                                if (hit.distanceM > 0) "%.1f km".format(hit.distanceM / 1000.0) else null
-                            ).joinToString(" · ")
-                            BucksCard(onClick = { vm.open(com.bucks.app.ui.nav.Routes.listing(hit.id)) }, padding = 12) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Avatar(
-                                        icon = serviceDef(serviceKeyOf(hit))?.icon ?: Icons.Rounded.Storefront,
-                                        size = 46
-                                    )
-                                    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                                        Text(hit.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        if (sub.isNotBlank()) Muted(sub, maxLines = 1)
-                                    }
-                                    if (hit.trustUp + hit.trustDown > 0) {
-                                        TrustBadge(Trust(hit.trustUp, hit.trustDown), compact = true)
-                                    } else {
-                                        Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
-                                }
-                            }
+                            V1BusinessCard(hit) { vm.open(com.bucks.app.ui.nav.Routes.listing(hit.id)) }
                         }
                     }
                 }
             }
-            SectionTitle(stringResource(R.string.gl_all_services), Modifier.padding(top = 22.dp, bottom = 10.dp))
-            tiles(SERVICE_CATALOG.map { it.key })
-            vm.services.error?.let { Muted(stringResource(R.string.g3_services_error, it), Modifier.padding(top = 8.dp)) }
+        }
+
+        if ((cart?.count ?: 0) > 0 && cart != null) {
+            Box(Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = Gutter, bottom = tabBarPadding)) {
+                V1CartPill(cart.count, vm.commerce.subtotal, cart.open)
+            }
         }
     }
-    sheetFor?.let { key -> serviceDef(key)?.let { def -> ServiceLockSheet(vm, def, vm.services.state(key), onDismiss = { sheetFor = null; parcelSoon = false }, onList = { sheetFor = null; parcelSoon = false; onListService(key) }, onRecommend = { sheetFor = null; parcelSoon = false; onRecommend() }, soon = parcelSoon && key == "PARCEL") } }
 }

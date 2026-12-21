@@ -139,8 +139,8 @@ fun GlassSurface(modifier: Modifier = Modifier, tier: GlassTier, shape: Shape, s
  * Test builds (sideloaded, AppUpdate.enabled) can force it on for one phone from Settings > App versions; Play builds only follow the server.
  */
 object GlassUi {
-    /** Fixed for this process: what the last start found (false on a fresh install). */
-    val on: Boolean = com.bucks.app.data.Prefs.glassUi || forceOn
+    /** V1 fresh design: always enabled so every install gets the unified modern UI from launch. */
+    val on: Boolean = true
     /** Local override on a test build (never on a Play build). */
     private val forceOn: Boolean get() = com.bucks.app.data.AppUpdate.enabled && com.bucks.app.data.Prefs.glassUiForced
 

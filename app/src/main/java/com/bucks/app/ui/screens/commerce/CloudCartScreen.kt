@@ -29,6 +29,7 @@ import com.bucks.app.data.listingPoint
 import com.bucks.app.ui.BucksViewModel
 import com.bucks.app.ui.Commerce
 import com.bucks.app.ui.components.*
+import com.bucks.app.ui.theme.accent
 
 /**
  * The cart, one card per store. Each store becomes its own order with its own delivery (its own rider, fee and payment), so the
@@ -175,9 +176,23 @@ fun CloudCartScreen(vm: BucksViewModel, onBack: () -> Unit, onPlaced: (List<Stri
                     localFee(st)?.takeIf { it > 0 }?.let { f -> Row(Modifier.padding(top = 8.dp)) { Muted(stringResource(R.string.g7_cart_items_plus_delivery, rupees(st.amount), rupees(f)), Modifier.weight(1f)); Text(rupees(st.amount + f), style = MaterialTheme.typography.titleSmall) } }
                     if (mode == "SHIP") Row(Modifier.padding(top = 8.dp)) { Muted(if (shipFee(st) == 0) stringResource(R.string.g7_cart_items_free_shipping, rupees(st.amount)) else stringResource(R.string.g7_cart_items_plus_shipping, rupees(st.amount), rupees(shipFee(st))), Modifier.weight(1f)); Text(rupees(st.amount + shipFee(st)), style = MaterialTheme.typography.titleSmall) }
                     Label(stringResource(R.string.g7_cart_pay_with, shop.title))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Chip(stringResource(R.string.g7_cart_pay_upi), selected = payment == "UPI", icon = Icons.Rounded.QrCode2) { payments[shop.id] = "UPI" }
-                        if (codAllowed) Chip(stringResource(R.string.g7_cart_pay_cod), selected = payment == "COD", icon = Icons.Rounded.Payments) { payments[shop.id] = "COD" }
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        V1PayMethodCard(
+                            title = "Pay online (UPI)",
+                            subtitle = "GPay, PhonePe, Paytm or BHIM · 0% fee",
+                            icon = Icons.Rounded.QrCode2,
+                            selected = payment == "UPI",
+                            onClick = { payments[shop.id] = "UPI" }
+                        )
+                        if (codAllowed) {
+                            V1PayMethodCard(
+                                title = "Cash on delivery (COD)",
+                                subtitle = "Pay cash when your order arrives",
+                                icon = Icons.Rounded.Payments,
+                                selected = payment == "COD",
+                                onClick = { payments[shop.id] = "COD" }
+                            )
+                        }
                     }
                     Muted(when {
                         payment == "COD" -> if (mode == "SHIP") stringResource(R.string.g7_cart_cod_courier) else stringResource(R.string.g7_cart_cod_rider)
@@ -286,6 +301,35 @@ private fun noRiderWarning(shop: String, mode: String, near: Boolean, riderIds: 
             else stringResource(R.string.g7_rd_cart_none, radius, shop) + " " + stringResource(R.string.g7_rd_cart_use_pickup)
         "STORE_RIDER" -> if (riderIds == null || riderIds.any { it in agents }) null else stringResource(R.string.g7_rd_cart_store_offline, shop)
         else -> null
+    }
+}
+
+@Composable
+private fun V1PayMethodCard(
+    title: String,
+    subtitle: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+        color = if (selected) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surface,
+        border = androidx.compose.foundation.BorderStroke(
+            if (selected) 1.5.dp else 1.dp,
+            if (selected) MaterialTheme.accent.colour else MaterialTheme.colorScheme.outlineVariant
+        ),
+        onClick = onClick
+    ) {
+        Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, null, tint = if (selected) MaterialTheme.accent.colour else MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                Text(title, style = MaterialTheme.typography.titleSmall)
+                Muted(subtitle)
+            }
+            RadioButton(selected = selected, onClick = null)
+        }
     }
 }
 

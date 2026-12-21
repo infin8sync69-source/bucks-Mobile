@@ -66,6 +66,7 @@ fun YouHubScreen(
     )
     val primaryLicence = licences.firstOrNull { it.state != "EXPIRED" } ?: licences.firstOrNull()
     val hasVehicles = vm.myListings.vehicles.isNotEmpty()
+    var showAddresses by remember { mutableStateOf(false) }
 
     LaunchedEffect(me?.id) {
         if (me != null && vm.myListings.listings.isEmpty() && vm.myListings.vehicles.isEmpty()) vm.myListings.refresh()
@@ -170,24 +171,18 @@ fun YouHubScreen(
                 HubMenuRow(stringResource(R.string.you_row_create_biz), badge = stringResource(R.string.you_row_create_biz_sub)) { onOpen(Routes.PRO_ONBOARD) }
                 Divider()
                 HubMenuRow(stringResource(R.string.you_row_attach_bike), badge = stringResource(R.string.you_row_attach_bike_sub)) { onOpen(Routes.vehicleEdit(null, "BIKE")) }
-                Divider()
-                HubMenuRow(stringResource(R.string.you_row_licence), badge = primaryLicence?.planLabel, badgeGood = true) { onOpen(Routes.BUCKS_ID) }
                 if (hasVehicles) {
                     Divider()
                     HubMenuRow(stringResource(R.string.you_row_manage_vehicles)) { onOpen(Routes.MY_VEHICLES) }
                 }
                 Divider()
-                HubMenuRow(stringResource(R.string.you_row_jobs)) { onOpen(Routes.MY_APPLICATIONS) }
+                HubMenuRow("Saved addresses") { showAddresses = true }
+                Divider()
+                HubMenuRow(stringResource(R.string.you_row_licence), badge = primaryLicence?.planLabel, badgeGood = true) { onOpen(Routes.BUCKS_ID) }
                 Divider()
                 HubMenuRow(stringResource(R.string.you_row_invites), count = vm.myListings.pendingCount) { onOpen(Routes.INVITES) }
                 Divider()
                 HubMenuRow(stringResource(R.string.you_row_recommend)) { onOpen(Routes.RECOMMEND_SCAN) }
-                if (hasVehicles && Features.has(Features.FLEET)) {
-                    Divider()
-                    HubMenuRow(stringResource(R.string.you_row_fleet)) { onOpen(Routes.FLEET) }
-                    Divider()
-                    HubMenuRow(stringResource(R.string.you_row_vehicle_jobs)) { onOpen(Routes.VEHICLE_JOBS) }
-                }
                 Divider()
                 HubMenuRow(stringResource(R.string.you_row_activity), onClick = onActivity)
             }
@@ -206,6 +201,15 @@ fun YouHubScreen(
                 }
             }
         }
+    }
+
+    if (showAddresses) {
+        com.bucks.app.ui.screens.commerce.AddressSheet(
+            vm = vm,
+            selectedId = null,
+            onPick = null,
+            onDismiss = { showAddresses = false }
+        )
     }
 
 
