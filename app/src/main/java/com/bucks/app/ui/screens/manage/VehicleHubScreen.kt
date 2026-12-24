@@ -29,6 +29,7 @@ import com.bucks.app.ui.screens.ago
 import com.bucks.app.ui.screens.booking.bookingStatusLabel
 import com.bucks.app.ui.screens.booking.useLabel
 import com.bucks.app.ui.screens.commerce.rupees
+import com.bucks.app.ui.screens.isVehicleJobActive
 import com.bucks.app.ui.theme.status
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -94,7 +95,7 @@ fun VehicleHubScreen(
     val totalKm = m.stats.sumOf { it.km }
     val totalAccepted = m.stats.sumOf { it.accepted }
     val totalRejected = m.stats.sumOf { it.rejected }
-    val actionableJobs = bookings.count { it.status in setOf("OFFERED", "BOOKED", "IN_PROGRESS") } +
+    val actionableJobs = bookings.count { isVehicleJobActive(it.status) } +
         (if (s.driverRide != null) 1 else 0)
 
     ContentColumn(Modifier.fillMaxHeight()) {
@@ -234,7 +235,7 @@ fun VehicleHubScreen(
                         }
                     }
 
-                    val liveBookings = bookings.filter { it.status in setOf("OFFERED", "BOOKED", "IN_PROGRESS") }
+                    val liveBookings = bookings.filter { isVehicleJobActive(it.status) }
                     if (liveBookings.isNotEmpty()) {
                         if (dr == null) {
                             item { SectionTitle(androidx.compose.ui.res.stringResource(R.string.vh_jobs_live)) }
@@ -262,7 +263,7 @@ fun VehicleHubScreen(
                         }
                     }
 
-                    val pastBookings = bookings.filterNot { it.status in setOf("OFFERED", "BOOKED", "IN_PROGRESS") }
+                    val pastBookings = bookings.filterNot { isVehicleJobActive(it.status) }
                     val hasHistory = deliveryTasks.isNotEmpty() || pastBookings.isNotEmpty() || s.rides.isNotEmpty()
                     if (!tasksLoaded) {
                         item { CenteredLoading() }

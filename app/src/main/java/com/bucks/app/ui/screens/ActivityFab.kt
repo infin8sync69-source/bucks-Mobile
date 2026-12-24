@@ -33,6 +33,8 @@ import com.bucks.app.ui.screens.commerce.epochMillis
 data class ActivityItem(val key: String, val icon: ImageVector, val title: String, val status: String, val route: String, val needsYou: Boolean = false)
 
 private val OPEN_ORDER = setOf("PLACED", "ACCEPTED", "READY", "PICKED_UP", "SHIPPED")
+private val OPEN_BOOKING = setOf("OPEN", "OFFERED", "BOOKED", "IN_PROGRESS")
+private val OPEN_VEHICLE_JOB = setOf("OFFERED", "BOOKED", "IN_PROGRESS")
 
 internal fun isOrderStillWaiting(status: String, acceptBy: String, nowMs: Long = System.currentTimeMillis()): Boolean {
     if (status !in OPEN_ORDER) return false
@@ -40,6 +42,9 @@ internal fun isOrderStillWaiting(status: String, acceptBy: String, nowMs: Long =
     val ms = epochMillis(acceptBy)
     return ms == 0L || ms >= nowMs
 }
+
+internal fun isBookingActive(status: String): Boolean = status in OPEN_BOOKING
+internal fun isVehicleJobActive(status: String): Boolean = status in OPEN_VEHICLE_JOB
 
 /**
  * Everything open for me in V1 right now: active 2-wheeler deliveries, buyer orders, incoming shop orders,
