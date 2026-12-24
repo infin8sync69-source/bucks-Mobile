@@ -1,0 +1,49 @@
+<resources>
+    <!-- Home Map & Online Layer Filters -->
+    <string name="hmap_filter_all">All</string>
+    <string name="hmap_filter_online">Online</string>
+    <string name="hmap_filter_shops">Shops</string>
+    <string name="hmap_filter_services">Services</string>
+    <string name="hmap_filter_vehicles">Vehicles</string>
+    <string name="hmap_search_area">Search this area</string>
+    <string name="hmap_full_map">Full map</string>
+    <string name="hmap_online_pill">Online</string>
+    <string name="hmap_offline_pill">Offline</string>
+    <string name="hmap_route">Route</string>
+    <string name="hmap_open">Open</string>
+    <string name="hmap_book">Book</string>
+    <string name="hmap_show_map">On map</string>
+    <string name="hmap_legend_online">Online</string>
+    <string name="hmap_legend_vehicles">Vehicles</string>
+
+    <!-- Zero-Click Voice & Interactive Chat Search Assistant -->
+    <string name="hc_title">Bucks Assistant</string>
+    <string name="hc_hands_free">Hands-free</string>
+    <string name="hc_hands_free_on">Hands-free ON</string>
+    <string name="hc_listening_now">Listening… speak now</string>
+    <string name="hc_tap_to_speak">Tap to speak again</string>
+    <string name="hc_ask_hint">Search shops, autos, orders or ask…</string>
+    <string name="hc_intro">Ask aloud or type to find online shops, compare auto/bike/cab prices, check orders, or start a route.</string>
+    <string name="hc_clear">Clear</string>
+    <string name="hc_stop_voice">Stop</string>
+    <string name="hc_found_places">Found %1$d %2$s near you (%3$d online right now).</string>
+    <string name="hc_no_places">I didn\'t find matching shops or services nearby for \"%1$s\". Try widening the search or ask for autos.</string>
+    <string name="hc_found_vehicles">%1$d vehicles online nearby. Cheapest starts at ₹%2$d + ₹%3$d/km.</string>
+    <string name="hc_no_vehicles">No online vehicles are nearby right now. Check Vehicle Hub or try again shortly.</string>
+    <string name="hc_route_ready">Here are places I found for \"%1$s\". Tap Route to start turn-by-turn navigation.</string>
+    <string name="hc_activity_summary">You have %1$d open item(s). Tap below to view Orders, Shop inbox, or Vehicle Hub.</string>
+    <string name="hc_chip_online">Online shops</string>
+    <string name="hc_chip_auto">Nearby autos</string>
+    <string name="hc_chip_cheapest">Cheapest ride</string>
+    <string name="hc_chip_grocery">Grocery</string>
+    <string name="hc_chip_orders">My orders</string>
+    <string name="hc_chip_route">Find route</string>
+
+    <!-- Delivery & Drop Route Navigation -->
+    <string name="nav_phase_pickup">Heading to Pickup</string>
+    <string name="nav_phase_drop">Heading to Drop</string>
+    <string name="nav_full_address">Address</string>
+    <string name="nav_next_stop">Next: %1$s</string>
+    <string name="nav_back_to_trip">Back to trip</string>
+    <string name="nav_call">Call</string>
+</resources>

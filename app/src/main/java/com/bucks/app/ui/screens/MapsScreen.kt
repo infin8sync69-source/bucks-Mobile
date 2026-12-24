@@ -48,12 +48,23 @@ import androidx.compose.ui.unit.dp
 import com.bucks.app.data.Geo
 import com.bucks.app.data.LatLng
 import com.bucks.app.data.MapServices
+import com.bucks.app.data.listingPoints
 import com.bucks.app.ui.BucksViewModel
 import com.bucks.app.ui.components.*
 import kotlinx.coroutines.delay
 
+/** Optional delivery/drop route context for multi-leg navigation from DriverTripScreen or Orders. */
+data class DeliveryRouteContext(
+    val phaseLabel: String,
+    val fullAddress: String,
+    val secondaryTarget: LatLng? = null,
+    val secondaryLabel: String = "",
+    val phone: String = "",
+    val fareText: String = "",
+)
+
 /** A place or search picked elsewhere (the app's search bars, a shop's Directions button, an address in Contacts) for the Maps screen to open on; taken once. */
-object MapsPick { var place: MapServices.PlaceHit? = null; var query: String? = null; var autoStart = false }
+object MapsPick { var place: MapServices.PlaceHit? = null; var query: String? = null; var autoStart = false; var routeCtx: DeliveryRouteContext? = null }
 
 /** Opens the same trip in another maps app; kept as a small fallback next to the in-app navigation. */
 fun openDirections(ctx: android.content.Context, to: LatLng, label: String = "", mode: Char = 'd') {
@@ -124,7 +135,30 @@ fun MapsScreen(vm: BucksViewModel, onBack: () -> Unit) {
     var satellite by remember { mutableStateOf(false) }; var showSteps by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { if (s.me == null) locate(quiet = true) }
     var pendingStart by remember { mutableStateOf(MapsPick.autoStart) }; LaunchedEffect(Unit) { MapsPick.autoStart = false }
-    LaunchedEffect(Unit) { MapsPick.place?.let { dest = it; q = it.name; MapsPick.place = null }; MapsPick.query?.let { q = it; MapsPick.query = null } }
+    var routeCtx by remember { mutableStateOf(MapsPick.routeCtx) }
+    LaunchedEffect(Unit) {
+        MapsPick.place?.let { dest = it; q = it.name; MapsPick.place = null }
+        MapsPick.query?.let { q = it; MapsPick.query = null }
+        MapsPick.routeCtx = null
+    }
+    // Load live nearby online businesses & services on the full-scale map when browsing freely.
+    var mapBusinesses by remember { mutableStateOf<List<com.bucks.app.data.SearchHit>>(emptyList()) }
+    var mapBusinessPts by remember { mutableStateOf<Map<String, LatLng>>(emptyMap()) }
+    var tappedBiz by remember { mutableStateOf<com.bucks.app.data.SearchHit?>(null) }
+    LaunchedEffect(start.lat.toInt(), start.lng.toInt(), vm.social.enabled, routeCtx == null) {
+        if (!vm.social.enabled || routeCtx != null) return@LaunchedEffect
+        runCatching {
+            val hits = com.bucks.app.data.Backend.search("", start, radiusM = 15_000)
+            val pts = com.bucks.app.data.Backend.listingPoints(hits.take(50).map { it.id })
+            mapBusinesses = hits
+            mapBusinessPts = pts
+        }
+    }
+    // Secondary upcoming leg for delivery (Pickup -> Customer Drop) shown as dashed preview line.
+    val secondaryLeg = rememberRoadRoute(
+        if (routeCtx?.secondaryTarget != null && dest != null) dest?.at else null,
+        routeCtx?.secondaryTarget
+    )
     LaunchedEffect(q, retry) {
         if (q.trim().length < 3 || dest != null) { hits = emptyList(); searching = false; offline = false; return@LaunchedEffect }
         searching = true; offline = false; delay(450)
@@ -189,13 +223,34 @@ fun MapsScreen(vm: BucksViewModel, onBack: () -> Unit) {
 
     val youLabel = stringResource(R.string.g8_you); val droppedPin = stringResource(R.string.g8_dropped_pin)
     val line = route?.points ?: dest?.let { d -> here?.let { listOf(it, d.at) } }.orEmpty()
+    val secondaryLine = routeCtx?.secondaryTarget?.let { dropPt ->
+        secondaryLeg?.points ?: dest?.at?.let { listOf(it, dropPt) }
+    }.orEmpty()
     val pins = buildList {
         add(pinAt(start, youLabel, MeColor, big = true))
+        if (routeCtx == null) {
+            mapBusinesses.forEach { h ->
+                val pt = mapBusinessPts[h.id] ?: return@forEach
+                val c = when {
+                    h.online && h.kind == "SKILL" -> androidx.compose.ui.graphics.Color(0xFF4F46E5)
+                    h.online -> androidx.compose.ui.graphics.Color(0xFF16A34A)
+                    else -> androidx.compose.ui.graphics.Color(0xFF94A3B8)
+                }
+                add(MapPin(0f, 0f, h.title, c, big = false, at = pt, id = h.id, badge = if (h.online || tappedBiz?.id == h.id) h.title.take(14) else null, selected = tappedBiz?.id == h.id))
+            }
+        }
         dest?.let { add(pinAt(it.at, it.name, MaterialTheme.colorScheme.primary)) }
+        routeCtx?.secondaryTarget?.let { dropPt ->
+            add(MapPin(0f, 0f, routeCtx?.secondaryLabel.orEmpty(), androidx.compose.ui.graphics.Color(0xFF16A34A), big = false, at = dropPt, badge = "Drop"))
+        }
     }
     Box(Modifier.fillMaxSize()) {
-        BucksMap(Modifier.fillMaxSize(), pins, route = line, commands = cmds, satellite = satellite, zoomButtons = false, recentre = here == null,
+        BucksMap(Modifier.fillMaxSize(), pins, route = line, secondaryRoute = secondaryLine, commands = cmds, satellite = satellite, zoomButtons = false, recentre = here == null,
             onLongPress = if (navigating) null else { p -> dest = MapServices.PlaceHit(droppedPin, "", p); q = droppedPin; hits = emptyList() },
+            onPinTap = { p ->
+                val id = p.id ?: return@BucksMap
+                tappedBiz = mapBusinesses.firstOrNull { it.id == id }
+            },
             onUserMove = { follow = false })
         // Long-pressed pins get a street name when the search server answers.
         LaunchedEffect(dest?.at) { val d = dest; if (d != null && d.name == droppedPin) MapServices.label(d.at)?.let { l -> if (dest?.at == d.at) { dest = d.copy(name = l); q = l } } }
@@ -269,10 +324,47 @@ fun MapsScreen(vm: BucksViewModel, onBack: () -> Unit) {
         } else Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
             Row(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) { MapAttribution() }
             val d = dest
-            if (d != null) Sheet {
+            val biz = tappedBiz
+            if (biz != null && d == null) Sheet {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(biz.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Muted(listOfNotNull(biz.category.ifBlank { null }, com.bucks.app.ui.formatDistance(biz.distanceM)).joinToString(" · "))
+                    }
+                    if (biz.online) PillGood(stringResource(R.string.hmap_online_pill)) else PillGrey(stringResource(R.string.hmap_offline_pill))
+                    IconButton({ tappedBiz = null }) { Icon(Icons.Rounded.Close, null) }
+                }
+                Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SmallButton(stringResource(R.string.hmap_open)) { vm.open(com.bucks.app.ui.nav.Routes.listing(biz.id)) }
+                    mapBusinessPts[biz.id]?.let { pt ->
+                        SmallButton(stringResource(R.string.hmap_route), tonal = true) {
+                            dest = MapServices.PlaceHit(biz.title, biz.area, pt)
+                            q = biz.title
+                            tappedBiz = null
+                        }
+                    }
+                }
+            } else if (d != null) Sheet {
+                routeCtx?.let { rc ->
+                    Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        PillGood(rc.phaseLabel)
+                        if (rc.fareText.isNotBlank()) PillGrey(rc.fareText)
+                        Spacer(Modifier.weight(1f))
+                        if (rc.phone.isNotBlank()) {
+                            SmallButton(stringResource(R.string.nav_call), tonal = true) { com.bucks.app.ui.dial(ctx, rc.phone) }
+                        }
+                    }
+                    if (rc.fullAddress.isNotBlank()) {
+                        Text("${stringResource(R.string.nav_full_address)}: ${rc.fullAddress}", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(bottom = 4.dp))
+                    }
+                    if (rc.secondaryLabel.isNotBlank()) {
+                        Muted(stringResource(R.string.nav_next_stop, rc.secondaryLabel), maxLines = 2)
+                    }
+                    HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                }
                 Row(verticalAlignment = Alignment.Top) {
                     Column(Modifier.weight(1f)) { Text(d.name, style = MaterialTheme.typography.titleLarge, maxLines = 2); if (d.detail.isNotBlank()) Muted(d.detail, maxLines = 2) }
-                    IconButton({ dest = null; q = ""; showSteps = false }) { Icon(Icons.Rounded.Close, stringResource(R.string.g8_cd_clear_destination)) }
+                    IconButton({ dest = null; routeCtx = null; q = ""; showSteps = false }) { Icon(Icons.Rounded.Close, stringResource(R.string.g8_cd_clear_destination)) }
                 }
                 Row(Modifier.padding(top = 10.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) { TravelMode.entries.forEach { m -> Chip(m.label, selected = mode == m, icon = m.icon) { mode = m } } }
                 Text(when {
@@ -295,7 +387,10 @@ fun MapsScreen(vm: BucksViewModel, onBack: () -> Unit) {
                     }
                 }
                 PrimaryButton(stringResource(R.string.g8_start), Modifier.padding(top = 8.dp), enabled = route != null && here != null) { arrived = false; showSteps = false; navigating = true; say(Str.get(R.string.g8_tts_starting, route?.steps?.getOrNull(1)?.text.orEmpty())) }
-                TextButton({ openDirections(ctx, d.at, d.name, when (mode) { TravelMode.WALK -> 'w'; TravelMode.TWO -> 'l'; TravelMode.CYCLE -> 'b'; else -> 'd' }) }, Modifier.align(Alignment.CenterHorizontally)) { Text(stringResource(R.string.g8_open_other_maps)) }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    TextButton({ openDirections(ctx, d.at, d.name, when (mode) { TravelMode.WALK -> 'w'; TravelMode.TWO -> 'l'; TravelMode.CYCLE -> 'b'; else -> 'd' }) }) { Text(stringResource(R.string.g8_open_other_maps)) }
+                    if (routeCtx != null) TextButton(onBack) { Text(stringResource(R.string.nav_back_to_trip)) }
+                }
             } else Muted(stringResource(R.string.g8_maps_intro), Modifier.padding(horizontal = 20.dp, vertical = 12.dp).background(MaterialTheme.colorScheme.surface))
         }
     }

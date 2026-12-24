@@ -372,6 +372,8 @@ private fun ActiveRideCard(r: Ride, onReturn: () -> Unit) {
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
+private enum class HomeMapLayer { ALL, ONLINE, SHOPS, SERVICES, VEHICLES }
+
 @Composable
 fun HomeScreen(
     vm: BucksViewModel,
@@ -394,11 +396,13 @@ fun HomeScreen(
 ) {
     val s by vm.state.collectAsState()
     val chats by vm.repo.chats.collectAsState()
+    val drivers by vm.repo.drivers.collectAsState()
     val me = vm.social.me
+    val ctx = LocalContext.current
     val name = me?.name?.ifBlank { null } ?: s.user?.name.orEmpty()
     val unread = vm.unreadCount(chats)
     val locFixer = rememberLocationFixer(vm)
-    val hostActivity = LocalContext.current.findActivity()
+    val hostActivity = ctx.findActivity()
     BackHandler(enabled = hostActivity != null && (s.vehicleOnline || s.driverRide != null)) { hostActivity?.moveTaskToBack(true) }
 
     // Active vehicle delivery takes over Home once accepted (3 km ring card sits globally in BucksAppUi).
@@ -406,6 +410,9 @@ fun HomeScreen(
         DriverTripScreen(vm, onChatWith, onCall)
         return
     }
+
+    // Poll online drivers while Home's map is visible.
+    DisposableEffect(Unit) { vm.dispatch.mapShown(); onDispose { vm.dispatch.mapHidden() } }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         if (vm.dispatch.enabled && s.user != null) vm.dispatch.reloadVehicles()
@@ -421,90 +428,188 @@ fun HomeScreen(
         }
     }
 
-    var nearby by remember { mutableStateOf<List<SearchHit>>(emptyList()) }
-    var nearbyLoading by remember { mutableStateOf(false) }
-    var nearbyError by remember { mutableStateOf<String?>(null) }
-    var refreshTick by remember { mutableIntStateOf(0) }
-    var refreshing by remember { mutableStateOf(false) }
+    val cmds = remember { MapCommands() }
+    var locating by remember { mutableStateOf(false) }
+    var mapCenter by remember { mutableStateOf(s.me ?: vm.mePos) }
+    var searchCenter by remember { mutableStateOf(s.me ?: vm.mePos) }
+    var fetchTick by remember { mutableIntStateOf(0) }
+    var loadingMap by remember { mutableStateOf(false) }
+    var mapHits by remember { mutableStateOf<List<SearchHit>>(emptyList()) }
+    var mapPoints by remember { mutableStateOf<Map<String, LatLng>>(emptyMap()) }
+    var liveVehicles by remember { mutableStateOf<List<RideOption>>(emptyList()) }
+    var layer by rememberSaveable { mutableStateOf(HomeMapLayer.ALL) }
+    var selectedListing by remember { mutableStateOf<SearchHit?>(null) }
+    var selectedVehicle by remember { mutableStateOf<RideOption?>(null) }
     var showAddresses by remember { mutableStateOf(false) }
-    var startVoiceSearch by rememberSaveable { mutableStateOf(false) }
-    val locKey = s.me?.let { (it.lat * 200).toInt() to (it.lng * 200).toInt() }
-    LaunchedEffect(locKey, refreshTick) {
-        val at = s.me ?: return@LaunchedEffect
-        if (!vm.social.enabled) return@LaunchedEffect
-        nearbyLoading = true
-        nearbyError = null
-        runCatching { Backend.search("", at, radiusM = 10_000, kinds = listOf("BUSINESS")) }
-            .onSuccess { nearby = it }
-            .onFailure { e -> nearbyError = e.message ?: "Could not load nearby businesses." }
-        nearbyLoading = false
-        refreshing = false
+    var showOnline by remember { mutableStateOf(false) }
+    var showActivity by remember { mutableStateOf(false) }
+    var assistantOpen by rememberSaveable { mutableStateOf(false) }
+    var assistantStartVoice by rememberSaveable { mutableStateOf(false) }
+    val handsFreeOn = HandsFreePrefs.isEnabled(ctx)
+
+    // Keep searchCenter synced once first real GPS fix arrives.
+    LaunchedEffect(s.me != null) {
+        val fix = s.me ?: return@LaunchedEffect
+        if (Geo.distanceKm(searchCenter, fix) > 10.0) {
+            searchCenter = fix
+            mapCenter = fix
+            cmds.moveTo(fix, 14.5)
+            fetchTick++
+        }
     }
 
-    var showOnline by remember { mutableStateOf(false) }
-    var searching by rememberSaveable { mutableStateOf(false) }
-    var showActivity by remember { mutableStateOf(false) }
+    // Fetch real businesses, services, coordinates & live online vehicles around searchCenter.
+    LaunchedEffect(searchCenter, fetchTick, vm.social.enabled) {
+        if (!vm.social.enabled) return@LaunchedEffect
+        loadingMap = true
+        runCatching {
+            val hits = Backend.search("", searchCenter, radiusM = 15_000)
+            val pts = Backend.listingPoints(hits.take(60).map { it.id })
+            mapHits = hits
+            mapPoints = pts
+        }
+        runCatching { liveVehicles = Backend.rideOptions(searchCenter, null) }
+        loadingMap = false
+    }
+
+    fun locate() {
+        val ok = androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.ACCESS_FINE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED ||
+            androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.ACCESS_COARSE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (!ok) { locFixer.turnOn(); return }
+        locating = true
+        runCatching {
+            com.google.android.gms.location.LocationServices.getFusedLocationProviderClient(ctx)
+                .getCurrentLocation(com.google.android.gms.location.Priority.PRIORITY_HIGH_ACCURACY, null)
+                .addOnSuccessListener { l ->
+                    locating = false
+                    val p = l?.let { LatLng(it.latitude, it.longitude) }
+                    if (p != null) {
+                        vm.onLocation(p, false)
+                        searchCenter = p
+                        mapCenter = p
+                        cmds.moveTo(p, 15.0)
+                        fetchTick++
+                    }
+                }
+                .addOnFailureListener { locating = false }
+        }.onFailure { locating = false }
+    }
+
+    val onlineGreen = Color(0xFF16A34A)
+    val serviceIndigo = Color(0xFF4F46E5)
+    val vehicleAmber = Color(0xFFD97706)
+    val offlineSlate = Color(0xFF94A3B8)
+
+    val visibleHits = remember(mapHits, layer) {
+        when (layer) {
+            HomeMapLayer.ALL -> mapHits
+            HomeMapLayer.ONLINE -> mapHits.filter { it.online }
+            HomeMapLayer.SHOPS -> mapHits.filter { it.kind == "BUSINESS" }
+            HomeMapLayer.SERVICES -> mapHits.filter { it.kind == "SKILL" }
+            HomeMapLayer.VEHICLES -> emptyList()
+        }
+    }
+
+    val meColor = MeColor
+    val pins = remember(s.me, vm.mePos, visibleHits, mapPoints, drivers, liveVehicles, layer, selectedListing, selectedVehicle, meColor) {
+        buildList {
+            add(pinAt(s.me ?: vm.mePos, "You", meColor, big = true))
+            visibleHits.forEach { h ->
+                val pt = mapPoints[h.id] ?: return@forEach
+                val isSel = selectedListing?.id == h.id
+                val color = when {
+                    h.online && h.kind == "SKILL" -> serviceIndigo
+                    h.online -> onlineGreen
+                    else -> offlineSlate
+                }
+                val badge = if (h.online || isSel) h.title.take(14) else null
+                add(MapPin(0f, 0f, h.title, color, big = false, at = pt, id = "l:${h.id}", badge = badge, selected = isSel))
+            }
+            if (layer == HomeMapLayer.ALL || layer == HomeMapLayer.ONLINE || layer == HomeMapLayer.VEHICLES) {
+                drivers.filter { it.online }.forEachIndexed { idx, d ->
+                    val opt = liveVehicles.getOrNull(idx)
+                    val badge = if (layer == HomeMapLayer.VEHICLES) "${d.vehicle.label} · ₹${opt?.base ?: 20}+${opt?.perKm ?: d.vehicle.farePerKm}" else null
+                    val id = opt?.let { "v:${it.pick}" } ?: "d:${d.id}"
+                    add(MapPin(0f, 0f, d.vehicle.label, vehicleAmber, big = false, at = d.pos, id = id, badge = badge, selected = selectedVehicle != null && selectedVehicle?.pick == opt?.pick))
+                }
+            }
+        }
+    }
+
     val activity = activityItems(vm)
-    val hasBike = vm.myListings.vehicles.any { it.kind == "BIKE" } || vm.canGoOnline || vm.providerOnline
-    val hasBiz = vm.myListings.listings.isNotEmpty()
-    val isPro = com.bucks.app.data.ProState.isPro
-    val isBikePro = com.bucks.app.data.ProState.isBikePro
-    val locality = areaOf(s.hereLabel) ?: me?.area?.substringBefore(',')?.ifBlank { null } ?: "Set location"
     val cart = LocalCartAction.current
     val alerts = LocalNotifAction.current
     val totalAlerts = unread + (alerts?.count ?: 0)
-    val tabBarPadding = if (windowWidth() == Width.COMPACT) 96.dp else 24.dp
+    val cartItems = cart?.count ?: 0
+    val locality = areaOf(s.hereLabel) ?: me?.area?.substringBefore(',')?.ifBlank { null } ?: "Set location"
+    val tabBarPadding = if (windowWidth() == Width.COMPACT) 96.dp else 20.dp
+    val pannedFar = Geo.distanceKm(mapCenter, searchCenter) > 0.45
 
-    val quickCats = remember {
-        listOf(
-            Triple("VEGETABLES", "Vegetables", Icons.Rounded.Eco),
-            Triple("MEAT", "Meat", Icons.Rounded.KebabDining),
-            Triple("GROCERY", "Grocery", Icons.Rounded.LocalGroceryStore),
-            Triple("FOOD", "Food", Icons.Rounded.Restaurant),
-            Triple("SHOPPING", "Shopping", Icons.Rounded.ShoppingBag),
-            Triple("LOCAL_SERVICES", "Services", Icons.Rounded.Handyman),
-        )
-    }
-
-    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        ContentColumn(Modifier.fillMaxSize()) {
-            // Crisp V1 Header: Profile (YouHub) · Locality pill · Cart + Inbox
-            Row(
-                Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = Gutter, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Box(
-                    Modifier.size(44.dp).clip(CircleShape)
-                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
-                        .clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = stringResource(R.string.you_title), onClick = onYouHub),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Avatar(initials(name.ifBlank { "?" }), size = 40, tinted = true, photoUrl = me?.photoUrl)
+    Box(Modifier.fillMaxSize()) {
+        // 1. Full-scale interactive live map highlighting online businesses, services & vehicles
+        BucksMap(
+            modifier = Modifier.fillMaxSize(),
+            pins = pins,
+            zoom = 14.2,
+            commands = cmds,
+            recentre = s.me == null,
+            onCenter = { mapCenter = it },
+            onMyLocation = ::locate,
+            locating = locating,
+            controlsAlignment = Alignment.TopEnd,
+            controlsPadding = PaddingValues(top = 128.dp, end = 14.dp),
+            onPinTap = { p ->
+                val id = p.id ?: return@BucksMap
+                when {
+                    id.startsWith("l:") -> {
+                        val lid = id.removePrefix("l:")
+                        selectedVehicle = null
+                        selectedListing = mapHits.firstOrNull { it.id == lid }
+                    }
+                    id.startsWith("v:") -> {
+                        val pick = id.removePrefix("v:")
+                        selectedListing = null
+                        selectedVehicle = liveVehicles.firstOrNull { it.pick == pick }
+                    }
                 }
-                Row(
-                    Modifier.weight(1f).heightIn(min = 40.dp).clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                        .clickable { if (s.me == null) locFixer.turnOn() else showAddresses = true }
-                        .padding(horizontal = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically
+            }
+        )
+
+        // 2. Clean floating Top Header + Filter Layer Row (NO drawer, NO Recommended clutter)
+        Column(
+            Modifier.align(Alignment.TopCenter).fillMaxWidth().statusBarsPadding().padding(horizontal = Gutter, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Surface(
+                    shape = CircleShape,
+                    shadowElevation = 4.dp,
+                    color = MaterialTheme.colorScheme.surface,
+                    modifier = Modifier.size(44.dp).clip(CircleShape).clickable(onClick = onYouHub)
                 ) {
-                    Icon(Icons.Rounded.LocationOn, null, Modifier.size(16.dp), tint = MaterialTheme.accent.colour)
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        locality,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
-                    Icon(Icons.Rounded.KeyboardArrowDown, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Box(contentAlignment = Alignment.Center) {
+                        Avatar(initials(name.ifBlank { "?" }), size = 38, tinted = true, photoUrl = me?.photoUrl)
+                    }
+                }
+                Surface(
+                    shape = CircleShape,
+                    shadowElevation = 4.dp,
+                    color = MaterialTheme.colorScheme.surface,
+                    modifier = Modifier.weight(1f).heightIn(min = 42.dp).clip(CircleShape).clickable {
+                        if (s.me == null) locFixer.turnOn() else showAddresses = true
+                    }
+                ) {
+                    Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.LocationOn, null, Modifier.size(16.dp), tint = MaterialTheme.accent.colour)
+                        Spacer(Modifier.width(6.dp))
+                        Text(locality, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                        Icon(Icons.Rounded.KeyboardArrowDown, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
                 Surface(
                     shape = RoundedCornerShape(24.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    shadowElevation = 4.dp,
+                    color = MaterialTheme.colorScheme.surface
                 ) {
                     Row(Modifier.heightIn(min = 44.dp).padding(horizontal = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                         cart?.let { c ->
@@ -519,267 +624,213 @@ fun HomeScreen(
                 }
             }
 
-            PullToRefreshBox(
-                isRefreshing = refreshing,
-                onRefresh = {
-                    refreshing = true
-                    refreshTick++
-                    if (vm.social.me != null) { vm.myListings.refresh(); vm.commerce.refreshMyOrders(quiet = true) }
-                },
-                modifier = Modifier.weight(1f)
-            ) {
+            // Minimal Map Filter Chips: All · Online · Shops · Services · Vehicles · Full map
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val onlineCount = mapHits.count { it.online }
+                Chip(stringResource(R.string.hmap_filter_all), selected = layer == HomeMapLayer.ALL) { layer = HomeMapLayer.ALL }
+                Chip(
+                    text = if (onlineCount > 0) "${stringResource(R.string.hmap_filter_online)} ($onlineCount)" else stringResource(R.string.hmap_filter_online),
+                    selected = layer == HomeMapLayer.ONLINE
+                ) { layer = HomeMapLayer.ONLINE }
+                Chip(stringResource(R.string.hmap_filter_shops), selected = layer == HomeMapLayer.SHOPS) { layer = HomeMapLayer.SHOPS }
+                Chip(stringResource(R.string.hmap_filter_services), selected = layer == HomeMapLayer.SERVICES) { layer = HomeMapLayer.SERVICES }
+                Chip(
+                    text = if (liveVehicles.isNotEmpty()) "${stringResource(R.string.hmap_filter_vehicles)} (${liveVehicles.size})" else stringResource(R.string.hmap_filter_vehicles),
+                    selected = layer == HomeMapLayer.VEHICLES
+                ) { layer = HomeMapLayer.VEHICLES }
+                Chip(stringResource(R.string.hmap_full_map), selected = false, icon = Icons.Rounded.OpenInFull) {
+                    MapsPick.place = null
+                    MapsPick.routeCtx = null
+                    onPlace()
+                }
+            }
+
+            if (pannedFar || loadingMap) {
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Surface(
+                        shape = CircleShape,
+                        shadowElevation = 6.dp,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.clip(CircleShape).clickable(enabled = !loadingMap) {
+                            searchCenter = mapCenter
+                            fetchTick++
+                        }
+                    ) {
+                        Row(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (loadingMap) CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.surface)
+                            else Icon(Icons.Rounded.Search, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.surface)
+                            Text(stringResource(R.string.hmap_search_area), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.surface)
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3. Docked Bottom Controls: Preview Card + Activity/Online FABs + Search & Zero-Click Voice Bar
+        if (!assistantOpen) {
             Column(
-                Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-                    .padding(horizontal = Gutter)
-                    .padding(bottom = tabBarPadding + if (activity.isNotEmpty() || (cart?.count ?: 0) > 0) 76.dp else 16.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding()
+                    .padding(horizontal = Gutter).padding(bottom = tabBarPadding),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                // Hero Search Pill (with voice mic shortcut & accessibility label)
-                val searchHint = "Search vegetables, meat, food, shops…"
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (activity.isNotEmpty()) {
+                        ActivityFab(activity) { if (activity.size == 1) vm.open(activity[0].route) else showActivity = true }
+                    } else {
+                        Surface(shape = CircleShape, shadowElevation = 3.dp, color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)) {
+                            Row(Modifier.padding(horizontal = 10.dp, vertical = 5.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.size(8.dp).clip(CircleShape).background(onlineGreen))
+                                Text(stringResource(R.string.hmap_legend_online), style = MaterialTheme.typography.labelSmall)
+                                Box(Modifier.size(8.dp).clip(CircleShape).background(vehicleAmber))
+                                Text(stringResource(R.string.hmap_legend_vehicles), style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
+                    Spacer(Modifier.weight(1f))
+                    if (cartItems > 0 && cart != null) {
+                        V1CartPill(cartItems, vm.commerce.subtotal, cart.open)
+                    } else if (vm.providerOnline || vm.canGoOnline) {
+                        SmallButton(
+                            if (vm.providerOnline) "Online · Manage" else "Go online",
+                            tonal = !vm.providerOnline
+                        ) { showOnline = true }
+                    }
+                }
+
+                // Tapped Listing Pin Preview Card
+                selectedListing?.let { h ->
+                    val pt = mapPoints[h.id]
+                    BucksCard(padding = 12) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Avatar(initials(h.title.ifBlank { "?" }), size = 40, photoUrl = Backend.listingPhoto(h.photoUrl))
+                            Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+                                Text(h.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                val dist = h.distanceM.takeIf { it > 0 }?.let { com.bucks.app.ui.formatDistance(it) }.orEmpty()
+                                Muted(listOfNotNull(h.category.ifBlank { null }, dist.ifBlank { null }).joinToString(" · "), maxLines = 1)
+                            }
+                            if (h.online) PillGood(stringResource(R.string.hmap_online_pill)) else PillGrey(stringResource(R.string.hmap_offline_pill))
+                            IconButton(onClick = { selectedListing = null }, Modifier.size(30.dp)) {
+                                Icon(Icons.Rounded.Close, null, Modifier.size(16.dp))
+                            }
+                        }
+                        Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SmallButton(stringResource(R.string.hmap_open)) { onListing(h.id) }
+                            pt?.let { dest ->
+                                SmallButton(stringResource(R.string.hmap_route), tonal = true) {
+                                    MapsPick.place = MapServices.PlaceHit(h.title, h.area, dest)
+                                    MapsPick.routeCtx = null
+                                    MapsPick.autoStart = false
+                                    onPlace()
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Tapped Vehicle Pin Preview Card
+                selectedVehicle?.let { o ->
+                    BucksCard(padding = 12) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Icon(o.vehicle.icon, null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.primary)
+                            Column(Modifier.weight(1f)) {
+                                Text("${o.model.ifBlank { o.vehicle.label }} · ${o.plate}", style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                                Muted("${o.minutesAway} min · ${o.distanceText} · ₹${o.base} + ₹${o.perKm}/km")
+                            }
+                            SmallButton(stringResource(R.string.hmap_book)) {
+                                vm.setRideKind(o.vehicle)
+                                vm.dispatch.selectOnly(o.pick)
+                                selectedVehicle = null
+                                onRide()
+                            }
+                            IconButton(onClick = { selectedVehicle = null }, Modifier.size(28.dp)) {
+                                Icon(Icons.Rounded.Close, null, Modifier.size(16.dp))
+                            }
+                        }
+                    }
+                }
+
+                MapAttribution(Modifier.align(Alignment.End))
+
+                // Docked Search & Zero-Click Voice Assistant Bar
                 Surface(
-                    Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedCornerShape(26.dp))
-                        .clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = searchHint) {
-                            startVoiceSearch = false
-                            if (vm.social.enabled) searching = true else onSearch()
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).shadow(10.dp, RoundedCornerShape(28.dp))
+                        .clip(RoundedCornerShape(28.dp))
+                        .clickable {
+                            assistantStartVoice = handsFreeOn
+                            assistantOpen = true
                         },
-                    shape = RoundedCornerShape(26.dp),
+                    shape = RoundedCornerShape(28.dp),
                     color = MaterialTheme.colorScheme.surface,
-                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    border = androidx.compose.foundation.BorderStroke(1.5.dp, if (handsFreeOn) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant)
                 ) {
-                    Row(Modifier.padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.Search, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurface)
-                        Spacer(Modifier.width(10.dp))
+                    Row(Modifier.padding(start = 16.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.Search, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSurface)
+                        Spacer(Modifier.width(12.dp))
                         Text(
-                            searchHint,
-                            style = MaterialTheme.typography.bodyMedium,
+                            stringResource(R.string.hc_ask_hint),
+                            style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
                         )
-                        if (vm.social.enabled) {
-                            IconButton(onClick = { startVoiceSearch = true; searching = true }) {
-                                Icon(Icons.Rounded.Mic, stringResource(R.string.ai_speak), Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
-                    }
-                }
-
-                // Delivery Vehicle Status Card (when attached or under review)
-                if (vm.providerOnline || vm.canGoOnline) {
-                    Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = if (vm.providerOnline) MaterialTheme.status.goodTint else MaterialTheme.colorScheme.surfaceContainerHigh,
-                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).clickable { showOnline = true }
-                    ) {
-                        Row(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(10.dp).clip(CircleShape).background(if (vm.providerOnline) MaterialTheme.status.good else MaterialTheme.colorScheme.onSurfaceVariant))
-                            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                                Text(
-                                    if (vm.providerOnline) "Online for deliveries" else "Delivery vehicle is offline",
-                                    style = MaterialTheme.typography.titleSmall
+                        IconButton(onClick = {
+                            assistantStartVoice = true
+                            assistantOpen = true
+                        }) {
+                            Box(
+                                Modifier.size(38.dp).clip(CircleShape)
+                                    .background(if (handsFreeOn) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primaryContainer),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Mic,
+                                    stringResource(R.string.ai_speak),
+                                    Modifier.size(20.dp),
+                                    tint = if (handsFreeOn) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onPrimaryContainer
                                 )
-                                Muted(if (vm.providerOnline) "Receiving ring alerts within 3 km" else "Tap to go online and receive orders")
-                            }
-                            SmallButton(if (vm.providerOnline) "Manage" else "Go online", tonal = vm.providerOnline) { showOnline = true }
-                        }
-                    }
-                } else vm.waitingVehicle?.let { v ->
-                    BucksCard(onClick = { vm.open(com.bucks.app.ui.nav.Routes.MY_VEHICLES) }, padding = 14) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.TwoWheeler, null, tint = MaterialTheme.colorScheme.primary)
-                            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                                Text(v.model.ifBlank { "Vehicle" } + " · " + v.plate, style = MaterialTheme.typography.titleSmall)
-                                Muted(if (v.status == "SUSPENDED") "Needs attention before going online" else "Documents being checked")
-                            }
-                            Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                }
-
-                // Local Business Categories Grid (3×2)
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text("Shop nearby", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                        TextButton(onClick = { vm.discover.useService(null); onServices() }) { Text("See all") }
-                    }
-                    quickCats.chunked(3).forEach { row ->
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            row.forEach { (key, label, icon) ->
-                                Surface(
-                                    Modifier.weight(1f).heightIn(min = 84.dp).clip(RoundedCornerShape(20.dp))
-                                        .clickable {
-                                            vm.discover.useService(key)
-                                            onServices()
-                                        },
-                                    shape = RoundedCornerShape(20.dp),
-                                    color = MaterialTheme.colorScheme.surface,
-                                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                                ) {
-                                    Column(
-                                        Modifier.padding(10.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.Center
-                                    ) {
-                                        Box(
-                                            Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh),
-                                            contentAlignment = Alignment.Center
-                                        ) { Icon(icon, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurface) }
-                                        Spacer(Modifier.height(6.dp))
-                                        Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    }
-                                }
                             }
                         }
                     }
-                }
-
-                // Daily Commute / Vehicle Booking Quick Strip
-                BucksCard(padding = 14) {
-                    Text(stringResource(R.string.ride_commute_title), style = MaterialTheme.typography.titleSmall)
-                    Muted(stringResource(R.string.ride_commute_sub), Modifier.padding(top = 2.dp))
-                    Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        VehicleKind.PASSENGER.forEach { k ->
-                            SmallButton(k.label, tonal = k != VehicleKind.AUTO) {
-                                vm.dispatch.clearPicks()
-                                vm.setRideKind(k)
-                                onRide()
-                            }
-                        }
-                    }
-                }
-
-                // Dual Quick Launch Strip (Create Business / Attach 2-Wheeler)
-                if (!hasBiz || !hasBike) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        if (!hasBiz) {
-                            Surface(
-                                Modifier.weight(1f).clip(RoundedCornerShape(20.dp))
-                                    .clickable { vm.open(com.bucks.app.ui.nav.Routes.PRO_ONBOARD) },
-                                shape = RoundedCornerShape(20.dp),
-                                color = MaterialTheme.colorScheme.onSurface
-                            ) {
-                                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(Icons.Rounded.Storefront, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.surface)
-                                        if (!isPro) {
-                                            Surface(shape = CircleShape, color = Color(0xFFFDE047)) {
-                                                Text("PRO", style = MaterialTheme.typography.labelSmall, color = Color.Black, modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp))
-                                            }
-                                        } else {
-                                            Icon(Icons.Rounded.ArrowForward, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f))
-                                        }
-                                    }
-                                    Text("Create business", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.surface)
-                                    Text(if (isPro) "Products · Services" else "1 mo free · then ₹499/mo", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f))
-                                }
-                            }
-                        }
-                        if (!hasBike) {
-                            Surface(
-                                Modifier.weight(1f).clip(RoundedCornerShape(20.dp))
-                                    .clickable {
-                                        vm.open(com.bucks.app.ui.nav.Routes.vehicleEdit(null, "BIKE"))
-                                    },
-                                shape = RoundedCornerShape(20.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainerHigh
-                            ) {
-                                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(Icons.Rounded.TwoWheeler, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurface)
-                                        if (!isBikePro) {
-                                            Surface(shape = CircleShape, color = MaterialTheme.accent.colour) {
-                                                Text("PRO", style = MaterialTheme.typography.labelSmall, color = Color.White, modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp))
-                                            }
-                                        } else {
-                                            Icon(Icons.Rounded.ArrowForward, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        }
-                                    }
-                                    Text("Attach vehicle", style = MaterialTheme.typography.titleSmall)
-                                    Muted(if (isBikePro) "Deliver · 3 km alerts" else "From ₹199/mo · 3 km alerts")
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Nearby Businesses Spotlight
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            if (locality != "Set location") "Businesses in $locality" else "Businesses near you",
-                            style = MaterialTheme.typography.titleMedium,
-                            modifier = Modifier.weight(1f)
-                        )
-                        if (nearby.size > 4) {
-                            TextButton(onClick = { vm.discover.useService(null); onServices() }) { Text("See all") }
-                        }
-                    }
-                    when {
-                        s.me == null && vm.social.enabled -> LocationNeeded(vm, stringResource(R.string.svc_loc_prompt))
-                        nearbyLoading && nearby.isEmpty() -> SkeletonLines(3)
-                        nearbyError != null && nearby.isEmpty() -> com.bucks.app.ui.screens.manage.LoadError(nearbyError!!) { refreshTick++ }
-                        nearby.isEmpty() -> BucksCard {
-                            Text("No businesses listed nearby yet", style = MaterialTheme.typography.titleSmall)
-                            Muted("Be the first to list your shop or local service with 0% commission.", Modifier.padding(top = 4.dp, bottom = 10.dp))
-                            SmallButton("Start your business", tonal = false) { vm.open(com.bucks.app.ui.nav.Routes.PRO_ONBOARD) }
-                        }
-                        else -> nearby.take(8).forEach { hit ->
-                            V1BusinessCard(hit) { onListing(hit.id) }
-                        }
-                    }
-                }
-
-                // Social Pulse Card
-                Surface(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
-                        .clickable { onPost() },
-                    shape = RoundedCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh
-                ) {
-                    Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surface),
-                            contentAlignment = Alignment.Center
-                        ) { Icon(Icons.Rounded.Edit, null, Modifier.size(18.dp), tint = MaterialTheme.accent.colour) }
-                        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                            Text("Share with your neighbourhood", style = MaterialTheme.typography.titleSmall)
-                            Muted("Post an update, photo, or local recommendation")
-                        }
-                        Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-            }
-            }
-        }
-
-        // Bottom Floating Pills (Activity FAB + Cart Shortcut) hovering cleanly above bottom navbar
-        val cartItems = cart?.count ?: 0
-        if (activity.isNotEmpty() || cartItems > 0) {
-            Row(
-                Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding()
-                    .padding(horizontal = Gutter).padding(bottom = tabBarPadding),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                if (activity.isNotEmpty()) {
-                    ActivityFab(activity) { if (activity.size == 1) vm.open(activity[0].route) else showActivity = true }
-                }
-                Spacer(Modifier.weight(1f))
-                if (cartItems > 0 && cart != null) {
-                    V1CartPill(cartItems, vm.commerce.subtotal, cart.open)
                 }
             }
         }
 
-        if (searching) {
-            HomeSearchScreen(
-                vm,
-                onBack = { searching = false; startVoiceSearch = false },
-                onSearchAll = { q -> searching = false; startVoiceSearch = false; onQuery(q) },
-                onPlace = { searching = false; startVoiceSearch = false; onPlace() },
-                startListening = startVoiceSearch
-            )
+        // 4. Interactive Chat + Zero-Click Voice Assistant Sheet over the live Map
+        if (assistantOpen) {
+            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+                HomeAssistantSheet(
+                    vm = vm,
+                    mapCenter = mapCenter,
+                    startListening = assistantStartVoice,
+                    onDismiss = { assistantOpen = false; assistantStartVoice = false },
+                    onMapResults = { hits, pts ->
+                        mapHits = hits
+                        mapPoints = mapPoints + pts
+                        if (hits.any { it.online }) layer = HomeMapLayer.ALL
+                    },
+                    onFocusPin = { hit, pt ->
+                        selectedVehicle = null
+                        selectedListing = hit
+                        pt?.let { cmds.moveTo(it, 15.5) }
+                    },
+                    onOpenListing = { id -> assistantOpen = false; onListing(id) },
+                    onRouteTo = { title, pt ->
+                        assistantOpen = false
+                        MapsPick.place = MapServices.PlaceHit(title, "", pt)
+                        MapsPick.routeCtx = null
+                        MapsPick.autoStart = false
+                        onPlace()
+                    },
+                    onBookVehicle = { kind, opt ->
+                        assistantOpen = false
+                        vm.setRideKind(kind)
+                        if (opt != null) vm.dispatch.selectOnly(opt.pick) else vm.dispatch.clearPicks()
+                        onRide()
+                    },
+                    onShowVehiclesLayer = { layer = HomeMapLayer.VEHICLES }
+                )
+            }
         }
     }
 

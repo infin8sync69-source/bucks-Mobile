@@ -102,7 +102,7 @@ private fun pinIcon(ctx: android.content.Context, p: MapPin, density: Float, sur
  * [onPinTap]: called for pins that have an id. [onMyLocation]: adds a "my location" button above the zoom buttons ([locating] shows it busy).
  */
 @Composable
-fun BucksMap(modifier: Modifier = Modifier, pins: List<MapPin>, zoom: Double = 13.0, route: List<LatLng> = emptyList(), circle: Pair<LatLng, Double>? = null, onCenter: ((LatLng) -> Unit)? = null,
+fun BucksMap(modifier: Modifier = Modifier, pins: List<MapPin>, zoom: Double = 13.0, route: List<LatLng> = emptyList(), secondaryRoute: List<LatLng> = emptyList(), circle: Pair<LatLng, Double>? = null, onCenter: ((LatLng) -> Unit)? = null,
     commands: MapCommands? = null, satellite: Boolean = false, onLongPress: ((LatLng) -> Unit)? = null, onUserMove: (() -> Unit)? = null, zoomButtons: Boolean = true,
     recentre: Boolean = true, onPinTap: ((MapPin) -> Unit)? = null, onMyLocation: (() -> Unit)? = null, locating: Boolean = false, glassSource: GlassSource? = null,
     controlsAlignment: androidx.compose.ui.Alignment = androidx.compose.ui.Alignment.TopEnd,
@@ -136,7 +136,7 @@ fun BucksMap(modifier: Modifier = Modifier, pins: List<MapPin>, zoom: Double = 1
         onDispose { l?.let { map.removeMapListener(it) } } }
     // The overlays are rebuilt only when what they draw changes, not on every recomposition (riders refresh every 15 s).
     val drawn = remember { arrayOfNulls<Any>(1) }
-    val drawKey = listOf(pins, route, circle, satellite, dark, onLongPress != null, onPinTap != null, brand, surface)
+    val drawKey = listOf(pins, route, secondaryRoute, circle, satellite, dark, onLongPress != null, onPinTap != null, brand, surface)
     // + and − buttons (48 dp) so zooming never needs a pinch: one hand, or a first-time smartphone user.
     androidx.compose.foundation.layout.Box(modifier) {
     // [glassSource]: the map is what the screen's glass blurs (Glass.kt). Only the map itself is the source, never the buttons over it.
@@ -150,6 +150,14 @@ fun BucksMap(modifier: Modifier = Modifier, pins: List<MapPin>, zoom: Double = 1
             override fun longPressHelper(p: GeoPoint?): Boolean { p?.let { press.value?.invoke(LatLng(it.latitude, it.longitude)) }; return true }
         }))
         circle?.let { (c, m) -> mv.overlays.add(Polygon(mv).apply { points = Polygon.pointsAsCircle(GeoPoint(c.lat, c.lng), m); fillPaint.color = (brand and 0x00FFFFFF) or 0x33000000; outlinePaint.color = (brand and 0x00FFFFFF) or 0x66000000; outlinePaint.strokeWidth = 2 * density; setOnClickListener { _, _, _ -> false } }) }
+        if (secondaryRoute.size >= 2) mv.overlays.add(Polyline(mv).apply {
+            setPoints(secondaryRoute.map { GeoPoint(it.lat, it.lng) })
+            outlinePaint.color = (0xFF64748B).toInt()
+            outlinePaint.strokeWidth = 4 * density
+            outlinePaint.strokeCap = android.graphics.Paint.Cap.ROUND
+            outlinePaint.pathEffect = android.graphics.DashPathEffect(floatArrayOf(14 * density, 10 * density), 0f)
+            setOnClickListener { _, _, _ -> false }
+        })
         if (route.size >= 2) mv.overlays.add(Polyline(mv).apply { setPoints(route.map { GeoPoint(it.lat, it.lng) }); outlinePaint.color = brand; outlinePaint.strokeWidth = 5 * density; outlinePaint.strokeCap = android.graphics.Paint.Cap.ROUND; setOnClickListener { _, _, _ -> false } })
         // Drawn last means on top: me, then the selected place.
         pins.sortedWith(compareBy<MapPin>({ it.big }, { it.selected })).forEach { p ->

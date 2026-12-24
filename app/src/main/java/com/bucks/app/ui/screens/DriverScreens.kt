@@ -208,11 +208,35 @@ fun DriverTripScreen(vm: BucksViewModel, onChatWith: (String, String) -> Unit, o
     Column(Modifier.fillMaxSize().imePadding()) {
         if (dr.status != DriverRideStatus.DONE) Box(Modifier.weight(1f).fillMaxWidth()) {
             val road = rememberRoadRoute(car.takeIf { from != to && car != to }, to)
-            BucksMap(Modifier.fillMaxSize(), listOf(pinAt(car, stringResource(R.string.g7_drv_you), MeColor, true), pinAt(to, "", MaterialTheme.colorScheme.primary)), route = if (from != to && car != to) road?.points ?: listOf(car, to) else emptyList())
+            val dropPreview = rememberRoadRoute(if (dr.status == DriverRideStatus.TO_PICKUP && dr.drop != null) pickup else null, dr.drop)
+            val previewPins = buildList {
+                add(pinAt(car, stringResource(R.string.g7_drv_you), MeColor, true))
+                add(pinAt(to, "", MaterialTheme.colorScheme.primary))
+                if (dr.status == DriverRideStatus.TO_PICKUP && dr.drop != null) {
+                    add(pinAt(dr.drop, dr.dropAt, androidx.compose.ui.graphics.Color(0xFF16A34A)))
+                }
+            }
+            BucksMap(
+                Modifier.fillMaxSize(),
+                previewPins,
+                route = if (from != to && car != to) road?.points ?: listOf(car, to) else emptyList(),
+                secondaryRoute = if (dr.status == DriverRideStatus.TO_PICKUP && dr.drop != null) dropPreview?.points ?: listOf(pickup, dr.drop) else emptyList()
+            )
             MapAttribution(Modifier.align(Alignment.BottomEnd).padding(8.dp))
             GlassSurface(Modifier.align(Alignment.TopStart).padding(12.dp), tier = GlassTier.REGULAR, shape = RoundedCornerShape(16.dp)) { SosAction(dr.id, cloud) { dr.driver } }
-            // Turn-by-turn inside Bucks (the Maps screen starts guiding straight away).
-            if (from != to) SmallButton(road?.let { stringResource(R.string.g7_drv_navigate_min, it.minutes) } ?: stringResource(R.string.g7_drv_navigate), Modifier.align(Alignment.TopEnd).padding(12.dp)) { vm.openMapsTo(if (dr.status == DriverRideStatus.TO_PICKUP) dr.pickupAt else dr.dropAt, to, autoStart = true) }
+            // Turn-by-turn multi-leg delivery route inside Bucks (active leg + upcoming drop preview + full address).
+            if (from != to) SmallButton(road?.let { stringResource(R.string.g7_drv_navigate_min, it.minutes) } ?: stringResource(R.string.g7_drv_navigate), Modifier.align(Alignment.TopEnd).padding(12.dp)) {
+                val toPickup = dr.status == DriverRideStatus.TO_PICKUP
+                MapsPick.routeCtx = DeliveryRouteContext(
+                    phaseLabel = Str.get(if (toPickup) R.string.nav_phase_pickup else R.string.nav_phase_drop),
+                    fullAddress = if (toPickup) dr.pickupAt else dr.dropAt,
+                    secondaryTarget = if (toPickup && dr.drop != null) dr.drop else null,
+                    secondaryLabel = if (toPickup) dr.dropAt else "",
+                    phone = dr.customerPhone,
+                    fareText = Money.format(dr.fare)
+                )
+                vm.openMapsTo(if (toPickup) dr.pickupAt else dr.dropAt, to, autoStart = true)
+            }
         }
         Surface(Modifier.fillMaxWidth().then(if (dr.status == DriverRideStatus.DONE) Modifier.weight(1f) else Modifier), color = MaterialTheme.colorScheme.surface, shadowElevation = 12.dp, shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)) {
             // Scrolls, so the buttons stay reachable at large text sizes and on small phones.
