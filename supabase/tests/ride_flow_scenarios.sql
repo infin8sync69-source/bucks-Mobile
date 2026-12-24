@@ -38,8 +38,7 @@ select pg_temp.fails($$insert into driver_presence (profile_id, vehicle_id, kind
 
 \echo '== 1. What a rider cannot book'
 select pg_temp.as_user('rf_kavya');
-select pg_temp.fails($$select request_ride('BIKE', 12.9250, 77.5938, 'A', 12.9757, 77.6063, 'B', 7.2, 0)$$, 'bikes carry goods only');
-select pg_temp.fails($$select request_ride('TRUCK', 12.9250, 77.5938, 'A', 12.9757, 77.6063, 'B', 7.2, 0)$$, 'choose an auto or a cab');
+select pg_temp.fails($$select request_ride('TRUCK', 12.9250, 77.5938, 'A', 12.9757, 77.6063, 'B', 7.2, 0)$$, 'choose a bike, auto, or cab');
 select pg_temp.fails($$select request_ride('AUTO', 12.9250, 77.5938, 'A', 12.9251, 77.5938, 'B', 0.01, 0)$$, 'too short');
 select pg_temp.fails($$select request_ride('CAB', 12.9250, 77.5938, 'A', 13.0, 200.0, 'B', 7.2, 0)$$, 'not valid');
 

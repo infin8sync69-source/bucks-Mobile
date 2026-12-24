@@ -103,7 +103,7 @@ declare
   sent_cnt     int := 0;
   u_id         uuid;
 begin
-  if not coalesce(new.available, true) then return null; end if;
+  if not coalesce(new.in_stock, true) then return null; end if;
 
   select l.id, l.owner_id, l.title, l.status, l.kind, l.location, l.area
     into shop
