@@ -62,6 +62,10 @@ struct MapsScreen: View {
     @State private var satellite = false
     @State private var showSteps = false
     @State private var locating = false
+    @State private var deliveryCtx: DeliveryRouteContext?
+    @State private var onlineHits: [SearchHit] = []
+    @State private var onlinePoints: [String: LatLng] = [:]
+    @State private var selectedHit: SearchHit?
     @FocusState private var focused: Bool
 
     private var here: LatLng? { session.hereKnown ? session.here : nil }
@@ -69,8 +73,13 @@ struct MapsScreen: View {
 
     var body: some View {
         ZStack {
-            BucksMap(pins: pins, route: line, commands: cmds, satellite: satellite,
-                     onLongPress: navigating ? nil : { p in dropPin(p) }, onUserMove: { follow = false })
+            BucksMap(pins: pins, route: line, secondaryRoute: secondaryLine, commands: cmds, satellite: satellite,
+                     onLongPress: navigating ? nil : { p in dropPin(p) }, onUserMove: { follow = false },
+                     onPinTap: { id in
+                         if id.hasPrefix("biz-"), let h = onlineHits.first(where: { "biz-" + $0.id == id }) {
+                             selectedHit = h
+                         }
+                     })
                 .ignoresSafeArea()
             if navigating { navigationOverlay } else { browseOverlay }
         }
@@ -79,6 +88,14 @@ struct MapsScreen: View {
         .onDisappear { setNavigating(false, quiet: true) }
         .task(id: MapsSearchKey(q: q, retry: retry, chosen: dest != nil)) { await search() }
         .task(id: RouteRequest(dest: dest?.at, mode: mode, reroute: reroute, located: here != nil)) { await loadRoute() }
+        .task(id: deliveryCtx == nil && !navigating ? "\(Int(start.lat * 100))|\(Int(start.lng * 100))" : "off") {
+            guard deliveryCtx == nil && !navigating else { return }
+            if let hits = try? await Backend.shared.search("", at: start, radiusM: 10_000) {
+                let live = hits.filter { $0.online }
+                onlineHits = live
+                onlinePoints = (try? await Backend.shared.listingPoints(live.map(\.id))) ?? [:]
+            }
+        }
         .onChange(of: session.here) { _, _ in tick() }
         .alert("You have arrived", isPresented: $arrived) {
             Button("Done") { dest = nil; q = "" }
@@ -92,15 +109,31 @@ struct MapsScreen: View {
         if let d = dest, let h = here { return [h, d.at] }
         return []
     }
+    private var secondaryLine: [LatLng] {
+        guard let ctx = deliveryCtx, ctx.phase == "PICKUP", let p = ctx.pickup, let dr = ctx.drop else { return [] }
+        return [p, dr]
+    }
     private var pins: [MapPin] {
         var out = [MapPin(id: "me", at: start, title: "You", tint: BucksColor.accent, isMe: true)]
-        if let d = dest { out.append(MapPin(id: "dest", at: d.at, title: d.name, tint: BucksColor.primary)) }
+        if let ctx = deliveryCtx {
+            if let p = ctx.pickup { out.append(MapPin(id: "ctx-pickup", at: p, title: ctx.pickupLabel.isEmpty ? "Pickup" : ctx.pickupLabel, tint: Color(red: 0.086, green: 0.639, blue: 0.290), badge: "Pickup")) }
+            if let dr = ctx.drop { out.append(MapPin(id: "ctx-drop", at: dr, title: ctx.dropLabel.isEmpty ? "Drop" : ctx.dropLabel, tint: Color(red: 0.85, green: 0.18, blue: 0.18), badge: "Drop")) }
+        } else if !navigating {
+            for h in onlineHits.prefix(24) {
+                guard let pt = onlinePoints[h.id] else { continue }
+                let isService = h.kind == "SKILL" || h.kind == "SERVICE"
+                let tint = isService ? Color(red: 0.31, green: 0.27, blue: 0.90) : Color(red: 0.086, green: 0.639, blue: 0.290)
+                out.append(MapPin(id: "biz-" + h.id, at: pt, title: h.title, tint: tint, badge: String(h.title.prefix(14)), selected: selectedHit?.id == h.id))
+            }
+        }
+        if let d = dest, deliveryCtx == nil { out.append(MapPin(id: "dest", at: d.at, title: d.name, tint: BucksColor.primary)) }
         return out
     }
 
     private func appeared() {
         if let p = MapsPick.place { dest = p; q = p.name; MapsPick.place = nil }
         if let s = MapsPick.query { q = s; MapsPick.query = nil }
+        if let ctx = MapsPick.delivery { deliveryCtx = ctx; MapsPick.delivery = nil }
         pendingStart = MapsPick.autoStart; MapsPick.autoStart = false
         if !session.hereKnown { locate(quiet: true) }
     }
@@ -227,7 +260,27 @@ struct MapsScreen: View {
     }
 
     @ViewBuilder private var destinationSheet: some View {
-        if let d = dest {
+        if let h = selectedHit, dest == nil {
+            Sheet {
+                HStack(alignment: .top) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(h.title).bucks(.titleMedium).foregroundStyle(BucksColor.onSurface)
+                        Muted([h.category, "Online now", formatDistance(h.distanceM)].filter { !$0.isEmpty }.joined(separator: " · "))
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                    Button { selectedHit = nil } label: { Image(systemName: "xmark").foregroundStyle(BucksColor.onSurface).frame(width: 44, height: 44) }.buttonStyle(.plain)
+                }
+                HStack(spacing: 8) {
+                    SmallButton("Open") { router.push(.listing(h.id)) }
+                    if let pt = onlinePoints[h.id] {
+                        SmallButton("Route", tonal: true) {
+                            dest = MapServices.PlaceHit(name: h.title, detail: h.area, at: pt)
+                            q = h.title
+                            selectedHit = nil
+                        }
+                    }
+                }.padding(.top, 10)
+            }
+        } else if let d = dest {
             Sheet {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 0) {
@@ -390,18 +443,43 @@ struct MapsScreen: View {
             }
             VStack {
                 Spacer()
-                HStack(spacing: 8) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(Date().addingTimeInterval(Double(p.remainingMin) * 60), format: .dateTime.hour().minute()).bucks(.titleLarge).foregroundStyle(BucksColor.onSurface)
-                        Muted("\(p.remainingMin) min · \(mapsDistance(p.remainingM)) · \(dest?.name ?? "")", maxLines: 1)
-                    }.frame(maxWidth: .infinity, alignment: .leading)
-                    Button { muted.toggle(); if muted { Speaker.shared.stop() } } label: {
-                        Image(systemName: muted ? "xmark" : "speaker.wave.2.fill").foregroundStyle(BucksColor.onSurface).frame(width: 44, height: 44)
-                    }.buttonStyle(.plain).accessibilityLabel(muted ? "Voice is off" : "Turn voice off")
-                    Button { setNavigating(false) } label: {
-                        Text("End").bucks(.labelLarge).foregroundStyle(.white).padding(.horizontal, 20).frame(height: 40)
-                            .background(Capsule().fill(BucksColor.error))
-                    }.buttonStyle(.plain)
+                VStack(alignment: .leading, spacing: 10) {
+                    if let ctx = deliveryCtx {
+                        HStack(spacing: 8) {
+                            Text(ctx.phase == "PICKUP" ? "Heading to Pickup" : "Heading to Drop")
+                                .bucks(.labelMedium).fontWeight(.bold)
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 10).padding(.vertical, 5)
+                                .background(Capsule().fill(ctx.phase == "PICKUP" ? Color(red: 0.086, green: 0.639, blue: 0.290) : Color(red: 0.85, green: 0.18, blue: 0.18)))
+                            if !ctx.customerName.isEmpty { Text(ctx.customerName).bucks(.bodySmall).foregroundStyle(BucksColor.onSurfaceVariant) }
+                            Spacer()
+                            if !ctx.phone.isEmpty {
+                                Button { driverDial(ctx.phone) } label: {
+                                    Image(systemName: "phone.fill").foregroundStyle(.white)
+                                        .frame(width: 34, height: 34).background(Circle().fill(Color(red: 0.086, green: 0.639, blue: 0.290)))
+                                }.buttonStyle(.plain).accessibilityLabel("Call customer")
+                            }
+                        }
+                        if !ctx.fullAddress.isEmpty {
+                            Text(ctx.fullAddress).bucks(.bodyMedium).foregroundStyle(BucksColor.onSurface).fixedSize(horizontal: false, vertical: true)
+                        }
+                        Button("Back to trip") { setNavigating(false, quiet: true); router.pop() }
+                            .buttonStyle(.plain).font(.bucks(.labelLarge)).foregroundStyle(BucksColor.primary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    HStack(spacing: 8) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(Date().addingTimeInterval(Double(p.remainingMin) * 60), format: .dateTime.hour().minute()).bucks(.titleLarge).foregroundStyle(BucksColor.onSurface)
+                            Muted("\(p.remainingMin) min · \(mapsDistance(p.remainingM)) · \(dest?.name ?? "")", maxLines: 2)
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                        Button { muted.toggle(); if muted { Speaker.shared.stop() } } label: {
+                            Image(systemName: muted ? "xmark" : "speaker.wave.2.fill").foregroundStyle(BucksColor.onSurface).frame(width: 44, height: 44)
+                        }.buttonStyle(.plain).accessibilityLabel(muted ? "Voice is off" : "Turn voice off")
+                        Button { setNavigating(false) } label: {
+                            Text("End").bucks(.labelLarge).foregroundStyle(.white).padding(.horizontal, 20).frame(height: 40)
+                                .background(Capsule().fill(BucksColor.error))
+                        }.buttonStyle(.plain)
+                    }
                 }
                 .padding(.horizontal, 20).padding(.vertical, 16)
                 .background(UnevenRoundedRectangle(topLeadingRadius: 28, topTrailingRadius: 28, style: .continuous).fill(BucksColor.surface).ignoresSafeArea(edges: .bottom))

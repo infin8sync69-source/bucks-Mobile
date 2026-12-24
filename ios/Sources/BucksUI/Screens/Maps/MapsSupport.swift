@@ -13,17 +13,31 @@ import BucksCore
 /// Where "no maps app" is reported (the app's toast); set by the Maps screen while it is on screen, harmless otherwise.
 @MainActor enum MapsFeedback { static var noMapsApp: (() -> Void)? }
 
+/// Multi-leg context passed from an active driver / delivery trip into the full-scale Maps screen.
+struct DeliveryRouteContext: Equatable {
+    var phase: String
+    var customerName: String
+    var phone: String
+    var fullAddress: String
+    var pickup: LatLng?
+    var drop: LatLng?
+    var pickupLabel: String
+    var dropLabel: String
+    var isDelivery: Bool
+}
+
 /// A place or search picked elsewhere (the app's search bars, a shop's Directions button, an address in Contacts) for the Maps screen to
 /// open on; taken once. `autoStart` begins turn-by-turn as soon as the route is ready (the driver's Navigate button).
 @MainActor enum MapsPick {
     static var place: MapServices.PlaceHit?
     static var query: String?
     static var autoStart = false
+    static var delivery: DeliveryRouteContext?
 }
 
 /// Opens the in-app map on a place (Android's openMapsTo).
-@MainActor func openMapsTo(_ router: Router, name: String, detail: String = "", at: LatLng, autoStart: Bool = false) {
-    MapsPick.place = MapServices.PlaceHit(name: name, detail: detail, at: at); MapsPick.autoStart = autoStart
+@MainActor func openMapsTo(_ router: Router, name: String, detail: String = "", at: LatLng, autoStart: Bool = false, delivery: DeliveryRouteContext? = nil) {
+    MapsPick.place = MapServices.PlaceHit(name: name, detail: detail, at: at); MapsPick.autoStart = autoStart; MapsPick.delivery = delivery
     router.push(.maps)
 }
 

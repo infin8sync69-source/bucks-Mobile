@@ -7,11 +7,11 @@ public enum VehicleKind: String, CaseIterable, Codable, Sendable {
     case bike = "BIKE", auto = "AUTO", cab = "CAB"
     public var label: String { switch self { case .bike: "Bike"; case .auto: "Auto"; case .cab: "Cab" } }
     public var farePerKm: Int { switch self { case .bike: 8; case .auto: 12; case .cab: 18 } }
-    /// Bikes carry goods only (pick-up and delivery), never passengers.
-    public var carriesPassengers: Bool { self != .bike }
+    /// All attached local commute vehicles (bike, auto, cab) can list custom per-km pricing and accept ride requests.
+    public var carriesPassengers: Bool { true }
     public var maxPassengers: Int { switch self { case .bike: 1; case .auto: 3; case .cab: 4 } }
     public var systemImage: String { switch self { case .bike: "bicycle"; case .auto: "car.side"; case .cab: "car.fill" } }
-    public static var passenger: [VehicleKind] { allCases.filter(\.carriesPassengers) }
+    public static var passenger: [VehicleKind] { allCases }
     /// Unknown server values fall back to an auto, as Android does.
     public init(serverValue: String) { self = VehicleKind(rawValue: serverValue) ?? .auto }
 }
@@ -58,15 +58,21 @@ public struct VehicleRow: Codable, Hashable, Sendable, Identifiable {
     public var plate: String
     /// PENDING until staff approve the documents and enough locals recommend, then ACTIVE (or SUSPENDED).
     public var status: String
-    public init(id: String, ownerId: String, kind: String, model: String = "", plate: String, status: String = "PENDING") {
+    /// Optional driver-set pricing for local deliveries & rides (delivery_2wheeler_pricing.sql).
+    public var basePrice: Int?
+    public var perKmPrice: Int?
+    public init(id: String, ownerId: String, kind: String, model: String = "", plate: String, status: String = "PENDING", basePrice: Int? = nil, perKmPrice: Int? = nil) {
         self.id = id; self.ownerId = ownerId; self.kind = kind; self.model = model; self.plate = plate; self.status = status
+        self.basePrice = basePrice; self.perKmPrice = perKmPrice
     }
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: Keys.self)
         id = try c.decode(String.self, forKey: .id); ownerId = try c.decode(String.self, forKey: .ownerId); kind = try c.decode(String.self, forKey: .kind)
         model = try c.decodeIfPresent(String.self, forKey: .model) ?? ""; plate = try c.decode(String.self, forKey: .plate); status = try c.decodeIfPresent(String.self, forKey: .status) ?? "PENDING"
+        basePrice = try? c.decodeIfPresent(Int.self, forKey: .basePrice)
+        perKmPrice = try? c.decodeIfPresent(Int.self, forKey: .perKmPrice)
     }
-    private enum Keys: String, CodingKey { case id, ownerId, kind, model, plate, status }
+    private enum Keys: String, CodingKey { case id, ownerId, kind, model, plate, status, basePrice, perKmPrice }
     public var vehicleKind: VehicleKind { VehicleKind(serverValue: kind) }
 }
 

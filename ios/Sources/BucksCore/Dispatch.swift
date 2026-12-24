@@ -113,14 +113,15 @@ public final class Dispatch {
     @ObservationIgnored private var rideDriver: TaskDriverRow?
     @ObservationIgnored private var ridePhone: String?
 
-    /// Reloads the picker's list for [kind] around [at]. A failed read keeps the last list (the map still shows drivers).
-    public func loadRideOptions(at: LatLng, kind: VehicleKind) async {
+    /// Reloads nearby online vehicles around [at]. Nil [kind] loads all kinds (bike, auto, cab) with custom pricing.
+    public func loadRideOptions(at: LatLng, kind: VehicleKind? = nil) async {
         guard let rows = try? await backend.rideOptions(at, kind: kind) else { return }
-        rideOptions = rows.filter { $0.vehicle == kind }
+        rideOptions = kind == nil ? rows : rows.filter { $0.vehicle == kind }
         picks = picks.intersection(rideOptions.map(\.pick))
         rideOptionsLoaded = true
     }
     public func togglePick(_ pick: String) { if picks.contains(pick) { picks.remove(pick) } else { picks.insert(pick) } }
+    public func selectOnly(_ pick: String) { picks = [pick] }
     public func clearPicks() { picks = [] }
     /// The ticked drivers, in list order (nearest first).
     public var pickedOptions: [RideOption] { rideOptions.filter { picks.contains($0.pick) } }
@@ -402,7 +403,7 @@ public final class Dispatch {
         let me = here, delivery = geo.isDelivery, items = geo.orderItems ?? 0
         let pickupAt = delivery ? (t.pickupLabel.isEmpty ? "the shop" : t.pickupLabel) + (items > 0 ? " · \(items) item\(items > 1 ? "s" : "")" : "") : (t.pickupLabel.isEmpty ? "Pick-up point" : t.pickupLabel)
         setDriverRide(DriverRide(id: t.id, status: .ringing, customer: (who?.name.isEmpty == false ? who?.name : nil) ?? "Customer", customerTrust: Trust(up: who?.trustUp ?? 0, down: who?.trustDown ?? 0),
-                                 pickupAt: pickupAt, dropAt: t.dropLabel.isEmpty ? "Drop point" : t.dropLabel, km: t.km, fare: t.fare, secondsLeft: 15, pickupKm: Geo.round1(Geo.distanceKm(me, geo.pickup)),
+                                 pickupAt: pickupAt, dropAt: t.dropLabel.isEmpty ? "Drop point" : t.dropLabel, km: t.km, fare: t.fare, secondsLeft: 30, pickupKm: Geo.round1(Geo.distanceKm(me, geo.pickup)),
                                  kind: vehicle.map { VehicleKind(serverValue: $0.kind) } ?? VehicleKind(serverValue: t.vehicleKind), driver: me, pickup: geo.pickup, drop: geo.drop))
         startCountdown()
     }

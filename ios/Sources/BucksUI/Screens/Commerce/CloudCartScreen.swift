@@ -139,13 +139,32 @@ struct CloudCartScreen: View {
                         AddressCard(a: address) { addressSheet = true }
                         Spacer().frame(height: 14)
                     }
-                    // Delivery needs the phone's real position: it is the rider's drop pin and what each fee is worked out from.
+                    // Delivery needs the phone's real position AND a full address (door / street / landmark) so local drivers can find it easily.
                     if needsDrop {
-                        BucksField(Binding(get: { dropLabel }, set: { dropLabel = String($0.prefix(120)) }), label: "Deliver to", placeholder: "e.g. 4th block, near the park, 2nd floor")
+                        Text("Delivery address").bucks(.titleMedium).foregroundStyle(BucksColor.onSurface).padding(.bottom, 6).accessibilityAddTraits(.isHeader)
+                        if !commerce.addresses.isEmpty {
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 8) {
+                                    ForEach(commerce.addresses.prefix(5), id: \.self) { a in
+                                        BucksChip(a.label.isEmpty ? String(a.line1.prefix(16)) : a.label, selected: dropLabel == a.oneLine) {
+                                            addressId = a.id
+                                            dropLabel = String(a.oneLine.prefix(250))
+                                        }
+                                    }
+                                }
+                            }.padding(.bottom, 8)
+                        }
+                        Button { addressSheet = true } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "plus.circle.fill").foregroundStyle(BucksColor.primary)
+                                Text(commerce.addresses.isEmpty ? "Add saved address" : "Manage saved addresses").bucks(.labelLarge).foregroundStyle(BucksColor.primary)
+                            }
+                        }.buttonStyle(.plain).padding(.bottom, 8)
+                        BucksField(Binding(get: { dropLabel }, set: { dropLabel = String($0.prefix(250)) }), label: "Full delivery address (house, street, landmark)", placeholder: "e.g. #14, 2nd floor, near park, 4th block")
                         if here == nil {
                             Notice("Turn on location to get it delivered. The driver needs your exact drop point, and the fee is worked out from it. You can still choose \"I'll pick up\".").padding(.bottom, 14)
                         } else {
-                            Muted("Your current location is used as the drop point for every delivery. The label helps the driver find the door.").padding(.bottom, 14)
+                            Muted("Please enter your full address & landmark so the delivery driver can reach you without delays.").padding(.bottom, 14)
                         }
                     }
                     Spacer().frame(height: 12)
@@ -260,9 +279,10 @@ struct CloudCartScreen: View {
             : "\(only.listing.title) has 5 minutes to accept. If they don't, nothing is charged and you can try another shop."
     }
 
+    private var hasFullDrop: Bool { dropLabel.trimmingCharacters(in: .whitespacesAndNewlines).count >= 10 }
     private var canPlace: Bool {
         !commerce.placing && !stores.contains(where: blocked)
-            && (!needsDrop || (!dropLabel.trimmingCharacters(in: .whitespaces).isEmpty && here != nil))
+            && (!needsDrop || (hasFullDrop && here != nil))
             && (!needsAddress || address != nil)
     }
 
@@ -270,7 +290,7 @@ struct CloudCartScreen: View {
     private func canPlace(_ st: CommerceStore.StoreCart) -> Bool {
         let m = modeOf(st)
         return !commerce.placing && !blocked(st)
-            && (!["MARKETPLACE", "STORE_RIDER"].contains(m) || (!dropLabel.trimmingCharacters(in: .whitespaces).isEmpty && here != nil))
+            && (!["MARKETPLACE", "STORE_RIDER"].contains(m) || (hasFullDrop && here != nil))
             && (m != "SHIP" || address != nil)
     }
 

@@ -34,10 +34,14 @@ struct AccountScreen: View {
                             }
                         }
                         tabRow
-                        ScrollView {
-                            VStack(alignment: .leading, spacing: 0) {
-                                if tab == "activity" { AccountActivityTab(model: model) } else { AccountSettingsHub(model: model) }
-                            }.padding(Gutter)
+                        if tab == "activity" {
+                            MyOrdersScreen(initialFilter: .all, embedded: true)
+                        } else {
+                            ScrollView {
+                                VStack(alignment: .leading, spacing: 0) {
+                                    AccountSettingsHub(model: model)
+                                }.padding(Gutter)
+                            }
                         }
                     }
                 }.frame(maxHeight: .infinity, alignment: .top)

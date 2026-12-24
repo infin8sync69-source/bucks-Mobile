@@ -115,10 +115,10 @@ final class VehicleStore {
 
     /// The vehicle row exists once addVehicle returns (the plate is unique, so Save again could not create it twice), so documents
     /// that fail to upload are reported and the ones that did upload are kept; the owner adds the rest from Edit.
-    func add(me: String, kind: String, model: String, plate: String, files: [String: PickedDoc], toast: (String) -> Void) async -> Bool {
+    func add(me: String, kind: String, model: String, plate: String, basePrice: Int? = nil, perKmPrice: Int? = nil, files: [String: PickedDoc], toast: (String) -> Void) async -> Bool {
         busy = true; defer { busy = false }
         do {
-            let v = try await Backend.shared.addVehicle(me: me, kind: kind, model: model, plate: plate)
+            let v = try await Backend.shared.addVehicle(me: me, kind: kind, model: model, plate: plate, basePrice: basePrice, perKmPrice: perKmPrice)
             var uploaded: [VehicleDoc] = []; var failed = 0
             for (k, f) in files.sorted(by: { $0.key < $1.key }) {
                 do { uploaded.append(try await Backend.shared.uploadVehicleDoc(me: me, kind: k, data: f.data, fileExtension: f.fileExtension, contentType: f.mime)) } catch { failed += 1 }
@@ -133,14 +133,14 @@ final class VehicleStore {
     }
 
     /// Keeps `keep`, uploads `add`, and drops the references of `before` (the documents the form opened with) the owner removed.
-    func update(me: String, id: String, kind: String, model: String, plate: String, before: [VehicleDoc], keep: [VehicleDoc], add: [String: PickedDoc], toast: (String) -> Void) async -> Bool {
+    func update(me: String, id: String, kind: String, model: String, plate: String, basePrice: Int? = nil, perKmPrice: Int? = nil, before: [VehicleDoc], keep: [VehicleDoc], add: [String: PickedDoc], toast: (String) -> Void) async -> Bool {
         busy = true; defer { busy = false }
         do {
             var all = keep
             for (k, f) in add.sorted(by: { $0.key < $1.key }) {
                 all.append(try await Backend.shared.uploadVehicleDoc(me: me, kind: k, data: f.data, fileExtension: f.fileExtension, contentType: f.mime))
             }
-            try await Backend.shared.updateVehicleDetails(id: id, kind: kind, model: model, plate: plate, docs: all)
+            try await Backend.shared.updateVehicleDetails(id: id, kind: kind, model: model, plate: plate, docs: all, basePrice: basePrice, perKmPrice: perKmPrice)
             let gone = before.map(\.path).filter { p in !all.contains { $0.path == p } }
             if !gone.isEmpty { try? await Backend.shared.deleteObjects(bucket: "docs", paths: gone) }
             toast("Saved."); await refresh(); return true

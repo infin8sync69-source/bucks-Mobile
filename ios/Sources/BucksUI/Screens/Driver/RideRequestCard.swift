@@ -11,50 +11,51 @@ struct RideRequestCard: View {
     var onDecline: () -> Void
 
     private var urgent: Bool { dr.secondsLeft <= 5 }
-    /// Bikes carry goods only, so a bike request is always a delivery: pick up at the shop, drop at the customer.
-    private var delivery: Bool { dr.kind == .bike }
+    /// Any attached vehicle with pickup info can handle deliveries.
+    private var delivery: Bool { dr.kind == .bike || !dr.pickupAt.isEmpty }
     private var summary: String { delivery ? "New delivery request" : "New \(dr.kind.label) ride request" }
 
-    // Glass "ride request" board: a solid white card at the bottom (body text never sits on clear glass), the countdown ring, the
-    // fare, the route, then Decline and Accept (the commit button, in the theme colour), Accept twice as wide.
+    // Solid scrim overlay + card at bottom with unmistakable Decline and green Accept buttons.
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 12) {
-                countdown
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(summary).glass(.bodyStrong).foregroundStyle(BucksColor.onSurface).fixedSize(horizontal: false, vertical: true)
-                    Muted("\(delivery ? "Shop" : "Pickup") \(driverMetres(dr.pickupKm)) away · drop \(dr.km) km", maxLines: 2)
-                }.frame(maxWidth: .infinity, alignment: .leading)
-                AnimatedAmount(dr.fare, prefix: "₹", style: .headlineSmall)
-            }
-            // Never taller than the screen: the details scroll, the buttons stay put.
-            ViewThatFits(in: .vertical) {
-                details
-                ScrollView { details }
-            }
-            HStack(spacing: 10) {
-                Button(action: onDecline) {
-                    Text("Decline").font(.bucks(.labelLarge)).fontWeight(.heavy).foregroundStyle(BucksColor.onSecondaryContainer)
-                        .frame(maxWidth: .infinity, minHeight: 56).background(Capsule().fill(BucksColor.secondaryContainer)).contentShape(Capsule())
+        ZStack(alignment: .bottom) {
+            Color.black.opacity(0.45).ignoresSafeArea().allowsHitTesting(true)
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(spacing: 12) {
+                    countdown
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(summary).glass(.bodyStrong).foregroundStyle(BucksColor.onSurface).fixedSize(horizontal: false, vertical: true)
+                        Muted("\(delivery ? "Shop" : "Pickup") \(driverMetres(dr.pickupKm)) away · drop \(dr.km) km", maxLines: 2)
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                    AnimatedAmount(dr.fare, prefix: "₹", style: .headlineSmall)
                 }
-                .buttonStyle(.plain).frame(maxWidth: .infinity).layoutPriority(1)
-                .accessibilityLabel("Decline this request")
-                acceptButton.frame(maxWidth: .infinity).layoutPriority(2)
-                    .frame(minWidth: 0)
+                ViewThatFits(in: .vertical) {
+                    details
+                    ScrollView { details }
+                }
+                HStack(spacing: 10) {
+                    Button(action: onDecline) {
+                        Text("Decline").font(.bucks(.labelLarge)).fontWeight(.heavy).foregroundStyle(BucksColor.onSecondaryContainer)
+                            .frame(maxWidth: .infinity, minHeight: 56).background(Capsule().fill(BucksColor.secondaryContainer)).contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain).frame(maxWidth: .infinity).layoutPriority(1)
+                    .accessibilityLabel("Decline this request")
+                    acceptButton.frame(maxWidth: .infinity).layoutPriority(2)
+                        .frame(minWidth: 0)
+                }
             }
+            .padding(18)
+            .background(RoundedRectangle(cornerRadius: 32, style: .continuous).fill(BucksColor.surface).shadow(color: .black.opacity(0.24), radius: 22, y: -6))
+            .frame(maxWidth: 520)
+            .padding(.horizontal, BucksSpace.s).padding(.bottom, 84)
+            .popIn()
         }
-        .padding(18)
-        .background(RoundedRectangle(cornerRadius: 32, style: .continuous).fill(BucksColor.surface).shadow(color: .black.opacity(0.2), radius: 20, y: -8))
-        .frame(maxWidth: 520)
-        .padding(.horizontal, BucksSpace.s).padding(.bottom, BucksSpace.s)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-        .popIn()
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear { announce() }
     }
 
-    /// Seconds left inside a ring that empties with them (15 s per request).
+    /// Seconds left inside a ring that empties with them (30 s per request).
     private var countdown: some View {
-        let frac = CGFloat(min(max(Double(dr.secondsLeft) / 15, 0), 1))
+        let frac = CGFloat(min(max(Double(dr.secondsLeft) / 30, 0), 1))
         return ZStack {
             Circle().stroke(BucksColor.outlineVariant, lineWidth: 5)
             Circle().trim(from: 0, to: frac).stroke(urgent ? BucksColor.bad : BucksColor.onSurface, style: StrokeStyle(lineWidth: 5, lineCap: .round))
@@ -86,10 +87,10 @@ struct RideRequestCard: View {
         Button {
             Haptics.tap(); onAccept()
         } label: {
-            Text(busy ? "Accepting…" : delivery ? "Accept delivery" : "Accept ride").font(.bucks(.labelLarge)).fontWeight(.heavy).foregroundStyle(BucksColor.onAccent)
+            Text(busy ? "Accepting…" : "Accept · \(dr.secondsLeft)s").font(.bucks(.labelLarge)).fontWeight(.heavy).foregroundStyle(Color.white)
                 .lineLimit(2).multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity, minHeight: 56)
-                .background(Capsule().fill(BucksColor.accent))
+                .background(Capsule().fill(Color(red: 0.086, green: 0.639, blue: 0.290)))
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain).disabled(busy)

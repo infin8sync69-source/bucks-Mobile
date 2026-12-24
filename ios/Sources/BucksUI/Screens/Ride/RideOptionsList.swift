@@ -1,17 +1,27 @@
 import SwiftUI
 import BucksCore
 
-/// Choose your ride (ride_picker.sql): the free autos or cabs near the pick-up, nearest first, each with its vehicle number (last 4),
-/// how far it is, its rate and the fare for this trip. Tick drivers to ring only them; with no ticks the booking rings all of them,
-/// and whoever accepts first takes the trip. Shows nothing while the server gives no list (the booking then rings everyone, as before).
+private enum RideOptionSort: String, CaseIterable {
+    case nearest = "Nearest"
+    case cheapest = "Lowest price"
+}
+
+/// Nearby online vehicles with live per-vehicle pricing (base + ₹/km) and exact trip fare.
+/// Users can sort by Nearest or Lowest price, multi-select preferred drivers, tap Book on one specific
+/// vehicle, or leave none selected to ring all nearby vehicles (first to accept picks up).
 struct RideOptionsList: View {
     @Environment(AppSession.self) private var session
     let kind: VehicleKind
     let km: Double
+    var onBookSingle: ((RideOption) -> Void)? = nil
+    @State private var sort: RideOptionSort = .nearest
 
     var body: some View {
-        let options = session.dispatch.rideOptions.filter { $0.vehicle == kind }
+        let raw = session.dispatch.rideOptions.filter { $0.vehicle == kind }
         let picked = session.dispatch.picks
+        let options: [RideOption] = sort == .nearest
+            ? raw.sorted { $0.distanceM < $1.distanceM }
+            : raw.sorted { ($0.fare(km: km), $0.distanceM) < ($1.fare(km: km), $1.distanceM) }
         if !options.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(alignment: .firstTextBaseline) {
@@ -20,17 +30,23 @@ struct RideOptionsList: View {
                     Spacer(minLength: 8)
                     if !picked.isEmpty {
                         Button { session.dispatch.clearPicks() } label: {
-                            Text("Clear").bucks(.labelLarge).foregroundStyle(BucksColor.primary).frame(minHeight: 44).contentShape(Rectangle())
+                            Text("Clear").bucks(.labelLarge).foregroundStyle(BucksColor.primary).frame(minHeight: 40).contentShape(Rectangle())
                         }.buttonStyle(.plain)
                     }
                 }
-                Text(picked.isEmpty ? "Ring all of them, or tick the ones you want. The first to accept picks you up."
-                                    : "Only the \(picked.count) you ticked will be rung. The first to accept picks you up.")
+                HStack(spacing: 8) {
+                    ForEach(RideOptionSort.allCases, id: \.self) { s in
+                        BucksChip(s.rawValue, selected: sort == s) { sort = s }
+                    }
+                    Spacer(minLength: 0)
+                }
+                Text(picked.isEmpty ? "Ring all of them, or tick / tap Book on the one you prefer."
+                                    : "Only the \(picked.count) you picked will be rung. The first to accept picks you up.")
                     .bucks(.bodySmall).foregroundStyle(BucksColor.onSurfaceVariant)
                 ScrollView {
                     VStack(spacing: 6) { ForEach(options) { row($0, on: picked.contains($0.pick)) } }
                 }
-                .frame(maxHeight: options.count > 3 ? 220 : nil)
+                .frame(maxHeight: options.count > 3 ? 250 : nil)
                 .scrollBounceBehavior(.basedOnSize)
             }
         }
@@ -40,15 +56,15 @@ struct RideOptionsList: View {
         let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
         let fare = o.fare(km: km)
         return Button { session.dispatch.togglePick(o.pick) } label: {
-            HStack(spacing: 12) {
+            HStack(spacing: 10) {
                 ZStack {
                     RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(BucksColor.onSurface.opacity(on ? 0 : 0.3), lineWidth: 2)
                     if on {
                         RoundedRectangle(cornerRadius: 6, style: .continuous).fill(BucksColor.onSurface)
                         Image(systemName: "checkmark").font(.system(size: 11, weight: .heavy)).foregroundStyle(BucksColor.surface)
                     }
-                }.frame(width: 22, height: 22)
-                Image(systemName: o.vehicle.systemImage).font(.system(size: 20)).foregroundStyle(BucksColor.onSurface).frame(width: 28)
+                }.frame(width: 20, height: 20)
+                Image(systemName: o.vehicle.systemImage).font(.system(size: 18)).foregroundStyle(BucksColor.onSurface).frame(width: 24)
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
                         Text(o.model.isEmpty ? o.vehicle.label : o.model).bucks(.titleSmall).fontWeight(.semibold).foregroundStyle(BucksColor.onSurface).lineLimit(1)
@@ -57,10 +73,16 @@ struct RideOptionsList: View {
                             .background(Capsule().fill(BucksColor.onSurface.opacity(0.06)))
                     }
                     Text(detail(o)).bucks(.bodySmall).foregroundStyle(BucksColor.onSurfaceVariant).lineLimit(1)
-                }.frame(maxWidth: .infinity, alignment: .leading)
-                VStack(alignment: .trailing, spacing: 2) {
-                    Text("₹\(fare)").bucks(.titleSmall).fontWeight(.bold).foregroundStyle(BucksColor.onSurface)
                     Text("₹\(o.base) + ₹\(o.perKm)/km").bucks(.labelSmall).foregroundStyle(BucksColor.onSurfaceVariant)
+                }.frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .trailing, spacing: 4) {
+                    Text("₹\(fare)").bucks(.titleSmall).fontWeight(.bold).foregroundStyle(BucksColor.onSurface)
+                    if let onBookSingle {
+                        SmallButton("Book") {
+                            session.dispatch.selectOnly(o.pick)
+                            onBookSingle(o)
+                        }
+                    }
                 }
             }
             .padding(.vertical, 10).padding(.horizontal, 12)
@@ -69,10 +91,6 @@ struct RideOptionsList: View {
             .contentShape(shape)
         }
         .buttonStyle(.plain)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(o.model.isEmpty ? o.vehicle.label : o.model), number ending \(o.plate.suffix(4)). \(detail(o)). ₹\(fare) for this trip, ₹\(o.base) plus ₹\(o.perKm) a kilometre.")
-        .accessibilityHint(on ? "Double-tap to stop ringing this driver" : "Double-tap to ring only the drivers you tick")
-        .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
     }
 
     private func detail(_ o: RideOption) -> String {

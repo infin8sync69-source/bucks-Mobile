@@ -13,7 +13,6 @@ struct YouHubView: View {
 
     @State private var licences: [LicenceRow] = []
     @State private var logoutAsk = false
-    private var hasVehicles: Bool { !session.listings.vehicles.isEmpty }
 
     private var name: String {
         session.me.flatMap { $0.name.isEmpty ? nil : $0.name } ?? session.user?.name ?? "You"
@@ -162,10 +161,16 @@ struct YouHubView: View {
     }
 
     private var quickTiles: some View {
-        HStack(spacing: 10) {
-            quickTile("square.grid.2x2", "My listings") { router.push(.myListings) }
-            quickTile("bag", "Orders") { router.push(.myOrders) }
-            quickTile("qrcode", "Payment QR") { router.push(.paymentQr) }
+        let openCount = activityItems(session).count
+        return VStack(spacing: 10) {
+            HStack(spacing: 10) {
+                quickTile("storefront", "My Business") { router.push(.myListings) }
+                quickTile("bicycle", "Vehicle Hub") { router.push(.vehicles) }
+            }
+            HStack(spacing: 10) {
+                quickTile("bag", openCount > 0 ? "Activity (\(openCount))" : "Activity", action: onActivity)
+                quickTile("qrcode", "Payment QR") { router.push(.paymentQr) }
+            }
         }
     }
 
@@ -230,27 +235,15 @@ struct YouHubView: View {
         VStack(spacing: 0) {
             hubRow("Create a business", badge: "Products & Services") { router.push(.proOnboard) }
             BucksDivider()
-            hubRow("Attach 2-wheeler", badge: "Delivery · 3 km") { router.push(.vehicleEdit(nil)) }
+            hubRow("Attach vehicle", badge: "Delivery · Rides") { router.push(.vehicleEdit(nil)) }
             BucksDivider()
             hubRow("Pro License & status", badge: primaryLicence?.planLabel, badgeGood: true) { router.push(.bucksId) }
-            if hasVehicles {
-                BucksDivider()
-                hubRow("My vehicles") { router.push(.vehicles) }
-            }
             BucksDivider()
             hubRow("Jobs and applications") { router.push(.myApplications) }
             BucksDivider()
             hubRow("Invites", count: session.listings.pendingCount) { router.push(.invites) }
             BucksDivider()
             hubRow("Recommend a local") { router.push(.recommendScan) }
-            if hasVehicles && Features.shared.isOn(.fleet) {
-                BucksDivider()
-                hubRow("Fleet dashboard") { router.push(.fleet) }
-                BucksDivider()
-                hubRow("Vehicle jobs") { router.push(.vehicleJobs) }
-            }
-            BucksDivider()
-            hubRow("Activity (rides & orders)", action: onActivity)
         }
         .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(BucksColor.surface))
         .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(BucksColor.outlineVariant, lineWidth: 1))

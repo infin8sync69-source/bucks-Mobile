@@ -60,6 +60,8 @@ private struct VehicleForm: View {
     @State private var kind: String
     @State private var model: String
     @State private var plate: String
+    @State private var basePriceText: String
+    @State private var perKmPriceText: String
     /// The documents the form opened with; Save writes back this list minus what the owner removed.
     @State private var kept: [VehicleDoc]
     @State private var added: [String: PickedDoc] = [:]
@@ -75,6 +77,8 @@ private struct VehicleForm: View {
         self.store = store; self.existing = existing
         _before = State(initialValue: before)
         _kind = State(initialValue: existing?.kind ?? ""); _model = State(initialValue: existing?.model ?? ""); _plate = State(initialValue: existing?.plate ?? "")
+        _basePriceText = State(initialValue: existing?.basePrice.map(String.init) ?? "")
+        _perKmPriceText = State(initialValue: existing?.perKmPrice.map(String.init) ?? "")
         _kept = State(initialValue: before)
     }
 
@@ -183,6 +187,16 @@ private struct VehicleForm: View {
                 }
                 BucksField(Binding(get: { model }, set: { if owner { model = String($0.prefix(60)) } }), label: "Model", placeholder: "Honda Activa, Bajaj RE, Maruti Dzire", readOnly: !owner)
                 BucksField(Binding(get: { plate }, set: { if owner { plate = String($0.uppercased().filter { $0.isLetter || $0.isNumber }.prefix(12)) } }), label: "Number plate", placeholder: "KA05AB1234", readOnly: !owner).bucksAutocapCharacters()
+                if owner {
+                    HStack(spacing: 10) {
+                        BucksField(Binding(get: { basePriceText }, set: { basePriceText = String($0.filter(\.isNumber).prefix(4)) }), label: "Base fare (₹)", placeholder: kind == "CAB" ? "40" : "25", keyboard: .number)
+                        BucksField(Binding(get: { perKmPriceText }, set: { perKmPriceText = String($0.filter(\.isNumber).prefix(4)) }), label: "Per km (₹)", placeholder: kind == "CAB" ? "16" : "10", keyboard: .number)
+                    }
+                    Muted("Shown to riders comparing nearby vehicles. Leave blank to use the standard Bucks rate.").padding(.bottom, 10)
+                } else if existing?.basePrice != nil || existing?.perKmPrice != nil {
+                    FieldLabel("Rates")
+                    PillGrey("₹\(existing?.basePrice ?? 0) base + ₹\(existing?.perKmPrice ?? 0)/km").padding(.bottom, 10)
+                }
             }
             if !wizard || step == 2 { documents }
         }
@@ -254,10 +268,12 @@ private struct VehicleForm: View {
         if p.count < 6 { session.toast("Enter the full number plate, like KA05AB1234."); return }
         guard let me = session.me?.id else { return }
         let name = model.trimmingCharacters(in: .whitespaces)
+        let bp = Int(basePriceText.trimmingCharacters(in: .whitespaces))
+        let km = Int(perKmPriceText.trimmingCharacters(in: .whitespaces))
         Task {
             let ok: Bool
-            if let existing { ok = await store.update(me: me, id: existing.id, kind: kind, model: name, plate: p, before: before, keep: kept, add: added, toast: session.toast) }
-            else { ok = await store.add(me: me, kind: kind, model: name, plate: p, files: added, toast: session.toast) }
+            if let existing { ok = await store.update(me: me, id: existing.id, kind: kind, model: name, plate: p, basePrice: bp, perKmPrice: km, before: before, keep: kept, add: added, toast: session.toast) }
+            else { ok = await store.add(me: me, kind: kind, model: name, plate: p, basePrice: bp, perKmPrice: km, files: added, toast: session.toast) }
             if ok { router.pop() }
         }
     }

@@ -17,6 +17,7 @@ struct ConfirmPickupScreen: View {
     @State private var chosen = false
     /// The last lookup of where the phone is failed.
     @State private var noFix = false
+    @State private var pickupLandmark = ""
     @State private var lookup: Task<Void, Never>?
     @FocusState private var focused: Bool
 
@@ -106,6 +107,22 @@ struct ConfirmPickupScreen: View {
         Sheet {
             Text("Pick-up").bucks(.labelMedium).foregroundStyle(BucksColor.onSurfaceVariant)
             Text(waiting && !moved ? "Finding where you are…" : label).bucks(.titleMedium).foregroundStyle(BucksColor.onSurface).lineLimit(2)
+            let savedPickups = session.commerce.addresses
+            if !savedPickups.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(savedPickups.prefix(4), id: \.self) { a in
+                            BucksChip(a.label.isEmpty ? String(a.line1.prefix(16)) : a.label, selected: pickupLandmark == a.oneLine) {
+                                pickupLandmark = a.oneLine
+                            }
+                        }
+                    }
+                }.padding(.top, 6)
+            }
+            TextField("Pickup landmark / house no. (optional)", text: $pickupLandmark)
+                .font(.bucks(.bodyMedium)).padding(10)
+                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(BucksColor.surfaceContainer))
+                .padding(.top, 8)
             Muted(movedM > 50 ? "\(mapsDistance(movedM)) from where you are. The driver comes to the pin. Drivers within 5 km of it are rung."
                               : "Drag the map to move the pin. Drivers within 5 km are rung; the first to accept comes here.").padding(.vertical, 8)
             if noFix || (waiting && !moved) { LocationNotice().padding(.bottom, 12) }
@@ -131,7 +148,9 @@ struct ConfirmPickupScreen: View {
                 if Task.isCancelled { return }
                 noFix = false; at = session.mePos; name = session.hereLabel ?? label
             }
-            session.setPickup(name, at: at)
+            let note = pickupLandmark.trimmingCharacters(in: .whitespacesAndNewlines)
+            let fullPickup = String(([note, name.trimmingCharacters(in: .whitespacesAndNewlines)].filter { !$0.isEmpty }.joined(separator: " · ")).prefix(250))
+            session.setPickup(fullPickup.isEmpty ? name : fullPickup, at: at)
             // The fare follows the road from the pin to the drop, so work the distance out again from here.
             if let dest = session.rideDest, let r = await MapServices.route(from: at, to: dest.at) { session.setDestKm(r.km) }
             if Task.isCancelled { return }

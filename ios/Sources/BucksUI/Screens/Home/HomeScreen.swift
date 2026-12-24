@@ -4,35 +4,54 @@ import BucksCore
 import UIKit
 #endif
 
-/// Home: a full-screen map of me and the drivers online nearby, the "Where to?" sheet with the search pill, and for a driver Go online.
-/// An accepted driver trip takes Home over until it is closed.
+private enum HomeMapFilter: String, CaseIterable {
+    case all = "All"
+    case online = "Online"
+    case shops = "Shops"
+    case services = "Services"
+    case vehicles = "Vehicles"
+    case fullMap = "Full map"
+}
+
+private let homeShopColor = Color(red: 0.086, green: 0.639, blue: 0.290)      // emerald #16A34A
+private let homeServiceColor = Color(red: 0.310, green: 0.275, blue: 0.898)   // indigo #4F46E5
+private let homeVehicleColor = Color(red: 0.851, green: 0.467, blue: 0.024)   // amber #D97706
+
+/// Map-first Home screen: full-bleed map highlighting live online shops (emerald), online services (indigo),
+/// and online vehicles (amber), filter chips, "Search this area", tapped pin preview card, and a docked bottom
+/// search bar with zero-click Voice + Interactive Chat Assistant (`HomeAssistantSheet`).
 struct HomeScreen: View {
     @Environment(AppSession.self) private var session
     @Environment(Router.self) private var router
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.bucksCartAction) private var cart
+
+    @State private var cmds = MapCommands()
+    @State private var locating = false
     @State private var showOnline = false
     @State private var showActivity = false
-    @State private var showAi = false
-    /// Home's mic: the assistant opens already listening.
-    @State private var aiListening = false
-    /// The sheet's handle row: shows the Recommended layer's rows under the search pill.
-    @State private var expanded = false
-    // The map: centred on me once, then mine to move. My location re-centres it; the Recommended layer adds places (RecommendedMap.swift).
-    @State private var cmds = MapCommands()
-    @State private var rec = RecommendedLayer()
-    @State private var locating = false
+    @State private var showAssistant = false
+    @State private var assistantListening = false
+    @State private var assistantSeed = ""
+
+    @State private var filter: HomeMapFilter = .all
+    @State private var mapHits: [SearchHit] = []
+    @State private var mapPoints: [String: LatLng] = [:]
+    @State private var loadingMap = false
+    @State private var staleArea = false
+    @State private var lastLoadedCenter: LatLng?
+    @State private var selectedHit: SearchHit?
+    @State private var selectedDriver: Driver?
+    @State private var areaReload = 0
 
     private var d: Dispatch { session.dispatch }
 
     var body: some View {
         Group {
-            // An accepted ride takes over Home until it's closed.
             if let dr = d.driverRide, dr.status != .ringing { DriverTripScreen() } else { home }
         }
         .bucksBackground()
         .bucksHideNavigationBar()
-        // Keep vehicles, presence, listings, buyer orders, and Phase 2 bookings fresh on appear and foreground resume.
         .task {
             await d.refreshVehicles()
             await d.syncPresenceFromServer()
@@ -63,21 +82,55 @@ struct HomeScreen: View {
                 try? await Task.sleep(nanoseconds: 20_000_000_000)
             }
         }
+        .task(id: "\(session.cloud)-\(areaReload)-\(Int(session.mePos.lat * 100))-\(Int(session.mePos.lng * 100))") {
+            await loadMapListings(near: lastLoadedCenter ?? session.mePos)
+        }
     }
 
-    // Glass Home (design board "Main"): the map runs full-bleed under two glass capsules (You, Inbox), the map controls on the
-    // right and a floating thick-glass sheet with "Where to?". Search and the cart sit in the top row, as on Android. The tab bar floats below it.
     private var home: some View {
         ZStack {
-            BucksMap(pins: pins + (recommended ? rec.pins : []), commands: cmds, onUserMove: { rec.mapMoved() }, recentre: !session.hereKnown,
-                     onPinTap: { id in if let p = rec.place(forPin: id) { rec.selected = p; cmds.moveTo(p.at) } })
-                .ignoresSafeArea()
+            BucksMap(
+                pins: pins,
+                commands: cmds,
+                onUserMove: {
+                    if let b = cmds.bounds(), let last = lastLoadedCenter {
+                        let c = LatLng((b.s + b.n) / 2, (b.w + b.e) / 2)
+                        if Geo.distanceKm(c, last) > 0.45 { staleArea = true }
+                    } else {
+                        staleArea = true
+                    }
+                },
+                recentre: !session.hereKnown,
+                onPinTap: { id in handlePinTap(id) }
+            )
+            .ignoresSafeArea()
+
             VStack(spacing: BucksSpace.s) {
                 topCapsules
-                if recommended { RecommendedControls(layer: rec) }
+                filterStrip
+                if staleArea || loadingMap {
+                    Button {
+                        if let b = cmds.bounds() {
+                            lastLoadedCenter = LatLng((b.s + b.n) / 2, (b.w + b.e) / 2)
+                        } else {
+                            lastLoadedCenter = session.mePos
+                        }
+                        staleArea = false
+                        areaReload += 1
+                    } label: {
+                        HStack(spacing: 6) {
+                            if loadingMap { ProgressView().controlSize(.small) } else { Image(systemName: "arrow.clockwise") }
+                            Text(loadingMap ? "Updating area…" : "Search this area").bucks(.labelLarge)
+                        }
+                        .foregroundStyle(BucksColor.onSurface)
+                        .padding(.horizontal, 14).padding(.vertical, 8)
+                        .background(Capsule().fill(BucksColor.surface).shadow(color: .black.opacity(0.16), radius: 4, y: 1))
+                    }.buttonStyle(.plain).disabled(loadingMap)
+                }
                 Spacer(minLength: 0)
             }
-            // My location and zoom, so moving the map never needs a pinch: one Clear-glass column, no text.
+
+            // My location & zoom controls
             BucksGlassGroup {
                 VStack(spacing: 0) {
                     mapControl("location", "My location", busy: locating) { locate() }
@@ -89,7 +142,8 @@ struct HomeScreen: View {
                 .bucksGlass(.clear, in: Capsule(style: .continuous))
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-            .padding(.trailing, BucksSpace.edge).padding(.top, (recommended ? 132 : 76) + (d.online ? 56 : 0))
+            .padding(.trailing, BucksSpace.edge).padding(.top, 132 + (d.online ? 56 : 0))
+
             VStack(spacing: 0) {
                 Spacer(minLength: 64)
                 let activity = activityItems(session)
@@ -107,70 +161,317 @@ struct HomeScreen: View {
                     .padding(.horizontal, BucksSpace.edge)
                     .padding(.bottom, BucksSpace.s)
                 }
-                homeSheet
+                if let hit = selectedHit { pinPreviewCard(hit).padding(.horizontal, BucksSpace.s).padding(.bottom, BucksSpace.s) }
+                else if let drv = selectedDriver { driverPreviewCard(drv).padding(.horizontal, BucksSpace.s).padding(.bottom, BucksSpace.s) }
+                homeDock
             }
         }
-        .onAppear {
-            d.mapShown(); d.startDriversFeed()
-        }
+        .onAppear { d.mapShown(); d.startDriversFeed() }
         .onDisappear { d.mapHidden() }
         .sheet(isPresented: $showOnline) { OnlineSheet(onEarnings: { router.push(.vehicleStats) }) }
         .sheet(isPresented: $showActivity) { ActivitySheet(items: activityItems(session)) { item in showActivity = false; router.push(item.route) } }
-        .sheet(isPresented: $showAi) { AskAiSheet(startListening: aiListening) }
-        .sheet(item: $rec.postsFor) { p in PlacePostsSheet(place: p) }
-        .task(id: recommended ? rec.loadKey : "off") { if recommended { await rec.load(cmds) } }
+        .sheet(isPresented: $showAssistant) {
+            HomeAssistantSheet(
+                startListening: assistantListening,
+                initialQuery: assistantSeed,
+                onMapResults: { hits, pts in
+                    mapHits = hits
+                    for (k, v) in pts { mapPoints[k] = v }
+                    if let first = hits.first, let pt = pts[first.id] {
+                        selectedHit = first
+                        selectedDriver = nil
+                        cmds.moveTo(pt, zoom: 15)
+                    }
+                },
+                onDismiss: { showAssistant = false; assistantSeed = ""; assistantListening = false }
+            )
+        }
     }
 
-    /// Top-left avatar opens You Pro Hub; top-right holds Cart and Inbox (Search lives pinned inside the bottom sheet).
+    // MARK: top bar & filters
+
     private var topCapsules: some View {
         VStack(spacing: BucksSpace.s) {
-        HStack(spacing: BucksSpace.s) {
-            Button { router.select(.account, accountTab: "hub") } label: {
-                ZStack {
-                    Text(myInitials).font(.bucks(.labelLarge)).foregroundStyle(BucksColor.onSurface)
-                    if let urlStr = session.me?.photoUrl, let url = URL(string: urlStr) {
-                        RemotePhoto(url: url) { Color.clear }
-                    }
-                }
-                .frame(width: 36, height: 36).background(Circle().fill(BucksColor.surfaceVariant)).clipShape(Circle())
-                .frame(width: 48, height: 48).bucksGlass(.regular, in: Circle()).contentShape(Circle())
-            }
-            .buttonStyle(.plain).accessibilityLabel("You")
-            Spacer(minLength: 0)
-            HStack(spacing: 4) {
-                if let cart {
-                    GlassIconButton("cart", label: cart.count > 0 ? "Cart, \(cart.count) \(cart.count == 1 ? "item" : "items")" : "Cart", size: 44, dot: cart.count > 0, action: cart.open)
-                }
-                GlassIconButton("tray", label: inboxCount > 0 ? "Inbox, \(inboxCount) new" : "Inbox", size: 44, dot: inboxCount > 0) { router.push(.messages) }
-            }
-            .padding(.horizontal, 4)
-            .bucksGlass(.regular, in: Capsule(style: .continuous))
-        }
-        HStack {
-            // Driver online (board "Driver"): the status and today's earnings in one Regular-glass capsule; a tap opens the online sheet.
-            if d.online {
-                Button { showOnline = true } label: {
-                    HStack(spacing: 10) {
-                        Circle().fill(BucksColor.good).frame(width: 10, height: 10).overlay(Circle().stroke(BucksColor.good.opacity(0.25), lineWidth: 4))
-                        VStack(alignment: .leading, spacing: 0) {
-                            Text("Online").bucks(.titleMedium).fontWeight(.heavy).foregroundStyle(BucksColor.onSurface)
-                            Text(d.cloudVehicle.map { "\($0.plate) · \($0.vehicleKind.label)" } ?? "Today ₹\(session.earningsToday)")
-                                .bucks(.bodySmall).foregroundStyle(BucksColor.glassMuted).lineLimit(1)
+            HStack(spacing: BucksSpace.s) {
+                Button { router.select(.account, accountTab: "hub") } label: {
+                    ZStack {
+                        Text(myInitials).font(.bucks(.labelLarge)).foregroundStyle(BucksColor.onSurface)
+                        if let urlStr = session.me?.photoUrl, let url = URL(string: urlStr) {
+                            RemotePhoto(url: url) { Color.clear }
                         }
-                        Text("₹\(session.earningsToday)").bucks(.titleMedium).fontWeight(.heavy).foregroundStyle(BucksColor.onSurface).padding(.leading, 4)
                     }
-                    .padding(.horizontal, 14).frame(minHeight: 48).bucksGlass(.regular).contentShape(Capsule())
+                    .frame(width: 36, height: 36).background(Circle().fill(BucksColor.surfaceVariant)).clipShape(Circle())
+                    .frame(width: 48, height: 48).bucksGlass(.regular, in: Circle()).contentShape(Circle())
                 }
-                .buttonStyle(.plain).accessibilityLabel("You're online. Today \(session.earningsToday) rupees").accessibilityHint("Opens your vehicle and earnings")
+                .buttonStyle(.plain).accessibilityLabel("You")
+
+                if let loc = session.hereLabel ?? session.me?.area, !loc.isEmpty {
+                    Text(loc).bucks(.labelLarge).foregroundStyle(BucksColor.onSurface).lineLimit(1)
+                        .padding(.horizontal, 12).frame(minHeight: 38)
+                        .bucksGlass(.regular, in: Capsule(style: .continuous))
+                }
+
                 Spacer(minLength: 0)
+                HStack(spacing: 4) {
+                    if let cart {
+                        GlassIconButton("cart", label: cart.count > 0 ? "Cart, \(cart.count) \(cart.count == 1 ? "item" : "items")" : "Cart", size: 44, dot: cart.count > 0, action: cart.open)
+                    }
+                    GlassIconButton("tray", label: inboxCount > 0 ? "Inbox, \(inboxCount) new" : "Inbox", size: 44, dot: inboxCount > 0) { router.push(.messages) }
+                }
+                .padding(.horizontal, 4)
+                .bucksGlass(.regular, in: Capsule(style: .continuous))
             }
-        }
+            if d.online {
+                HStack {
+                    Button { showOnline = true } label: {
+                        HStack(spacing: 10) {
+                            Circle().fill(BucksColor.good).frame(width: 10, height: 10).overlay(Circle().stroke(BucksColor.good.opacity(0.25), lineWidth: 4))
+                            VStack(alignment: .leading, spacing: 0) {
+                                Text("Online").bucks(.titleMedium).fontWeight(.heavy).foregroundStyle(BucksColor.onSurface)
+                                Text(d.cloudVehicle.map { "\($0.plate) · \($0.vehicleKind.label)" } ?? "Today ₹\(session.earningsToday)")
+                                    .bucks(.bodySmall).foregroundStyle(BucksColor.glassMuted).lineLimit(1)
+                            }
+                            Text("₹\(session.earningsToday)").bucks(.titleMedium).fontWeight(.heavy).foregroundStyle(BucksColor.onSurface).padding(.leading, 4)
+                        }
+                        .padding(.horizontal, 14).frame(minHeight: 48).bucksGlass(.regular).contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    Spacer(minLength: 0)
+                }
+            }
         }
         .padding(.horizontal, BucksSpace.edge).padding(.top, BucksSpace.s)
     }
 
+    private var filterStrip: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(HomeMapFilter.allCases, id: \.self) { f in
+                    let on = filter == f
+                    Button {
+                        if f == .fullMap { router.push(.maps); return }
+                        filter = f
+                        selectedHit = nil; selectedDriver = nil
+                    } label: {
+                        HStack(spacing: 5) {
+                            if f == .online { Circle().fill(homeShopColor).frame(width: 7, height: 7) }
+                            else if f == .shops { Circle().fill(homeShopColor).frame(width: 7, height: 7) }
+                            else if f == .services { Circle().fill(homeServiceColor).frame(width: 7, height: 7) }
+                            else if f == .vehicles { Circle().fill(homeVehicleColor).frame(width: 7, height: 7) }
+                            else if f == .fullMap { Image(systemName: "arrow.up.left.and.arrow.down.right").font(.system(size: 10, weight: .bold)) }
+                            Text(f.rawValue).bucks(.labelLarge).fontWeight(.semibold)
+                        }
+                        .foregroundStyle(on ? BucksColor.onSecondary : BucksColor.onSurface)
+                        .padding(.horizontal, 12).frame(height: 36)
+                        .background(Capsule().fill(on ? BucksColor.secondary : BucksColor.surface.opacity(0.95)))
+                        .shadow(color: .black.opacity(0.1), radius: 3, y: 1)
+                    }.buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, BucksSpace.edge)
+        }
+    }
+
+    // MARK: bottom dock
+
+    private var homeDock: some View {
+        VStack(alignment: .leading, spacing: BucksSpace.s) {
+            searchBar
+            HStack(spacing: BucksSpace.s) {
+                Text(liveSummaryText).bucks(.labelMedium).foregroundStyle(BucksColor.glassMuted).lineLimit(1)
+                Spacer(minLength: 0)
+                if !session.providerOnline && session.canGoOnline { goOnlinePill }
+                else {
+                    Button {
+                        session.startRide(); router.push(.destination)
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "car.fill").font(.system(size: 12))
+                            Text("Book ride").bucks(.labelMedium).fontWeight(.bold)
+                        }
+                        .foregroundStyle(BucksColor.onSurface)
+                        .padding(.horizontal, 12).frame(minHeight: 32)
+                        .background(Capsule().fill(BucksColor.glassWash))
+                    }.buttonStyle(.plain)
+                }
+            }.padding(.horizontal, 6)
+
+            if let r = d.ride { ActiveRideCard(ride: r) { if let route = Route.ride(for: r.status) { router.showRide(route) } } }
+            if !session.locationGranted && session.location.denied { HomeLocationNotice() }
+        }
+        .padding(.horizontal, 14).padding(.vertical, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .bucksGlass(.thick, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .padding(.horizontal, BucksSpace.s).padding(.bottom, BucksSpace.s)
+    }
+
+    private var searchBar: some View {
+        HStack(spacing: BucksSpace.s) {
+            Button {
+                if session.cloud {
+                    session.discover.useService(nil)
+                    router.push(.search)
+                } else {
+                    session.startRide(); router.push(.destination)
+                }
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass").font(.system(size: 17, weight: .semibold)).foregroundStyle(BucksColor.onSurface)
+                    Text("Search shops, services, auto or ask").bucks(.bodyMedium).fontWeight(.semibold).foregroundStyle(BucksColor.glassMuted).lineLimit(1).minimumScaleFactor(0.75)
+                    Spacer(minLength: 0)
+                }
+                .padding(.leading, 12).frame(maxWidth: .infinity, minHeight: 48)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).accessibilityLabel("Search shops, services, auto or ask")
+
+            Button {
+                assistantListening = true
+                assistantSeed = ""
+                showAssistant = true
+            } label: {
+                Image(systemName: "mic.fill").font(.system(size: 17, weight: .semibold)).foregroundStyle(BucksColor.onPrimary)
+                    .frame(width: 40, height: 40)
+                    .background(Circle().fill(BucksColor.primary))
+                    .padding(.trailing, 4)
+            }
+            .buttonStyle(.plain).accessibilityLabel("Zero-click voice assistant")
+        }
+        .bucksGlass(.regular, in: Capsule(style: .continuous))
+    }
+
+    private func pinPreviewCard(_ h: SearchHit) -> some View {
+        let isService = h.kind == "SKILL" || h.kind == "SERVICE"
+        let accent = isService ? homeServiceColor : homeShopColor
+        return BucksCard(padding: 12) {
+            HStack(alignment: .top, spacing: 10) {
+                Circle().fill(h.online ? accent : BucksColor.outline).frame(width: 10, height: 10).padding(.top, 6)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(h.title).bucks(.titleSmall).foregroundStyle(BucksColor.onSurface).lineLimit(1)
+                    Muted([h.category, h.online ? "Online now" : "", formatDistance(h.distanceM)].filter { !$0.isEmpty }.joined(separator: " · "), maxLines: 1)
+                }.frame(maxWidth: .infinity, alignment: .leading)
+                Button { selectedHit = nil } label: {
+                    Image(systemName: "xmark").font(.system(size: 13, weight: .semibold)).foregroundStyle(BucksColor.onSurfaceVariant).frame(width: 32, height: 32)
+                }.buttonStyle(.plain)
+            }
+            HStack(spacing: 8) {
+                SmallButton("Open") { router.push(.listing(h.id)) }
+                if let pt = mapPoints[h.id] {
+                    SmallButton("Route", tonal: true) { openMapsTo(router, name: h.title, detail: h.area, at: pt) }
+                }
+            }.padding(.top, 8)
+        }
+    }
+
+    private func driverPreviewCard(_ drv: Driver) -> some View {
+        BucksCard(padding: 12) {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: drv.kind.systemImage).foregroundStyle(homeVehicleColor).font(.system(size: 20)).padding(.top, 2)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(drv.kind.label + " online").bucks(.titleSmall).foregroundStyle(BucksColor.onSurface)
+                    if let at = drv.at { Muted(String(format: "%.1f km away · Ready for rides", Geo.distanceKm(session.mePos, at))) }
+                }.frame(maxWidth: .infinity, alignment: .leading)
+                Button { selectedDriver = nil } label: {
+                    Image(systemName: "xmark").font(.system(size: 13, weight: .semibold)).foregroundStyle(BucksColor.onSurfaceVariant).frame(width: 32, height: 32)
+                }.buttonStyle(.plain)
+            }
+            HStack(spacing: 8) {
+                SmallButton("Book \(drv.kind.label.lowercased())") {
+                    session.setRideKind(drv.kind)
+                    session.startRide()
+                    router.push(.destination)
+                }
+            }.padding(.top, 8)
+        }
+    }
+
+    // MARK: helpers & pins
+
     private var myInitials: String { let i = initials(session.me?.name ?? ""); return i.isEmpty ? "?" : i }
     private var inboxCount: Int { session.chat.unread + session.chat.notesUnread }
+    private var onlineRiders: [Driver] { d.drivers.filter { $0.online && $0.at != nil } }
+
+    private var liveSummaryText: String {
+        let shopsLive = mapHits.filter { $0.online && $0.kind == "BUSINESS" }.count
+        let svcLive = mapHits.filter { $0.online && ($0.kind == "SKILL" || $0.kind == "SERVICE") }.count
+        let vehLive = onlineRiders.count
+        var parts: [String] = []
+        if shopsLive > 0 { parts.append("\(shopsLive) shops") }
+        if svcLive > 0 { parts.append("\(svcLive) services") }
+        if vehLive > 0 { parts.append("\(vehLive) vehicles") }
+        return parts.isEmpty ? "No live pins nearby yet" : parts.joined(separator: " · ") + " online"
+    }
+
+    private var pins: [MapPin] {
+        var out: [MapPin] = [MapPin(id: "me", at: session.mePos, title: "You", tint: driverMeColor, isMe: true)]
+        if filter == .all || filter == .online || filter == .vehicles {
+            for r in onlineRiders {
+                if let at = r.at {
+                    out.append(MapPin(id: "d-\(r.id)", at: at, title: r.kind.label, tint: homeVehicleColor, badge: r.kind.label, selected: selectedDriver?.id == r.id))
+                }
+            }
+        }
+        if filter != .vehicles {
+            let show = mapHits.filter { h in
+                let isSvc = h.kind == "SKILL" || h.kind == "SERVICE"
+                let isShop = h.kind == "BUSINESS"
+                switch filter {
+                case .all: return true
+                case .online: return h.online
+                case .shops: return isShop
+                case .services: return isSvc
+                case .vehicles, .fullMap: return false
+                }
+            }
+            for (i, h) in show.prefix(28).enumerated() {
+                guard let pt = mapPoints[h.id] else { continue }
+                let isSvc = h.kind == "SKILL" || h.kind == "SERVICE"
+                let tint = h.online ? (isSvc ? homeServiceColor : homeShopColor) : BucksColor.outline
+                let badge = (h.online && i < 12) || selectedHit?.id == h.id ? String(h.title.prefix(14)) : nil
+                out.append(MapPin(id: "h-\(h.id)", at: pt, title: h.title, tint: tint, badge: badge, selected: selectedHit?.id == h.id))
+            }
+        }
+        return out
+    }
+
+    private func handlePinTap(_ id: String) {
+        if id.hasPrefix("h-"), let h = mapHits.first(where: { "h-" + $0.id == id }) {
+            selectedHit = h; selectedDriver = nil
+            if let pt = mapPoints[h.id] { cmds.moveTo(pt) }
+        } else if id.hasPrefix("d-"), let drv = onlineRiders.first(where: { "d-" + $0.id == id }) {
+            selectedDriver = drv; selectedHit = nil
+            if let at = drv.at { cmds.moveTo(at) }
+        }
+    }
+
+    private func loadMapListings(near: LatLng) async {
+        guard session.cloud else { return }
+        loadingMap = true; defer { loadingMap = false }
+        if let hits = try? await Backend.shared.search("", at: near, radiusM: 10_000) {
+            let pts = (try? await Backend.shared.listingPoints(hits.prefix(40).map(\.id))) ?? [:]
+            if Task.isCancelled { return }
+            mapHits = hits
+            mapPoints = pts
+            lastLoadedCenter = near
+            staleArea = false
+        }
+    }
+
+    private var goOnlinePill: some View {
+        Button { showOnline = true } label: {
+            HStack(spacing: BucksSpace.s) {
+                Text(d.online ? "Online" : "Go online").font(.bucks(.labelMedium)).fontWeight(.bold).foregroundStyle(BucksColor.onSurface)
+                ZStack(alignment: d.online ? .trailing : .leading) {
+                    Capsule().fill(d.online ? BucksColor.good : BucksColor.onSurface.opacity(0.22)).frame(width: 40, height: 24)
+                    Circle().fill(.white).frame(width: 18, height: 18).shadow(color: .black.opacity(0.25), radius: 1.5, y: 1).padding(3)
+                }
+            }
+            .padding(.leading, 12).padding(.trailing, 6).frame(minHeight: 36)
+            .background(Capsule().fill(BucksColor.glassWash))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
 
     private func mapControl(_ icon: String, _ label: String, busy: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
@@ -183,115 +484,6 @@ struct HomeScreen: View {
         .buttonStyle(.plain).disabled(busy).accessibilityLabel(label)
     }
 
-    /// Bottom floating sheet: handle, pinned "Search or ask" pill, then scrollable "Where to?", status, and Recommended rows.
-    private var homeSheet: some View {
-        let showExpanded = recommended && (expanded || rec.selected != nil)
-        return VStack(alignment: .leading, spacing: BucksSpace.m) {
-            Button { withAnimation(.snappy(duration: 0.25)) { expanded.toggle() } } label: {
-                Capsule().fill(BucksColor.onSurface.opacity(0.22)).frame(width: 36, height: 5)
-                    .frame(maxWidth: .infinity, minHeight: 28).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(expanded ? "Collapse sheet" : "Show more").accessibilityAddTraits(.isButton)
-            .padding(.bottom, -BucksSpace.s)
-
-            // Pinned non-scrolling bottom search pill + mic
-            searchPill
-
-            let bodyContent = VStack(alignment: .leading, spacing: BucksSpace.m) {
-                HStack(spacing: BucksSpace.s) {
-                    Text("Where to?").glass(.section).foregroundStyle(BucksColor.onSurface).accessibilityAddTraits(.isHeader)
-                    Spacer(minLength: 0)
-                    if !session.providerOnline && session.canGoOnline { goOnlinePill } else { driversNearby }
-                }
-                .padding(.horizontal, 6).frame(minHeight: 36)
-                if let r = d.ride { ActiveRideCard(ride: r) { if let route = Route.ride(for: r.status) { router.showRide(route) } } }
-                if let v = d.waitingVehicle, !session.providerOnline && !session.canGoOnline {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Notice(v.status == "SUSPENDED" ? "Your \(v.model.isEmpty ? "vehicle" : v.model) (\(v.plate)) is suspended, so you can't go online with it. Open Manage listings for details."
-                               : "Bucks is still checking your \(v.model.isEmpty ? "vehicle" : v.model) (\(v.plate)). Go online appears here once it's active.")
-                        SmallButton("Manage listings", tonal: true) { router.push(.vehicles) }
-                    }
-                }
-                if !session.locationGranted && session.location.denied { HomeLocationNotice() }
-                if showExpanded {
-                    RecommendedSheetContent(layer: rec, me: session.hereKnown ? session.here : nil, onListing: { router.push(.listing($0)) },
-                                            onDirections: { p in MapsPick.place = MapServices.PlaceHit(name: p.name, detail: "", at: p.at); router.push(.maps) },
-                                            onPost: { router.push(.createPost) })
-                }
-            }
-
-            if showExpanded || d.ride != nil {
-                ScrollView { bodyContent }.frame(maxHeight: 260)
-            } else {
-                bodyContent
-            }
-        }
-        .padding(.horizontal, 14).padding(.bottom, 14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .bucksGlass(.thick, in: RoundedRectangle(cornerRadius: 32, style: .continuous))
-        .padding(.horizontal, BucksSpace.s).padding(.bottom, BucksSpace.s)
-    }
-
-    /// The search pill, which is also the assistant: "Search or ask anything". Signed in it opens Search, where a question or a task
-    /// gets "Ask Bucks" (the chat sheet) and plain words search as before; the mic inside opens Search already listening.
-    private var searchPill: some View {
-        HStack(spacing: BucksSpace.s) {
-            Button {
-                if session.cloud { session.discover.useService(nil); router.push(.search) } else { session.startRide(); router.push(.destination) }
-            } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "magnifyingglass").font(.system(size: 17, weight: .semibold)).foregroundStyle(BucksColor.onSurface)
-                    Text("Search or ask").bucks(.bodyMedium).fontWeight(.semibold).foregroundStyle(BucksColor.glassMuted).lineLimit(1).minimumScaleFactor(0.75).layoutPriority(1)
-                    Spacer(minLength: 0)
-                }
-                .padding(.leading, 12).frame(maxWidth: .infinity, minHeight: 48)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain).accessibilityLabel("Search or ask anything")
-            Button {
-                if session.cloud { session.discover.useService(nil); SearchHandoff.listen = true; router.push(.search) } else { aiListening = true; showAi = true }
-            } label: {
-                Image(systemName: "mic.fill").font(.system(size: 17, weight: .semibold)).foregroundStyle(BucksColor.onSurfaceVariant)
-                    .frame(width: 40, height: 48).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain).accessibilityLabel("Search or ask by voice")
-        }
-        .bucksGlass(.regular, in: Capsule(style: .continuous))
-    }
-
-    /// Drivers: "Go online" with a switch that shows the state; it opens the online sheet (vehicle switch, earnings, QR) as the round
-    /// button did. Only offered when the server has a checked vehicle, as before. Online is a status colour, so it is green.
-    private var goOnlinePill: some View {
-        Button { showOnline = true } label: {
-            HStack(spacing: BucksSpace.s) {
-                Text(d.online ? "Online" : "Go online").font(.bucks(.labelMedium)).fontWeight(.bold).foregroundStyle(BucksColor.onSurface)
-                ZStack(alignment: d.online ? .trailing : .leading) {
-                    Capsule().fill(d.online ? BucksColor.good : BucksColor.onSurface.opacity(0.22)).frame(width: 40, height: 24)
-                    Circle().fill(.white).frame(width: 18, height: 18).shadow(color: .black.opacity(0.25), radius: 1.5, y: 1).padding(3)
-                }
-            }
-            .padding(.leading, 12).padding(.trailing, 6).frame(minHeight: 36)
-            .background(Capsule().fill(BucksColor.glassWash))
-            .padding(.vertical, 4).contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(d.online ? "You're online" : "Go online").accessibilityHint("Opens your vehicle and earnings")
-    }
-
-    private var driversNearby: some View {
-        HStack(spacing: 6) {
-            Circle().fill(riderCount > 0 ? BucksColor.good : BucksColor.outline).frame(width: 8, height: 8)
-            Text(riderCount == 0 ? "No drivers nearby" : riderCount == 1 ? "1 driver nearby" : "\(riderCount) drivers nearby")
-                .font(.bucks(.labelMedium)).foregroundStyle(BucksColor.glassMuted).lineLimit(2)
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    /// The Recommended layer needs the server and a signed-in person.
-    private var recommended: Bool { session.cloud && session.me != nil }
-
-    /// The location button: asks for permission if it's missing, takes a fresh fix and centres the map on it.
     private func locate() {
         let loc = session.location
         if loc.notDetermined { loc.requestPermission(); return }
@@ -300,22 +492,14 @@ struct HomeScreen: View {
         Task {
             let ok = await session.refreshLocation()
             locating = false
-            cmds.moveTo(ok ? session.here : session.mePos, zoom: 15)
+            let target = ok ? session.here : session.mePos
+            cmds.moveTo(target, zoom: 15)
+            lastLoadedCenter = target
+            areaReload += 1
         }
     }
-
-    private var onlineRiders: [Driver] { d.drivers.filter { $0.online && $0.at != nil } }
-    private var riderCount: Int { onlineRiders.count }
-
-    private var pins: [MapPin] {
-        [MapPin(id: "me", at: session.mePos, title: "You", tint: driverMeColor, isMe: true)]
-            + onlineRiders.compactMap { r in r.at.map { MapPin(id: "d-\(r.id)", at: $0, title: "", tint: BucksColor.good) } }
-    }
-
 }
 
-/// The customer's unfinished ride, always one tap from Home: leaving a ride screen with Back never cancels it, so this is the way back in
-/// until the trip is rated or skipped (the pay and rate screens included).
 private struct ActiveRideCard: View {
     let ride: Ride
     var onReturn: () -> Void
@@ -349,7 +533,6 @@ private struct ActiveRideCard: View {
     }
 }
 
-/// Location is off: say so, and offer the settings.
 private struct HomeLocationNotice: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {

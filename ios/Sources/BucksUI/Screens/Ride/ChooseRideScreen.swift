@@ -57,12 +57,11 @@ struct ChooseRideScreen: View {
                         Text(String(format: "%.1f km", dest.km)).bucks(.bodySmall).foregroundStyle(BucksColor.onSurfaceVariant)
                     }
                     VStack(spacing: 6) { ForEach(VehicleKind.passenger, id: \.self) { row($0, dest: dest, me: me) } }.padding(.top, 12)
-                    // Choose your ride: the free vehicles of this kind with their price; tick some to ring only them, or ring all.
-                    RideOptionsList(kind: session.rideKind, km: dest.km).padding(.top, 12)
-                    // Fares are estimates until the server prices the trip; a trip the server would refuse is stopped here with the reason.
+                    RideOptionsList(kind: session.rideKind, km: dest.km) { _ in router.push(.confirmPickup) }.padding(.top, 12)
                     if let problem { Notice(problem).padding(.top, 12) }
-                    else { Muted("Bucks sets the fare from the distance; there's no bidding. Pay the driver after the trip.").padding(.top, 10) }
-                    DarkButton(bookTitle, enabled: problem == nil && (session.onlineCount(session.rideKind) > 0 || !session.dispatch.rideOptions.isEmpty)) { router.push(.confirmPickup) }.padding(.top, 14)
+                    else { Muted("Compare per-vehicle pricing, book one driver, or ring all nearby. Pay after the trip.").padding(.top, 10) }
+                    let hasAny = session.onlineCount(session.rideKind) > 0 || session.dispatch.rideOptions.contains { $0.vehicle == session.rideKind }
+                    DarkButton(bookTitle(km: dest.km), enabled: problem == nil && hasAny) { router.push(.confirmPickup) }.padding(.top, 14)
                 }
             }
         }
@@ -73,10 +72,10 @@ struct ChooseRideScreen: View {
             await loader.load(from: me, to: dest.at)
             if let r = loader.route { session.setDestKm(r.km) }
         }
-        // The picker's list follows the pick-up and the vehicle type, and refreshes while the screen is open.
-        .task(id: "\(session.rideKind.rawValue)|\(me.lat)|\(me.lng)") {
+        // Load ALL nearby online vehicles (bike, auto, cab) with custom pricing every 15 s.
+        .task(id: "\(me.lat)|\(me.lng)") {
             while !Task.isCancelled {
-                await session.dispatch.loadRideOptions(at: me, kind: session.rideKind)
+                await session.dispatch.loadRideOptions(at: me, kind: nil)
                 try? await Task.sleep(nanoseconds: 15_000_000_000)
             }
         }
@@ -84,31 +83,37 @@ struct ChooseRideScreen: View {
         .onDisappear { session.dispatch.mapHidden() }
     }
 
-    /// "Ring all 4 autos", "Ring 2 picked", or the plain "Book auto" when the server gives no list.
-    private var bookTitle: String {
-        let k = session.rideKind, all = session.dispatch.rideOptions.count, n = session.dispatch.pickedOptions.count
-        if n > 0 { return "Ring \(n) picked" }
-        if all > 0 { return all == 1 ? "Ring the \(k.label.lowercased()) nearby" : "Ring all \(all) \(k.label.lowercased())s" }
+    private func bookTitle(km: Double) -> String {
+        let k = session.rideKind
+        let all = session.dispatch.rideOptions.filter { $0.vehicle == k }.count
+        let picked = session.dispatch.pickedOptions.filter { $0.vehicle == k }
+        if picked.count == 1 {
+            let one = picked[0]
+            return "Ring \(one.plate.isEmpty ? k.label : one.plate) · ₹\(one.fare(km: km))"
+        }
+        if picked.count > 1 { return "Ring \(picked.count) picked" }
+        if all > 0 { return "Ring all \(all) nearby · First to accept" }
         return "Book \(k.label.lowercased())"
     }
 
     private func row(_ k: VehicleKind, dest: Place, me: LatLng) -> some View {
         let nearest = session.dispatch.ring(from: me, kind: k).first
+        let liveOpts = session.dispatch.rideOptions.filter { $0.vehicle == k }
+        let count = max(session.dispatch.ring(from: me, kind: k).count, liveOpts.count)
+        let cheapest = liveOpts.min { $0.fare(km: dest.km) < $1.fare(km: dest.km) }
         let on = session.rideKind == k
-        let f = session.fare(k, km: dest.km)
-        let away = nearest.map { max(1, Int($0.distanceKm * 2.5)) }
+        let f = cheapest?.fare(km: dest.km) ?? session.fare(k, km: dest.km)
+        let away = cheapest?.minutesAway ?? nearest.map { max(1, Int($0.distanceKm * 2.5)) }
         let eta = away.map { etaFormatter.string(from: Date().addingTimeInterval(Double(($0 + Int(dest.km * 3)) * 60))).lowercased() }
         let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
         return Button { session.setRideKind(k) } label: {
-            // Radio row: the chosen one gets a ring and a filled tick, not only a different colour. Outline icons: no vehicle photos yet.
             HStack(spacing: 12) {
-                VehicleArtwork(kind: k.rawValue, size: CGSize(width: 68, height: 48)).opacity(nearest != nil ? 1 : 0.45)
+                VehicleArtwork(kind: k.rawValue, size: CGSize(width: 68, height: 48)).opacity(count > 0 ? 1 : 0.45)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(k.label).bucks(.titleLarge).foregroundStyle(BucksColor.onSurface)
+                    Text(count > 0 ? "\(k.label) (\(count))" : k.label).bucks(.titleLarge).foregroundStyle(BucksColor.onSurface)
                     Muted(away.map { "\($0) \($0 == 1 ? "min" : "mins") away · Drop \(eta ?? "")" } ?? "No drivers online nearby", maxLines: 2)
-                    Muted("Up to \(k.maxPassengers) people", maxLines: 1)
+                    Muted(cheapest.map { "From ₹\($0.base) + ₹\($0.perKm)/km" } ?? "Up to \(k.maxPassengers) people", maxLines: 1)
                 }.frame(maxWidth: .infinity, alignment: .leading)
-                // Spec v1.2 (H5): Phase 1 fares are platform-set, so one exact fare, never "from" or a range.
                 Text("₹\(f)").bucks(.titleLarge).foregroundStyle(BucksColor.onSurface)
                 ZStack {
                     Circle().strokeBorder(BucksColor.onSurface.opacity(on ? 0 : 0.25), lineWidth: 2)
@@ -119,7 +124,7 @@ struct ChooseRideScreen: View {
             .background(shape.fill(on ? BucksColor.surfaceVariant : .clear))
             .overlay(shape.strokeBorder(on ? BucksColor.onSurface : .clear, lineWidth: 2))
             .contentShape(shape)
-        }.buttonStyle(.plain).disabled(nearest == nil)
+        }.buttonStyle(.plain).disabled(count == 0)
         .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
     }
 

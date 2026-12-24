@@ -1,7 +1,7 @@
 import SwiftUI
 import BucksCore
 
-private let rideWords = try? NSRegularExpression(pattern: "\\b(auto|cab|taxi|ride|rickshaw)\\b", options: .caseInsensitive)
+private let rideWords = try? NSRegularExpression(pattern: "\\b(auto|cab|taxi|ride|rickshaw|bike|scooter|commute|vehicle|tempo|van)\\b", options: .caseInsensitive)
 
 private struct AskAiSeed: Identifiable { let id = UUID(); let query: String; var spoken = false }
 
@@ -213,7 +213,21 @@ struct CloudSearchScreen: View {
                 if !session.locationGranted {
                     Notice("Turn on location to see what's near you. Until then, results are around Jayanagar.").padding(.horizontal, Gutter).padding(.vertical, 4)
                 }
-                if wantsRide { RideBanner { startRide(session, router, kind: $0) } }
+                if wantsRide {
+                    NearbyVehiclesSearchCard(
+                        query: d.query,
+                        onBookSingle: { opt in
+                            session.setRideKind(opt.vehicle)
+                            session.startRide()
+                            session.dispatch.selectOnly(opt.pick)
+                            router.push(.destination)
+                        },
+                        onRingAll: { kind in
+                            session.dispatch.clearPicks()
+                            startRide(session, router, kind: kind)
+                        }
+                    )
+                }
                 // A question or a task: "Ask Bucks" comes first; any other words get it after the results.
                 if typed && isAgentQuery(trimmed) { askRow(about: false) }
                 if typed { grouped } else { browse }
@@ -452,17 +466,85 @@ func whyLine(_ why: [String]) -> String? {
     return parts.isEmpty ? nil : parts.joined(separator: " · ")
 }
 
-private struct RideBanner: View {
-    var onRide: (VehicleKind) -> Void
+private struct NearbyVehiclesSearchCard: View {
+    @Environment(AppSession.self) private var session
+    let query: String
+    var onBookSingle: (RideOption) -> Void
+    var onRingAll: (VehicleKind) -> Void
+
+    @State private var selectedKind: VehicleKind?
+    @State private var cheapestFirst = false
+    @State private var loading = false
+
+    private var filtered: [RideOption] {
+        let base = selectedKind.map { k in session.dispatch.rideOptions.filter { $0.vehicle == k } } ?? session.dispatch.rideOptions
+        return cheapestFirst
+            ? base.sorted { ($0.base + $0.perKm * 3, $0.distanceM) < ($1.base + $1.perKm * 3, $1.distanceM) }
+            : base.sorted { $0.distanceM < $1.distanceM }
+    }
+
     var body: some View {
-        BucksCard {
-            Text("Need a ride now?").bucks(.titleMedium).foregroundStyle(BucksColor.onSurface)
-            Muted("Bucks rings the nearest online driver. Pay after the trip, cash or UPI.").padding(.top, 2)
-            HStack(spacing: 8) {
-                SmallButton("Book an auto") { onRide(.auto) }.fixedSize()
-                SmallButton("Book a cab", tonal: true) { onRide(.cab) }.fixedSize()
-            }.padding(.top, 10)
-        }.padding(.horizontal, Gutter).padding(.vertical, 4)
+        let q = query.lowercased()
+        let ringKind = selectedKind ?? (q.contains("cab") || q.contains("taxi") ? .cab : (q.contains("bike") || q.contains("scooter") ? .bike : .auto))
+        let list = filtered
+        return BucksCard {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Text(list.isEmpty ? "Nearby online vehicles" : "\(list.count) \(list.count == 1 ? "vehicle" : "vehicles") online nearby")
+                        .bucks(.titleMedium).foregroundStyle(BucksColor.onSurface)
+                    Spacer()
+                    if loading { ProgressView().controlSize(.small) }
+                }
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        BucksChip("All", selected: selectedKind == nil) { selectedKind = nil }
+                        ForEach(VehicleKind.allCases, id: \.self) { k in
+                            BucksChip(k.label, selected: selectedKind == k) { selectedKind = k }
+                        }
+                    }
+                }
+                HStack(spacing: 6) {
+                    BucksChip("Nearest", selected: !cheapestFirst) { cheapestFirst = false }
+                    BucksChip("Lowest price", selected: cheapestFirst) { cheapestFirst = true }
+                    Spacer()
+                }
+                if list.isEmpty {
+                    Muted("No drivers online in this filter right now. Tap Ring all to notify nearby drivers or pick a destination first.")
+                } else {
+                    ForEach(list.prefix(8)) { o in
+                        HStack(spacing: 10) {
+                            Image(systemName: o.vehicle.systemImage).font(.system(size: 18)).foregroundStyle(BucksColor.primary).frame(width: 24)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("\(o.model.isEmpty ? o.vehicle.label : o.model) · \(o.plate)")
+                                    .bucks(.titleSmall).foregroundStyle(BucksColor.onSurface).lineLimit(1)
+                                Text("₹\(o.base) + ₹\(o.perKm)/km · \(o.distanceText) · \(o.minutesAway) min")
+                                    .bucks(.bodySmall).foregroundStyle(BucksColor.onSurfaceVariant).lineLimit(1)
+                            }.frame(maxWidth: .infinity, alignment: .leading)
+                            SmallButton("Book") { onBookSingle(o) }
+                        }
+                        .padding(.vertical, 4)
+                        BucksDivider()
+                    }
+                }
+                SmallButton("Ring all \(ringKind.label.lowercased())s nearby · First to accept", tonal: true) {
+                    onRingAll(ringKind)
+                }
+            }
+        }
+        .padding(.horizontal, Gutter).padding(.vertical, 4)
+        .task(id: "\(Int(session.mePos.lat * 1000))|\(Int(session.mePos.lng * 1000))") {
+            loading = true
+            await session.dispatch.loadRideOptions(at: session.mePos, kind: nil)
+            loading = false
+        }
+        .onAppear {
+            let low = query.lowercased()
+            if selectedKind == nil {
+                if low.contains("bike") || low.contains("scooter") { selectedKind = .bike }
+                else if low.contains("auto") || low.contains("rickshaw") { selectedKind = .auto }
+                else if low.contains("cab") || low.contains("taxi") { selectedKind = .cab }
+            }
+        }
     }
 }
 

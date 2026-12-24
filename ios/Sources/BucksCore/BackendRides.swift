@@ -67,6 +67,10 @@ extension Backend {
     }
     /// Through the `tasks_geo` view: `tasks.pin` is withheld from the API, so `select *` on the table is refused.
     public func taskGeo(_ id: String) async throws -> TaskGeoRow? { try await selectOne("tasks_geo", filters: [.eq("id", id)]) }
+    /// Recent rides and deliveries handled by `me` as driver/rider, newest first.
+    public func myDeliveryTasks(me: String, limit: Int = 40) async throws -> [TaskGeoRow] {
+        try await select("tasks_geo", filters: [.eq("driver_id", me)], order: "created_at", ascending: false, limit: limit)
+    }
     /// The caller's active task as requester or driver, or nil.
     public func myOpenTask() async throws -> TaskGeoRow? { (try await rpcList("my_open_task") as [TaskGeoRow]).first }
     public func onlineDriversNear(_ at: LatLng, radiusM: Int = 5000) async throws -> [NearDriverRow] {

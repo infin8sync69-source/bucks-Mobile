@@ -69,17 +69,31 @@ private struct TripBody: View {
 
     private var mapArea: some View {
         let l = leg
+        let dashedNext: [LatLng] = (dr.status == .toPickup && dr.pickup != nil && dr.drop != nil) ? [dr.pickup!, dr.drop!] : []
         return ZStack(alignment: .topTrailing) {
             BucksMap(pins: [MapPin(id: "me", at: l.car, title: "You", tint: driverMeColor, isMe: true), MapPin(id: "to", at: l.to, title: "", tint: BucksColor.primary)],
-                     route: travelling ? (road.route?.points ?? [l.car, l.to]) : [])
+                     route: travelling ? (road.route?.points ?? [l.car, l.to]) : [],
+                     secondaryRoute: dashedNext)
             // SOS for drivers and delivery riders too, for the whole trip.
             SosAction(taskId: dr.id) { dr.driver }
                 .background(RoundedRectangle(cornerRadius: 16).fill(BucksColor.surface))
                 .padding(12).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            // Turn-by-turn inside Bucks (the Maps screen starts guiding straight away).
+            // Turn-by-turn inside Bucks (the Maps screen starts guiding straight away with full address & next-leg preview).
             if l.from != l.to {
                 SmallButton(road.route.map { "Navigate · \($0.minutes) min" } ?? "Navigate") {
-                    openMapsTo(router, name: dr.status == .toPickup ? dr.pickupAt : dr.dropAt, at: l.to, autoStart: true)
+                    let isPickup = dr.status == .toPickup
+                    let ctx = DeliveryRouteContext(
+                        phase: isPickup ? "PICKUP" : "DROP",
+                        customerName: dr.customer,
+                        phone: dr.customerPhone,
+                        fullAddress: isPickup ? dr.pickupAt : dr.dropAt,
+                        pickup: dr.pickup,
+                        drop: dr.drop,
+                        pickupLabel: dr.pickupAt,
+                        dropLabel: dr.dropAt,
+                        isDelivery: delivery
+                    )
+                    openMapsTo(router, name: isPickup ? dr.pickupAt : dr.dropAt, at: l.to, autoStart: true, delivery: ctx)
                 }
                     .fixedSize().padding(12)
             }
