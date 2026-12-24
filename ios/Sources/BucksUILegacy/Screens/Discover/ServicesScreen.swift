@@ -62,7 +62,7 @@ struct ServicesScreen: View {
                         tiles
                         if let e = session.services.error { Muted("Couldn't check which services are open here. \(e)").padding(.top, 8) }
                         if !session.hereKnown { Muted("Turn on location to see which services are open where you are.").padding(.top, 8) }
-                        SearchPill(hint: "Search or ask anything") { session.discover.useService(nil); router.push(.search) }.padding(.top, 14)
+                        SearchPill(hint: "Search shops, products, services…") { session.discover.useService(nil); router.push(.search) }.padding(.top, 14)
                         SectionTitle("Categories").padding(.top, 18).padding(.bottom, 10)
                         FlowChips(cloudCategories) { openQuery(session, router, $0.lowercased()) }
                         SectionTitle("Skills A to Z").padding(.top, 18).padding(.bottom, 10)

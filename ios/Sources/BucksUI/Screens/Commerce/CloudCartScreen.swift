@@ -43,7 +43,17 @@ struct CloudCartScreen: View {
         .bucksConfirm(isPresented: $confirmClear, title: "Empty the cart?",
                       message: stores.count > 1 ? "Everything from all \(stores.count) shops will be removed." : "Everything from \(stores.first?.listing.title ?? "this shop") will be removed.",
                       confirmTitle: "Empty it", cancelTitle: "Keep", destructive: true) { commerce.clear() }
-        .onAppear { if !seeded { seeded = true; dropLabel = session.me?.area ?? "" } }
+        .onAppear {
+            if !seeded {
+                seeded = true
+                if let a = address {
+                    addressId = a.id
+                    dropLabel = String(a.oneLine.prefix(250))
+                } else {
+                    dropLabel = session.me?.area ?? ""
+                }
+            }
+        }
         .task { await commerce.refreshCart() }
         .onDisappear { commerce.clearCartNotes() }
         .task(id: stores.map(\.listing.id)) {
@@ -54,8 +64,20 @@ struct CloudCartScreen: View {
             }
             commerce.loadAddresses()
         }
+        .onChange(of: commerce.addresses.map(\.id)) { _, _ in
+            guard let a = address else { return }
+            if addressId == nil { addressId = a.id }
+            let cur = dropLabel.trimmingCharacters(in: .whitespacesAndNewlines)
+            let area = (session.me?.area ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if cur.isEmpty || cur == area {
+                dropLabel = String(a.oneLine.prefix(250))
+            }
+        }
         .sheet(isPresented: $addressSheet) {
-            AddressSheet(selectedId: address?.id, startNew: commerce.addresses.isEmpty, onPick: { addressId = $0.id }, onDismiss: { addressSheet = false })
+            AddressSheet(selectedId: address?.id, startNew: commerce.addresses.isEmpty, onPick: { picked in
+                addressId = picked.id
+                dropLabel = String(picked.oneLine.prefix(250))
+            }, onDismiss: { addressSheet = false })
         }
     }
 

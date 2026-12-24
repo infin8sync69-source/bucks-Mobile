@@ -22,7 +22,7 @@
     <string name="hc_hands_free_on">Hands-free ON</string>
     <string name="hc_listening_now">Listening… speak now</string>
     <string name="hc_tap_to_speak">Tap to speak again</string>
-    <string name="hc_ask_hint">Search shops, autos, orders or ask…</string>
+    <string name="hc_ask_hint">Search shops, products, services, auto…</string>
     <string name="hc_intro">Ask aloud or type to find online shops, compare auto/bike/cab prices, check orders, or start a route.</string>
     <string name="hc_clear">Clear</string>
     <string name="hc_stop_voice">Stop</string>

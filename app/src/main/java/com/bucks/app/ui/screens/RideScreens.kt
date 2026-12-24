@@ -332,6 +332,14 @@ fun ChooseRideScreen(vm: BucksViewModel, onBack: () -> Unit, onConfirm: () -> Un
     fun exactFare(k: VehicleKind, km: Double): Int = Math.round((fareCfg["fare_base"] ?: 20.0) + (fareCfg["fare_${k.name.lowercase()}_per_km"] ?: k.farePerKm.toDouble()) * (Math.round(km * 10) / 10.0)).toInt()
     val pickupName = s.ridePickup?.name ?: stringResource(R.string.g4_loc_current)
     val routeDesc = stringResource(R.string.gl_cd_change_dest, pickupName, dest.name)
+    LaunchedEffect(drivers, vm.dispatch.rideOptions, s.rideKind, me) {
+        val currentAvailable = Geo.ring(me, drivers, s.rideKind).isNotEmpty() || vm.dispatch.rideOptions.any { it.vehicle == s.rideKind }
+        if (!currentAvailable) {
+            VehicleKind.PASSENGER.firstOrNull { k ->
+                Geo.ring(me, drivers, k).isNotEmpty() || vm.dispatch.rideOptions.any { it.vehicle == k }
+            }?.let { vm.setRideKind(it) }
+        }
+    }
     Box(Modifier.fillMaxSize()) {
         BucksMap(Modifier.fillMaxSize(), listOf(pinAt(me, if (s.ridePickup != null) stringResource(R.string.g4_ride_pickup) else stringResource(R.string.g4_ride_pin_you), MeColor, true), pinAt(dest.latLng(), dest.name, MaterialTheme.colorScheme.primary)) + drivers.filter { it.online }.map { pinAt(it.pos, "", MaterialTheme.status.good) }, route = road?.points ?: listOf(me, dest.latLng()))
         Row(Modifier.align(Alignment.TopCenter).fillMaxWidth().statusBarsPadding().padding(horizontal = Gutter, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {

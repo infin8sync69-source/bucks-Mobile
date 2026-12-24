@@ -126,29 +126,12 @@ private struct AccountSettingsHub: View {
             AccountSettingRow(icon: "arrow.triangle.2.circlepath", label: "Synced people and requests") { router.push(.sync) }
             SectionTitle("Privacy and safety").padding(.top, 22).padding(.bottom, 6)
             AccountSettingRow(icon: "lock.fill", label: "Privacy", detail: "Who can message you, sync with you and see your Moments") { router.push(.settingsPrivacy) }
-            AccountSettingRow(icon: "sparkles", label: "Cloud AI", detail: IntentRouter().cloudEnabled ? "On: questions and lines the phone can't work out go to Claude or Gemini" : "Off: the assistant works on your phone. Tap to read what turning it on means") { router.push(.cloudAi) }
             AccountSettingRow(icon: "shield.lefthalf.filled", label: "Safety", detail: "Trusted contacts for SOS and trip sharing") { router.push(.settingsSafety) }
             AccountSettingRow(icon: "nosign", label: "Blocked people") { router.push(.settingsBlocked) }
             AccountSettingRow(icon: "person.2", label: "Close friends", detail: "Who sees Moments you share with close friends") { router.push(.settingsCloseFriends) }
             SectionTitle("App").padding(.top, 22).padding(.bottom, 6)
             AccountSettingRow(icon: "bell.fill", label: "Notifications", detail: "What Bucks tells you about, and quiet hours") { router.push(.settingsNotifications) }
             AccountSettingRow(icon: "paintpalette.fill", label: "Appearance and data", detail: "Theme, text size, motion, media on mobile data") { router.push(.settingsAppearance) }
-            SectionTitle("Voice and AI").padding(.top, 22).padding(.bottom, 10)
-            BucksCard {
-                VStack(alignment: .leading, spacing: 0) {
-                    Text("Voice language").font(.bucks(.titleSmall)).foregroundStyle(BucksColor.onSurface)
-                    VoiceLanguageChips().padding(.top, 8)
-                    BucksDivider().padding(.vertical, 10)
-                    HStack {
-                        VStack(alignment: .leading, spacing: 0) {
-                            Text("Command understanding").font(.bucks(.titleSmall)).foregroundStyle(BucksColor.onSurface)
-                            Muted("Built-in rules, on this phone and offline. Nothing you say is sent anywhere.")
-                        }
-                        Spacer(minLength: 8)
-                        Image(systemName: "iphone").foregroundStyle(BucksColor.onSurfaceVariant)
-                    }
-                }
-            }
             SectionTitle("Help and legal").padding(.top, 22).padding(.bottom, 6)
             AccountSettingRow(icon: "questionmark.circle.fill", label: "Help and support", detail: "Questions, contact us, grievance officer") { router.push(.help) }
             AccountSettingRow(icon: "lightbulb.fill", label: "Feedback board", detail: "Suggest ideas, report bugs, vote on what's next") { router.push(.feedback) }

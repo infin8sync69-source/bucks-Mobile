@@ -54,8 +54,6 @@ fun CloudSearchScreen(vm: BucksViewModel, onBack: () -> Unit, onOpenListing: (St
     val d = vm.discover; val s by vm.state.collectAsState()
     val focus = remember { FocusRequester() }
     var pickArea by remember { mutableStateOf(false) }
-    // Say it instead of typing (in the voice language set in Settings): the words become the search.
-    val (voice, listen) = com.bucks.app.ui.rememberVoiceInput(s.voiceLang, onResult = { heard -> d.query = heard }, onError = { vm.toast(it) })
     // A query typed on Home or Services arrives through the view model; take it once, then it's ours.
     LaunchedEffect(Unit) {
         val q = vm.s.query.trim()
@@ -81,9 +79,8 @@ fun CloudSearchScreen(vm: BucksViewModel, onBack: () -> Unit, onOpenListing: (St
             Icon(Icons.Rounded.Search, null, Modifier.size(24.dp)); Spacer(Modifier.width(14.dp))
             BasicTextField(d.query, { d.query = it }, Modifier.weight(1f).focusRequester(focus), singleLine = true, textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface), cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { d.search() }),
-                decorationBox = { inner -> Box { if (d.query.isEmpty()) Text(if (voice.listening) voice.partial.ifBlank { stringResource(R.string.g1_search_listening) } else stringResource(R.string.g1_search_hint), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1); inner() } })
+                decorationBox = { inner -> Box { if (d.query.isEmpty()) Text(stringResource(R.string.g1_search_hint), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1); inner() } })
             if (d.query.isNotEmpty()) IconButton({ d.clear() }) { Icon(Icons.Rounded.Close, stringResource(R.string.g1_cd_clear_search), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
-            else IconButton(onClick = listen) { if (voice.listening) com.bucks.app.ui.components.ListeningIcon(stringResource(R.string.ai_stop_listening)) else Icon(Icons.Rounded.Mic, stringResource(R.string.g1_cd_voice_search), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = Gutter, end = Gutter, top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             // Opened from a Services tile: that service is the first chip; tapping it widens the search to everything.

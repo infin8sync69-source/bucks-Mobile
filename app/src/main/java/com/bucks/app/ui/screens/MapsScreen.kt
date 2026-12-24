@@ -229,14 +229,17 @@ fun MapsScreen(vm: BucksViewModel, onBack: () -> Unit) {
     val pins = buildList {
         add(pinAt(start, youLabel, MeColor, big = true))
         if (routeCtx == null) {
-            mapBusinesses.forEach { h ->
+            val badged = mutableListOf<LatLng>()
+            mapBusinesses.sortedByDescending { it.online }.take(25).forEach { h ->
                 val pt = mapBusinessPts[h.id] ?: return@forEach
+                val isSel = tappedBiz?.id == h.id
                 val c = when {
                     h.online && h.kind == "SKILL" -> androidx.compose.ui.graphics.Color(0xFF4F46E5)
                     h.online -> androidx.compose.ui.graphics.Color(0xFF16A34A)
                     else -> androidx.compose.ui.graphics.Color(0xFF94A3B8)
                 }
-                add(MapPin(0f, 0f, h.title, c, big = false, at = pt, id = h.id, badge = if (h.online || tappedBiz?.id == h.id) h.title.take(14) else null, selected = tappedBiz?.id == h.id))
+                val badge = if (isSel || (h.online && shouldShowSpacedBadge(pt, badged, start, maxBadges = 3, minGapKm = 0.45))) h.title.take(14) else null
+                add(MapPin(0f, 0f, h.title, c, big = false, at = pt, id = h.id, badge = badge, selected = isSel))
             }
         }
         dest?.let { add(pinAt(it.at, it.name, MaterialTheme.colorScheme.primary)) }

@@ -7,13 +7,23 @@ import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.bucks.app.ui.Invite
@@ -146,13 +156,8 @@ private fun SearchResults(vm: BucksViewModel, q: String, onPlacePicked: () -> Un
     fun syncState(h: com.bucks.app.data.PersonHit) = when { h.synced || social.synced.any { it.id == h.id } -> "SYNCED"; social.incoming.any { it.id == h.id } -> "INCOMING"; sent[h.id] == true -> "SENT"; else -> "NONE" }
     @Composable fun head(text: String) { if (headed) Text(text.uppercase(), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = Gutter, end = Gutter, top = 18.dp, bottom = 4.dp).semantics { heading() }) }
     val placeIcon: @Composable () -> Unit = { Box(Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) { Icon(Icons.Outlined.Place, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurface) } }
-    // The assistant lives in this bar: a question or a task gets "Ask Bucks" first; any other words get it last (after the results).
-    val asking = q.trim().length >= 2 && vm.isAgentQuery(q.trim())
-    @Composable fun askRow(about: Boolean) = ListRow(stringResource(if (about) R.string.ai_ask_about else R.string.ai_ask_row, q.trim()), stringResource(R.string.ai_ask_row_detail),
-        leading = { Box(Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.AutoAwesome, null, Modifier.size(18.dp)) } },
-        onClick = { vm.askAssistant(q.trim()) })
+    // People, places, products, shops and services matching [q].
     Column {
-      if (asking) askRow(about = false)
       if (v2On && q.trim().length >= 2) Row(Modifier.padding(horizontal = Gutter).padding(top = 10.dp)) { Chip(stringResource(R.string.gl_open_now), selected = openNow, icon = Icons.Outlined.Schedule) { openNow = !openNow } }
       groups.forEach { g -> when (g) {
         "products" -> { head(stringResource(R.string.gl_search_products)); cardRow(products, product = true) }
@@ -179,7 +184,6 @@ private fun SearchResults(vm: BucksViewModel, q: String, onPlacePicked: () -> Un
       if (ships.isNotEmpty()) { head(stringResource(R.string.gl_ships_to_you)); cardRow(ships, product = false) }
         if (q.trim().length >= 3) {
             head(stringResource(R.string.gl_search_on_bucks))
-            if (!asking) askRow(about = true)
             ListRow(stringResource(R.string.g3_home_search_all, q.trim()), null, leading = { Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Search, null, Modifier.size(18.dp)) } }, onClick = { onSearchAll(q.trim()) })
         }
     }
@@ -212,20 +216,16 @@ private fun SearchHitCard(h: SearchHit, product: Boolean, onOpen: () -> Unit) {
 
 /** The search field: Thick-glass white with an ink ring while it has focus (Search board). */
 @Composable
-private fun SearchField(q: String, onChange: (String) -> Unit, hint: String, onSubmit: () -> Unit, modifier: Modifier = Modifier, focus: androidx.compose.ui.focus.FocusRequester? = null,
-                        onMic: (() -> Unit)? = null, listening: Boolean = false, partial: String = "") {
+private fun SearchField(q: String, onChange: (String) -> Unit, hint: String, onSubmit: () -> Unit, modifier: Modifier = Modifier, focus: androidx.compose.ui.focus.FocusRequester? = null) {
     Row(modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedCornerShape(26.dp)).background(MaterialTheme.colorScheme.surface)
         .border(2.dp, MaterialTheme.colorScheme.onSurface, RoundedCornerShape(26.dp)).padding(start = 16.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(Icons.Rounded.Search, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurface); Spacer(Modifier.width(10.dp))
-        androidx.compose.foundation.text.BasicTextField(q, onChange, Modifier.weight(1f).padding(vertical = 12.dp).then(if (focus != null) Modifier.focusRequester(focus) else Modifier).semantics { contentDescription = hint },
-            singleLine = true, textStyle = MaterialTheme.typography.titleLarge.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface),
-            cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.onSurface),
-            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
-            keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { onSubmit() }),
-            decorationBox = { inner -> Box { if (q.isEmpty()) Text(if (listening) partial.ifBlank { stringResource(R.string.g5_listening) } else hint, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2); inner() } })
-        // The mic is part of the bar: the phone's own speech recognition, in the voice language; no audio leaves the phone.
-        if (onMic != null && q.isEmpty()) IconButton(onClick = onMic) { if (listening) com.bucks.app.ui.components.ListeningIcon(stringResource(R.string.ai_stop_listening))
-            else Icon(Icons.Rounded.Mic, stringResource(R.string.ai_speak), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+        BasicTextField(q, onChange, Modifier.weight(1f).padding(vertical = 12.dp).then(if (focus != null) Modifier.focusRequester(focus) else Modifier).semantics { contentDescription = hint },
+            singleLine = true, textStyle = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface),
+            cursorBrush = SolidColor(MaterialTheme.colorScheme.onSurface),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { onSubmit() }),
+            decorationBox = { inner -> Box { if (q.isEmpty()) Text(hint, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2); inner() } })
         if (q.isNotEmpty()) IconButton({ onChange("") }) { Box(Modifier.size(32.dp).clip(CircleShape).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Close, stringResource(R.string.g3_cd_clear), Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurface) } }
     }
 }
@@ -234,40 +234,31 @@ private fun SearchField(q: String, onChange: (String) -> Unit, hint: String, onS
 @Composable
 fun HomeSearch(vm: BucksViewModel, hint: String, onSearchAll: (String) -> Unit, onPlace: () -> Unit) {
     var q by remember { mutableStateOf("") }
-    val lang = vm.state.collectAsState().value.voiceLang
-    val (voice, listen) = com.bucks.app.ui.rememberVoiceInput(lang, onResult = { heard -> if (vm.isAgentQuery(heard)) vm.askAssistant(heard, spoken = true) else q = heard }, onError = { vm.toast(it) })
     Column(Modifier.imePadding()) {
         SearchResults(vm, q, onPlacePicked = { q = ""; onPlace() }, onSearchAll = { onSearchAll(it); q = "" }, headed = false)
-        SearchField(q, { q = it }, hint, onSubmit = { submitHomeSearch(vm, q, onSearchAll); q = "" }, onMic = listen, listening = voice.listening, partial = voice.partial)
+        SearchField(q, { q = it }, hint, onSubmit = { submitHomeSearch(q, onSearchAll); q = "" })
     }
 }
 
-/** The search key: a question or a task goes to the assistant panel (already asked); other words search as before. */
-private fun submitHomeSearch(vm: BucksViewModel, q: String, onSearchAll: (String) -> Unit) {
-    val t = q.trim(); if (t.isEmpty()) return
-    if (vm.isAgentQuery(t)) vm.askAssistant(t) else onSearchAll(t)
+private fun submitHomeSearch(q: String, onSearchAll: (String) -> Unit) {
+    val t = q.trim(); if (t.isNotEmpty()) onSearchAll(t)
 }
 
 /**
- * Search (from Home's capsule), full screen: back, the focused field, then Places, People and On Bucks. No Ask Bucks row in Phase 1.
- * Before 3 letters it says what can be searched.
+ * Search (from Home's capsule), full screen: back, the focused field, then Places, People and On Bucks.
  */
 @Composable
-fun HomeSearchScreen(vm: BucksViewModel, onBack: () -> Unit, onSearchAll: (String) -> Unit, onPlace: () -> Unit, startListening: Boolean = false) {
+fun HomeSearchScreen(vm: BucksViewModel, onBack: () -> Unit, onSearchAll: (String) -> Unit, onPlace: () -> Unit) {
     var q by rememberSaveable { mutableStateOf("") }
     val focus = remember { androidx.compose.ui.focus.FocusRequester() }
-    val lang = vm.state.collectAsState().value.voiceLang
-    // Spoken: a question or a task goes straight to the assistant (and is answered aloud); a word or a name fills the bar.
-    val (voice, listen) = com.bucks.app.ui.rememberVoiceInput(lang, onResult = { heard -> if (vm.isAgentQuery(heard)) { onBack(); vm.askAssistant(heard, spoken = true) } else q = heard }, onError = { vm.toast(it) })
-    LaunchedEffect(Unit) { if (startListening) listen() else runCatching { focus.requestFocus() } }
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     BackHandler(onBack = onBack)
     val tabBar = LocalTabBar.current
     DisposableEffect(tabBar) { tabBar.hidden = true; onDispose { tabBar.hidden = false } }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).navigationBarsPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             GlassBackButton(onBack)
-            SearchField(q, { q = it }, stringResource(R.string.gl_search_hint), onSubmit = { val t = q.trim(); if (t.isNotEmpty() && vm.isAgentQuery(t)) { onBack(); vm.askAssistant(t) } else submitHomeSearch(vm, q, onSearchAll) },
-                Modifier.weight(1f), focus, onMic = listen, listening = voice.listening, partial = voice.partial)
+            SearchField(q, { q = it }, stringResource(R.string.gl_search_hint), onSubmit = { submitHomeSearch(q, onSearchAll) }, Modifier.weight(1f), focus)
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
             if (q.trim().length < 3) Muted(stringResource(R.string.gl_search_empty), Modifier.padding(horizontal = Gutter, vertical = 16.dp))
@@ -303,9 +294,9 @@ private fun HomeTopBar(vm: BucksViewModel, source: GlassSource?, unread: Int, on
     }
 }
 
-/** Pinned search entry inside the Home bottom sheet: search icon, "Search or ask" placeholder, and mic button. */
+/** Pinned search entry inside the Home bottom sheet: search icon and clean search prompt. */
 @Composable
-private fun HomeBottomSearchPill(onSearch: () -> Unit, onVoice: () -> Unit, modifier: Modifier = Modifier) {
+private fun HomeBottomSearchPill(onSearch: () -> Unit, modifier: Modifier = Modifier) {
     val hint = stringResource(R.string.ai_home_hint)
     Surface(
         modifier.fillMaxWidth().padding(bottom = 10.dp).heightIn(min = 52.dp).clip(RoundedCornerShape(26.dp))
@@ -314,11 +305,10 @@ private fun HomeBottomSearchPill(onSearch: () -> Unit, onVoice: () -> Unit, modi
         color = MaterialTheme.colorScheme.surface,
         border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
-        Row(Modifier.padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Rounded.Search, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurface)
             Spacer(Modifier.width(10.dp))
             Text(hint, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            IconButton(onClick = onVoice) { Icon(Icons.Rounded.Mic, stringResource(R.string.ai_speak), Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
     }
 }
@@ -373,6 +363,28 @@ private fun ActiveRideCard(r: Ride, onReturn: () -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 private enum class HomeMapLayer { ALL, ONLINE, SHOPS, SERVICES, VEHICLES }
+
+private val HOME_QUICK_KEYWORDS = listOf("Vegetables", "Grocery", "Food", "Auto", "Cab", "Services")
+private val HOME_VEHICLE_KW = Regex("\\b(auto|autos|rickshaw|cab|cabs|taxi|ride|bike|scooter|commute|vehicle|vehicles|tempo|van|parcel|delivery)\\b", RegexOption.IGNORE_CASE)
+
+private fun inferredVehicleKind(q: String): VehicleKind? {
+    val l = q.lowercase()
+    return when {
+        l.contains("auto") || l.contains("rickshaw") -> VehicleKind.AUTO
+        l.contains("cab") || l.contains("taxi") -> VehicleKind.CAB
+        l.contains("bike") || l.contains("scooter") || l.contains("parcel") -> VehicleKind.BIKE
+        else -> null
+    }
+}
+
+/** Keeps persistent map badges spatially separated so nearby pins never stack unreadable boxes. */
+internal fun shouldShowSpacedBadge(pt: LatLng, badgedPts: MutableList<LatLng>, mePt: LatLng, maxBadges: Int, minGapKm: Double): Boolean {
+    if (badgedPts.size >= maxBadges) return false
+    if (Geo.distanceKm(pt, mePt) < 0.22) return false
+    if (badgedPts.any { Geo.distanceKm(it, pt) < minGapKm }) return false
+    badgedPts.add(pt)
+    return true
+}
 
 @Composable
 fun HomeScreen(
@@ -443,9 +455,16 @@ fun HomeScreen(
     var showAddresses by remember { mutableStateOf(false) }
     var showOnline by remember { mutableStateOf(false) }
     var showActivity by remember { mutableStateOf(false) }
-    var assistantOpen by rememberSaveable { mutableStateOf(false) }
-    var assistantStartVoice by rememberSaveable { mutableStateOf(false) }
-    val handsFreeOn = HandsFreePrefs.isEnabled(ctx)
+    var keyword by rememberSaveable { mutableStateOf("") }
+    var keywordHits by remember { mutableStateOf<List<SearchHit>>(emptyList()) }
+    var keywordPoints by remember { mutableStateOf<Map<String, LatLng>>(emptyMap()) }
+    var keywordVehicles by remember { mutableStateOf<List<RideOption>>(emptyList()) }
+    var searchingKeyword by remember { mutableStateOf(false) }
+    val trimmedKw = keyword.trim()
+    val keywordActive = trimmedKw.length >= 2
+    val isVehicleKw = keywordActive && HOME_VEHICLE_KW.containsMatchIn(trimmedKw)
+    val wantedVehicleKind = if (isVehicleKw) inferredVehicleKind(trimmedKw) else null
+    val focusMgr = LocalFocusManager.current
 
     // Keep searchCenter synced once first real GPS fix arrives.
     LaunchedEffect(s.me != null) {
@@ -458,18 +477,45 @@ fun HomeScreen(
         }
     }
 
-    // Fetch real businesses, services, coordinates & live online vehicles around searchCenter.
+    // Fetch ambient businesses, services & live online vehicles around searchCenter.
     LaunchedEffect(searchCenter, fetchTick, vm.social.enabled) {
         if (!vm.social.enabled) return@LaunchedEffect
         loadingMap = true
         runCatching {
-            val hits = Backend.search("", searchCenter, radiusM = 15_000)
-            val pts = Backend.listingPoints(hits.take(60).map { it.id })
+            val hits = Backend.search("", searchCenter, radiusM = 15_000).filter { it.kind != "DRIVER" }
+            val pts = Backend.listingPoints(hits.take(40).map { it.id })
             mapHits = hits
             mapPoints = pts
         }
         runCatching { liveVehicles = Backend.rideOptions(searchCenter, null) }
         loadingMap = false
+    }
+
+    // Fetch live keyword matches + matching vehicle options when user types a keyword or taps a quick chip.
+    LaunchedEffect(trimmedKw, searchCenter, fetchTick, vm.social.enabled) {
+        if (trimmedKw.length < 2 || !vm.social.enabled) {
+            keywordHits = emptyList()
+            keywordPoints = emptyMap()
+            keywordVehicles = emptyList()
+            searchingKeyword = false
+            return@LaunchedEffect
+        }
+        searchingKeyword = true
+        kotlinx.coroutines.delay(280)
+        val hits = runCatching {
+            Backend.search(trimmedKw, searchCenter, radiusM = 15_000).filter { it.kind != "DRIVER" }
+        }.getOrDefault(emptyList())
+        val pts = runCatching { Backend.listingPoints(hits.take(30).map { it.id }) }.getOrDefault(emptyMap())
+        val opts = if (HOME_VEHICLE_KW.containsMatchIn(trimmedKw)) {
+            runCatching { Backend.rideOptions(searchCenter, inferredVehicleKind(trimmedKw)) }.getOrDefault(emptyList())
+        } else emptyList()
+        keywordHits = hits
+        keywordPoints = pts
+        keywordVehicles = opts
+        searchingKeyword = false
+        hits.firstOrNull { pts[it.id] != null }?.let { first ->
+            pts[first.id]?.let { cmds.moveTo(it, 14.8) }
+        }
     }
 
     fun locate() {
@@ -510,27 +556,66 @@ fun HomeScreen(
         }
     }
 
+    val mePt = s.me ?: vm.mePos
     val meColor = MeColor
-    val pins = remember(s.me, vm.mePos, visibleHits, mapPoints, drivers, liveVehicles, layer, selectedListing, selectedVehicle, meColor) {
+    val pins = remember(
+        mePt, visibleHits, mapPoints, keywordActive, keywordHits, keywordPoints, isVehicleKw,
+        wantedVehicleKind, keywordVehicles, drivers, liveVehicles, layer, selectedListing, selectedVehicle, meColor
+    ) {
         buildList {
-            add(pinAt(s.me ?: vm.mePos, "You", meColor, big = true))
-            visibleHits.forEach { h ->
-                val pt = mapPoints[h.id] ?: return@forEach
-                val isSel = selectedListing?.id == h.id
-                val color = when {
-                    h.online && h.kind == "SKILL" -> serviceIndigo
-                    h.online -> onlineGreen
-                    else -> offlineSlate
+            add(pinAt(mePt, "You", meColor, big = true))
+            val badged = mutableListOf<LatLng>()
+            if (keywordActive) {
+                // Keyword Showcase Mode: show ONLY keyword matches with up to 5 well-spaced labels.
+                keywordHits.sortedByDescending { it.online }.take(25).forEach { h ->
+                    val pt = keywordPoints[h.id] ?: mapPoints[h.id] ?: return@forEach
+                    val isSel = selectedListing?.id == h.id
+                    val color = when {
+                        h.online && h.kind == "SKILL" -> serviceIndigo
+                        h.online -> onlineGreen
+                        else -> offlineSlate
+                    }
+                    val richLabel = if (h.matchedItem != null && (h.matchedPrice ?: 0) > 0) {
+                        "${h.matchedItem!!.take(10)} · ₹${h.matchedPrice}"
+                    } else h.title.take(14)
+                    val badge = if (isSel || shouldShowSpacedBadge(pt, badged, mePt, maxBadges = 5, minGapKm = 0.28)) richLabel else null
+                    add(MapPin(0f, 0f, h.title, color, big = false, at = pt, id = "l:${h.id}", badge = badge, selected = isSel))
                 }
-                val badge = if (h.online || isSel) h.title.take(14) else null
-                add(MapPin(0f, 0f, h.title, color, big = false, at = pt, id = "l:${h.id}", badge = badge, selected = isSel))
-            }
-            if (layer == HomeMapLayer.ALL || layer == HomeMapLayer.ONLINE || layer == HomeMapLayer.VEHICLES) {
-                drivers.filter { it.online }.forEachIndexed { idx, d ->
-                    val opt = liveVehicles.getOrNull(idx)
-                    val badge = if (layer == HomeMapLayer.VEHICLES) "${d.vehicle.label} · ₹${opt?.base ?: 20}+${opt?.perKm ?: d.vehicle.farePerKm}" else null
-                    val id = opt?.let { "v:${it.pick}" } ?: "d:${d.id}"
-                    add(MapPin(0f, 0f, d.vehicle.label, vehicleAmber, big = false, at = d.pos, id = id, badge = badge, selected = selectedVehicle != null && selectedVehicle?.pick == opt?.pick))
+                if (isVehicleKw) {
+                    val matchedDrivers = drivers.filter { it.online && (wantedVehicleKind == null || it.vehicle == wantedVehicleKind) }
+                    matchedDrivers.take(15).forEachIndexed { idx, d ->
+                        val opt = keywordVehicles.filter { it.vehicle == d.vehicle }.getOrNull(idx)
+                            ?: liveVehicles.filter { it.vehicle == d.vehicle }.getOrNull(idx)
+                        val isSel = selectedVehicle != null && selectedVehicle?.pick == opt?.pick
+                        val vLabel = "${d.vehicle.label} · ₹${opt?.base ?: 20}+${opt?.perKm ?: d.vehicle.farePerKm}"
+                        val badge = if (isSel || shouldShowSpacedBadge(d.pos, badged, mePt, maxBadges = 5, minGapKm = 0.28)) vLabel else null
+                        val id = opt?.let { "v:${it.pick}" } ?: "d:${d.id}"
+                        add(MapPin(0f, 0f, d.vehicle.label, vehicleAmber, big = false, at = d.pos, id = id, badge = badge, selected = isSel))
+                    }
+                }
+            } else {
+                // Ambient Browse Mode: clean dots + max 3 spatially spaced highlight badges (+ selected pin).
+                visibleHits.sortedByDescending { it.online }.take(25).forEach { h ->
+                    val pt = mapPoints[h.id] ?: return@forEach
+                    val isSel = selectedListing?.id == h.id
+                    val color = when {
+                        h.online && h.kind == "SKILL" -> serviceIndigo
+                        h.online -> onlineGreen
+                        else -> offlineSlate
+                    }
+                    val showHighlight = isSel || (h.online && shouldShowSpacedBadge(pt, badged, mePt, maxBadges = 3, minGapKm = 0.45))
+                    val badge = if (showHighlight) h.title.take(14) else null
+                    add(MapPin(0f, 0f, h.title, color, big = false, at = pt, id = "l:${h.id}", badge = badge, selected = isSel))
+                }
+                if (layer == HomeMapLayer.ALL || layer == HomeMapLayer.ONLINE || layer == HomeMapLayer.VEHICLES) {
+                    drivers.filter { it.online }.take(15).forEachIndexed { idx, d ->
+                        val opt = liveVehicles.getOrNull(idx)
+                        val isSel = selectedVehicle != null && selectedVehicle?.pick == opt?.pick
+                        val showVBadge = isSel || (layer == HomeMapLayer.VEHICLES && shouldShowSpacedBadge(d.pos, badged, mePt, maxBadges = 3, minGapKm = 0.45))
+                        val badge = if (showVBadge) "${d.vehicle.label} · ₹${opt?.base ?: 20}+${opt?.perKm ?: d.vehicle.farePerKm}" else null
+                        val id = opt?.let { "v:${it.pick}" } ?: "d:${d.id}"
+                        add(MapPin(0f, 0f, d.vehicle.label, vehicleAmber, big = false, at = d.pos, id = id, badge = badge, selected = isSel))
+                    }
                 }
             }
         }
@@ -564,12 +649,12 @@ fun HomeScreen(
                     id.startsWith("l:") -> {
                         val lid = id.removePrefix("l:")
                         selectedVehicle = null
-                        selectedListing = mapHits.firstOrNull { it.id == lid }
+                        selectedListing = keywordHits.firstOrNull { it.id == lid } ?: mapHits.firstOrNull { it.id == lid }
                     }
                     id.startsWith("v:") -> {
                         val pick = id.removePrefix("v:")
                         selectedListing = null
-                        selectedVehicle = liveVehicles.firstOrNull { it.pick == pick }
+                        selectedVehicle = keywordVehicles.firstOrNull { it.pick == pick } ?: liveVehicles.firstOrNull { it.pick == pick }
                     }
                 }
             }
@@ -666,38 +751,38 @@ fun HomeScreen(
             }
         }
 
-        // 3. Docked Bottom Controls: Preview Card + Activity/Online FABs + Search & Zero-Click Voice Bar
-        if (!assistantOpen) {
-            Column(
-                Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding()
-                    .padding(horizontal = Gutter).padding(bottom = tabBarPadding),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (activity.isNotEmpty()) {
-                        ActivityFab(activity) { if (activity.size == 1) vm.open(activity[0].route) else showActivity = true }
-                    } else {
-                        Surface(shape = CircleShape, shadowElevation = 3.dp, color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)) {
-                            Row(Modifier.padding(horizontal = 10.dp, vertical = 5.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Box(Modifier.size(8.dp).clip(CircleShape).background(onlineGreen))
-                                Text(stringResource(R.string.hmap_legend_online), style = MaterialTheme.typography.labelSmall)
-                                Box(Modifier.size(8.dp).clip(CircleShape).background(vehicleAmber))
-                                Text(stringResource(R.string.hmap_legend_vehicles), style = MaterialTheme.typography.labelSmall)
-                            }
+        // 3. Docked Bottom Controls: Preview / Keyword Showcase Carousel + Editable Search Bar
+        Column(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding()
+                .padding(horizontal = Gutter).padding(bottom = tabBarPadding),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (activity.isNotEmpty()) {
+                    ActivityFab(activity) { if (activity.size == 1) vm.open(activity[0].route) else showActivity = true }
+                } else {
+                    Surface(shape = CircleShape, shadowElevation = 3.dp, color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)) {
+                        Row(Modifier.padding(horizontal = 10.dp, vertical = 5.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(8.dp).clip(CircleShape).background(onlineGreen))
+                            Text(stringResource(R.string.hmap_legend_online), style = MaterialTheme.typography.labelSmall)
+                            Box(Modifier.size(8.dp).clip(CircleShape).background(vehicleAmber))
+                            Text(stringResource(R.string.hmap_legend_vehicles), style = MaterialTheme.typography.labelSmall)
                         }
                     }
-                    Spacer(Modifier.weight(1f))
-                    if (cartItems > 0 && cart != null) {
-                        V1CartPill(cartItems, vm.commerce.subtotal, cart.open)
-                    } else if (vm.providerOnline || vm.canGoOnline) {
-                        SmallButton(
-                            if (vm.providerOnline) "Online · Manage" else "Go online",
-                            tonal = !vm.providerOnline
-                        ) { showOnline = true }
-                    }
                 }
+                Spacer(Modifier.weight(1f))
+                if (cartItems > 0 && cart != null) {
+                    V1CartPill(cartItems, vm.commerce.subtotal, cart.open)
+                } else if (vm.providerOnline || vm.canGoOnline) {
+                    SmallButton(
+                        if (vm.providerOnline) "Online · Manage" else "Go online",
+                        tonal = !vm.providerOnline
+                    ) { showOnline = true }
+                }
+            }
 
-                // Tapped Listing Pin Preview Card
+            // Tapped Listing Pin Preview Card (shown outside keyword carousel or when user taps a specific pin without showcase conflict)
+            if (!keywordActive) {
                 selectedListing?.let { h ->
                     val pt = mapPoints[h.id]
                     BucksCard(padding = 12) {
@@ -748,88 +833,200 @@ fun HomeScreen(
                         }
                     }
                 }
+            }
 
-                MapAttribution(Modifier.align(Alignment.End))
-
-                // Docked Search & Zero-Click Voice Assistant Bar
+            // Keyword Showcase Carousel (syncs matched shops, products & live vehicles with the map)
+            if (keywordActive) {
                 Surface(
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).shadow(10.dp, RoundedCornerShape(28.dp))
-                        .clip(RoundedCornerShape(28.dp))
-                        .clickable {
-                            assistantStartVoice = handsFreeOn
-                            assistantOpen = true
-                        },
-                    shape = RoundedCornerShape(28.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    border = androidx.compose.foundation.BorderStroke(1.5.dp, if (handsFreeOn) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant)
+                    shape = RoundedCornerShape(22.dp),
+                    shadowElevation = 6.dp,
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.97f),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                 ) {
-                    Row(Modifier.padding(start = 16.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.Search, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSurface)
-                        Spacer(Modifier.width(12.dp))
-                        Text(
-                            stringResource(R.string.hc_ask_hint),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
-                        IconButton(onClick = {
-                            assistantStartVoice = true
-                            assistantOpen = true
-                        }) {
-                            Box(
-                                Modifier.size(38.dp).clip(CircleShape)
-                                    .background(if (handsFreeOn) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primaryContainer),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    Icons.Rounded.Mic,
-                                    stringResource(R.string.ai_speak),
-                                    Modifier.size(20.dp),
-                                    tint = if (handsFreeOn) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onPrimaryContainer
-                                )
+                    Column(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                            if (searchingKeyword) {
+                                CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
+                                Spacer(Modifier.width(8.dp))
+                            }
+                            val totalMatches = keywordHits.size + keywordVehicles.size
+                            Text(
+                                if (searchingKeyword) "Searching “$trimmedKw”…"
+                                else "$totalMatches match${if (totalMatches == 1) "" else "es"} for “$trimmedKw”",
+                                style = MaterialTheme.typography.labelLarge,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                "All results",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.clip(CircleShape).clickable {
+                                    focusMgr.clearFocus()
+                                    onQuery(trimmedKw)
+                                }.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                            Text(
+                                stringResource(R.string.hc_clear),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.clip(CircleShape).clickable {
+                                    keyword = ""
+                                    selectedListing = null
+                                    selectedVehicle = null
+                                    focusMgr.clearFocus()
+                                }.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+
+                        if (!searchingKeyword && keywordHits.isEmpty() && keywordVehicles.isEmpty()) {
+                            Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Muted("No nearby pins matched “$trimmedKw”.", Modifier.weight(1f))
+                                SmallButton("Search 50 km", tonal = true) {
+                                    focusMgr.clearFocus()
+                                    onQuery(trimmedKw)
+                                }
+                            }
+                        } else {
+                            LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                items(keywordVehicles, key = { "v-${it.pick}" }) { o ->
+                                    val isSel = selectedVehicle?.pick == o.pick
+                                    Surface(
+                                        Modifier.width(236.dp).clip(RoundedCornerShape(18.dp)).clickable {
+                                            selectedListing = null
+                                            selectedVehicle = o
+                                        },
+                                        shape = RoundedCornerShape(18.dp),
+                                        color = if (isSel) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f) else MaterialTheme.colorScheme.surfaceContainer,
+                                        border = androidx.compose.foundation.BorderStroke(if (isSel) 2.dp else 1.dp, if (isSel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant)
+                                    ) {
+                                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                Icon(o.vehicle.icon, null, Modifier.size(20.dp), tint = vehicleAmber)
+                                                Text("${o.model.ifBlank { o.vehicle.label }} · ${o.plate}", style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                            }
+                                            Muted("${o.minutesAway} min · ${o.distanceText} · ₹${o.base}+₹${o.perKm}/km", maxLines = 1)
+                                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                SmallButton(stringResource(R.string.hmap_book)) {
+                                                    vm.setRideKind(o.vehicle)
+                                                    vm.dispatch.selectOnly(o.pick)
+                                                    onRide()
+                                                }
+                                                SmallButton("Ring all", tonal = true) {
+                                                    vm.setRideKind(o.vehicle)
+                                                    vm.dispatch.clearPicks()
+                                                    onRide()
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                items(keywordHits.take(15), key = { "h-${it.id}" }) { h ->
+                                    val pt = keywordPoints[h.id] ?: mapPoints[h.id]
+                                    val isSel = selectedListing?.id == h.id
+                                    val dist = h.distanceM.takeIf { it > 0 }?.let { com.bucks.app.ui.formatDistance(it) }.orEmpty()
+                                    Surface(
+                                        Modifier.width(236.dp).clip(RoundedCornerShape(18.dp)).clickable {
+                                            selectedVehicle = null
+                                            selectedListing = h
+                                            pt?.let { cmds.moveTo(it, 15.2) }
+                                        },
+                                        shape = RoundedCornerShape(18.dp),
+                                        color = if (isSel) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f) else MaterialTheme.colorScheme.surfaceContainer,
+                                        border = androidx.compose.foundation.BorderStroke(if (isSel) 2.dp else 1.dp, if (isSel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant)
+                                    ) {
+                                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                Avatar(initials(h.title.ifBlank { "?" }), size = 34, photoUrl = Backend.listingPhoto(h.photoUrl))
+                                                Column(Modifier.weight(1f)) {
+                                                    Text(h.matchedItem ?: h.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                    val sub = if (h.matchedItem != null) listOfNotNull(h.title, dist.ifBlank { null }).joinToString(" · ")
+                                                    else listOfNotNull(h.category.ifBlank { null }, dist.ifBlank { null }).joinToString(" · ")
+                                                    if (sub.isNotBlank()) Muted(sub, maxLines = 1)
+                                                }
+                                                if (h.matchedItem != null && (h.matchedPrice ?: 0) > 0) {
+                                                    PillGood(Money.format(h.matchedPrice!!))
+                                                } else if (h.online) {
+                                                    PillGood(stringResource(R.string.hmap_online_pill))
+                                                }
+                                            }
+                                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                SmallButton(stringResource(R.string.hmap_open)) { onListing(h.id) }
+                                                pt?.let { dest ->
+                                                    SmallButton(stringResource(R.string.hmap_route), tonal = true) {
+                                                        MapsPick.place = MapServices.PlaceHit(h.title, h.area, dest)
+                                                        MapsPick.routeCtx = null
+                                                        MapsPick.autoStart = false
+                                                        onPlace()
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
                 }
+            } else if (selectedListing == null && selectedVehicle == null) {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    HOME_QUICK_KEYWORDS.forEach { kw ->
+                        Chip(kw, selected = false) { keyword = kw }
+                    }
+                }
             }
-        }
 
-        // 4. Interactive Chat + Zero-Click Voice Assistant Sheet over the live Map
-        if (assistantOpen) {
-            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
-                HomeAssistantSheet(
-                    vm = vm,
-                    mapCenter = mapCenter,
-                    startListening = assistantStartVoice,
-                    onDismiss = { assistantOpen = false; assistantStartVoice = false },
-                    onMapResults = { hits, pts ->
-                        mapHits = hits
-                        mapPoints = mapPoints + pts
-                        if (hits.any { it.online }) layer = HomeMapLayer.ALL
-                    },
-                    onFocusPin = { hit, pt ->
-                        selectedVehicle = null
-                        selectedListing = hit
-                        pt?.let { cmds.moveTo(it, 15.5) }
-                    },
-                    onOpenListing = { id -> assistantOpen = false; onListing(id) },
-                    onRouteTo = { title, pt ->
-                        assistantOpen = false
-                        MapsPick.place = MapServices.PlaceHit(title, "", pt)
-                        MapsPick.routeCtx = null
-                        MapsPick.autoStart = false
-                        onPlace()
-                    },
-                    onBookVehicle = { kind, opt ->
-                        assistantOpen = false
-                        vm.setRideKind(kind)
-                        if (opt != null) vm.dispatch.selectOnly(opt.pick) else vm.dispatch.clearPicks()
-                        onRide()
-                    },
-                    onShowVehiclesLayer = { layer = HomeMapLayer.VEHICLES }
-                )
+            MapAttribution(Modifier.align(Alignment.End))
+
+            // Docked Live Keyword Search Bar (replaces voice assistant bar)
+            Surface(
+                modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp).shadow(10.dp, RoundedCornerShape(27.dp)),
+                shape = RoundedCornerShape(27.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = androidx.compose.foundation.BorderStroke(1.5.dp, if (keywordActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant)
+            ) {
+                Row(Modifier.padding(start = 16.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.Search, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurface)
+                    Spacer(Modifier.width(10.dp))
+                    BasicTextField(
+                        value = keyword,
+                        onValueChange = { keyword = it },
+                        modifier = Modifier.weight(1f).padding(vertical = 12.dp),
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface),
+                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = {
+                            focusMgr.clearFocus()
+                            if (trimmedKw.isNotEmpty()) onQuery(trimmedKw)
+                        }),
+                        decorationBox = { inner ->
+                            Box {
+                                if (keyword.isEmpty()) Text(
+                                    stringResource(R.string.hc_ask_hint),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                inner()
+                            }
+                        }
+                    )
+                    if (keyword.isNotEmpty()) {
+                        IconButton(onClick = { keyword = ""; selectedListing = null; selectedVehicle = null }) {
+                            Icon(Icons.Rounded.Close, stringResource(R.string.g3_cd_clear), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        IconButton(onClick = { focusMgr.clearFocus(); if (trimmedKw.isNotEmpty()) onQuery(trimmedKw) }) {
+                            Box(Modifier.size(34.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary), contentAlignment = Alignment.Center) {
+                                Icon(Icons.AutoMirrored.Rounded.ArrowForward, stringResource(R.string.gl_search_hint), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onPrimary)
+                            }
+                        }
+                    } else {
+                        IconButton(onClick = onSearch) {
+                            Icon(Icons.Rounded.Tune, stringResource(R.string.g5_cd_more_filters), Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
             }
         }
     }

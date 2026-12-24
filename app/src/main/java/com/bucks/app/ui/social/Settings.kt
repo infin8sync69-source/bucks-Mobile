@@ -64,7 +64,6 @@ fun SettingsList(vm: BucksViewModel, onOpen: (String) -> Unit, onEditProfile: ()
             Item(Icons.Rounded.Notifications, stringResource(R.string.g2_notifications), stringResource(R.string.g2_set_notifs_d)) { onOpen(Routes.SETTINGS_NOTIFS) }
             Item(Icons.Rounded.Language, stringResource(R.string.g2_set_language), com.bucks.app.data.AppLanguages.current().native) { onOpen(Routes.LANGUAGE) }
             Item(Icons.Rounded.Palette, stringResource(R.string.g2_set_appearance), stringResource(R.string.g2_set_appearance_d)) { onOpen(Routes.SETTINGS_APPEARANCE) }
-            com.bucks.app.ui.screens.VoiceAiCard(vm, Modifier.padding(horizontal = Gutter))
             Item(Icons.Rounded.SystemUpdate, stringResource(R.string.g2_set_versions), when {
                 !com.bucks.app.data.AppUpdate.enabled -> stringResource(R.string.g2_set_versions_play, com.bucks.app.data.AppUpdate.currentBuild.toString())
                 vm.updates.available != null -> stringResource(R.string.g2_set_versions_ready, com.bucks.app.data.AppUpdate.currentBuild.toString(), vm.updates.available?.build.toString())

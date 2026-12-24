@@ -119,11 +119,14 @@ struct MapsScreen: View {
             if let p = ctx.pickup { out.append(MapPin(id: "ctx-pickup", at: p, title: ctx.pickupLabel.isEmpty ? "Pickup" : ctx.pickupLabel, tint: Color(red: 0.086, green: 0.639, blue: 0.290), badge: "Pickup")) }
             if let dr = ctx.drop { out.append(MapPin(id: "ctx-drop", at: dr, title: ctx.dropLabel.isEmpty ? "Drop" : ctx.dropLabel, tint: Color(red: 0.85, green: 0.18, blue: 0.18), badge: "Drop")) }
         } else if !navigating {
-            for h in onlineHits.prefix(24) {
+            var badged: [LatLng] = []
+            for h in onlineHits.prefix(25) {
                 guard let pt = onlinePoints[h.id] else { continue }
                 let isService = h.kind == "SKILL" || h.kind == "SERVICE"
                 let tint = isService ? Color(red: 0.31, green: 0.27, blue: 0.90) : Color(red: 0.086, green: 0.639, blue: 0.290)
-                out.append(MapPin(id: "biz-" + h.id, at: pt, title: h.title, tint: tint, badge: String(h.title.prefix(14)), selected: selectedHit?.id == h.id))
+                let isSel = selectedHit?.id == h.id
+                let showBadge = isSel || shouldShowSpacedBadge(pt, badged: &badged, mePt: start, maxBadges: 3, minGapKm: 0.45)
+                out.append(MapPin(id: "biz-" + h.id, at: pt, title: h.title, tint: tint, badge: showBadge ? String(h.title.prefix(14)) : nil, selected: isSel))
             }
         }
         if let d = dest, deliveryCtx == nil { out.append(MapPin(id: "dest", at: d.at, title: d.name, tint: BucksColor.primary)) }

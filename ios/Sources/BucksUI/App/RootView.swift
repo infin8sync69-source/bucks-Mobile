@@ -282,7 +282,7 @@ struct MainStack: View {
         case .contacts: ContactsScreen()
         case .bucksId: BucksIdScreen()
         case .proOnboard: ProOnboardingScreen()
-        case .cloudAi: CloudAiConsentView()
+        case .cloudAi: EmptyView().onAppear { router.pop() }
         case .settingsPrivacy: PrivacyScreen()
         case .settingsSafety: SafetyScreen()
         case .staffSos: StaffSosScreen()

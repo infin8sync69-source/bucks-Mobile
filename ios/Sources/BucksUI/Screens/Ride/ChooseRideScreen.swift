@@ -76,11 +76,27 @@ struct ChooseRideScreen: View {
         .task(id: "\(me.lat)|\(me.lng)") {
             while !Task.isCancelled {
                 await session.dispatch.loadRideOptions(at: me, kind: nil)
+                autoPickAvailableKind(me: me)
                 try? await Task.sleep(nanoseconds: 15_000_000_000)
             }
         }
-        .onAppear { session.dispatch.mapShown() }
+        .onChange(of: session.dispatch.drivers.map { "\($0.id)|\($0.online)|\($0.vehicle.rawValue)" }) { _, _ in
+            autoPickAvailableKind(me: me)
+        }
+        .onAppear { session.dispatch.mapShown(); autoPickAvailableKind(me: me) }
         .onDisappear { session.dispatch.mapHidden() }
+    }
+
+    private func autoPickAvailableKind(me: LatLng) {
+        let cur = session.rideKind
+        let curAvailable = !session.dispatch.ring(from: me, kind: cur).isEmpty
+            || session.dispatch.rideOptions.contains { $0.vehicle == cur }
+        guard !curAvailable else { return }
+        if let fallback = VehicleKind.passenger.first(where: { k in
+            !session.dispatch.ring(from: me, kind: k).isEmpty || session.dispatch.rideOptions.contains { $0.vehicle == k }
+        }) {
+            session.setRideKind(fallback)
+        }
     }
 
     private func bookTitle(km: Double) -> String {

@@ -26,14 +26,8 @@ import com.bucks.app.data.Money
 fun ConfirmationSheet(vm: BucksViewModel, showToast: (String) -> Unit) {
     val s by vm.state.collectAsState(); val p = s.pending ?: return
     val ctx = LocalContext.current
-    val speaker = remember { Speaker(ctx) }
-    DisposableEffect(Unit) { onDispose { speaker.shutdown() } }
-    // "Say confirm" only exists in the demo's assistant; the online build has no voice confirmation to offer.
-    val spokenPlain = stringResource(R.string.g6_confirm_spoken, p.title, p.summary)
-    val spokenVoice = stringResource(R.string.g6_confirm_spoken_voice, p.title, p.summary)
     val msgNeedLock = stringResource(R.string.g6_confirm_need_lock)
     val bioTitle = stringResource(R.string.g6_confirm_bio_title, Money.format(p.amount))
-    LaunchedEffect(p) { speaker.say(if (vm.demoTools) spokenVoice else spokenPlain, s.voiceLang) }
     fun authenticateThenRun() {
         val activity = ctx as? FragmentActivity ?: return
         val can = BiometricManager.from(ctx).canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK or BiometricManager.Authenticators.DEVICE_CREDENTIAL)
