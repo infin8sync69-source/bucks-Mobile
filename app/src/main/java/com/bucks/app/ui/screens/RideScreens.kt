@@ -9,6 +9,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -86,9 +87,19 @@ fun DestinationScreen(vm: BucksViewModel, onBack: () -> Unit, onChosen: () -> Un
     if (!GlassUi.on) { DestinationScreenLegacy(vm = vm, onBack = onBack, onChosen = onChosen, onEnableLocation = onEnableLocation); return }
     val s by vm.state.collectAsState(); var f by remember { mutableStateOf("") }; var picked by remember { mutableStateOf<String?>(null) }
     var savedOpen by remember { mutableStateOf(false) }; var onMap by remember { mutableStateOf(false) }; var center by remember { mutableStateOf<LatLng?>(null) }
+    var customAddrSheet by remember { mutableStateOf(false) }
+    var customPinAt by remember { mutableStateOf<LatLng?>(null) }
+    var customPrefillStreet by remember { mutableStateOf("") }
+    var pickedAddr by remember { mutableStateOf<com.bucks.app.data.AddressRow?>(null) }
     val me = vm.mePos
-    // Without a real position the distance to anywhere would be measured from the map's default centre, so the booking waits for one.
     val noFix = vm.dispatch.enabled && s.me == null
+
+    LaunchedEffect(vm.social.me?.id) {
+        if (vm.social.enabled && !vm.commerce.addressesLoaded) vm.commerce.loadAddresses()
+    }
+    val savedAddresses = vm.commerce.addresses.filter { it.pin != null }
+        .filter { f.isBlank() || it.label.contains(f, true) || it.oneLine.contains(f, true) }
+
     // Back leaves the map picker first, not the whole screen.
     BackHandler(enabled = onMap) { onMap = false }
     if (onMap) { Box(Modifier.fillMaxSize()) {
@@ -98,41 +109,188 @@ fun DestinationScreen(vm: BucksViewModel, onBack: () -> Unit, onChosen: () -> Un
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
             MapAttribution(Modifier.align(Alignment.End).padding(8.dp))
             Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(20.dp)) {
-                Muted(stringResource(R.string.g4_ride_drag_pin), Modifier.padding(bottom = 10.dp)); DarkButton(stringResource(R.string.g4_ride_set_destination), enabled = center != null && !noFix) { center?.let { vm.chooseDestAt(it); picked = s.rideDest?.name; onMap = false; onChosen() } } } }
+                Muted(stringResource(R.string.g4_ride_drag_pin), Modifier.padding(bottom = 10.dp))
+                DarkButton(stringResource(R.string.g4_ride_set_destination), enabled = center != null && !noFix) {
+                    center?.let { pt ->
+                        customPinAt = pt
+                        customPrefillStreet = f.trim()
+                        onMap = false
+                        customAddrSheet = true
+                    }
+                }
+            }
+        }
     }; return }
-    // The built-in list is popular places, not the rider's history, and only those near them (QA BUG-034: "Frequently visited"
-    // on an account with no rides, and Bengaluru places for someone elsewhere).
+
     val places = Geo.PLACES.filter { (n, ll) -> n.contains(f, ignoreCase = true) && Geo.distanceKm(me, ll) <= 60.0 }.keys.toList()
-    // Anywhere in the map's address data, nearest first; the built-in list above stays for offline and quick picks.
     var hits by remember { mutableStateOf<List<MapServices.PlaceHit>>(emptyList()) }; var searching by remember { mutableStateOf(false) }
     var pickedHit by remember { mutableStateOf<MapServices.PlaceHit?>(null) }
     LaunchedEffect(f) { if (f.trim().length < 3 || f == picked) { hits = emptyList(); return@LaunchedEffect }; kotlinx.coroutines.delay(350); searching = true; hits = MapServices.search(f, me); searching = false }
     Column(Modifier.fillMaxSize().imePadding()) {
         Box(Modifier.padding(start = 16.dp, top = 8.dp)) { GlassBackButton(onBack) }
         Column(Modifier.padding(horizontal = 20.dp).fillMaxWidth().clip(MaterialTheme.shapes.small).background(MaterialTheme.colorScheme.surfaceContainer).padding(horizontal = 14.dp, vertical = 6.dp)) {
-            // The pick-up is where the phone is now, named from the map when it can be, never the area in the profile.
             Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) { Box(Modifier.size(8.dp).clip(CircleShape).background(MaterialTheme.status.good)); Text(if (noFix) stringResource(R.string.g4_ride_waiting_location) else s.hereLabel?.let { stringResource(R.string.g4_ride_current_location_named, it) } ?: stringResource(R.string.g4_loc_current), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f).padding(start = 12.dp), maxLines = 1, overflow = TextOverflow.Ellipsis); Icon(Icons.Rounded.MyLocation, if (noFix) stringResource(R.string.g4_ride_location_not_found) else stringResource(R.string.g4_ride_using_current), Modifier.size(18.dp)) }
             HorizontalDivider(color = MaterialTheme.colorScheme.outline)
             Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) { Box(Modifier.size(8.dp).clip(CircleShape).background(MaterialTheme.status.bad))
-                BasicTextField(f, { f = it; picked = null; pickedHit = null }, Modifier.weight(1f).padding(start = 12.dp), singleLine = true, textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface), cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                BasicTextField(f, { f = it; picked = null; pickedHit = null; pickedAddr = null }, Modifier.weight(1f).padding(start = 12.dp), singleLine = true, textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface), cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                     decorationBox = { inner -> Box { if (f.isEmpty()) Muted(stringResource(R.string.g4_ride_enter_destination)); inner() } }) }
         }
         if (noFix) LocationNotice(onEnableLocation, Modifier.padding(horizontal = 20.dp, vertical = 10.dp))
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
-            if (hits.isNotEmpty() || searching) {
-                Text(stringResource(R.string.g4_ride_places), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 20.dp, bottom = 6.dp))
-                if (searching && hits.isEmpty()) Muted(stringResource(R.string.g4_ride_searching_map), Modifier.padding(vertical = 8.dp))
-                hits.forEach { h -> HitRow(h, Geo.distanceKm(me, h.at), selected = pickedHit == h) { pickedHit = h; picked = null } }
+            // 1. Saved full addresses (1-tap daily commute!)
+            if (savedAddresses.isNotEmpty()) {
+                Text(stringResource(R.string.ride_saved_addresses), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 18.dp, bottom = 6.dp))
+                savedAddresses.forEach { a ->
+                    val pin = a.pin ?: return@forEach
+                    val title = a.label.ifBlank { a.line1.ifBlank { a.city } }
+                    val selected = pickedAddr?.id == a.id
+                    Row(
+                        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small)
+                            .background(if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
+                            .clickable {
+                                pickedAddr = a; pickedHit = null; picked = null
+                                vm.chooseDestPlace(a.oneLine, pin)
+                                onChosen()
+                            }
+                            .padding(vertical = 10.dp, horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Rounded.Bookmark, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+                        Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+                            Text(title, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Muted("${a.oneLine} · ${"%.1f".format(Geo.distanceKm(me, pin))} km", maxLines = 2)
+                        }
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                }
             }
-            if (places.isNotEmpty()) Text(if (f.isBlank()) stringResource(R.string.gl_ride_popular) else stringResource(R.string.g4_ride_matches), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 20.dp, bottom = 6.dp))
-            places.forEach { name -> PlaceRow(name, Geo.distanceKm(me, Geo.PLACES.getValue(name)), saved = name in s.savedPlaces, selected = picked == name, onStar = { vm.toggleSavedPlace(name) }) { picked = name; pickedHit = null; f = name } }
+
+            // 2. Always-available custom local address shortcut when typing >= 3 chars (never stuck when map lacks street names!)
+            if (f.trim().length >= 3) {
+                Surface(
+                    shape = MaterialTheme.shapes.small,
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                    modifier = Modifier.fillMaxWidth().padding(top = 16.dp).clip(MaterialTheme.shapes.small).clickable(enabled = !noFix) {
+                        customPrefillStreet = f.trim()
+                        customPinAt = center ?: me
+                        onMap = true
+                    }
+                ) {
+                    Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.EditLocationAlt, null, tint = MaterialTheme.colorScheme.primary)
+                        Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+                            Text(stringResource(R.string.ride_use_custom_addr, f.trim()), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Muted(stringResource(R.string.ride_use_custom_addr_sub))
+                        }
+                        Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                    }
+                }
+            }
+
+            if (hits.isNotEmpty() || searching) {
+                Text(stringResource(R.string.g4_ride_places), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 18.dp, bottom = 6.dp))
+                if (searching && hits.isEmpty()) Muted(stringResource(R.string.g4_ride_searching_map), Modifier.padding(vertical = 8.dp))
+                hits.forEach { h -> HitRow(h, Geo.distanceKm(me, h.at), selected = pickedHit == h) { pickedHit = h; picked = null; pickedAddr = null } }
+            }
+            if (places.isNotEmpty()) Text(if (f.isBlank()) stringResource(R.string.gl_ride_popular) else stringResource(R.string.g4_ride_matches), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 18.dp, bottom = 6.dp))
+            places.forEach { name -> PlaceRow(name, Geo.distanceKm(me, Geo.PLACES.getValue(name)), saved = name in s.savedPlaces, selected = picked == name, onStar = { vm.toggleSavedPlace(name) }) { picked = name; pickedHit = null; pickedAddr = null; f = name } }
             if (places.isEmpty() && hits.isEmpty() && !searching && f.trim().length >= 3) Muted(stringResource(R.string.g4_ride_no_place), Modifier.padding(vertical = 12.dp))
             Row(Modifier.fillMaxWidth().clickable { savedOpen = !savedOpen }.padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Rounded.Bookmark, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary); Text(stringResource(R.string.g4_ride_saved_places), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f).padding(start = 10.dp)); Icon(if (savedOpen) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown, null) }
             if (savedOpen) { if (s.savedPlaces.isEmpty()) Muted(stringResource(R.string.g4_ride_star_to_save), Modifier.padding(bottom = 8.dp)); s.savedPlaces.forEach { name -> Geo.PLACES[name]?.let { ll -> PlaceRow(name, Geo.distanceKm(me, ll), saved = true, selected = picked == name, onStar = { vm.toggleSavedPlace(name) }) { picked = name; f = name } } } }
         }
-        Row(Modifier.align(Alignment.CenterHorizontally).padding(vertical = 10.dp).clip(CircleShape).border(1.dp, MaterialTheme.colorScheme.outline, CircleShape).clickable { onMap = true }.padding(horizontal = 18.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Rounded.LocationOn, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant); Muted(" " + stringResource(R.string.g4_ride_select_on_map)) }
-        DarkButton(stringResource(R.string.g4_confirm), Modifier.padding(start = 20.dp, end = 20.dp, bottom = 20.dp), enabled = (picked != null || pickedHit != null) && !noFix) {
-            pickedHit?.let { vm.chooseDestPlace(it.name, it.at); onChosen() } ?: picked?.let { vm.chooseDest(it); onChosen() } }
+        Row(Modifier.align(Alignment.CenterHorizontally).padding(vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.clip(CircleShape).border(1.dp, MaterialTheme.colorScheme.outline, CircleShape).clickable { onMap = true }.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Rounded.LocationOn, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant); Muted(" " + stringResource(R.string.g4_ride_select_on_map)) }
+            Row(Modifier.clip(CircleShape).border(1.dp, MaterialTheme.colorScheme.outline, CircleShape).clickable(enabled = !noFix) {
+                customPrefillStreet = f.trim()
+                customPinAt = center ?: me
+                customAddrSheet = true
+            }.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Rounded.EditLocationAlt, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary); Muted(" " + stringResource(R.string.ride_enter_full_addr)) }
+        }
+        DarkButton(stringResource(R.string.g4_confirm), Modifier.padding(start = 20.dp, end = 20.dp, bottom = 20.dp), enabled = (picked != null || pickedHit != null || pickedAddr != null) && !noFix) {
+            pickedAddr?.let { a -> a.pin?.let { vm.chooseDestPlace(a.oneLine, it); onChosen() } }
+                ?: pickedHit?.let { vm.chooseDestPlace(it.name, it.at); onChosen() }
+                ?: picked?.let { vm.chooseDest(it); onChosen() }
+        }
+    }
+    if (customAddrSheet) {
+        val pin = customPinAt ?: me
+        FullLocalAddressSheet(
+            vm = vm,
+            prefillStreet = customPrefillStreet,
+            pin = pin,
+            onDismiss = { customAddrSheet = false },
+            onConfirm = { fullLabel ->
+                customAddrSheet = false
+                vm.chooseDestPlace(fullLabel, pin)
+                onChosen()
+            }
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun FullLocalAddressSheet(
+    vm: BucksViewModel,
+    prefillStreet: String,
+    pin: LatLng,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit,
+) {
+    val me = vm.social.me
+    var house by remember { mutableStateOf("") }
+    var street by remember { mutableStateOf(prefillStreet) }
+    var landmark by remember { mutableStateOf("") }
+    var pincode by remember { mutableStateOf("") }
+    var phone by remember { mutableStateOf("") }
+    var saveForCommute by remember { mutableStateOf(true) }
+    val valid = house.trim().isNotBlank() || street.trim().isNotBlank() || landmark.trim().isNotBlank()
+
+    ModalBottomSheet(onDismissRequest = onDismiss, dragHandle = { SheetCloseHandle(onDismiss) }) {
+        Column(Modifier.padding(horizontal = Gutter).padding(bottom = 24.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(stringResource(R.string.ride_full_addr_title), style = MaterialTheme.typography.titleLarge)
+            Muted(stringResource(R.string.ride_full_addr_hint))
+            OutlinedTextField(house, { house = it }, label = { Text(stringResource(R.string.ride_addr_house)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(street, { street = it }, label = { Text(stringResource(R.string.ride_addr_street)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(landmark, { landmark = it }, label = { Text(stringResource(R.string.ride_addr_landmark)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(pincode, { pincode = it.filter(Char::isDigit).take(6) }, label = { Text(stringResource(R.string.ride_addr_pincode)) }, singleLine = true, modifier = Modifier.weight(1f))
+                OutlinedTextField(phone, { phone = it.filter(Char::isDigit).take(10) }, label = { Text(stringResource(R.string.ride_addr_phone)) }, singleLine = true, modifier = Modifier.weight(1f))
+            }
+            if (vm.social.enabled && me != null) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.ride_save_for_commute), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                    Switch(checked = saveForCommute, onCheckedChange = { saveForCommute = it })
+                }
+            }
+            PrimaryButton(stringResource(R.string.ride_confirm_local_addr), enabled = valid) {
+                val formatted = listOfNotNull(
+                    house.trim().ifBlank { null },
+                    street.trim().ifBlank { null },
+                    landmark.trim().takeIf { it.isNotBlank() }?.let { "Near $it" },
+                    pincode.trim().ifBlank { null },
+                    phone.trim().takeIf { it.length >= 10 }?.let { "Ph $it" }
+                ).joinToString(", ").take(250)
+                if (saveForCommute && vm.social.enabled && me != null) {
+                    vm.commerce.saveAddress(
+                        com.bucks.app.data.AddressRow(
+                            label = (landmark.trim().ifBlank { street.trim().ifBlank { house.trim() } }).take(30),
+                            name = me.name.ifBlank { "Rider" },
+                            phone = phone.trim().ifBlank { "0000000000" },
+                            line1 = house.trim().ifBlank { street.trim() },
+                            line2 = listOfNotNull(street.trim().takeIf { house.isNotBlank() && it.isNotBlank() }, landmark.trim().ifBlank { null }).joinToString(" · "),
+                            city = me.area.ifBlank { "Local" },
+                            state = "IN",
+                            pincode = pincode.trim().ifBlank { "000000" },
+                            isDefault = false,
+                            lat = pin.lat,
+                            lng = pin.lng
+                        )
+                    )
+                }
+                onConfirm(formatted)
+            }
+        }
     }
 }
 
@@ -201,23 +359,47 @@ fun ChooseRideScreen(vm: BucksViewModel, onBack: () -> Unit, onConfirm: () -> Un
                     Muted(stringResource(R.string.gl_ride_km, "%.1f".format(dest.km)))
                 }
                 Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    VehicleKind.PASSENGER.forEach { k -> val nearest = Geo.ring(me, drivers, k).firstOrNull(); val on = s.rideKind == k; val f = exactFare(k, dest.km)
-                        val away = nearest?.let { maxOf(1, (it.distanceKm * 2.5).toInt()) }; val eta = away?.let { HHMM.format(java.util.Date(System.currentTimeMillis() + (it + dest.km * 3).toLong() * 60_000)).lowercase() }
-                        Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).background(if (on) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer).border(if (on) 2.dp else 0.dp, if (on) MaterialTheme.colorScheme.primary else Color.Transparent, MaterialTheme.shapes.small).clickable(enabled = nearest != null) { vm.setRideKind(k) }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            VehicleArtwork(k.name, Modifier.alpha(if (nearest != null) 1f else 0.45f), width = 64.dp, height = 46.dp)
-                            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) { Text(k.label, style = MaterialTheme.typography.titleSmall)
-                                Muted(if (away != null) pluralStringResource(R.plurals.g4_ride_mins_away_eta, away, away, eta.orEmpty()) else stringResource(R.string.g4_ride_no_riders)); Muted(stringResource(R.string.g4_ride_max_seats_fare, when (k) { VehicleKind.BIKE -> 1; VehicleKind.AUTO -> 3; VehicleKind.CAB -> 4 }, Money.format(Math.round(fareCfg["fare_${k.name.lowercase()}_per_km"] ?: k.farePerKm.toDouble()).toInt()))) }
-                            // One exact fare (spec v1.2): no range, no "from", no "best offer".
+                    VehicleKind.PASSENGER.forEach { k ->
+                        val nearest = Geo.ring(me, drivers, k).firstOrNull()
+                        val liveOpts = vm.dispatch.rideOptions.filter { it.vehicle == k }
+                        val availableCount = maxOf(Geo.ring(me, drivers, k).size, liveOpts.size)
+                        val cheapestOpt = liveOpts.minByOrNull { it.fare(dest.km) }
+                        val on = s.rideKind == k
+                        val f = cheapestOpt?.fare(dest.km) ?: exactFare(k, dest.km)
+                        val away = cheapestOpt?.minutesAway ?: nearest?.let { maxOf(1, (it.distanceKm * 2.5).toInt()) }
+                        val eta = away?.let { HHMM.format(java.util.Date(System.currentTimeMillis() + (it + dest.km * 3).toLong() * 60_000)).lowercase() }
+                        val rateText = if (cheapestOpt != null) stringResource(R.string.ride_starting_from, cheapestOpt.base, cheapestOpt.perKm)
+                            else stringResource(R.string.g4_ride_max_seats_fare, when (k) { VehicleKind.BIKE -> 1; VehicleKind.AUTO -> 3; VehicleKind.CAB -> 4 }, Money.format(Math.round(fareCfg["fare_${k.name.lowercase()}_per_km"] ?: k.farePerKm.toDouble()).toInt()))
+                        Row(
+                            Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small)
+                                .background(if (on) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer)
+                                .border(if (on) 2.dp else 0.dp, if (on) MaterialTheme.colorScheme.primary else Color.Transparent, MaterialTheme.shapes.small)
+                                .clickable(enabled = availableCount > 0) { vm.setRideKind(k) }
+                                .padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            VehicleArtwork(k.name, Modifier.alpha(if (availableCount > 0) 1f else 0.45f), width = 64.dp, height = 46.dp)
+                            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                                Text(if (availableCount > 0) "${k.label} ($availableCount)" else k.label, style = MaterialTheme.typography.titleSmall)
+                                Muted(if (away != null) pluralStringResource(R.plurals.g4_ride_mins_away_eta, away, away, eta.orEmpty()) else stringResource(R.string.g4_ride_no_riders))
+                                Muted(rateText)
+                            }
                             Text(Money.format(f), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold))
-                        } }
+                        }
+                    }
                 }
-                // Choose your ride: the free vehicles of this kind with their price; tick some to ring only them, or ring all.
-                RideOptionsRefresher(vm, me, s.rideKind)
-                RideOptionsList(vm, s.rideKind, dest.km, Modifier.padding(top = 12.dp))
-                // A trip the server would refuse is stopped here with the reason.
+                // Fetch ALL nearby online vehicles with per-vehicle custom pricing (base + ₹/km).
+                RideOptionsRefresher(vm, me, null)
+                RideOptionsList(vm, s.rideKind, dest.km, Modifier.padding(top = 12.dp), onBookSingle = { onConfirm() })
                 val problem = vm.bookingProblem(dest)
                 if (problem != null) Notice(problem, Modifier.padding(top = 12.dp)) else Muted(stringResource(R.string.gl_ride_fare_note), Modifier.padding(top = 10.dp))
-                PrimaryButton(rideBookTitle(vm, s.rideKind) ?: stringResource(R.string.gl_ride_book, s.rideKind.label.lowercase()), Modifier.padding(top = 14.dp), enabled = problem == null && (vm.onlineCount(s.rideKind) > 0 || vm.dispatch.rideOptions.isNotEmpty()), onClick = onConfirm)
+                val hasAny = vm.onlineCount(s.rideKind) > 0 || vm.dispatch.rideOptions.any { it.vehicle == s.rideKind }
+                PrimaryButton(
+                    rideBookTitle(vm, s.rideKind, dest.km) ?: stringResource(R.string.gl_ride_book, s.rideKind.label.lowercase()),
+                    Modifier.padding(top = 14.dp),
+                    enabled = problem == null && hasAny,
+                    onClick = onConfirm
+                )
             }
         }
     }
@@ -273,8 +455,33 @@ fun ConfirmPickupScreen(vm: BucksViewModel, onBack: () -> Unit, onEnableLocation
             }
             Row(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) { MapAttribution() }
             Sheet {
+                var pickupLandmark by remember { mutableStateOf("") }
+                val savedPickups = vm.commerce.addresses.filter { it.pin != null }
+                LaunchedEffect(vm.social.me?.id) {
+                    if (vm.social.enabled && !vm.commerce.addressesLoaded) vm.commerce.loadAddresses()
+                }
                 Text(stringResource(R.string.g4_ride_pickup), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(if (waiting && !moved) stringResource(R.string.g4_ride_finding_you) else label, style = MaterialTheme.typography.titleMedium, maxLines = 2)
+                if (savedPickups.isNotEmpty()) {
+                    Row(Modifier.fillMaxWidth().padding(top = 6.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        savedPickups.take(4).forEach { a ->
+                            val pin = a.pin ?: return@forEach
+                            Chip(a.label.ifBlank { a.line1.take(16) }, selected = label == a.oneLine) {
+                                label = a.oneLine
+                                center = pin
+                                chosen = true
+                                cmds.moveTo(pin, 16.0)
+                            }
+                        }
+                    }
+                }
+                OutlinedTextField(
+                    value = pickupLandmark,
+                    onValueChange = { pickupLandmark = it.take(100) },
+                    label = { Text(stringResource(R.string.ride_pickup_note)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+                )
                 Muted(if (movedM > 50) stringResource(R.string.g4_ride_pin_moved, com.bucks.app.ui.formatDistance(movedM)) else stringResource(R.string.g4_ride_pin_hint), Modifier.padding(vertical = 8.dp))
                 if (noFix || (waiting && !moved)) LocationNotice(onEnableLocation, Modifier.padding(bottom = 12.dp))
                 vm.dispatch.bookError?.let { err ->
@@ -283,17 +490,15 @@ fun ConfirmPickupScreen(vm: BucksViewModel, onBack: () -> Unit, onEnableLocation
                     }
                 }
                 PrimaryButton(if (busy) stringResource(R.string.g4_ride_checking_route) else if (vm.dispatch.bookError != null) stringResource(R.string.g4_try_again) else stringResource(R.string.g4_ride_confirm_pickup), enabled = !busy && !vm.dispatch.busy) {
-                    // ensureActive: leaving the screen during a lookup must not pop the booking sheet up over wherever the rider went.
                     scope.launch { busy = true
                         try {
                             var at = center; var name = label
-                            // An unmoved pin means "where I am": looked up again on tap, never booked from a stale or default position.
                             if (cloud && !moved) {
                                 if (!vm.refreshLocation(ctx)) { noFix = true; return@launch }
                                 ensureActive(); noFix = false; at = vm.mePos; name = vm.state.value.hereLabel ?: label
                             }
-                            vm.setPickup(name, at)
-                            // The fare follows the road from the pin to the drop, so work the distance out again from here.
+                            val fullPickup = listOfNotNull(pickupLandmark.trim().ifBlank { null }, name.trim().ifBlank { null }).joinToString(" · ").take(250)
+                            vm.setPickup(fullPickup, at)
                             if (dest != null) MapServices.route(at, dest.at ?: Geo.fromPercent(dest.x, dest.y))?.let { vm.setDestKm(it.km) }
                             ensureActive(); vm.requestRide()
                         } finally { busy = false }

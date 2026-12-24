@@ -563,8 +563,10 @@ class BucksViewModel(val repo: BucksRepository) : ViewModel() {
             val me = s.ridePickup?.at ?: s.me ?: run { toast(Str.get(R.string.g8_need_location_ride)); return }
             // The real point the rider chose; x/y are clamped to the drawn map, so a pick beyond its edge would move the drop.
             val to = dest.at ?: Geo.PLACES[dest.name] ?: Geo.fromPercent(dest.x, dest.y)
-            val picked = dispatch.pickedOptions.filter { it.vehicle == s.rideKind }.map { it.pick }
-            dispatch.requestRide(s.rideKind, me, s.ridePickup?.name ?: s.hereLabel ?: Str.get(R.string.g8_current_location), dest, to, fare(s.rideKind, dest.km), picked); return }
+            val pickedOpts = dispatch.pickedOptions.filter { it.vehicle == s.rideKind }
+            val picked = pickedOpts.map { it.pick }
+            val estFare = if (pickedOpts.size == 1) pickedOpts.first().fare(dest.km) else fare(s.rideKind, dest.km)
+            dispatch.requestRide(s.rideKind, me, s.ridePickup?.name ?: s.hereLabel ?: Str.get(R.string.g8_current_location), dest, to, estFare, picked); return }
         if (!demoTools) { toast(Str.get(R.string.g8_rides_need_online)); return }
         val dest = d0; val k = s.rideKind; val id = "ride${System.currentTimeMillis()}"; val f = fare(k, dest.km)
         val ride = Ride(id, k, dest, f, RideStatus.SEARCHING, (1000 + Random.nextInt(9000)).toString(), signature = sign(Identity.txnPayload("ride", id, s.user?.id ?: "", "", f, System.currentTimeMillis())), pickupLabel = s.ridePickup?.name ?: s.user?.area.orEmpty())

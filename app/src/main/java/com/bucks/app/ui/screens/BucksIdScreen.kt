@@ -113,7 +113,7 @@ fun BucksIdScreen(vm: BucksViewModel, onBack: () -> Unit, onSync: () -> Unit) {
                     if (proStatus.bikePro) {
                         Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
-                                Text("2-Wheeler Delivery Pro", color = Color.White, style = MaterialTheme.typography.titleSmall)
+                                Text("Vehicle Delivery Pro", color = Color.White, style = MaterialTheme.typography.titleSmall)
                                 Text(proStatus.bikePlanLabel ?: "Active", color = Color.White.copy(alpha = 0.72f), style = MaterialTheme.typography.labelSmall)
                             }
                             Text(licenceDay(proStatus.bikeValidTill), color = Color(0xFF86EFAC), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(start = 10.dp))

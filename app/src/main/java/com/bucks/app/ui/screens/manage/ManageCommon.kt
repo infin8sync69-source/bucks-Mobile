@@ -48,7 +48,7 @@ internal val SKILL_CATEGORIES = listOf("Plumber", "Electrician", "Tutor", "Docto
 internal val LANGUAGES = listOf("Kannada", "English", "Hindi", "Tamil", "Telugu", "Malayalam", "Urdu")
 internal val LEVELS = listOf("Amateur", "Intermediate", "Expert")
 internal val UNITS = listOf("1 kg", "500 g", "1 piece", "1 plate", "1 litre", "per hour", "per visit", "per day")
-internal val VEHICLE_KINDS: List<Pair<String, String>> get() = listOf("AUTO" to Str.get(R.string.g6_vk_auto), "CAB" to Str.get(R.string.g6_vk_cab), "BIKE" to Str.get(R.string.g6_vk_bike_delivery))
+internal val VEHICLE_KINDS: List<Pair<String, String>> get() = listOf("BIKE" to Str.get(R.string.g6_vk_bike_delivery), "AUTO" to Str.get(R.string.g6_vk_auto), "CAB" to Str.get(R.string.g6_vk_cab))
 internal val NEEDED: Int get() = MyListings.NEEDED
 
 internal fun JsonObject.str(k: String): String = (this[k] as? JsonPrimitive)?.contentOrNull ?: ""

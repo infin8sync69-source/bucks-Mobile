@@ -65,9 +65,9 @@ fun YouHubScreen(
         compareBy({ when (it.state) { "EXPIRED" -> 0; "GRACE" -> 1; else -> 2 } }, { it.validTill ?: "9" })
     )
     val primaryLicence = licences.firstOrNull { it.state != "EXPIRED" } ?: licences.firstOrNull()
-    val hasVehicles = vm.myListings.vehicles.isNotEmpty()
     val isPro = com.bucks.app.data.ProState.isPro
     val isBikePro = com.bucks.app.data.ProState.isBikePro
+    val openActivityCount = activityItems(vm).size
     var showAddresses by remember { mutableStateOf(false) }
 
     LaunchedEffect(me?.id) {
@@ -129,10 +129,16 @@ fun YouHubScreen(
                 }
             }
 
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                QuickHubTile(Icons.Rounded.GridView, stringResource(R.string.you_my_listings), Modifier.weight(1f)) { onOpen(Routes.MY_LISTINGS) }
-                QuickHubTile(Icons.Rounded.ShoppingBag, stringResource(R.string.you_orders), Modifier.weight(1f)) { onOpen(Routes.MY_ORDERS) }
-                QuickHubTile(Icons.Rounded.QrCode2, stringResource(R.string.you_payment_qr), Modifier.weight(1f)) { onOpen(Routes.PAYMENT_QR) }
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    QuickHubTile(Icons.Rounded.Storefront, stringResource(R.string.you_tile_business), Modifier.weight(1f)) { onOpen(Routes.MY_LISTINGS) }
+                    QuickHubTile(Icons.Rounded.TwoWheeler, stringResource(R.string.you_tile_vehicles), Modifier.weight(1f)) { onOpen(Routes.MY_VEHICLES) }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    val actLabel = stringResource(R.string.you_tile_activity) + if (openActivityCount > 0) " ($openActivityCount)" else ""
+                    QuickHubTile(Icons.Rounded.ShoppingBag, actLabel, Modifier.weight(1f), onClick = onActivity)
+                    QuickHubTile(Icons.Rounded.QrCode2, stringResource(R.string.you_tile_pay_qr), Modifier.weight(1f)) { onOpen(Routes.PAYMENT_QR) }
+                }
             }
 
             val proSt = com.bucks.app.data.ProState.status
@@ -172,7 +178,7 @@ fun YouHubScreen(
                     }
                     Muted(
                         if (isPro) stringResource(R.string.you_earn_body)
-                        else "New users get 1 month FREE, then ₹499/mo (save up to 25% on 6 & 12 months). Pro unlocks business listings & 2-wheeler delivery.",
+                        else "New users get 1 month FREE, then ₹499/mo (save up to 25% on 6 & 12 months). Pro unlocks business listings & vehicle delivery.",
                         Modifier.padding(top = 4.dp)
                     )
                     Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -205,10 +211,6 @@ fun YouHubScreen(
                 HubMenuRow(stringResource(R.string.you_row_attach_bike), badge = if (isBikePro) stringResource(R.string.you_row_attach_bike_sub) else "₹199/mo") {
                     onOpen(Routes.vehicleEdit(null, "BIKE"))
                 }
-                if (hasVehicles) {
-                    Divider()
-                    HubMenuRow(stringResource(R.string.you_row_manage_vehicles)) { onOpen(Routes.MY_VEHICLES) }
-                }
                 Divider()
                 HubMenuRow("Saved addresses") { showAddresses = true }
                 Divider()
@@ -217,8 +219,6 @@ fun YouHubScreen(
                 HubMenuRow(stringResource(R.string.you_row_invites), count = vm.myListings.pendingCount) { onOpen(Routes.INVITES) }
                 Divider()
                 HubMenuRow(stringResource(R.string.you_row_recommend)) { onOpen(Routes.RECOMMEND_SCAN) }
-                Divider()
-                HubMenuRow(stringResource(R.string.you_row_activity), onClick = onActivity)
             }
 
             HubGroupCard {
@@ -264,9 +264,9 @@ private fun YouProIdCard(
     val qr = remember(me.shortCode) { qrBitmap(BucksQr.forBucksId(me.shortCode), 240) }
     val proStatus = com.bucks.app.data.ProState.status
     val statusText = when {
-        proStatus?.isPro == true && proStatus.bikePro -> "Business + 2W Pro"
+        proStatus?.isPro == true && proStatus.bikePro -> "Business + Vehicle Pro"
         proStatus?.isPro == true -> if (proStatus.isTrial) "Business Pro · Trial" else "Business Pro · Active"
-        proStatus?.bikePro == true -> "2-Wheeler Pro · Active"
+        proStatus?.bikePro == true -> "Vehicle Pro · Active"
         primaryLicence != null -> "${primaryLicence.planLabel} · ${primaryLicence.state.lowercase().replaceFirstChar { it.uppercase() }}"
         expired -> stringResource(R.string.you_status_expired)
         info?.renewable == true -> stringResource(R.string.you_status_renew_soon)
@@ -278,9 +278,9 @@ private fun YouProIdCard(
         else -> primaryLicence?.validTill?.let { licenceDay(it) } ?: info?.validTill ?: "–"
     }
     val sub = when {
-        proStatus?.isPro == true && proStatus.bikePro -> "2W till ${licenceDay(proStatus.bikeValidTill)} · ${area.ifBlank { "Bucks Pro" }}"
+        proStatus?.isPro == true && proStatus.bikePro -> "Vehicle Pro till ${licenceDay(proStatus.bikeValidTill)} · ${area.ifBlank { "Bucks Pro" }}"
         proStatus?.isPro == true -> "Business Pro · ${area.ifBlank { "Bucks Pro" }}"
-        proStatus?.bikePro == true -> "2-Wheeler Pro · ${area.ifBlank { "Bucks Pro" }}"
+        proStatus?.bikePro == true -> "Vehicle Pro · ${area.ifBlank { "Bucks Pro" }}"
         else -> primaryLicence?.let { "${it.planLabel} · ${area.ifBlank { "Bucks Pro" }}" } ?: area.ifBlank { "Bucks ID" }
     }
 

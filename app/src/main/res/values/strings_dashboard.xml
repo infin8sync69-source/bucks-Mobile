@@ -1,0 +1,83 @@
+<resources>
+    <!-- Unified Vehicle & Fleet Hub -->
+    <string name="vh_title">Vehicle Hub</string>
+    <string name="vh_tab_vehicles">Vehicles</string>
+    <string name="vh_tab_jobs">Jobs</string>
+    <string name="vh_tab_earnings">Earnings</string>
+    <string name="vh_duty_online">Online · Ready for deliveries</string>
+    <string name="vh_duty_offline">Offline · Go online to get alerts</string>
+    <string name="vh_duty_no_active">Pending verification or Vehicle Pro</string>
+    <string name="vh_duty_live_delivery">Live delivery in progress</string>
+    <string name="vh_btn_go_online">Go online</string>
+    <string name="vh_btn_manage_duty">Duty status</string>
+    <string name="vh_btn_resume">Resume</string>
+    <string name="vh_btn_attach">Attach vehicle</string>
+    <string name="vh_btn_unlock_pro">Get Vehicle Pro</string>
+    <string name="vh_kpi_earned">30d earned</string>
+    <string name="vh_kpi_trips">Trips</string>
+    <string name="vh_kpi_distance">Distance</string>
+    <string name="vh_jobs_live">Active &amp; incoming</string>
+    <string name="vh_jobs_history">Recent trips</string>
+    <string name="vh_jobs_empty">No delivery trips yet. Go online when a vehicle is active to start receiving local delivery alerts.</string>
+    <string name="vh_jobs_booking_badge">Booking</string>
+    <string name="vh_jobs_delivery_badge">Delivery</string>
+    <string name="vh_earn_today">Today</string>
+    <string name="vh_earn_30d_title">Last 30 days by vehicle</string>
+    <string name="vh_earn_fleet_drivers">Drivers on your vehicles</string>
+    <string name="vh_earn_fleet_payouts">Collected this month</string>
+    <string name="vh_earn_no_stats">No completed trips recorded in the last 30 days yet.</string>
+    <string name="vh_rate_summary">₹%1$d base + ₹%2$d/km</string>
+    <string name="vh_accept_rate">%1$d accepted · %2$d missed</string>
+
+    <!-- Unified Activity & Orders Hub -->
+    <string name="act_title">Activity</string>
+    <string name="act_filter_all">All</string>
+    <string name="act_filter_orders">Orders</string>
+    <string name="act_filter_deliveries">Deliveries</string>
+    <string name="act_needs_attention">Needs your attention</string>
+    <string name="act_shop_orders">Shop orders</string>
+    <string name="act_shop_waiting">%1$d awaiting acceptance · %2$d active</string>
+    <string name="act_shop_open_inbox">Open shop inbox</string>
+    <string name="act_my_orders">Your orders</string>
+    <string name="act_my_deliveries">Your deliveries</string>
+    <string name="act_empty_all">No active orders or deliveries right now. Explore nearby shops to get started.</string>
+    <string name="act_empty_deliveries">No deliveries yet. Attach a vehicle or place a local delivery order to see activity here.</string>
+    <string name="act_resume_delivery">Tap to return to live delivery</string>
+
+    <!-- YouHub Minimal Tiles -->
+    <string name="you_tile_business">My Business</string>
+    <string name="you_tile_vehicles">Vehicle Hub</string>
+    <string name="you_tile_activity">Activity</string>
+    <string name="you_tile_pay_qr">Payment QR</string>
+    <string name="vh_btn_accept">Accept</string>
+    <string name="vh_btn_decline">Decline</string>
+
+    <!-- Vehicle Search, Custom Pricing & Ring Picker -->
+    <string name="ride_sort_nearest">Nearest</string>
+    <string name="ride_sort_cheapest">Lowest price</string>
+    <string name="ride_book_this">Book</string>
+    <string name="ride_ring_all_fmt">Ring all %1$d nearby · First to accept</string>
+    <string name="ride_ring_one_fmt">Ring %1$s · %2$s</string>
+    <string name="ride_nearby_vehicles">Online vehicles nearby</string>
+    <string name="ride_see_vehicles">Compare &amp; book</string>
+    <string name="ride_all_kinds">All</string>
+    <string name="ride_starting_from">From ₹%1$d + ₹%2$d/km</string>
+    <string name="ride_commute_title">Book a vehicle</string>
+    <string name="ride_commute_sub">Compare live prices · Ring one or all nearby</string>
+
+    <!-- Full Local Address for Rides -->
+    <string name="ride_saved_addresses">Saved addresses</string>
+    <string name="ride_use_custom_addr">Use \"%1$s\"</string>
+    <string name="ride_use_custom_addr_sub">Not on map? Pin rough area &amp; add full address for driver</string>
+    <string name="ride_enter_full_addr">Enter full local address</string>
+    <string name="ride_full_addr_title">Full address for driver</string>
+    <string name="ride_full_addr_hint">Local drivers know landmarks best. Your map pin sets the KM fare.</string>
+    <string name="ride_addr_house">House / Flat / Shop / Building</string>
+    <string name="ride_addr_street">Street / Ward / Village / Area</string>
+    <string name="ride_addr_landmark">Landmark (e.g. Opp. Govt School)</string>
+    <string name="ride_addr_pincode">Pincode (optional)</string>
+    <string name="ride_addr_phone">Contact phone (optional)</string>
+    <string name="ride_save_for_commute">Save for daily commute</string>
+    <string name="ride_pickup_note">Pickup landmark / house no. (optional)</string>
+    <string name="ride_confirm_local_addr">Use this address</string>
+</resources>

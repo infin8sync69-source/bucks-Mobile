@@ -145,7 +145,7 @@ fun ProOnboardingScreen(
                                         busy = false
                                         statusMsg = null
                                         showRenew = false
-                                        vm.toast(if (plan.track == "BIKE") "2-Wheeler Pro activated!" else "Business Pro activated!")
+                                        vm.toast(if (plan.track == "BIKE") "Vehicle Delivery Pro activated!" else "Business Pro activated!")
                                     }
                                     .onFailure { e ->
                                         busy = false
@@ -183,7 +183,7 @@ fun ProOnboardingScreen(
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 TrackTab("Business Pro", selected = isBiz, active = ProState.isPro, Modifier.weight(1f)) { track = "BUSINESS"; errorMsg = null }
-                TrackTab("2-Wheeler Pro", selected = !isBiz, active = ProState.isBikePro, Modifier.weight(1f)) { track = "BIKE"; errorMsg = null }
+                TrackTab("Vehicle Pro", selected = !isBiz, active = ProState.isBikePro, Modifier.weight(1f)) { track = "BIKE"; errorMsg = null }
             }
 
             if (!gateReason.isNullOrBlank() && !active) {
@@ -211,9 +211,9 @@ fun ProOnboardingScreen(
                     Text(
                         when {
                             active && isBiz -> "Business Pro Active"
-                            active && !isBiz -> "2-Wheeler Pro Active"
+                            active && !isBiz -> "Vehicle Pro Active"
                             isBiz -> "Bucks Business Pro"
-                            else -> "2-Wheeler Delivery Pro"
+                            else -> "Vehicle Delivery Pro"
                         },
                         style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
                         color = Color.White,
@@ -228,7 +228,7 @@ fun ProOnboardingScreen(
                             "Valid till $valid$trialTag. Shown on your Bucks Pro ID licence card."
                         }
                         isBiz -> "List your business (Products / Services) with 0% commission. New users get 1 month FREE, then ₹499/mo."
-                        else -> "Attach your 2-wheeler & receive 3 km delivery ring alerts. Starts at ₹199/mo with discounts on 6 & 12 months."
+                        else -> "Attach your vehicle & receive 3 km delivery ring alerts. Starts at ₹199/mo with discounts on 6 & 12 months."
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     color = Color.White.copy(alpha = 0.88f)
@@ -241,7 +241,7 @@ fun ProOnboardingScreen(
                             ProBenefit("In-app voice & video calls with customers")
                             ProBenefit("Validity recorded on your Bucks Pro Licence")
                         } else {
-                            ProBenefit("Attach your 2-wheeler with custom base & per-km rates")
+                            ProBenefit("Attach your vehicle with custom base & per-km rates")
                             ProBenefit("Instant ring alerts for orders within 3 km")
                             ProBenefit("Go online/offline anytime from Home")
                             ProBenefit("Validity recorded on your Bucks Pro Licence")
@@ -256,7 +256,7 @@ fun ProOnboardingScreen(
                     ProActionRow(Icons.Rounded.Storefront, stringResource(R.string.pro_onb_business), stringResource(R.string.pro_onb_business_sub), onProducts)
                     ProActionRow(Icons.Rounded.Handyman, stringResource(R.string.pro_onb_skill), stringResource(R.string.pro_onb_skill_sub), onServices)
                 } else {
-                    ProActionRow(Icons.Rounded.TwoWheeler, "Attach 2-wheeler for delivery", "Set base price & per-km price · 3 km alerts", onAttachBike)
+                    ProActionRow(Icons.Rounded.TwoWheeler, "Attach vehicle for delivery", "Set base price & per-km price · 3 km alerts", onAttachBike)
                 }
                 ProActionRow(Icons.Rounded.QrCode2, stringResource(R.string.pro_onb_s3_cta), "View your Bucks Pro ID & licence validity", onBucksId)
 
@@ -300,7 +300,7 @@ fun ProOnboardingScreen(
                 Text(
                     if (active) "Extend & save (stacks on current validity)"
                     else if (isBiz) "Or subscribe / extend via Razorpay"
-                    else "Choose a 2-Wheeler Pro plan",
+                    else "Choose a Vehicle Pro plan",
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.padding(top = 4.dp)
                 )

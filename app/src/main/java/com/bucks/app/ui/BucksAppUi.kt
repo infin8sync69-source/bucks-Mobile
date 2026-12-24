@@ -300,8 +300,8 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, onStartRouteHandl
                             composable(Routes.BOOK, arguments = listOf(navArgument("use") { type = NavType.StringType; defaultValue = "GOODS" })) { e -> com.bucks.app.ui.screens.booking.NewBookingScreen(vm, e.arguments?.getString("use") ?: "GOODS", onBack = { nav.popBackStack() }, onCreated = { id -> nav.navigate(Routes.booking(id)) { popUpTo(Routes.BOOK) { inclusive = true } } }) }
                             composable(Routes.BOOKING, arguments = listOf(navArgument("id") { type = NavType.StringType })) { e -> com.bucks.app.ui.screens.booking.BookingScreen(vm, e.arguments?.getString("id").orEmpty()) { nav.popBackStack() } }
                             composable(Routes.MY_BOOKINGS) { com.bucks.app.ui.screens.booking.MyBookingsScreen(vm, onBack = { nav.popBackStack() }, onOpen = { nav.navigate(Routes.booking(it)) }, onNew = { nav.navigate(Routes.book("GOODS")) }) }
-                            composable(Routes.VEHICLE_JOBS) { com.bucks.app.ui.screens.booking.VehicleJobsScreen(vm) { nav.popBackStack() } }
-                            composable(Routes.FLEET) { com.bucks.app.ui.screens.booking.FleetScreen(vm, onBack = { nav.popBackStack() }, onVehicle = { nav.navigate(Routes.vehicleOffers(it)) }) }
+                            composable(Routes.VEHICLE_JOBS) { com.bucks.app.ui.screens.manage.VehicleHubScreen(vm, initialTab = com.bucks.app.ui.screens.manage.VehicleHubTab.JOBS, onBack = { nav.popBackStack() }) }
+                            composable(Routes.FLEET) { com.bucks.app.ui.screens.manage.VehicleHubScreen(vm, initialTab = com.bucks.app.ui.screens.manage.VehicleHubTab.EARNINGS, onBack = { nav.popBackStack() }) }
                             composable(Routes.VEHICLE_OFFERS, arguments = listOf(navArgument("id") { type = NavType.StringType })) { e -> com.bucks.app.ui.screens.booking.VehicleOffersScreen(vm, e.arguments?.getString("id").orEmpty()) { nav.popBackStack() } }
                             composable(Routes.SYNC_SUGGEST) { com.bucks.app.ui.screens.SyncSuggestScreen(vm) { nav.navigate(Routes.HOME) { popUpTo(0) } } }
                             composable(Routes.HOME) { HomeScreen(vm, openMenu, messages, onSearch = { nav.navigate(Routes.SEARCH) }, onRide = ride, onQuery = query, onServices = { tab(BottomTab.SERVICES) }, onProCreate = { nav.navigate(Routes.VEHICLE_FORM) }, onEarnings = { nav.navigate(Routes.EARNINGS) }, onListings = { nav.navigate(Routes.LISTINGS) }, onChatWith = chatWith, onCall = call, onPlace = { nav.navigate(Routes.MAPS) }, onReturnToRide = returnToRide, onListing = { nav.navigate(Routes.listing(it)) }, onPost = { nav.navigate(Routes.CREATE_POST) }, onYouHub = { nav.navigate(Routes.YOU_HUB) { launchSingleTop = true } }) }
@@ -419,8 +419,8 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, onStartRouteHandl
                             composable(Routes.MAPS) { MapsScreen(vm, onBack = { nav.popBackStack() }) }
                             composable(Routes.CONTACTS) { ContactsScreen(vm, onBack = { nav.popBackStack() }, onSync = { nav.navigate(Routes.SYNC) }, onOpenChat = { nav.navigate(Routes.chat(it)) }, onMap = { nav.navigate(Routes.MAPS) }) }
                             composable(Routes.BUCKS_ID) { BucksIdScreen(vm, onBack = { nav.popBackStack() }, onSync = { nav.navigate(Routes.SYNC) }) }
-                            composable(Routes.MY_VEHICLES) { VehiclesScreen(vm, onBack = { nav.popBackStack() }, onEdit = { nav.navigate(Routes.vehicleEdit(it)) }, onStats = { nav.navigate(Routes.VEHICLE_STATS) }, onMembers = { nav.navigate(Routes.members("v:$it")) }) }
-                            composable(Routes.VEHICLE_STATS) { VehicleStatsScreen(vm, onBack = { nav.popBackStack() }) }
+                            composable(Routes.MY_VEHICLES) { com.bucks.app.ui.screens.manage.VehicleHubScreen(vm, initialTab = com.bucks.app.ui.screens.manage.VehicleHubTab.VEHICLES, onBack = { nav.popBackStack() }, onEdit = { nav.navigate(Routes.vehicleEdit(it)) }, onMembers = { nav.navigate(Routes.members("v:$it")) }, onVehicleOffers = { nav.navigate(Routes.vehicleOffers(it)) }) }
+                            composable(Routes.VEHICLE_STATS) { com.bucks.app.ui.screens.manage.VehicleHubScreen(vm, initialTab = com.bucks.app.ui.screens.manage.VehicleHubTab.EARNINGS, onBack = { nav.popBackStack() }, onEdit = { nav.navigate(Routes.vehicleEdit(it)) }, onMembers = { nav.navigate(Routes.members("v:$it")) }, onVehicleOffers = { nav.navigate(Routes.vehicleOffers(it)) }) }
                             composable(Routes.LISTING_EDIT, arguments = listOf(navArgument("id") { type = NavType.StringType; nullable = true; defaultValue = null }, navArgument("kind") { type = NavType.StringType; defaultValue = "BUSINESS" },
                                     navArgument("service") { type = NavType.StringType; nullable = true; defaultValue = null },
                                     navArgument("type") { type = NavType.StringType; nullable = true; defaultValue = null })) { e ->
@@ -465,7 +465,7 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, onStartRouteHandl
                                         onServices = { nav.navigate(Routes.listingEdit(null, "BUSINESS", "LOCAL_SERVICES", "LOCAL_SERVICE")) },
                                         onBucksId = { nav.navigate(Routes.BUCKS_ID) },
                                         onAttachBike = { nav.navigate(Routes.vehicleEdit(null, "BIKE")) },
-                                        gateReason = "Activate 2-Wheeler Delivery Pro (starts at ₹199/mo) to attach your 2-wheeler for delivery.",
+                                        gateReason = "Activate Vehicle Delivery Pro (starts at ₹199/mo) to attach your vehicle for delivery.",
                                         initialTrack = "BIKE"
                                     )
                                 } else {
@@ -511,8 +511,19 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, onStartRouteHandl
                         }
                         // A driver's ringing request shows over whichever screen they're on; it never moves them away from what they're doing.
                         // imePadding: with a keyboard up (chat, search) the card sits in the space above it, so Accept is never behind the keys.
-                        if (loggedIn) s.driverRide?.takeIf { it.status == DriverRideStatus.RINGING && it.kind == com.bucks.app.data.VehicleKind.BIKE }?.let { dr ->
-                            RideRequestCard(dr, onAccept = { vm.driverAccept() }, onDecline = { vm.driverDecline() }, busy = vm.dispatch.busy, modifier = Modifier.align(Alignment.Center).imePadding()) }
+                        if (loggedIn) s.driverRide?.takeIf { it.status == DriverRideStatus.RINGING }?.let { dr ->
+                            Box(
+                                Modifier.fillMaxSize()
+                                    .background(Color.Black.copy(alpha = 0.45f))
+                                    .statusBarsPadding()
+                                    .navigationBarsPadding()
+                                    .padding(bottom = 84.dp)
+                                    .imePadding(),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                RideRequestCard(dr, onAccept = { vm.driverAccept() }, onDecline = { vm.driverDecline() }, busy = vm.dispatch.busy)
+                            }
+                        }
                         if (s.call != null) CallOverlay(vm)
                         com.bucks.app.ui.calls.CallController.active?.let { ac ->
                             com.bucks.app.ui.calls.LiveKitCallScreen(vm, ac) { com.bucks.app.ui.calls.CallController.active = null }

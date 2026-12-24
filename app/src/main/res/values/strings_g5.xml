@@ -370,7 +370,7 @@
     <string name="g5_veh_title">Vehicles</string>
     <string name="g5_veh_stats">Earnings and trips</string>
     <string name="g5_veh_none">No vehicles yet</string>
-    <string name="g5_veh_none_body">Add the bike, auto or cab you drive, with photos of its RC, insurance and permit. Once Bucks checks them, you can go online. A bike takes deliveries; an auto or cab takes rides. You can also invite other drivers to use your vehicle.</string>
+    <string name="g5_veh_none_body">Attach your vehicle with photos of its RC, insurance and driving licence. Once verified, you can go online to take delivery orders within 3 km.</string>
     <string name="g5_veh_driver">Driver</string>
     <string name="g5_veh_ready_deliveries">Ready. Go online from Home to take deliveries.</string>
     <string name="g5_veh_ready_rides">Ready. Go online from Home to take rides.</string>
@@ -394,7 +394,7 @@
     <string name="g5_veh_active_warn">This vehicle is checked and active. Changing its type, number plate or documents sends it back for review. It can\'t go online until Bucks checks it again.</string>
     <string name="g5_veh_type">Vehicle type</string>
     <string name="g5_veh_model">Model</string>
-    <string name="g5_veh_model_hint">Honda Activa, Bajaj RE, Maruti Dzire</string>
+    <string name="g5_veh_model_hint">e.g. Honda Activa, TVS Jupiter, Splendor</string>
     <string name="g5_veh_plate">Number plate</string>
     <string name="g5_veh_documents">Documents</string>
     <string name="g5_veh_all_required">All required added</string>
@@ -413,7 +413,7 @@
     <string name="g5_veh_remove_body">Its documents are deleted and drivers you invited lose access. Past trips stay in your records.</string>
     <string name="g5_veh_last30">Last 30 days, all vehicles</string>
     <string name="g5_nothing_yet">Nothing to show yet</string>
-    <string name="g5_veh_stats_no_vehicle">Add a vehicle under Vehicles. Once it\'s active and online, every ride and delivery shows here.</string>
+    <string name="g5_veh_stats_no_vehicle">Attach a vehicle in YouHub. Once it\'s active and online, all your deliveries show here.</string>
     <string name="g5_veh_stats_empty">Trips with your vehicles in the last 30 days show here: accepted, missed, completed, distance and fares.</string>
     <string name="g5_stat_accepted">Accepted</string>
     <string name="g5_stat_missed">Missed</string>

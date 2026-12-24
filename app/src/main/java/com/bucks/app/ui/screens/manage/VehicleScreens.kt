@@ -74,7 +74,7 @@ fun VehiclesScreen(vm: BucksViewModel, onBack: () -> Unit, onEdit: (id: String?)
                                 Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     StatusPill(v)
                                     if (!owner) PillGrey(stringResource(R.string.g5_veh_driver))
-                                    if (v.kind == "BIKE" && (v.basePrice != null || v.perKmPrice != null)) {
+                                    if (v.basePrice != null || v.perKmPrice != null) {
                                         PillGrey("₹${v.basePrice ?: 0} + ₹${v.perKmPrice ?: 0}/km")
                                     }
                                 }
@@ -159,7 +159,7 @@ private fun VehicleForm(vm: BucksViewModel, existing: VehicleRow?, initialKind: 
     fun pickDoc(k: String) { pickingFor = k; picker.launch(arrayOf("image/*", "application/pdf")) }
 
     fun parseRates(): Pair<Int?, Int?>? {
-        if (kind != "BIKE") return null to null
+        if (kind.isBlank()) return null to null
         val b = basePrice.trim().takeIf { it.isNotEmpty() }?.toIntOrNull()
         val k = perKmPrice.trim().takeIf { it.isNotEmpty() }?.toIntOrNull()
         if (basePrice.isNotBlank() && (b == null || b !in 0..5000)) { vm.toast(Str.get(R.string.veh_rate_base_err)); return null }
@@ -209,10 +209,8 @@ private fun VehicleForm(vm: BucksViewModel, existing: VehicleRow?, initialKind: 
                             optionLabel = { k -> VEHICLE_KINDS.firstOrNull { it.first == k }?.second ?: vehicleKindLabel(k) },
                             onPick = { picked ->
                                 kind = picked
-                                if (picked == "BIKE") {
-                                    if (basePrice.isBlank()) basePrice = "20"
-                                    if (perKmPrice.isBlank()) perKmPrice = "8"
-                                }
+                                if (basePrice.isBlank()) basePrice = "20"
+                                if (perKmPrice.isBlank()) perKmPrice = "8"
                             },
                             placeholder = stringResource(R.string.g5_veh_type)
                         )
@@ -233,7 +231,7 @@ private fun VehicleForm(vm: BucksViewModel, existing: VehicleRow?, initialKind: 
                             VehicleArtwork(kind, width = 80.dp, height = 56.dp)
                             Column(Modifier.padding(start = 12.dp)) {
                                 Text(vehicleKindLabel(kind), style = MaterialTheme.typography.titleSmall)
-                                Muted(stringResource(if (kind == "BIKE") R.string.g5_veh_ready_deliveries else R.string.g5_veh_ready_rides))
+                                Muted(stringResource(R.string.g5_veh_ready_deliveries))
                             }
                         }
                     }
@@ -242,7 +240,7 @@ private fun VehicleForm(vm: BucksViewModel, existing: VehicleRow?, initialKind: 
                     if (owner && plate.isNotBlank() && plate.length < 6) {
                         Muted("Enter at least 6 characters (e.g. KA05AB1234).", Modifier.padding(bottom = 8.dp))
                     }
-                    if (kind == "BIKE") {
+                    if (kind.isNotBlank()) {
                         SectionTitle(stringResource(R.string.veh_rate_title), Modifier.padding(top = 8.dp, bottom = 4.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Column(Modifier.weight(1f)) {

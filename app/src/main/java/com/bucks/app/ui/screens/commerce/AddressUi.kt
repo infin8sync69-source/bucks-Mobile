@@ -87,7 +87,7 @@ private fun AddressForm(vm: BucksViewModel, existing: AddressRow?, first: Boolea
     var name by remember { mutableStateOf(existing?.name ?: me?.name.orEmpty()) }
     var phone by remember { mutableStateOf(existing?.phone ?: "") }
     var pin by remember { mutableStateOf(existing?.pincode ?: "") }; var line1 by remember { mutableStateOf(existing?.line1 ?: "") }; var line2 by remember { mutableStateOf(existing?.line2 ?: "") }
-    var city by remember { mutableStateOf(existing?.city ?: "") }; var state by remember { mutableStateOf(existing?.state ?: "") }; var default by remember { mutableStateOf(existing?.isDefault ?: first) }
+    var city by remember { mutableStateOf(existing?.city ?: "") }; var state by remember { mutableStateOf(existing?.state ?: "") }; var default by remember { mutableStateOf(existing?.isDefault ?: true) }
     var tried by remember { mutableStateOf(false) }; var looking by remember { mutableStateOf(false) }
     var locating by remember { mutableStateOf(false) }; var pendingLocFill by remember { mutableStateOf(false) }
     var locNote by remember { mutableStateOf<String?>(null) }
@@ -123,7 +123,7 @@ private fun AddressForm(vm: BucksViewModel, existing: AddressRow?, first: Boolea
     // A full pincode fills the city and state (the person can still change them).
     LaunchedEffect(pin) { if (pin.length == 6 && existing?.pincode != pin) { looking = true; Pincode.lookup(pin)?.let { (c, s) -> city = c; state = s }; looking = false } }
     val phoneOk = Regex("[6-9][0-9]{9}").matches(phone); val pinOk = Regex("[1-9][0-9]{5}").matches(pin)
-    val valid = name.isNotBlank() && phoneOk && pinOk && line1.trim().length >= 3 && city.isNotBlank() && state.isNotBlank()
+    val valid = name.isNotBlank() && phoneOk && pinOk && line1.trim().length >= 3 && line2.trim().length >= 3 && city.isNotBlank() && state.isNotBlank()
     Text(if (existing == null) stringResource(R.string.g7_addr_new) else stringResource(R.string.g7_addr_edit), style = MaterialTheme.typography.titleLarge)
     Spacer(Modifier.height(10.dp))
     OutlinedButton(
@@ -148,6 +148,7 @@ private fun AddressForm(vm: BucksViewModel, existing: AddressRow?, first: Boolea
     BucksField(line1, { line1 = it.take(150) }, stringResource(R.string.g7_addr_line1), stringResource(R.string.g7_addr_line1_hint))
     if (tried && line1.trim().length < 3) Muted(stringResource(R.string.g7_addr_err_line1), Modifier.padding(bottom = 8.dp))
     BucksField(line2, { line2 = it.take(150) }, stringResource(R.string.g7_addr_line2), stringResource(R.string.g7_addr_line2_hint))
+    if (tried && line2.trim().length < 3) Muted("Enter your street, area, or nearby landmark.", Modifier.padding(bottom = 8.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Column(Modifier.weight(1f)) {
             BucksField(city, { city = it.take(60) }, stringResource(R.string.g7_addr_city), "")

@@ -100,13 +100,14 @@ class Dispatch(private val scope: CoroutineScope, private val social: Social, pr
     private var rideJob: Job? = null; private var noDriverJob: Job? = null
     private var rideDriver: TaskDriverRow? = null; private var ridePhone: String? = null
 
-    /** Reloads the picker's list for [kind] around [at]. A failed read keeps the last list (the map still shows drivers). */
-    suspend fun loadRideOptions(at: LatLng, kind: VehicleKind) {
+    /** Reloads the picker's list around [at]. Null [kind] fetches all nearby online vehicles (bike, auto, cab). */
+    suspend fun loadRideOptions(at: LatLng, kind: VehicleKind? = null) {
         val rows = runCatching { Backend.rideOptions(at, kind) }.getOrNull() ?: return
-        rideOptions = rows.filter { it.vehicle == kind }
+        rideOptions = if (kind == null) rows else rows.filter { it.vehicle == kind }
         picks = picks.intersect(rideOptions.map { it.pick }.toSet())
     }
     fun togglePick(pick: String) { picks = if (pick in picks) picks - pick else picks + pick }
+    fun selectOnly(pick: String) { picks = setOf(pick) }
     fun clearPicks() { picks = emptySet() }
     /** The ticked drivers, in list order (nearest first). */
     val pickedOptions: List<RideOption> get() = rideOptions.filter { it.pick in picks }
@@ -317,7 +318,7 @@ class Dispatch(private val scope: CoroutineScope, private val social: Social, pr
         val items = geo.orderItems ?: 0
         val dr = DriverRide(t.id, DriverRideStatus.RINGING, who?.name?.ifBlank { null } ?: Str.get(R.string.g5_customer), Trust(who?.trustUp ?: 0, who?.trustDown ?: 0),
             pickupAt = if (delivery) t.pickupLabel.ifBlank { Str.get(R.string.g5_the_shop) }.let { if (items > 0) Str.plural(R.plurals.g5_pickup_items, items, it, items) else it } else t.pickupLabel.ifBlank { Str.get(R.string.g5_pickup_point) },
-            dropAt = t.dropLabel.ifBlank { Str.get(R.string.g5_drop_point) }, km = t.km, fare = t.fare, pin = "", secondsLeft = 15, pickupKm = round1(Geo.distanceKm(me, geo.pickup)),
+            dropAt = t.dropLabel.ifBlank { Str.get(R.string.g5_drop_point) }, km = t.km, fare = t.fare, pin = "", secondsLeft = 30, pickupKm = round1(Geo.distanceKm(me, geo.pickup)),
             kind = vehicle?.kind?.let { kindOf(it) } ?: kindOf(t.vehicleKind), driver = me, pickup = geo.pickup, drop = geo.drop, customerPhone = "")
         _driverRide.value = dr
         startCountdown()

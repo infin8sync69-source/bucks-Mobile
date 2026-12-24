@@ -51,27 +51,18 @@ fun AccountScreen(vm: BucksViewModel, initialTab: String, onMenu: () -> Unit, on
     if (tab == "profile") { if (vm.social.enabled) CloudPersonalProfile(vm, onEditProfile, onOpen, onMenu, onYouHub, onProCreate) else PersonalProfile(vm, onEditProfile, onCreatePost); return }
     ContentColumn(Modifier.fillMaxHeight()) { BucksTopBar(stringResource(R.string.g5_acct_title), onMenu = onMenu, unread = vm.unreadCount(chats), onChat = onMessages)
         PrimaryTabRow(selectedTabIndex = tabs.indexOfFirst { it.first == tab }.coerceAtLeast(0), containerColor = MaterialTheme.colorScheme.surface, divider = { Divider() }) { tabs.forEach { (k, l) -> Tab(selected = tab == k, onClick = { tab = k }, text = { Text(l, style = MaterialTheme.typography.labelLarge) }) } }
-        // Settings is the shared list, edge to edge; the activity tab keeps the page gutter.
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(if (tab == "settings" && vm.social.enabled) 0.dp else Gutter)) {
-            when (tab) {
-                "activity" -> {
-                    SectionTitle(stringResource(R.string.g5_acct_rides), Modifier.padding(bottom = 4.dp))
-                    if (s.rides.isEmpty()) Muted(stringResource(R.string.g5_acct_no_rides)) else s.rides.forEach { r -> ListRowCompact(r.kind.icon, r.dest.name, r.status.name.lowercase().replaceFirstChar { it.uppercase() }.let { st -> r.driver?.let { stringResource(R.string.g5_acct_ride_line_driver, Money.format(r.fare), st, it.name) } ?: stringResource(R.string.g5_acct_amount_status, Money.format(r.fare), st) }) }
-                    SectionTitle(stringResource(R.string.g5_acct_orders), Modifier.padding(top = 20.dp, bottom = 4.dp), action = if (vm.social.enabled) stringResource(R.string.g5_see_all) else null, onAction = if (vm.social.enabled) ({ onOpen(Routes.MY_ORDERS) }) else null)
-                    if (vm.social.enabled) {
-                        LaunchedEffect(vm.social.me?.id) { vm.commerce.refreshMyOrders() }
-                        if (vm.commerce.myOrders.isEmpty()) Muted(stringResource(R.string.g5_acct_no_orders))
-                        else vm.commerce.myOrders.take(5).forEach { o -> ListRowCompact(Icons.Rounded.ShoppingBag, vm.commerce.titleOf(o.listingId), stringResource(R.string.g5_acct_amount_status, Money.format(o.subtotal + if (o.feePaidBy == "BUYER") o.deliveryFee else 0), com.bucks.app.ui.screens.commerce.orderStatusLabel(o.status, o.deliveryMode))) { onOpen(Routes.cloudOrder(o.id)) } }
-                    } else if (s.orders.isEmpty()) Muted(stringResource(R.string.g5_acct_no_orders)) else s.orders.forEach { o -> ListRowCompact(Icons.Rounded.ShoppingBag, o.providerName, stringResource(R.string.g5_acct_amount_status, Money.format(o.total), o.status.label)) { onOrder(o.id) } }
-                    if (vm.social.enabled) { SectionTitle(stringResource(R.string.g5_acct_jobs), Modifier.padding(top = 20.dp, bottom = 4.dp)); ListRowCompact(Icons.Rounded.Work, stringResource(R.string.g5_acct_my_applications), stringResource(R.string.g5_acct_my_applications_sub)) { onOpen(Routes.MY_APPLICATIONS) } }
-                    if (vm.social.enabled) { SectionTitle(stringResource(R.string.g5_acct_people), Modifier.padding(top = 20.dp, bottom = 4.dp))
-                        ListRowCompact(Icons.Rounded.QrCodeScanner, stringResource(R.string.g5_acct_recommend), stringResource(R.string.g5_acct_recommend_sub)) { onOpen(Routes.RECOMMEND_SCAN) }
-                        ListRowCompact(Icons.Rounded.PersonSearch, stringResource(R.string.g5_acct_find_people), stringResource(R.string.g5_acct_find_people_sub)) { onOpen(Routes.DISCOVER) } }
-                    SectionTitle(stringResource(R.string.g5_acct_service_requests), Modifier.padding(top = 20.dp, bottom = 4.dp))
-                    if (s.requests.isEmpty()) Muted(stringResource(R.string.g5_acct_no_requests)) else s.requests.forEach { r -> ListRowCompact(Icons.Rounded.Handyman, r.providerName, stringResource(R.string.g5_acct_amount_status, r.category, r.status.label)) { onRequest(r.id) } }
-                }
-                // The Bucks Pro ID card and the payment QR are Pro: they live in the ☰ Bucks Pro menu, not here.
-                else -> if (vm.social.enabled) com.bucks.app.ui.social.SettingsList(vm, onOpen, onEditProfile, onLogout, onDeleted)
+        // Settings keeps its shared list; Activity uses the unified lazy ActivityHubScreen.
+        when (tab) {
+            "activity" -> ActivityHubScreen(
+                vm = vm,
+                modifier = Modifier.weight(1f),
+                initialFilter = ActivityFilter.ALL,
+                embeddedInAccount = true,
+                onOrder = onOrder,
+                onOpen = onOpen
+            )
+            else -> Column(Modifier.verticalScroll(rememberScrollState()).padding(if (vm.social.enabled) 0.dp else Gutter)) {
+                if (vm.social.enabled) com.bucks.app.ui.social.SettingsList(vm, onOpen, onEditProfile, onLogout, onDeleted)
                 else SettingsHub(vm, identity = { VerificationCard(vm, u.id, u.verified) }, onOpen = onOpen, onEditProfile = onEditProfile, onLogout = onLogout, onDeleted = onDeleted, showToast = showToast)
             }
         }

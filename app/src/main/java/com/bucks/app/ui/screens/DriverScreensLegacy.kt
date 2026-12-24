@@ -86,18 +86,16 @@ private fun metres(km: Double) = if (km < 1) Str.get(R.string.g7_dist_m, (km * 1
  */
 @Composable
 fun RideRequestCardLegacy(dr: DriverRide, onAccept: () -> Unit, onDecline: () -> Unit, modifier: Modifier = Modifier, busy: Boolean = false) {
-    // Slides up with a small overshoot; the countdown bar drains smoothly instead of in 1-second steps.
-    val left by animateFloatAsState(dr.secondsLeft / 15f, tween(1000, easing = LinearEasing), label = "countdown")
-    val urgent = dr.secondsLeft <= 5
-    // Bikes carry goods only, so a bike request is always a delivery: pick up at the shop, drop at the customer.
-    val delivery = dr.kind == VehicleKind.BIKE
+    val left by animateFloatAsState((dr.secondsLeft / 30f).coerceIn(0f, 1f), tween(1000, easing = LinearEasing), label = "countdown")
+    val urgent = dr.secondsLeft <= 7
+    val delivery = dr.kind == VehicleKind.BIKE || dr.pickupAt.isNotBlank()
     val requestDesc = if (delivery) stringResource(R.string.g7_drv_new_delivery_request) else stringResource(R.string.g7_drv_new_ride_request, dr.kind.label)
     val acceptLabel = stringResource(R.string.g7_drv_accept_request); val acceptingLabel = stringResource(R.string.g7_drv_accepting)
-    // Never wider than a phone card (tablets, landscape), and never taller than the screen: the details scroll, the Accept button stays put.
-    Surface(modifier.popIn().widthIn(max = 520.dp).fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), shape = MaterialTheme.shapes.large, border = BorderStroke(2.dp, MaterialTheme.colorScheme.primary), color = MaterialTheme.colorScheme.surface, shadowElevation = 12.dp) {
-        Column(Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) { BrandPill(if (delivery) stringResource(R.string.g7_drv_delivery) else dr.kind.label); Spacer(Modifier.weight(1f)); IconButton(onDecline) { Icon(Icons.Rounded.Close, stringResource(R.string.g7_drv_cd_decline)) } }
-            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(end = 12.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Assertive; contentDescription = requestDesc }) {
+    Surface(modifier.popIn().widthIn(max = 520.dp).fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), shape = MaterialTheme.shapes.large, border = BorderStroke(2.dp, MaterialTheme.colorScheme.primary), color = MaterialTheme.colorScheme.surface, shadowElevation = 14.dp) {
+        Column(Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) { BrandPill(if (delivery) stringResource(R.string.g7_drv_delivery) else dr.kind.label); Spacer(Modifier.weight(1f)); PillWarn("${dr.secondsLeft}s") }
+            Spacer(Modifier.height(8.dp))
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Assertive; contentDescription = requestDesc }) {
                 Text(Money.format(animatedInt(dr.fare)), style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold))
                 if (delivery) Text(stringResource(R.string.g7_drv_delivery_for, dr.pickupAt.substringBefore(" · ")), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 4.dp))
                 Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) { Avatar(initials(dr.customer), size = 36)
@@ -105,11 +103,15 @@ fun RideRequestCardLegacy(dr: DriverRide, onAccept: () -> Unit, onDecline: () ->
                 RoutePointsLegacy(if (delivery) stringResource(R.string.g7_drv_collect_at, dr.pickupAt) else dr.pickupAt, if (delivery) stringResource(R.string.g7_drv_deliver_to, dr.dropAt) else dr.dropAt)
                 Row(Modifier.padding(vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) { Muted(if (delivery) stringResource(R.string.g7_drv_shop_dist, metres(dr.pickupKm)) else stringResource(R.string.g7_drv_pickup_dist, metres(dr.pickupKm))); Muted(stringResource(R.string.g7_drv_drop_dist, stringResource(R.string.g7_dist_km, dr.km.toString()))) }
             }
-            // The whole button is the accept target; the thin bar along its foot is the countdown, so the label keeps a solid, readable background.
-            Box(Modifier.padding(end = 12.dp).breathe(amount = if (urgent) 0.035f else 0.015f, periodMs = if (urgent) 450 else 900).fillMaxWidth().height(48.dp).clip(MaterialTheme.shapes.small).background(MaterialTheme.colorScheme.primary)
-                .clickable(enabled = !busy, role = Role.Button, onClickLabel = acceptLabel, onClick = withHaptic(onAccept)).semantics { contentDescription = if (busy) acceptingLabel else acceptLabel }) {
-                Text(if (busy) stringResource(R.string.g7_drv_accepting_dots) else stringResource(R.string.g7_drv_accept_countdown, dr.secondsLeft), color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.labelLarge, modifier = Modifier.align(Alignment.Center).clearAndSetSemantics { })
-                Box(Modifier.align(Alignment.BottomStart).fillMaxWidth(left).height(4.dp).background(MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.75f)).clearAndSetSemantics { })
+            Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedButton(onClick = onDecline, enabled = !busy, modifier = Modifier.weight(1f).height(48.dp), shape = MaterialTheme.shapes.small) {
+                    Text(stringResource(R.string.gl_decline), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelLarge)
+                }
+                Box(Modifier.weight(1.6f).breathe(amount = if (urgent) 0.03f else 0.01f, periodMs = if (urgent) 450 else 900).height(48.dp).clip(MaterialTheme.shapes.small).background(androidx.compose.ui.graphics.Color(0xFF16A34A))
+                    .clickable(enabled = !busy, role = Role.Button, onClickLabel = acceptLabel, onClick = withHaptic(onAccept)).semantics { contentDescription = if (busy) acceptingLabel else acceptLabel }) {
+                    Text(if (busy) stringResource(R.string.g7_drv_accepting_dots) else stringResource(R.string.g7_drv_accept_countdown, dr.secondsLeft), color = androidx.compose.ui.graphics.Color.White, style = MaterialTheme.typography.labelLarge, modifier = Modifier.align(Alignment.Center).clearAndSetSemantics { })
+                    Box(Modifier.align(Alignment.BottomStart).fillMaxWidth(left).height(4.dp).background(androidx.compose.ui.graphics.Color.White.copy(alpha = 0.75f)).clearAndSetSemantics { })
+                }
             }
         }
     }

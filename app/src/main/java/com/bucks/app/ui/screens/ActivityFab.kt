@@ -51,7 +51,7 @@ fun activityItems(vm: BucksViewModel): List<ActivityItem> {
     val me = vm.social.me?.id
     val items = ArrayList<ActivityItem>()
 
-    s.driverRide?.takeIf { it.kind == VehicleKind.BIKE && it.status != DriverRideStatus.RINGING }?.let { d ->
+    s.driverRide?.takeIf { it.status != DriverRideStatus.RINGING }?.let { d ->
         items += ActivityItem(
             key = "delivery-${d.id}",
             icon = Icons.Rounded.TwoWheeler,

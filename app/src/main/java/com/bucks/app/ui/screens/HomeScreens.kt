@@ -401,8 +401,8 @@ fun HomeScreen(
     val hostActivity = LocalContext.current.findActivity()
     BackHandler(enabled = hostActivity != null && (s.vehicleOnline || s.driverRide != null)) { hostActivity?.moveTaskToBack(true) }
 
-    // Active 2-wheeler delivery takes over Home once accepted (3 km ring card sits globally in BucksAppUi).
-    if (s.driverRide != null && s.driverRide?.kind == VehicleKind.BIKE && s.driverRide?.status != DriverRideStatus.RINGING) {
+    // Active vehicle delivery takes over Home once accepted (3 km ring card sits globally in BucksAppUi).
+    if (s.driverRide != null && s.driverRide?.status != DriverRideStatus.RINGING) {
         DriverTripScreen(vm, onChatWith, onCall)
         return
     }
@@ -565,7 +565,7 @@ fun HomeScreen(
                     }
                 }
 
-                // 2-Wheeler Delivery Agent Status Card (when attached or under review)
+                // Delivery Vehicle Status Card (when attached or under review)
                 if (vm.providerOnline || vm.canGoOnline) {
                     Surface(
                         shape = RoundedCornerShape(20.dp),
@@ -576,7 +576,7 @@ fun HomeScreen(
                             Box(Modifier.size(10.dp).clip(CircleShape).background(if (vm.providerOnline) MaterialTheme.status.good else MaterialTheme.colorScheme.onSurfaceVariant))
                             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                                 Text(
-                                    if (vm.providerOnline) "Online for 2-wheeler deliveries" else "2-wheeler is offline",
+                                    if (vm.providerOnline) "Online for deliveries" else "Delivery vehicle is offline",
                                     style = MaterialTheme.typography.titleSmall
                                 )
                                 Muted(if (vm.providerOnline) "Receiving ring alerts within 3 km" else "Tap to go online and receive orders")
@@ -589,7 +589,7 @@ fun HomeScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Rounded.TwoWheeler, null, tint = MaterialTheme.colorScheme.primary)
                             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                                Text(v.model.ifBlank { "2-wheeler" } + " · " + v.plate, style = MaterialTheme.typography.titleSmall)
+                                Text(v.model.ifBlank { "Vehicle" } + " · " + v.plate, style = MaterialTheme.typography.titleSmall)
                                 Muted(if (v.status == "SUSPENDED") "Needs attention before going online" else "Documents being checked")
                             }
                             Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -629,6 +629,21 @@ fun HomeScreen(
                                         Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
                                 }
+                            }
+                        }
+                    }
+                }
+
+                // Daily Commute / Vehicle Booking Quick Strip
+                BucksCard(padding = 14) {
+                    Text(stringResource(R.string.ride_commute_title), style = MaterialTheme.typography.titleSmall)
+                    Muted(stringResource(R.string.ride_commute_sub), Modifier.padding(top = 2.dp))
+                    Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        VehicleKind.PASSENGER.forEach { k ->
+                            SmallButton(k.label, tonal = k != VehicleKind.AUTO) {
+                                vm.dispatch.clearPicks()
+                                vm.setRideKind(k)
+                                onRide()
                             }
                         }
                     }
@@ -680,7 +695,7 @@ fun HomeScreen(
                                             Icon(Icons.Rounded.ArrowForward, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                         }
                                     }
-                                    Text("Attach 2-wheeler", style = MaterialTheme.typography.titleSmall)
+                                    Text("Attach vehicle", style = MaterialTheme.typography.titleSmall)
                                     Muted(if (isBikePro) "Deliver · 3 km alerts" else "From ₹199/mo · 3 km alerts")
                                 }
                             }

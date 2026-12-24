@@ -192,12 +192,24 @@ object Backend {
 
     // ---------- vehicles ----------
     suspend fun myVehicles(): List<VehicleRow> = db.from("vehicles").select().decodeList()
-    suspend fun addVehicle(me: String, kind: String, model: String, plate: String, basePrice: Int? = null, perKmPrice: Int? = null): VehicleRow =
-        db.from("vehicles").insert(buildJsonObject {
-            put("owner_id", me); put("kind", kind); put("model", model); put("plate", plate.uppercase().replace(" ", ""))
-            if (basePrice != null) put("base_price", basePrice)
-            if (perKmPrice != null) put("per_km_price", perKmPrice)
-        }) { select() }.decodeSingle()
+    suspend fun addVehicle(me: String, kind: String, model: String, plate: String, basePrice: Int? = null, perKmPrice: Int? = null): VehicleRow {
+        val cleanPlate = plate.uppercase().replace(" ", "")
+        return try {
+            db.from("vehicles").insert(buildJsonObject {
+                put("owner_id", me); put("kind", kind); put("model", model); put("plate", cleanPlate)
+                if (basePrice != null) put("base_price", basePrice)
+                if (perKmPrice != null) put("per_km_price", perKmPrice)
+            }) { select() }.decodeSingle()
+        } catch (e: Exception) {
+            val msg = e.message.orEmpty()
+            // Fallback when the live database hasn't run delivery_2wheeler_pricing.sql yet (or PostgREST schema cache is stale).
+            if (msg.contains("base_price", ignoreCase = true) || msg.contains("per_km_price", ignoreCase = true) || msg.contains("schema cache", ignoreCase = true)) {
+                db.from("vehicles").insert(buildJsonObject {
+                    put("owner_id", me); put("kind", kind); put("model", model); put("plate", cleanPlate)
+                }) { select() }.decodeSingle()
+            } else throw e
+        }
+    }
     suspend fun updateVehicle(id: String, model: String) { db.from("vehicles").update({ set("model", model) }) { filter { eq("id", id) } } }
     suspend fun deleteVehicle(id: String) { db.from("vehicles").delete { filter { eq("id", id) } } }
     suspend fun vehicleStats(): List<VehicleStat> = db.from("vehicle_stats").select().decodeList()

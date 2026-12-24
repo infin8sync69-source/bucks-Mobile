@@ -42,7 +42,7 @@ import com.bucks.app.ui.RADIUS_CHOICES
 import com.bucks.app.ui.components.*
 import kotlinx.coroutines.delay
 
-private val RIDE_WORDS = Regex("\\b(auto|cab|taxi|ride|rickshaw)\\b", RegexOption.IGNORE_CASE)
+private val RIDE_WORDS = Regex("\\b(auto|cab|taxi|ride|rickshaw|bike|scooter|commute|vehicle|tempo|van)\\b", RegexOption.IGNORE_CASE)
 
 /**
  * Cloud search over live listings near me. Typing searches after a 300 ms pause; an empty query browses
@@ -109,7 +109,16 @@ fun CloudSearchScreen(vm: BucksViewModel, onBack: () -> Unit, onOpenListing: (St
             SearchResultsMap(d.results, center = d.area?.second ?: s.me ?: vm.mePos, radiusKm = d.radiusKm, onOpenListing = onOpenListing, modifier = Modifier.weight(1f))
         } else LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 24.dp)) {
             if (!s.locationGranted) item { Notice(stringResource(R.string.g1_search_location_off), Modifier.padding(horizontal = Gutter, vertical = 4.dp)) }
-            if (wantsRide) item { RideBanner(onRide) }
+            if (wantsRide) item {
+                val queryLower = d.query.lowercase()
+                val autoFilter = when {
+                    "auto" in queryLower || "rickshaw" in queryLower -> VehicleKind.AUTO
+                    "cab" in queryLower || "taxi" in queryLower -> VehicleKind.CAB
+                    "bike" in queryLower || "scooter" in queryLower -> VehicleKind.BIKE
+                    else -> null
+                }
+                NearbyVehiclesSearchCard(vm, s.me ?: vm.mePos, autoFilter, onRide)
+            }
             item {
                 Row(Modifier.padding(horizontal = Gutter, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(if (d.query.isBlank()) stringResource(R.string.g1_search_everything) else stringResource(R.string.g1_search_results_for, d.query.trim()), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
@@ -134,12 +143,81 @@ fun CloudSearchScreen(vm: BucksViewModel, onBack: () -> Unit, onOpenListing: (St
 private const val PLACES_KM = 50.0
 
 @Composable
-private fun RideBanner(onRide: (VehicleKind) -> Unit) = Box(Modifier.padding(horizontal = Gutter, vertical = 4.dp)) {
-    BucksCard(tint = true) {
-        Text(stringResource(R.string.g1_ride_title), style = MaterialTheme.typography.titleMedium)
-        Muted(stringResource(R.string.g1_ride_body), Modifier.padding(top = 2.dp))
-        Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            SmallButton(stringResource(R.string.g1_ride_auto)) { onRide(VehicleKind.AUTO) }; SmallButton(stringResource(R.string.g1_ride_cab), tonal = true) { onRide(VehicleKind.CAB) }
+private fun NearbyVehiclesSearchCard(
+    vm: BucksViewModel,
+    near: com.bucks.app.data.LatLng,
+    initialKind: VehicleKind?,
+    onRide: (VehicleKind) -> Unit,
+) {
+    var selectedKind by remember(initialKind) { mutableStateOf(initialKind) }
+    var sortCheapest by remember { mutableStateOf(false) }
+
+    LaunchedEffect(near.lat, near.lng) {
+        while (true) {
+            vm.dispatch.loadRideOptions(near, null)
+            delay(15_000)
+        }
+    }
+
+    val all = vm.dispatch.rideOptions
+    val filtered = remember(all, selectedKind, sortCheapest) {
+        val f = if (selectedKind == null) all else all.filter { it.vehicle == selectedKind }
+        if (sortCheapest) f.sortedWith(compareBy({ it.base + it.perKm }, { it.distanceM })) else f.sortedBy { it.distanceM }
+    }
+
+    Box(Modifier.padding(horizontal = Gutter, vertical = 6.dp)) {
+        BucksCard(tint = true) {
+            Text(stringResource(R.string.ride_nearby_vehicles), style = MaterialTheme.typography.titleMedium)
+            Muted(stringResource(R.string.ride_commute_sub), Modifier.padding(top = 2.dp))
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Chip(stringResource(R.string.ride_all_kinds), selected = selectedKind == null) { selectedKind = null }
+                VehicleKind.PASSENGER.forEach { k ->
+                    val n = all.count { it.vehicle == k }
+                    Chip(if (n > 0) "${k.label} ($n)" else k.label, selected = selectedKind == k) { selectedKind = k }
+                }
+            }
+            if (filtered.isNotEmpty()) {
+                Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Chip(stringResource(R.string.ride_sort_nearest), selected = !sortCheapest) { sortCheapest = false }
+                    Chip(stringResource(R.string.ride_sort_cheapest), selected = sortCheapest) { sortCheapest = true }
+                }
+                Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    filtered.take(6).forEach { o ->
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .clip(MaterialTheme.shapes.small)
+                                .background(MaterialTheme.colorScheme.surface)
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(o.vehicle.icon, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
+                            Column(Modifier.weight(1f)) {
+                                Text("${o.model.ifBlank { o.vehicle.label }} · ${o.plate}", style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                                Muted("${o.minutesAway} min · ${o.distanceText}" + if (o.up > 0) " · ${o.up} 👍" else "")
+                                Text(stringResource(R.string.ride_starting_from, o.base, o.perKm), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            SmallButton(stringResource(R.string.ride_book_this)) {
+                                vm.setRideKind(o.vehicle)
+                                vm.dispatch.selectOnly(o.pick)
+                                onRide(o.vehicle)
+                            }
+                        }
+                    }
+                }
+                val ringKind = selectedKind ?: filtered.first().vehicle
+                val ringCount = all.count { it.vehicle == ringKind }
+                PrimaryButton(stringResource(R.string.ride_ring_all_fmt, ringCount), Modifier.padding(top = 10.dp)) {
+                    vm.dispatch.clearPicks()
+                    onRide(ringKind)
+                }
+            } else {
+                Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SmallButton(stringResource(R.string.g1_ride_auto)) { vm.dispatch.clearPicks(); onRide(VehicleKind.AUTO) }
+                    SmallButton(stringResource(R.string.g3_vehicle_bike), tonal = true) { vm.dispatch.clearPicks(); onRide(VehicleKind.BIKE) }
+                    SmallButton(stringResource(R.string.g1_ride_cab), tonal = true) { vm.dispatch.clearPicks(); onRide(VehicleKind.CAB) }
+                }
+            }
         }
     }
 }

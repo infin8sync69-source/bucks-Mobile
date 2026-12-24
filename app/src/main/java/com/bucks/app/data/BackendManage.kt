@@ -90,11 +90,21 @@ suspend fun Backend.myVehiclesWithDocs(): Pair<List<VehicleRow>, Map<String, Lis
 }
 suspend fun Backend.setVehicleDocs(id: String, docs: List<VehicleDoc>) { mdb.from("vehicles").update({ set("docs", vehicleDocsJson(docs)) }) { filter { eq("id", id) } } }
 suspend fun Backend.updateVehicleDetails(id: String, kind: String, model: String, plate: String, docs: List<VehicleDoc>, basePrice: Int? = null, perKmPrice: Int? = null) {
-    mdb.from("vehicles").update({
-        set("kind", kind); set("model", model); set("plate", plate.uppercase().replace(" ", "")); set("docs", vehicleDocsJson(docs))
-        set("base_price", if (kind == "BIKE") basePrice else null)
-        set("per_km_price", if (kind == "BIKE") perKmPrice else null)
-    }) { filter { eq("id", id) } }
+    val cleanPlate = plate.uppercase().replace(" ", "")
+    try {
+        mdb.from("vehicles").update({
+            set("kind", kind); set("model", model); set("plate", cleanPlate); set("docs", vehicleDocsJson(docs))
+            set("base_price", basePrice)
+            set("per_km_price", perKmPrice)
+        }) { filter { eq("id", id) } }
+    } catch (e: Exception) {
+        val msg = e.message.orEmpty()
+        if (msg.contains("base_price", ignoreCase = true) || msg.contains("per_km_price", ignoreCase = true) || msg.contains("schema cache", ignoreCase = true)) {
+            mdb.from("vehicles").update({
+                set("kind", kind); set("model", model); set("plate", cleanPlate); set("docs", vehicleDocsJson(docs))
+            }) { filter { eq("id", id) } }
+        } else throw e
+    }
 }
 /** Removes files from a bucket (documents of a deleted vehicle). Row-level security still applies. */
 suspend fun Backend.deleteFiles(bucket: String, paths: List<String>) { if (paths.isNotEmpty()) client.storage.from(bucket).delete(paths) }

@@ -8,9 +8,9 @@ enum class Scope { LOCAL, GLOBAL }
 enum class VehicleKind(val wheels: String, @StringRes private val labelRes: Int, val farePerKm: Int) {
     BIKE("2", R.string.g3_vehicle_bike, 8), AUTO("3", R.string.g3_vehicle_auto, 12), CAB("4", R.string.g3_vehicle_cab, 18);
     val label: String get() = Str.get(labelRes)
-    /** Bikes carry goods only (pick-up and delivery), never passengers. */
-    val carriesPassengers get() = this != BIKE
-    companion object { val PASSENGER = entries.filter { it.carriesPassengers } }
+    /** All attached local commute vehicles (bike, auto, cab) can list custom per-km pricing and accept ride requests. */
+    val carriesPassengers get() = true
+    companion object { val PASSENGER = entries.toList() }
 }
 
 data class Trust(val up: Int, val down: Int) {

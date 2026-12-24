@@ -88,13 +88,12 @@ fun ProCreateScreen(vm: BucksViewModel, onBack: () -> Unit, onHome: () -> Unit, 
 
 @Composable
 fun EarningsScreen(vm: BucksViewModel, onBack: () -> Unit) {
-    val s by vm.state.collectAsState()
-    ContentColumn { BucksTopBar(stringResource(R.string.g7_pro_earnings), onBack = onBack)
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp)) {
-            BucksCard(tint = true) { Muted(stringResource(R.string.g7_pro_today)); Text(Money.format(animatedInt(s.earnings)), style = MaterialTheme.typography.displaySmall); Muted(stringResource(R.string.g7_pro_no_cut)) }
-            Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) { BucksCard(Modifier.weight(1f)) { Text("${s.rides.size}", style = MaterialTheme.typography.titleLarge); Muted(stringResource(R.string.g7_pro_trips)) }; BucksCard(Modifier.weight(1f)) { Text("${s.user?.up ?: 0}", style = MaterialTheme.typography.titleLarge); Muted(stringResource(R.string.g7_pro_recommend)) }; BucksCard(Modifier.weight(1f)) { Text("${s.user?.down ?: 0}", style = MaterialTheme.typography.titleLarge); Muted(stringResource(R.string.g7_pro_not_recommended)) } }
-            SectionTitle(stringResource(R.string.g7_pro_vehicle_docs), Modifier.padding(top = 22.dp, bottom = 10.dp))
-            listOf(stringResource(R.string.g7_pro_doc_rc) to true, stringResource(R.string.g7_pro_doc_insurance) to true, stringResource(R.string.g7_pro_doc_licence) to false, stringResource(R.string.g7_pro_doc_permit) to false).forEach { doc -> BucksCard(Modifier.padding(bottom = 10.dp)) { Row(verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Rounded.Description, null, tint = MaterialTheme.colorScheme.onSurfaceVariant); Text(doc.first, Modifier.weight(1f).padding(start = 12.dp), style = MaterialTheme.typography.bodyMedium); if (doc.second) PillGood(stringResource(R.string.g7_pro_approved)) else PillWarn(stringResource(R.string.g7_pro_upload)) } } }
-        }
-    }
+    com.bucks.app.ui.screens.manage.VehicleHubScreen(
+        vm = vm,
+        initialTab = com.bucks.app.ui.screens.manage.VehicleHubTab.EARNINGS,
+        onBack = onBack,
+        onEdit = { vm.open(com.bucks.app.ui.nav.Routes.vehicleEdit(it)) },
+        onMembers = { vm.open(com.bucks.app.ui.nav.Routes.members("v:$it")) },
+        onVehicleOffers = { vm.open(com.bucks.app.ui.nav.Routes.vehicleOffers(it)) }
+    )
 }

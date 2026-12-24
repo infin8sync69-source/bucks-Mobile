@@ -69,6 +69,12 @@ suspend fun Backend.ringAll(taskId: String) { client.postgrest.rpc("ride_ring_al
 @Serializable data class PrivateRow(@SerialName("profile_id") val profileId: String, val phone: String? = null, @SerialName("upi_uri") val upiUri: String? = null)
 
 suspend fun Backend.taskGeo(id: String): TaskGeoRow? = client.postgrest.from("tasks_geo").select { filter { eq("id", id) } }.decodeSingleOrNull()
+/** Recent delivery and ride tasks handled by [me] as driver/rider, newest first. RLS enforces driver/requester visibility. */
+suspend fun Backend.myDeliveryTasks(me: String, limit: Int = 40): List<TaskGeoRow> = client.postgrest.from("tasks_geo").select {
+    filter { eq("driver_id", me) }
+    order("created_at", io.github.jan.supabase.postgrest.query.Order.DESCENDING)
+    limit(limit.toLong())
+}.decodeList()
 /** The caller's active task as requester or driver, or null. */
 suspend fun Backend.myOpenTask(): TaskGeoRow? = client.postgrest.rpc("my_open_task").decodeList<TaskGeoRow>().firstOrNull()
 suspend fun Backend.onlineDriversNear(at: LatLng, radiusM: Int = 5000): List<NearDriverRow> =
