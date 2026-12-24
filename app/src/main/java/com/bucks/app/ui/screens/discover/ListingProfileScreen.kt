@@ -129,7 +129,7 @@ fun ListingProfileScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onO
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
             // The page's cover (until one is set, its first gallery photo) and its round picture; owners and admins change both here.
-            ProfileMediaHeader(vm, l.title, Backend.listingPhoto(l.photoUrl), l.coverUrl ?: l.gallery.firstOrNull()?.url,
+            ProfileMediaHeader(vm, l.title, Backend.listingPhoto(l.photoUrl), Backend.listingPhoto(l.coverUrl) ?: Backend.listingPhoto(l.gallery.firstOrNull()?.url),
                 editable = p.mine, busy = d.mediaBusy?.takeIf { it.first == id }?.second,
                 onPick = { slot, picked -> d.setListingPicture(id, slot, picked) }, onRemove = { d.clearListingPicture(id, it) },
                 coverHeight = 140.dp, avatarShape = if (l.kind == "BUSINESS") RoundedCornerShape(26.dp) else CircleShape, topStart = { Box(Modifier.padding(start = 12.dp, top = 8.dp)) { GlassBackButton(onBack) } },
@@ -674,13 +674,14 @@ private fun GalleryTab(vm: BucksViewModel, l: ListingRow, mine: Boolean = false)
         g.chunked(3).forEachIndexed { row, photos ->
             Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 photos.forEachIndexed { i, ph ->
-                    AsyncImage(ph.url, ph.caption.ifBlank { null }, Modifier.weight(1f).aspectRatio(1f).clip(MaterialTheme.shapes.small).background(MaterialTheme.colorScheme.surfaceContainer).clickable { open = row * 3 + i }, contentScale = ContentScale.Crop)
+                    val resolved = Backend.listingPhoto(ph.url) ?: ph.url
+                    AsyncImage(resolved, ph.caption.ifBlank { null }, Modifier.weight(1f).aspectRatio(1f).clip(MaterialTheme.shapes.small).background(MaterialTheme.colorScheme.surfaceContainer).clickable { open = row * 3 + i }, contentScale = ContentScale.Crop)
                 }
                 repeat(3 - photos.size) { Spacer(Modifier.weight(1f)) }
             }
         }
     }
-    open?.let { i -> com.bucks.app.ui.MediaViewer(vm, g.map { com.bucks.app.ui.ViewerMedia.Url(it.url, caption = it.caption) }, start = i, title = l.title) { open = null } }
+    open?.let { i -> com.bucks.app.ui.MediaViewer(vm, g.map { com.bucks.app.ui.ViewerMedia.Url(Backend.listingPhoto(it.url) ?: it.url, caption = it.caption) }, start = i, title = l.title) { open = null } }
 }
 
 

@@ -22,9 +22,12 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import coil.compose.SubcomposeAsyncImage
+import com.bucks.app.data.Backend
 import com.bucks.app.data.ListingRow
 import com.bucks.app.data.Picked
 import com.bucks.app.data.Upload
+import com.bucks.app.data.listingPhoto
 import com.bucks.app.ui.MyListings
 import com.bucks.app.ui.PageType
 import com.bucks.app.ui.PageTypes
@@ -92,11 +95,23 @@ internal fun roleExplain(role: String, vehicle: Boolean) = when (role) {
     else -> ""
 }
 
-/** A photo from a public bucket, or an icon on a tinted square when there is none. */
+/** A photo from a public bucket, or an icon on a tinted square when missing or failed to load. */
 @Composable
 internal fun PhotoOrIcon(url: String?, icon: ImageVector, size: Int = 56, shape: Shape = MaterialTheme.shapes.medium) {
-    if (url.isNullOrBlank()) Box(Modifier.size(size.dp).clip(shape).background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) { Icon(icon, null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size((size * 0.5).dp)) }
-    else AsyncImage(url, null, Modifier.size(size.dp).clip(shape).background(MaterialTheme.colorScheme.surfaceContainer), contentScale = ContentScale.Crop)
+    val resolved = Backend.listingPhoto(url)
+    @Composable
+    fun iconBox() = Box(Modifier.size(size.dp).clip(shape).background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) {
+        Icon(icon, null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size((size * 0.5).dp))
+    }
+    if (resolved == null) { iconBox(); return }
+    SubcomposeAsyncImage(
+        resolved,
+        null,
+        Modifier.size(size.dp).clip(shape),
+        contentScale = ContentScale.Crop,
+        loading = { Box(Modifier.fillMaxSize().shimmer()) },
+        error = { iconBox() },
+    )
 }
 
 /**
@@ -134,7 +149,7 @@ internal fun PhotoField(label: String, url: String?, preview: Uri?, icon: ImageV
     Column(Modifier.padding(bottom = 14.dp)) {
         Label(label)
         Row(verticalAlignment = Alignment.CenterVertically) {
-            val model: Any? = preview ?: url?.takeIf { it.isNotBlank() }
+            val model: Any? = preview ?: Backend.listingPhoto(url)
             if (model == null) Box(Modifier.size(72.dp).clip(MaterialTheme.shapes.medium).background(MaterialTheme.colorScheme.surfaceContainerHigh).clickable(onClick = onPick), contentAlignment = Alignment.Center) { Icon(icon, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(30.dp)) }
             else AsyncImage(model, null, Modifier.size(72.dp).clip(MaterialTheme.shapes.medium).background(MaterialTheme.colorScheme.surfaceContainer).clickable(onClick = onPick), contentScale = ContentScale.Crop)
             Column(Modifier.padding(start = 14.dp)) {

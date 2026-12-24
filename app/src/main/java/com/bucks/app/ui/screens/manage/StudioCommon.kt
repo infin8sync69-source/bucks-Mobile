@@ -15,9 +15,11 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.bucks.app.data.Backend
 import com.bucks.app.data.ComplianceRow
 import com.bucks.app.data.ItemRow
 import com.bucks.app.data.ListingRow
+import com.bucks.app.data.listingPhoto
 import com.bucks.app.ui.PageType
 import com.bucks.app.ui.components.*
 import com.bucks.app.ui.theme.status
@@ -70,7 +72,7 @@ internal fun assetPriceLine(d: JsonObject): String {
 /** A listing's cover: its photo, or a soft brand gradient with the kind's icon when it has none. */
 @Composable
 internal fun ListingCover(l: ListingRow, modifier: Modifier) {
-    val url = l.photoUrl?.takeIf { it.isNotBlank() } ?: l.gallery.firstOrNull()?.url
+    val url = Backend.listingPhoto(l.photoUrl) ?: Backend.listingPhoto(l.gallery.firstOrNull()?.url)
     if (url != null) AsyncImage(url, null, modifier.background(MaterialTheme.colorScheme.surfaceContainer), contentScale = ContentScale.Crop)
     else Box(modifier.background(Brush.linearGradient(listOf(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.surfaceContainerHigh))), contentAlignment = Alignment.Center) {
         Icon(studioIcon(l), null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)

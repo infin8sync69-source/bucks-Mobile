@@ -43,6 +43,7 @@ import com.bucks.app.data.MediaPhoto
 import com.bucks.app.data.Picked
 import com.bucks.app.data.PostRow
 import com.bucks.app.data.Upload
+import com.bucks.app.data.listingPhoto
 import com.bucks.app.data.showcaseDocs
 import com.bucks.app.ui.BucksViewModel
 import com.bucks.app.ui.MyListings
@@ -386,7 +387,7 @@ private fun PhotosTab(vm: BucksViewModel, l: ListingRow) {
         }
         items(g, key = { it.url }) { p ->
             Box(Modifier.aspectRatio(1f).clip(MaterialTheme.shapes.medium).clickable { open = p }) {
-                AsyncImage(p.url, p.caption.ifBlank { null }, Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainer), contentScale = ContentScale.Crop)
+                AsyncImage(Backend.listingPhoto(p.url) ?: p.url, p.caption.ifBlank { null }, Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainer), contentScale = ContentScale.Crop)
                 if (p.url == l.photoUrl) Box(Modifier.padding(6.dp)) { Pill(stringResource(R.string.g7_dash_cover), MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.onPrimary) }
                 if (p.caption.isNotBlank()) Text(p.caption, style = MaterialTheme.typography.labelSmall, color = androidx.compose.ui.graphics.Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.45f)).padding(horizontal = 6.dp, vertical = 3.dp))
@@ -398,7 +399,7 @@ private fun PhotosTab(vm: BucksViewModel, l: ListingRow) {
         val i = g.indexOfFirst { it.url == p.url }
         ModalBottomSheet(onDismissRequest = { open = null }, dragHandle = { SheetCloseHandle({ open = null }) }) {
             Column(Modifier.padding(horizontal = Gutter).padding(bottom = 28.dp)) {
-                AsyncImage(p.url, null, Modifier.fillMaxWidth().heightIn(max = 320.dp).clip(MaterialTheme.shapes.medium), contentScale = ContentScale.Fit)
+                AsyncImage(Backend.listingPhoto(p.url) ?: p.url, null, Modifier.fillMaxWidth().heightIn(max = 320.dp).clip(MaterialTheme.shapes.medium), contentScale = ContentScale.Fit)
                 BucksField(caption, { caption = it.take(200) }, if (l.kind == "SKILL") stringResource(R.string.g7_dash_what_job) else stringResource(R.string.g7_dash_caption), if (l.kind == "SKILL") stringResource(R.string.g7_dash_what_job_hint) else stringResource(R.string.g7_dash_optional), Modifier.padding(top = 12.dp))
                 PrimaryButton(stringResource(R.string.g7_dash_save_caption), enabled = caption.trim() != p.caption) { m.setCaption(l.id, p.url, caption); open = null }
                 Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

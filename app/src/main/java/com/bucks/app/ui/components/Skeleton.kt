@@ -11,8 +11,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
@@ -50,13 +49,50 @@ fun SkeletonLines(lines: Int = 3, modifier: Modifier = Modifier) = Column(modifi
     repeat(lines) { i -> SkeletonBox(Modifier.fillMaxWidth(if (i == lines - 1) 0.6f else 1f).height(12.dp), RoundedCornerShape(6.dp)) }
 }
 
-/** A photo that shows a shimmering box while it downloads, then the picture; a plain box when it fails. */
+/** A photo that shows a shimmering box while it downloads, then the picture; retries once on transient error, then shows [fallback] (or a plain box). */
 @Composable
-fun ShimmerImage(url: String?, description: String?, modifier: Modifier = Modifier, contentScale: ContentScale = ContentScale.Crop) {
-    if (url == null) { Box(modifier.background(MaterialTheme.colorScheme.surfaceContainer)); return }
-    SubcomposeAsyncImage(url, description, modifier, contentScale = contentScale,
-        loading = { Box(Modifier.fillMaxSize().shimmer()) },
-        error = { Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainer)) })
+fun ShimmerImage(
+    url: String?,
+    description: String?,
+    modifier: Modifier = Modifier,
+    contentScale: ContentScale = ContentScale.Crop,
+    fallback: (@Composable () -> Unit)? = null,
+) {
+    if (url == null) {
+        Box(modifier.background(MaterialTheme.colorScheme.surfaceContainer), contentAlignment = Alignment.Center) { fallback?.invoke() }
+        return
+    }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var retry by androidx.compose.runtime.remember(url) { androidx.compose.runtime.mutableIntStateOf(0) }
+    var failedOnce by androidx.compose.runtime.remember(url) { androidx.compose.runtime.mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(url, failedOnce) {
+        if (failedOnce && retry == 0) {
+            kotlinx.coroutines.delay(1200)
+            failedOnce = false
+            retry = 1
+        }
+    }
+    androidx.compose.runtime.key(url, retry) {
+        val req = androidx.compose.runtime.remember(url, retry) {
+            coil.request.ImageRequest.Builder(ctx)
+                .data(url)
+                .crossfade(true)
+                .setParameter("attempt", retry, memoryCacheKey = null)
+                .build()
+        }
+        SubcomposeAsyncImage(
+            req,
+            description,
+            modifier,
+            contentScale = contentScale,
+            onError = { if (retry == 0) failedOnce = true },
+            loading = { Box(Modifier.fillMaxSize().shimmer()) },
+            error = {
+                if (retry == 0) Box(Modifier.fillMaxSize().shimmer())
+                else Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainer), contentAlignment = Alignment.Center) { fallback?.invoke() }
+            },
+        )
+    }
 }
 
 /** Cards where the product grid will be. */

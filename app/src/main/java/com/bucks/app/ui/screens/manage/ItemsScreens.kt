@@ -33,11 +33,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.bucks.app.data.Backend
 import com.bucks.app.data.ItemRow
 import com.bucks.app.data.ListingRow
 import com.bucks.app.data.MediaPhoto
 import com.bucks.app.data.Upload
 import com.bucks.app.data.Picked
+import com.bucks.app.data.listingPhoto
 import com.bucks.app.ui.BucksViewModel
 import com.bucks.app.ui.PageTypes
 import com.bucks.app.ui.components.*
@@ -130,7 +132,7 @@ fun ItemsScreen(vm: BucksViewModel, listingId: String, onBack: () -> Unit, onEdi
                             // How many are left when the owner counts stock (QA BUG-067).
                             val left = row.stock?.let { if (it == 0) stringResource(R.string.gl_stock_none_left) else stringResource(R.string.gl_stock_left, it) }
                             ListRow(row.name, listOfNotNull("${itemPriceLabel(row.kind, row.price)}$mrpNote", row.unit.ifBlank { null }, left).joinToString(" · "),
-                                leading = { PhotoOrIcon(row.photoUrl, itemIcon(row.kind), size = 48) },
+                                leading = { PhotoOrIcon(row.photos.firstOrNull()?.url?.takeIf { it.isNotBlank() } ?: row.photoUrl, itemIcon(row.kind), size = 48) },
                                 // At 0 the server keeps a counted product off, so switching it on opens the product to add stock instead.
                                 trailing = { Column(horizontalAlignment = Alignment.End) { Switch(checked = row.inStock, onCheckedChange = { on -> if (on && row.stock == 0) { vm.toast(Str.get(R.string.gl_stock_add_first)); onEdit(listingId, row.id) } else m.setInStock(row, on) }); Muted(itemOnLabel(row.kind, row.inStock)) } },
                                 onClick = { onEdit(listingId, row.id) })
@@ -251,7 +253,7 @@ private fun ItemForm(vm: BucksViewModel, listingId: String, itemKind: String, ex
                 // Photos first: they sell the item.
                 Label(stringResource(R.string.g8_photos_label))
                 Row(Modifier.horizontalScrollIfNeeded().padding(bottom = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    keep.forEachIndexed { i, ph -> PhotoThumb(ph.url, main = i == 0, onMain = { keep.removeAt(i); keep.add(0, ph) }) { keep.removeAt(i) } }
+                    keep.forEachIndexed { i, ph -> PhotoThumb(Backend.listingPhoto(ph.url) ?: ph.url, main = i == 0, onMain = { keep.removeAt(i); keep.add(0, ph) }) { keep.removeAt(i) } }
                     added.forEachIndexed { i, (_, u) -> PhotoThumb(u, main = keep.isEmpty() && i == 0, onMain = null) { added.removeAt(i) } }
                     if (keep.size + added.size < 8) Box(Modifier.size(84.dp).clip(MaterialTheme.shapes.medium).border(1.dp, MaterialTheme.colorScheme.outline, MaterialTheme.shapes.medium)
                         .clickable { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, contentAlignment = Alignment.Center) {
