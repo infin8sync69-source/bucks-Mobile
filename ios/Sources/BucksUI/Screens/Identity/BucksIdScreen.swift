@@ -21,7 +21,10 @@ struct BucksIdScreen: View {
         }
         .frame(maxHeight: .infinity, alignment: .top)
         .bucksBackground().bucksHideNavigationBar()
-        .task(id: session.me?.id) { licences = (try? await Backend.shared.myLicences()) ?? [] }
+        .task(id: session.me?.id) {
+            await session.refreshProStatus()
+            licences = (try? await Backend.shared.myLicences()) ?? []
+        }
     }
 
     private func content(_ me: ProfileRow) -> some View {
@@ -84,7 +87,7 @@ struct BucksIdScreen: View {
                 dateColumn("VALID FROM", info?.validFrom)
                 dateColumn("VALID TILL", info?.validTill)
             }
-            if !licences.isEmpty { cardLicences }
+            if session.proStatus != nil || !licences.isEmpty { cardLicences }
         }
         .padding(20).frame(maxWidth: .infinity, alignment: .leading)
         .background(BucksColor.ink)
@@ -100,14 +103,36 @@ struct BucksIdScreen: View {
 
     // MARK: licences
 
-    /// On the card: code and VALID TILL for each listing or vehicle (at most three; the list below has all).
+    /// On the card: Bucks Pro quota/status + individual legacy licences (at most three; no prices or links).
     private var cardLicences: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        let pro = session.proAccess
+        return VStack(alignment: .leading, spacing: 6) {
             Rectangle().fill(.white.opacity(0.2)).frame(height: 1).padding(.vertical, 8)
             HStack {
                 Text("LICENCES").bucks(.labelSmall).tracking(1).foregroundStyle(.white.opacity(0.7))
                 Spacer()
-                Text("VALID TILL").bucks(.labelSmall).tracking(1).foregroundStyle(.white.opacity(0.7))
+                Text(pro.paidActive ? "VALID TILL" : "STATUS").bucks(.labelSmall).tracking(1).foregroundStyle(.white.opacity(0.7))
+            }
+            if session.proStatus != nil {
+                HStack(alignment: .center) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("Bucks Pro").bucks(.titleSmall).foregroundStyle(.white).lineLimit(1)
+                        Text(
+                            pro.paidActive
+                                ? (session.proStatus?.planLabel ?? "Active")
+                                : (pro.isPro ? "Free starter · \(pro.ordersUsed) of \(pro.freeOrdersLimit) orders" : "\(pro.freeOrdersLimit) free orders completed")
+                        )
+                        .font(.system(size: 11, design: .monospaced)).foregroundStyle(.white.opacity(0.7))
+                    }
+                    Spacer(minLength: 10)
+                    Text(
+                        pro.paidActive
+                            ? LicenceRow.day(session.proStatus?.validTill)
+                            : (pro.isPro ? "\(pro.ordersRemaining) free left" : "Renewal due")
+                    )
+                    .bucks(.titleSmall)
+                    .foregroundStyle(pro.isPro ? .white : Color(red: 1, green: 0xC2 / 255, blue: 0xB8 / 255))
+                }
             }
             ForEach(licences.prefix(3)) { lic in
                 HStack(alignment: .center) {

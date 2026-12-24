@@ -72,7 +72,138 @@ public struct LicenceRow: Codable, Hashable, Sendable, Identifiable {
     }
 }
 
+public let defaultFreeOrdersLimit = 100
+
+/// Unified Bucks Pro membership + free starter quota (first 100 orders free, then subscription).
+/// Status and quota only on iOS: the app never displays prices or external purchase links (App Store 3.1.1 / 3.1.3).
+public struct ProStatusRow: Codable, Hashable, Sendable {
+    public var isPro: Bool
+    public var isTrial: Bool
+    public var trialEligible: Bool
+    public var planCode: String?
+    public var planLabel: String?
+    public var validFrom: String?
+    public var validTill: String?
+    public var daysLeft: Int
+    public var ordersUsed: Int
+    public var freeOrdersLimit: Int?
+    public var ordersRemaining: Int?
+    public var subscriptionRequired: Bool?
+    public var paidActive: Bool?
+
+    public init(
+        isPro: Bool = false,
+        isTrial: Bool = false,
+        trialEligible: Bool = false,
+        planCode: String? = nil,
+        planLabel: String? = nil,
+        validFrom: String? = nil,
+        validTill: String? = nil,
+        daysLeft: Int = 0,
+        ordersUsed: Int = 0,
+        freeOrdersLimit: Int? = nil,
+        ordersRemaining: Int? = nil,
+        subscriptionRequired: Bool? = nil,
+        paidActive: Bool? = nil
+    ) {
+        self.isPro = isPro
+        self.isTrial = isTrial
+        self.trialEligible = trialEligible
+        self.planCode = planCode
+        self.planLabel = planLabel
+        self.validFrom = validFrom
+        self.validTill = validTill
+        self.daysLeft = daysLeft
+        self.ordersUsed = ordersUsed
+        self.freeOrdersLimit = freeOrdersLimit
+        self.ordersRemaining = ordersRemaining
+        self.subscriptionRequired = subscriptionRequired
+        self.paidActive = paidActive
+    }
+
+    public init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: K.self)
+        isPro = (try? c.decodeIfPresent(Bool.self, forKey: .isPro)) ?? false
+        isTrial = (try? c.decodeIfPresent(Bool.self, forKey: .isTrial)) ?? false
+        trialEligible = (try? c.decodeIfPresent(Bool.self, forKey: .trialEligible)) ?? false
+        planCode = try? c.decodeIfPresent(String.self, forKey: .planCode)
+        planLabel = try? c.decodeIfPresent(String.self, forKey: .planLabel)
+        validFrom = try? c.decodeIfPresent(String.self, forKey: .validFrom)
+        validTill = try? c.decodeIfPresent(String.self, forKey: .validTill)
+        daysLeft = (try? c.decodeIfPresent(Int.self, forKey: .daysLeft)) ?? 0
+        ordersUsed = (try? c.decodeIfPresent(Int.self, forKey: .ordersUsed)) ?? 0
+        freeOrdersLimit = try? c.decodeIfPresent(Int.self, forKey: .freeOrdersLimit)
+        ordersRemaining = try? c.decodeIfPresent(Int.self, forKey: .ordersRemaining)
+        subscriptionRequired = try? c.decodeIfPresent(Bool.self, forKey: .subscriptionRequired)
+        paidActive = try? c.decodeIfPresent(Bool.self, forKey: .paidActive)
+    }
+
+    private enum K: String, CodingKey {
+        case isPro, isTrial, trialEligible, planCode, planLabel, validFrom, validTill, daysLeft
+        case ordersUsed, freeOrdersLimit, ordersRemaining, subscriptionRequired, paidActive
+    }
+}
+
+/// Resolved Pro access state across current and pre-migration servers (first 100 orders free by default).
+public struct ProAccess: Hashable, Sendable {
+    public var isPro: Bool
+    public var paidActive: Bool
+    public var ordersUsed: Int
+    public var freeOrdersLimit: Int
+    public var ordersRemaining: Int
+    public var subscriptionRequired: Bool
+
+    public init(
+        isPro: Bool,
+        paidActive: Bool,
+        ordersUsed: Int,
+        freeOrdersLimit: Int,
+        ordersRemaining: Int,
+        subscriptionRequired: Bool
+    ) {
+        self.isPro = isPro
+        self.paidActive = paidActive
+        self.ordersUsed = ordersUsed
+        self.freeOrdersLimit = freeOrdersLimit
+        self.ordersRemaining = ordersRemaining
+        self.subscriptionRequired = subscriptionRequired
+    }
+}
+
+/// Evaluates `ProStatusRow` into `ProAccess`, granting Pro free until 100 completed/active orders.
+public func resolveProAccess(_ status: ProStatusRow?) -> ProAccess {
+    guard let st = status else {
+        return ProAccess(
+            isPro: true,
+            paidActive: false,
+            ordersUsed: 0,
+            freeOrdersLimit: defaultFreeOrdersLimit,
+            ordersRemaining: defaultFreeOrdersLimit,
+            subscriptionRequired: false
+        )
+    }
+    let limit = max(0, st.freeOrdersLimit ?? defaultFreeOrdersLimit)
+    let used = max(0, st.ordersUsed)
+    let paid = st.paidActive ?? (st.isPro && !st.isTrial && !(st.validTill ?? "").isEmpty)
+    let subRequired = st.subscriptionRequired ?? (used >= limit && !paid)
+    let remaining = max(0, st.ordersRemaining ?? (limit - used))
+    let isPro: Bool = paid ? true : (subRequired ? false : (st.isPro || used < limit))
+    return ProAccess(
+        isPro: isPro,
+        paidActive: paid,
+        ordersUsed: used,
+        freeOrdersLimit: limit,
+        ordersRemaining: remaining,
+        subscriptionRequired: subRequired
+    )
+}
+
 extension Backend {
     /// My licences, one per listing or vehicle that has one (none while billing is switched off on the server).
     public func myLicences() async throws -> [LicenceRow] { try await rpcList("my_licences") }
+    /// Unified Bucks Pro membership + 100 free starter orders quota (`my_pro_status`).
+    public func myProStatus() async throws -> ProStatusRow {
+        let rows: [ProStatusRow] = try await rpcList("my_pro_status")
+        return rows.first ?? ProStatusRow()
+    }
 }

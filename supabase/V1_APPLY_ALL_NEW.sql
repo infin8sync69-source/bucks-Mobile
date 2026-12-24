@@ -157,17 +157,17 @@ end $$;
 
 revoke execute on function public.start_call(uuid, text), public.answer_call(uuid), public.end_call(uuid, text) from public, anon;
 grant execute on function public.start_call(uuid, text), public.answer_call(uuid), public.end_call(uuid, text) to authenticated;
--- Bucks Pro Membership & Razorpay Standard Checkout (Business Pro + 2-Wheeler Delivery Pro).
---   * Business Pro: 1 month FREE trial for new users, then ₹499/mo · ₹2,499/6 mo (Save 16%) · ₹4,499/12 mo (Save 25%).
---   * 2-Wheeler Delivery Pro: ₹199/mo · ₹999/6 mo (Save 16%) · ₹1,799/12 mo (Save 25%).
--- Only active Pro licence holders can list a business (BUSINESS/SKILL) or attach a 2-wheeler for delivery.
--- Both validities are surfaced in the user's Bucks Pro Licence card (my_pro_status).
+-- Bucks Pro Membership & Razorpay Standard Checkout:
+--   * Everyone has full Bucks Pro access FREE for their first 100 orders (shop orders + driver rides/deliveries + fleet bookings).
+--   * After 100 orders, monthly subscription applies: ₹499/mo · ₹2,499/6 mo (Save 16%) · ₹4,499/12 mo (Save 25%).
+--   * Single unified plan covers Businesses, Services & attaching Vehicles.
 -- Safe to run more than once. Registered in supabase/apply_all.sh after calls.sql.
 set search_path = public, extensions;
 
--- ---------- configurable toggle ----------
+-- ---------- configurable toggle & free quota ----------
 insert into public.billing_config (key, value) values
-  ('enforce_pro_gate', 'on')   -- 'on' enforces Pro-only creation of BUSINESS/SKILL listings and vehicles
+  ('enforce_pro_gate', 'on'),   -- 'on' enforces subscription once free_orders_limit is reached
+  ('free_orders_limit', '100')  -- every user gets full Pro access free up to this many orders
 on conflict (key) do nothing;
 
 -- ---------- Pro membership plans (GST included, paise) ----------
@@ -263,15 +263,65 @@ grant select on public.pro_orders to authenticated;
 revoke insert, update, delete on public.pro_orders from authenticated;
 
 -- ---------- helpers ----------
-create or replace function public.is_pro(p_profile uuid default public.me(), p_track text default 'BUSINESS') returns boolean
+create or replace function public.pro_free_orders_limit() returns int
 language sql stable security definer set search_path = public, extensions as $$
+  select greatest(0, coalesce(nullif((select value from public.billing_config where key = 'free_orders_limit'), '')::int, 100))
+$$;
+
+create or replace function public.pro_orders_used(p_profile uuid default public.me()) returns int
+language sql stable security definer set search_path = public, extensions as $$
+  with target as (select coalesce(p_profile, public.me()) as uid)
+  select case
+    when (select uid from target) is null then 0
+    else (
+      select count(*)::int
+        from public.orders o
+        join public.listings l on l.id = o.listing_id
+       where l.owner_id = (select uid from target)
+         and o.status not in ('REJECTED', 'CANCELLED')
+    ) + (
+      select count(*)::int
+        from public.tasks t
+       where t.driver_id = (select uid from target)
+         and t.status in ('MATCHED', 'ARRIVED', 'IN_PROGRESS', 'COMPLETED', 'PAID')
+         and (
+           t.order_id is null
+           or not exists (
+             select 1 from public.orders o2
+             join public.listings l2 on l2.id = o2.listing_id
+             where o2.id = t.order_id and l2.owner_id = (select uid from target)
+           )
+         )
+    ) + (
+      select count(*)::int
+        from public.bookings b
+       where (b.owner_id = (select uid from target) or b.driver_id = (select uid from target))
+         and b.status in ('BOOKED', 'IN_PROGRESS', 'COMPLETED')
+    )
+  end
+$$;
+
+create or replace function public.pro_has_paid(p_profile uuid default public.me(), p_track text default 'BUSINESS') returns boolean
+language sql stable security definer set search_path = public, extensions as $$
+  with target as (select coalesce(p_profile, public.me()) as uid)
   select exists (
     select 1 from public.pro_memberships m
-     where m.profile_id = coalesce(p_profile, public.me())
-       and m.track = upper(coalesce(p_track, 'BUSINESS'))
+     where m.profile_id = (select uid from target)
+       and m.track in ('BUSINESS', upper(coalesce(p_track, 'BUSINESS')))
        and m.status = 'ACTIVE'
        and m.valid_till > now()
+       and not m.is_trial
   )
+$$;
+
+create or replace function public.is_pro(p_profile uuid default public.me(), p_track text default 'BUSINESS') returns boolean
+language sql stable security definer set search_path = public, extensions as $$
+  with target as (select coalesce(p_profile, public.me()) as uid)
+  select case
+    when (select uid from target) is null then false
+    else public.pro_has_paid((select uid from target), p_track)
+         or public.pro_orders_used((select uid from target)) < public.pro_free_orders_limit()
+  end
 $$;
 
 create or replace function public.pro_gate_on() returns boolean
@@ -294,72 +344,103 @@ returns table (
   bike_plan_code text,
   bike_plan_label text,
   bike_valid_till timestamptz,
-  bike_days_left int
+  bike_days_left int,
+  orders_used int,
+  free_orders_limit int,
+  orders_remaining int,
+  subscription_required boolean,
+  paid_active boolean
 )
 language sql stable security definer set search_path = public, extensions as $$
   with me_row as (select public.me() as uid),
+  stats as (
+    select r.uid,
+           coalesce(public.pro_orders_used(r.uid), 0) as used,
+           public.pro_free_orders_limit() as lim,
+           coalesce(public.pro_has_paid(r.uid, 'BUSINESS'), false) as paid
+      from me_row r
+  ),
   biz as (
-    select m.plan_code, p.label, m.valid_from, m.valid_till,
-           m.is_trial, m.trial_claimed_at,
-           (m.status = 'ACTIVE' and m.valid_till > now()) as active
+    select m.plan_code, p.label, m.valid_from, m.valid_till
       from public.pro_memberships m
       join public.pro_plans p on p.code = m.plan_code
       join me_row r on r.uid = m.profile_id
      where m.track = 'BUSINESS'
+       and m.status = 'ACTIVE'
+       and m.valid_till > now()
+       and not m.is_trial
+     order by m.valid_till desc
+     limit 1
   ),
-  bike as (
-    select m.plan_code, p.label, m.valid_till,
-           (m.status = 'ACTIVE' and m.valid_till > now()) as active
-      from public.pro_memberships m
-      join public.pro_plans p on p.code = m.plan_code
-      join me_row r on r.uid = m.profile_id
-     where m.track = 'BIKE'
+  resolved as (
+    select s.uid,
+           s.used,
+           s.lim,
+           s.paid,
+           (s.uid is not null and (s.paid or s.used < s.lim)) as pro_ok,
+           case
+             when s.paid then (select plan_code from biz limit 1)
+             when s.uid is not null and s.used < s.lim then 'FREE_100'
+             else null
+           end as r_code,
+           case
+             when s.paid then (select label from biz limit 1)
+             when s.uid is not null and s.used < s.lim then format('Free up to %s orders', s.lim)
+             else null
+           end as r_label,
+           case when s.paid then (select valid_from from biz limit 1) else null end as r_from,
+           case when s.paid then (select valid_till from biz limit 1) else null end as r_till,
+           case
+             when s.paid then coalesce((select greatest(0, ceil(extract(epoch from (valid_till - now())) / 86400.0)::int) from biz limit 1), 0)
+             else 0
+           end as r_days
+      from stats s
   )
-  select coalesce((select active from biz), false),
-         coalesce((select is_trial from biz where active), false),
-         (not exists (select 1 from biz where trial_claimed_at is not null)),
-         (select plan_code from biz),
-         (select label from biz),
-         (select valid_from from biz),
-         (select valid_till from biz),
-         coalesce((select greatest(0, ceil(extract(epoch from (valid_till - now())) / 86400.0)::int) from biz where active), 0),
-         coalesce((select active from bike), false),
-         (select plan_code from bike),
-         (select label from bike),
-         (select valid_till from bike),
-         coalesce((select greatest(0, ceil(extract(epoch from (valid_till - now())) / 86400.0)::int) from bike where active), 0)
+  select pro_ok,
+         false,
+         false,
+         r_code,
+         r_label,
+         r_from,
+         r_till,
+         r_days,
+         pro_ok,
+         r_code,
+         r_label,
+         r_till,
+         r_days,
+         used,
+         lim,
+         greatest(0, lim - used),
+         (uid is not null and used >= lim and not paid),
+         paid
+    from resolved
 $$;
 
--- One-time 1-month (30-day) FREE Business Pro trial for new users (no payment required).
+-- Legacy compatibility RPC for older clients: everyone already has Pro free up to 100 orders without claiming a trial.
 create or replace function public.claim_pro_trial()
 returns jsonb
 language plpgsql security definer set search_path = public, extensions as $$
 declare
   my uuid := public.me();
-  existing public.pro_memberships;
-  new_till timestamptz;
+  used int;
+  lim int := public.pro_free_orders_limit();
 begin
   if my is null then raise exception 'not signed in'; end if;
-  select * into existing from public.pro_memberships where profile_id = my and track = 'BUSINESS' for update;
-  if found and existing.trial_claimed_at is not null then
-    raise exception 'You have already claimed your free Pro trial.';
+  used := public.pro_orders_used(my);
+  if used >= lim and not public.pro_has_paid(my, 'BUSINESS') then
+    raise exception 'Free limit of % orders reached. Subscribe to Bucks Pro (₹499/mo · 6 & 12 month packages) to continue.', lim;
   end if;
-  if found and existing.status = 'ACTIVE' and existing.valid_till > now() then
-    raise exception 'Your Business Pro account is already active.';
-  end if;
-
-  new_till := now() + interval '30 days';
-  insert into public.pro_memberships (profile_id, track, plan_code, status, is_trial, trial_claimed_at, valid_from, valid_till, updated_at)
-  values (my, 'BUSINESS', 'PRO_1M', 'ACTIVE', true, now(), now(), new_till, now())
-  on conflict (profile_id, track) do update set
-    status = 'ACTIVE',
-    is_trial = true,
-    trial_claimed_at = now(),
-    valid_from = now(),
-    valid_till = excluded.valid_till,
-    updated_at = now();
-
-  return jsonb_build_object('ok', true, 'is_trial', true, 'track', 'BUSINESS', 'plan_code', 'PRO_1M', 'plan_label', '1 month free', 'valid_till', new_till);
+  return jsonb_build_object(
+    'ok', true,
+    'is_trial', false,
+    'track', 'BUSINESS',
+    'plan_code', 'FREE_100',
+    'plan_label', format('Free up to %s orders', lim),
+    'valid_till', null,
+    'orders_used', used,
+    'free_orders_limit', lim
+  );
 end $$;
 
 -- Called ONLY by service_role (razorpay-verify-payment / razorpay-webhook). Idempotent.
@@ -411,7 +492,7 @@ begin
     last_payment_id = excluded.last_payment_id,
     updated_at = now();
 
-  label_txt := case when plan.track = 'BIKE' then '2-Wheeler Delivery Pro' else 'Bucks Business Pro' end;
+  label_txt := 'Bucks Pro';
   perform push_note(
     o.profile_id,
     'PRO',
@@ -431,7 +512,7 @@ begin
      and public.pro_gate_on()
      and new.kind in ('BUSINESS', 'SKILL')
      and not public.is_pro(new.owner_id, 'BUSINESS') then
-    raise exception 'Bucks Business Pro required to list a business. Start your 1-month free trial to continue.';
+    raise exception 'Free limit of % orders reached. Subscribe to Bucks Pro (₹499/mo · 6 & 12 month packages) to list a business.', public.pro_free_orders_limit();
   end if;
   return new;
 end $$;
@@ -444,8 +525,8 @@ returns trigger language plpgsql security definer set search_path = public, exte
 begin
   if current_user = 'authenticated'
      and public.pro_gate_on()
-     and not public.is_pro(new.owner_id, 'BIKE') then
-    raise exception 'Active 2-Wheeler Delivery Pro licence (₹199/mo) required to attach a 2-wheeler for delivery.';
+     and not public.is_pro(new.owner_id, 'BUSINESS') then
+    raise exception 'Free limit of % orders reached. Subscribe to Bucks Pro (₹499/mo · 6 & 12 month packages) to attach a vehicle.', public.pro_free_orders_limit();
   end if;
   return new;
 end $$;
@@ -454,10 +535,10 @@ create trigger aa_enforce_pro_vehicle before insert on public.vehicles
   for each row execute function public.enforce_pro_for_vehicle();
 
 -- ---------- grants ----------
-revoke execute on function public.pro_activate_order(text, text, text), public.enforce_pro_for_listing(), public.enforce_pro_for_vehicle() from public, anon, authenticated;
-grant execute on function public.pro_activate_order(text, text, text) to service_role;
-revoke execute on function public.is_pro(uuid, text), public.pro_gate_on(), public.my_pro_status(), public.claim_pro_trial() from public, anon;
-grant execute on function public.is_pro(uuid, text), public.pro_gate_on(), public.my_pro_status() to authenticated, service_role;
+revoke execute on function public.pro_activate_order(text, text, text), public.enforce_pro_for_listing(), public.enforce_pro_for_vehicle(), public.pro_orders_used(uuid), public.pro_has_paid(uuid, text) from public, anon, authenticated;
+grant execute on function public.pro_activate_order(text, text, text), public.pro_orders_used(uuid), public.pro_has_paid(uuid, text) to service_role;
+revoke execute on function public.is_pro(uuid, text), public.pro_gate_on(), public.pro_free_orders_limit(), public.my_pro_status(), public.claim_pro_trial() from public, anon;
+grant execute on function public.is_pro(uuid, text), public.pro_gate_on(), public.pro_free_orders_limit(), public.my_pro_status() to authenticated, service_role;
 grant execute on function public.claim_pro_trial() to authenticated;
 -- Notification track for newly onboarded businesses and newly added products/services.
 -- Writes both an auditable alert batch row (public.business_alert_events) and individual user alerts
@@ -758,6 +839,7 @@ grant execute on function public.ride_options(double precision, double precision
 -- 6. Unified Single Pro Subscription (₹499/mo · ₹2,499/6 mo · ₹4,499/12 mo)
 --    + https://razorpay.me/@buckstech direct payment link & webhook matcher
 -- ============================================================================
+-- (Removed duplicate section 6 Pro re-definitions so canonical Section 3 above applies cleanly once.)
 alter table public.pro_plans add column if not exists payment_url text;
 
 insert into public.pro_plans (code, track, label, months, price_paise, badge, sort_order, active, payment_url) values
@@ -785,71 +867,6 @@ on conflict (profile_id, track) do update set
   status = 'ACTIVE',
   valid_till = greatest(public.pro_memberships.valid_till, excluded.valid_till),
   updated_at = now();
-
-create or replace function public.enforce_pro_for_listing()
-returns trigger language plpgsql security definer set search_path = public, extensions as $$
-begin
-  if current_user = 'authenticated'
-     and public.pro_gate_on()
-     and new.kind in ('BUSINESS', 'SKILL')
-     and not public.is_pro(new.owner_id, 'BUSINESS') then
-    raise exception 'Bucks Pro subscription (₹499/mo · 6 & 12 month packages) required to list a business.';
-  end if;
-  return new;
-end $$;
-
-create or replace function public.enforce_pro_for_vehicle()
-returns trigger language plpgsql security definer set search_path = public, extensions as $$
-begin
-  if current_user = 'authenticated'
-     and public.pro_gate_on()
-     and not public.is_pro(new.owner_id, 'BUSINESS') then
-    raise exception 'Bucks Pro subscription (₹499/mo · 6 & 12 month packages) required to attach a vehicle.';
-  end if;
-  return new;
-end $$;
-
-create or replace function public.my_pro_status()
-returns table (
-  is_pro boolean,
-  is_trial boolean,
-  trial_eligible boolean,
-  plan_code text,
-  plan_label text,
-  valid_from timestamptz,
-  valid_till timestamptz,
-  days_left int,
-  bike_pro boolean,
-  bike_plan_code text,
-  bike_plan_label text,
-  bike_valid_till timestamptz,
-  bike_days_left int
-)
-language sql stable security definer set search_path = public, extensions as $$
-  with me_row as (select public.me() as uid),
-  biz as (
-    select m.plan_code, p.label, m.valid_from, m.valid_till,
-           m.is_trial, m.trial_claimed_at,
-           (m.status = 'ACTIVE' and m.valid_till > now()) as active
-      from public.pro_memberships m
-      join public.pro_plans p on p.code = m.plan_code
-      join me_row r on r.uid = m.profile_id
-     where m.track = 'BUSINESS'
-  )
-  select coalesce((select active from biz), false),
-         coalesce((select is_trial from biz where active), false),
-         (not exists (select 1 from biz where trial_claimed_at is not null)),
-         (select plan_code from biz),
-         (select label from biz),
-         (select valid_from from biz),
-         (select valid_till from biz),
-         coalesce((select greatest(0, ceil(extract(epoch from (valid_till - now())) / 86400.0)::int) from biz where active), 0),
-         coalesce((select active from biz), false),
-         (select plan_code from biz),
-         (select label from biz),
-         (select valid_till from biz),
-         coalesce((select greatest(0, ceil(extract(epoch from (valid_till - now())) / 86400.0)::int) from biz where active), 0)
-$$;
 
 create or replace function public.pro_activate_link_payment(
   p_payment_id text,
@@ -928,8 +945,6 @@ end $$;
 
 revoke execute on function public.enforce_pro_for_listing(), public.enforce_pro_for_vehicle(), public.pro_activate_link_payment(text, int, text, jsonb) from public, anon, authenticated;
 grant execute on function public.pro_activate_link_payment(text, int, text, jsonb) to service_role;
-revoke execute on function public.my_pro_status() from public, anon;
-grant execute on function public.my_pro_status() to authenticated, service_role;
 
 -- Allow full 260-char local addresses + landmarks on ride pickups, drops, and delivery orders.
 create or replace function public.tasks_hygiene() returns trigger language plpgsql set search_path = public, extensions as $$

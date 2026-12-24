@@ -94,21 +94,41 @@ fun BucksIdScreen(vm: BucksViewModel, onBack: () -> Unit, onSync: () -> Unit) {
                     Column(Modifier.weight(1f)) { Text(stringResource(R.string.g8_valid_from).uppercase(), color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.sp)); Text(info?.validFrom ?: "–", color = Color.White, style = MaterialTheme.typography.titleSmall) }
                     Column(Modifier.weight(1f)) { Text(stringResource(R.string.g8_valid_till).uppercase(), color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.sp)); Text(info?.validTill ?: "–", color = Color.White, style = MaterialTheme.typography.titleSmall) }
                 }
-                // Unified Bucks Pro membership validity on the card itself.
-                if (proStatus != null && (proStatus.isPro || licences.isNotEmpty())) {
+                // Unified Bucks Pro membership / starter quota on the card itself.
+                val proAccess = com.bucks.app.data.ProState.access
+                if (proStatus != null || licences.isNotEmpty()) {
                     HorizontalDivider(Modifier.padding(vertical = 14.dp), color = Color.White.copy(alpha = 0.2f))
                     Row {
                         Text(stringResource(R.string.lic_section).uppercase(), color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.sp), modifier = Modifier.weight(1f))
-                        Text(stringResource(R.string.lic_valid_till_label).uppercase(), color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.sp))
+                        Text(
+                            if (proAccess.paidActive) stringResource(R.string.lic_valid_till_label).uppercase() else "STATUS",
+                            color = Color.White.copy(alpha = 0.7f),
+                            style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.sp)
+                        )
                     }
-                    if (proStatus.isPro) {
-                        Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text("Bucks Pro", color = Color.White, style = MaterialTheme.typography.titleSmall)
-                                Text(if (proStatus.isTrial) "1 month free trial" else (proStatus.planLabel ?: "Active"), color = Color.White.copy(alpha = 0.72f), style = MaterialTheme.typography.labelSmall)
-                            }
-                            Text(licenceDay(proStatus.validTill), color = Color(0xFF86EFAC), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(start = 10.dp))
+                    Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Bucks Pro", color = Color.White, style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                when {
+                                    proAccess.paidActive -> proStatus?.planLabel ?: "Active"
+                                    proAccess.isPro -> "Free starter · ${proAccess.ordersUsed} of ${proAccess.freeOrdersLimit} orders"
+                                    else -> "${proAccess.freeOrdersLimit} free orders completed · Subscription required"
+                                },
+                                color = Color.White.copy(alpha = 0.72f),
+                                style = MaterialTheme.typography.labelSmall
+                            )
                         }
+                        Text(
+                            when {
+                                proAccess.paidActive -> licenceDay(proStatus?.validTill)
+                                proAccess.isPro -> "${proAccess.ordersRemaining} free left"
+                                else -> "₹499/mo"
+                            },
+                            color = if (proAccess.isPro) Color(0xFF86EFAC) else Color(0xFFFFC2B8),
+                            style = MaterialTheme.typography.titleSmall,
+                            modifier = Modifier.padding(start = 10.dp)
+                        )
                     }
                     licences.take(3).forEach { lic ->
                         val lapsed = lic.state == "GRACE" || lic.state == "EXPIRED"

@@ -34,7 +34,6 @@ import com.bucks.app.R
 import com.bucks.app.data.Backend
 import com.bucks.app.data.ProPlan
 import com.bucks.app.data.ProState
-import com.bucks.app.data.claimProTrial
 import com.bucks.app.data.createProOrder
 import com.bucks.app.data.verifyProPayment
 import com.bucks.app.ui.BucksViewModel
@@ -47,10 +46,9 @@ import com.bucks.app.ui.theme.status
 import kotlinx.coroutines.launch
 
 /**
- * Single unified Bucks Pro subscription & Razorpay Checkout:
- *  - 1 month: ₹499/mo
- *  - 6 months: ₹2,499 (Save 16% · Popular)
- *  - 12 months: ₹4,499 (Save 25% · Best value)
+ * Single unified Bucks Pro model:
+ *  - Free for everyone up to the first 100 orders (shop orders + driver tasks + vehicle bookings).
+ *  - Monthly subscription applies after 100 orders: ₹499/mo · ₹2,499/6 mo (Save 16%) · ₹4,499/12 mo (Save 25%).
  * Unlocks listing businesses/services AND attaching vehicles for delivery/rides.
  */
 @Composable
@@ -67,9 +65,10 @@ fun ProOnboardingScreen(
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val status = ProState.status
-    val active = ProState.isPro
+    val access = ProState.access
+    val active = access.isPro
+    val paidActive = access.paidActive
     val validTillIso = status?.validTill
-    val trialEligible = !active && (status?.trialEligible != false)
     val trackPlans = ProState.plansFor("BUSINESS")
     var selectedCode by remember(trackPlans) {
         mutableStateOf(
@@ -89,30 +88,6 @@ fun ProOnboardingScreen(
     }
     DisposableEffect(Unit) {
         onDispose { RazorpayBridge.clear() }
-    }
-
-    fun startFreeTrial() {
-        if (vm.social.me == null) {
-            errorMsg = "Please sign in with your phone number first."
-            return
-        }
-        busy = true
-        errorMsg = null
-        statusMsg = "Activating your 1-month free Bucks Pro trial…"
-        scope.launch {
-            runCatching { Backend.claimProTrial() }
-                .onSuccess { res ->
-                    ProState.markActive("BUSINESS", res.planCode ?: "PRO_1M", res.planLabel ?: "1 month free", res.validTill, isTrial = true)
-                    busy = false
-                    statusMsg = null
-                    vm.toast("1 month free Bucks Pro activated! Everything unlocked.")
-                }
-                .onFailure { e ->
-                    busy = false
-                    statusMsg = null
-                    errorMsg = e.message ?: "Could not activate free trial."
-                }
-        }
     }
 
     fun openPaymentLink(plan: ProPlan) {
@@ -225,29 +200,80 @@ fun ProOnboardingScreen(
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Icon(Icons.Rounded.WorkspacePremium, null, tint = Color(0xFFFDE047), modifier = Modifier.size(26.dp))
                     Text(
-                        if (active) "Bucks Pro Active" else "Bucks Pro",
+                        when {
+                            paidActive -> "Bucks Pro Active"
+                            active -> "Bucks Pro · Free (${access.ordersUsed}/${access.freeOrdersLimit})"
+                            else -> "100 Free Orders Used"
+                        },
                         style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
                         color = Color.White,
                         modifier = Modifier.semantics { heading() }
                     )
                 }
                 Text(
-                    if (active) {
-                        val valid = validTillIso?.let { licenceDay(it) } ?: "Active"
-                        val trialTag = if (status?.isTrial == true) " (Free trial)" else ""
-                        "Valid till $valid$trialTag. Unlocks businesses, services & vehicles on your Bucks Pro ID card."
-                    } else {
-                        "One simple subscription unlocks everything — list Products & Services AND attach Vehicles for rides & delivery."
+                    when {
+                        paidActive -> {
+                            val valid = validTillIso?.let { licenceDay(it) } ?: "Active"
+                            "Valid till $valid. Unlocks unlimited businesses, services & vehicles on your Bucks Pro ID."
+                        }
+                        active -> {
+                            "Every account gets the first ${access.freeOrdersLimit} orders FREE (${access.ordersRemaining} left). Only after ${access.freeOrdersLimit} orders do you choose a monthly plan (from ₹499/mo)."
+                        }
+                        else -> {
+                            "You have completed ${access.ordersUsed} free orders! Subscribe to Bucks Pro (from ₹499/mo) to continue listing businesses & attaching vehicles."
+                        }
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     color = Color.White.copy(alpha = 0.88f)
                 )
-                if (!active) {
+                if (!paidActive) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 4.dp)) {
+                        ProBenefit("First ${access.freeOrdersLimit} orders FREE — start right away")
                         ProBenefit("List Products or Services with 0% commission")
                         ProBenefit("Attach vehicles with custom base & per-km rates")
                         ProBenefit("Direct UPI & COD orders + 3 km ring alerts")
-                        ProBenefit("In-app voice & video calls with customers")
+                        ProBenefit("After ${access.freeOrdersLimit} orders: ₹499/mo (save up to 25%)")
+                    }
+                }
+            }
+
+            // Free 100-order starter quota progress card
+            if (!paidActive) {
+                val limit = access.freeOrdersLimit.coerceAtLeast(1)
+                val fraction = (access.ordersUsed.toFloat() / limit.toFloat()).coerceIn(0f, 1f)
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = if (active) MaterialTheme.status.goodTint else MaterialTheme.colorScheme.secondaryContainer,
+                    border = BorderStroke(1.5.dp, if (active) MaterialTheme.status.good else MaterialTheme.accent.colour),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(
+                                if (active) Icons.Rounded.Verified else Icons.Rounded.CardMembership,
+                                null,
+                                tint = if (active) MaterialTheme.status.good else MaterialTheme.accent.colour,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Text(
+                                if (active) "Free Starter Tier · ${access.ordersRemaining} of ${access.freeOrdersLimit} left"
+                                else "Free limit reached (${access.ordersUsed}/${access.freeOrdersLimit})",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                color = if (active) MaterialTheme.status.good else MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                        }
+                        LinearProgressIndicator(
+                            progress = { fraction },
+                            modifier = Modifier.fillMaxWidth().height(8.dp).clip(CircleShape),
+                            color = if (active) MaterialTheme.status.good else MaterialTheme.colorScheme.error,
+                            trackColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.6f)
+                        )
+                        Text(
+                            if (active) "${access.ordersUsed} of ${access.freeOrdersLimit} orders used · No payment required until you cross ${access.freeOrdersLimit} orders."
+                            else "Choose a monthly package below to unlock unlimited orders, new listings & vehicles.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
                     }
                 }
             }
@@ -257,48 +283,21 @@ fun ProOnboardingScreen(
                 ProActionRow(Icons.Rounded.Storefront, stringResource(R.string.pro_onb_business), stringResource(R.string.pro_onb_business_sub), onProducts)
                 ProActionRow(Icons.Rounded.Handyman, stringResource(R.string.pro_onb_skill), stringResource(R.string.pro_onb_skill_sub), onServices)
                 ProActionRow(Icons.Rounded.TwoWheeler, "Attach vehicle", "Set base & per-km rates · 3 km alerts", onAttachBike)
-                ProActionRow(Icons.Rounded.QrCode2, stringResource(R.string.pro_onb_s3_cta), "View your Bucks Pro ID & licence validity", onBucksId)
+                ProActionRow(Icons.Rounded.QrCode2, stringResource(R.string.pro_onb_s3_cta), "View your Bucks Pro ID & quota status", onBucksId)
 
                 if (!showRenew) {
-                    GhostButton("Extend with 6 or 12 month discount", Modifier.padding(top = 6.dp)) { showRenew = true }
-                }
-            }
-
-            // Free 1-month trial CTA for new users
-            if (trialEligible) {
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = MaterialTheme.status.goodTint,
-                    border = BorderStroke(1.5.dp, MaterialTheme.status.good),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Icon(Icons.Rounded.CardGiftcard, null, tint = MaterialTheme.status.good, modifier = Modifier.size(22.dp))
-                            Text("Start 1 Month Free", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold), color = MaterialTheme.status.good)
-                        }
-                        Text(
-                            "New to Bucks Pro? Get 30 days completely free — no payment required. Extend anytime at ₹499/mo or save up to 25% on 6 & 12 months.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Button(
-                            onClick = { startFreeTrial() },
-                            enabled = !busy,
-                            shape = CircleShape,
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                        ) {
-                            Text(if (busy) "Activating…" else "Activate 1 Month Free", fontWeight = FontWeight.Bold)
-                        }
-                    }
+                    GhostButton(
+                        if (paidActive) "Extend with 6 or 12 month discount" else "View monthly plans (after ${access.freeOrdersLimit} orders)",
+                        Modifier.padding(top = 6.dp)
+                    ) { showRenew = true }
                 }
             }
 
             // Single 3-package Razorpay selector (1 mo · 6 mo · 12 mo)
             if (!active || showRenew) {
                 Text(
-                    if (active) "Extend & save (stacks on current validity)"
-                    else "Choose your Bucks Pro package",
+                    if (paidActive) "Extend & save (stacks on current validity)"
+                    else "Monthly subscription plans (₹499/mo+)",
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.padding(top = 4.dp)
                 )

@@ -140,8 +140,9 @@ fun YouHubScreen(
                 }
             }
 
-            val proSt = com.bucks.app.data.ProState.status
-            if (proSt != null && proSt.isPro && proSt.isTrial && proSt.daysLeft in 0..7) {
+            val proAccess = com.bucks.app.data.ProState.access
+            val nearFreeLimit = !proAccess.paidActive && (proAccess.subscriptionRequired || proAccess.ordersUsed >= (proAccess.freeOrdersLimit - 20).coerceAtLeast(1))
+            if (nearFreeLimit) {
                 Surface(
                     shape = RoundedCornerShape(18.dp),
                     color = MaterialTheme.colorScheme.secondaryContainer,
@@ -150,8 +151,15 @@ fun YouHubScreen(
                     Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Icon(Icons.Rounded.Schedule, null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
                         Column(Modifier.weight(1f)) {
-                            Text("Free trial ends in ${proSt.daysLeft} day${if (proSt.daysLeft == 1) "" else "s"}", style = MaterialTheme.typography.titleSmall)
-                            Muted("Extend at ₹499/mo or save up to 25% on 6 & 12 months · No auto-debit")
+                            Text(
+                                if (proAccess.subscriptionRequired) "${proAccess.freeOrdersLimit} free orders reached"
+                                else "${proAccess.ordersRemaining} free orders left (${proAccess.ordersUsed}/${proAccess.freeOrdersLimit})",
+                                style = MaterialTheme.typography.titleSmall
+                            )
+                            Muted(
+                                if (proAccess.subscriptionRequired) "Subscribe at ₹499/mo or save up to 25% on 6 & 12 months · No auto-debit"
+                                else "Then ₹499/mo or save up to 25% on 6 & 12 months · No auto-debit"
+                            )
                         }
                         Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
                     }
@@ -162,13 +170,17 @@ fun YouHubScreen(
                 BucksCard {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            if (isPro) stringResource(R.string.you_earn_title) else "Upgrade to Bucks Pro",
+                            if (isPro) stringResource(R.string.you_earn_title) else "Subscribe to Bucks Pro",
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                             modifier = Modifier.weight(1f)
                         )
                         Surface(shape = CircleShape, color = if (isPro) MaterialTheme.status.goodTint else MaterialTheme.colorScheme.primaryContainer) {
                             Text(
-                                if (isPro) "PRO ACTIVE" else "PRO",
+                                when {
+                                    proAccess.paidActive -> "PRO ACTIVE"
+                                    isPro -> "FREE · ${proAccess.ordersRemaining} LEFT"
+                                    else -> "PRO"
+                                },
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                 color = if (isPro) MaterialTheme.status.good else MaterialTheme.colorScheme.onPrimaryContainer,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
@@ -176,8 +188,8 @@ fun YouHubScreen(
                         }
                     }
                     Muted(
-                        if (isPro) stringResource(R.string.you_earn_body)
-                        else "New users get 1 month FREE, then ₹499/mo (save up to 25% on 6 & 12 months). Pro unlocks business listings & vehicle delivery.",
+                        if (isPro) "First ${proAccess.freeOrdersLimit} orders are FREE (0% commission) — create a business or attach a vehicle right away. Then ₹499/mo."
+                        else "You completed ${proAccess.ordersUsed} free orders. Subscribe at ₹499/mo (save up to 25% on 6 & 12 months) to continue listing businesses & vehicles.",
                         Modifier.padding(top = 4.dp)
                     )
                     Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -188,8 +200,7 @@ fun YouHubScreen(
                         ) {
                             Text(
                                 if (isPro) stringResource(R.string.you_row_create_biz)
-                                else if (com.bucks.app.data.ProState.status?.trialEligible != false) "Start 1 Month Free"
-                                else "Upgrade with Razorpay",
+                                else "Subscribe (₹499/mo)",
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
                             )
                         }
@@ -262,19 +273,25 @@ private fun YouProIdCard(
     val inkCard = Color(0xFF18181B)
     val qr = remember(me.shortCode) { qrBitmap(BucksQr.forBucksId(me.shortCode), 240) }
     val proStatus = com.bucks.app.data.ProState.status
+    val proAccess = com.bucks.app.data.ProState.access
     val statusText = when {
-        proStatus?.isPro == true -> if (proStatus.isTrial) "Bucks Pro · Trial" else "Bucks Pro · Active"
+        proAccess.paidActive -> "Bucks Pro · Active"
+        proAccess.isPro -> "Bucks Pro · Free (${proAccess.ordersUsed}/${proAccess.freeOrdersLimit})"
+        proAccess.subscriptionRequired -> "Bucks Pro · Renewal due"
         primaryLicence != null -> "${primaryLicence.planLabel} · ${primaryLicence.state.lowercase().replaceFirstChar { it.uppercase() }}"
         expired -> stringResource(R.string.you_status_expired)
         info?.renewable == true -> stringResource(R.string.you_status_renew_soon)
         else -> stringResource(R.string.you_status_active)
     }
     val validText = when {
-        proStatus?.isPro == true -> licenceDay(proStatus.validTill)
+        proAccess.paidActive -> licenceDay(proStatus?.validTill)
+        proAccess.isPro -> "${proAccess.ordersRemaining} free left"
+        proAccess.subscriptionRequired -> "${proAccess.ordersUsed}/${proAccess.freeOrdersLimit} used"
         else -> primaryLicence?.validTill?.let { licenceDay(it) } ?: info?.validTill ?: "–"
     }
     val sub = when {
-        proStatus?.isPro == true -> "Bucks Pro · ${area.ifBlank { "All features unlocked" }}"
+        proAccess.paidActive -> "Bucks Pro · ${area.ifBlank { "Unlimited" }}"
+        proAccess.isPro -> "Bucks Pro · ${area.ifBlank { "First ${proAccess.freeOrdersLimit} orders free" }}"
         else -> primaryLicence?.let { "${it.planLabel} · ${area.ifBlank { "Bucks Pro" }}" } ?: area.ifBlank { "Bucks ID" }
     }
 

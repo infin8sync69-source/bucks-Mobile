@@ -17,6 +17,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 const val PRO_PAYMENT_LINK_BASE = "https://razorpay.me/@buckstech"
+const val DEFAULT_FREE_ORDERS_LIMIT = 100
 
 @Serializable
 data class ProPlan(
@@ -38,7 +39,7 @@ data class ProPlan(
 data class ProStatus(
     @SerialName("is_pro") val isPro: Boolean = false,
     @SerialName("is_trial") val isTrial: Boolean = false,
-    @SerialName("trial_eligible") val trialEligible: Boolean = true,
+    @SerialName("trial_eligible") val trialEligible: Boolean = false,
     @SerialName("plan_code") val planCode: String? = null,
     @SerialName("plan_label") val planLabel: String? = null,
     @SerialName("valid_from") val validFrom: String? = null,
@@ -49,17 +50,52 @@ data class ProStatus(
     @SerialName("bike_plan_label") val bikePlanLabel: String? = null,
     @SerialName("bike_valid_till") val bikeValidTill: String? = null,
     @SerialName("bike_days_left") val bikeDaysLeft: Int = 0,
+    @SerialName("orders_used") val ordersUsed: Int = 0,
+    @SerialName("free_orders_limit") val freeOrdersLimit: Int? = null,
+    @SerialName("orders_remaining") val ordersRemaining: Int? = null,
+    @SerialName("subscription_required") val subscriptionRequired: Boolean? = null,
+    @SerialName("paid_active") val paidActive: Boolean? = null,
 )
 
-@Serializable
-data class ProTrialResponse(
-    val ok: Boolean = false,
-    @SerialName("is_trial") val isTrial: Boolean = true,
-    val track: String = "BUSINESS",
-    @SerialName("plan_code") val planCode: String? = null,
-    @SerialName("plan_label") val planLabel: String? = null,
-    @SerialName("valid_till") val validTill: String? = null,
+/** Computed Pro access and 100-order starter quota state across updated and pre-migration backends. */
+data class ProAccess(
+    val isPro: Boolean,
+    val paidActive: Boolean,
+    val ordersUsed: Int,
+    val freeOrdersLimit: Int,
+    val ordersRemaining: Int,
+    val subscriptionRequired: Boolean,
 )
+
+/** Evaluates [ProStatus] into [ProAccess], keeping the first 100 orders free by default. */
+fun resolveProAccess(status: ProStatus?): ProAccess {
+    val st = status ?: return ProAccess(
+        isPro = true,
+        paidActive = false,
+        ordersUsed = 0,
+        freeOrdersLimit = DEFAULT_FREE_ORDERS_LIMIT,
+        ordersRemaining = DEFAULT_FREE_ORDERS_LIMIT,
+        subscriptionRequired = false,
+    )
+    val limit = (st.freeOrdersLimit ?: DEFAULT_FREE_ORDERS_LIMIT).coerceAtLeast(0)
+    val used = st.ordersUsed.coerceAtLeast(0)
+    val paid = st.paidActive ?: (st.isPro && !st.isTrial && !st.validTill.isNullOrBlank())
+    val subRequired = st.subscriptionRequired ?: (used >= limit && !paid)
+    val remaining = (st.ordersRemaining ?: (limit - used)).coerceAtLeast(0)
+    val isPro = when {
+        paid -> true
+        subRequired -> false
+        else -> st.isPro || used < limit
+    }
+    return ProAccess(
+        isPro = isPro,
+        paidActive = paid,
+        ordersUsed = used,
+        freeOrdersLimit = limit,
+        ordersRemaining = remaining,
+        subscriptionRequired = subRequired,
+    )
+}
 
 @Serializable
 data class ProOrderResponse(
@@ -100,9 +136,6 @@ suspend fun Backend.proPlans(): List<ProPlan> =
 
 suspend fun Backend.myProStatus(): ProStatus =
     client.postgrest.rpc("my_pro_status").decodeList<ProStatus>().firstOrNull() ?: ProStatus()
-
-suspend fun Backend.claimProTrial(): ProTrialResponse =
-    client.postgrest.rpc("claim_pro_trial").decodeAs()
 
 private suspend fun callProEdgeFunction(name: String, jsonBody: String): String = withContext(Dispatchers.IO) {
     val fb = FirebaseAuth.getInstance().currentUser?.getIdToken(false)?.await()?.token
@@ -152,8 +185,14 @@ object ProState {
     var loaded by mutableStateOf(false)
         private set
 
-    /** Active Bucks Pro membership (unlocks Products, Services & attaching Vehicles). */
-    val isPro: Boolean get() = status?.isPro == true
+    /** Active Bucks Pro access (free up to 100 orders, then via monthly subscription). */
+    val access: ProAccess get() = resolveProAccess(status)
+    val isPro: Boolean get() = access.isPro
+    val paidActive: Boolean get() = access.paidActive
+    val ordersUsed: Int get() = access.ordersUsed
+    val freeOrdersLimit: Int get() = access.freeOrdersLimit
+    val ordersRemaining: Int get() = access.ordersRemaining
+    val subscriptionRequired: Boolean get() = access.subscriptionRequired
 
     /** Back-compat alias — unified under the single Bucks Pro subscription. */
     val isBikePro: Boolean get() = isPro
@@ -164,16 +203,18 @@ object ProState {
 
     suspend fun refresh() {
         runCatching { Backend.proPlans() }.getOrNull()?.filter { it.track.equals("BUSINESS", ignoreCase = true) }?.takeIf { it.isNotEmpty() }?.let { plans = it }
-        status = runCatching { Backend.myProStatus() }.getOrNull() ?: ProStatus()
+        status = runCatching { Backend.myProStatus() }.getOrNull() ?: status ?: ProStatus()
         loaded = true
     }
 
-    fun markActive(@Suppress("UNUSED_PARAMETER") track: String, planCode: String?, planLabel: String?, validTill: String?, isTrial: Boolean = false) {
+    fun markActive(@Suppress("UNUSED_PARAMETER") track: String, planCode: String?, planLabel: String?, validTill: String?, @Suppress("UNUSED_PARAMETER") isTrial: Boolean = false) {
         val cur = status ?: ProStatus()
         status = cur.copy(
             isPro = true,
-            isTrial = isTrial,
+            isTrial = false,
             trialEligible = false,
+            paidActive = true,
+            subscriptionRequired = false,
             planCode = planCode,
             planLabel = planLabel,
             validTill = validTill,

@@ -1121,8 +1121,13 @@ fun ServicesScreen(
                             },
                             style = MaterialTheme.typography.titleSmall
                         )
-                        Muted("Be the first to list — 1 month FREE Bucks Pro (0% commission), then ₹499/mo.", Modifier.padding(top = 4.dp, bottom = 12.dp))
-                        PrimaryButton(if (com.bucks.app.data.ProState.isPro) stringResource(R.string.svc_list_your_biz) else "Start 1 Month Free") {
+                        val proAccess = com.bucks.app.data.ProState.access
+                        Muted(
+                            if (proAccess.isPro) "Be the first to list — first ${proAccess.freeOrdersLimit} orders FREE (0% commission), then ₹499/mo."
+                            else "Free limit of ${proAccess.freeOrdersLimit} orders reached. Subscribe to Bucks Pro (₹499/mo) to list your business.",
+                            Modifier.padding(top = 4.dp, bottom = 12.dp)
+                        )
+                        PrimaryButton(if (proAccess.isPro) stringResource(R.string.svc_list_your_biz) else "Subscribe to Bucks Pro") {
                             vm.open(com.bucks.app.ui.nav.Routes.PRO_ONBOARD)
                         }
                     }
@@ -1130,7 +1135,8 @@ fun ServicesScreen(
                         shown.forEach { hit ->
                             V1BusinessCard(hit) { vm.open(com.bucks.app.ui.nav.Routes.listing(hit.id)) }
                         }
-                        if (!com.bucks.app.data.ProState.isPro) {
+                        val proAccess = com.bucks.app.data.ProState.access
+                        if (!proAccess.paidActive) {
                             Surface(
                                 Modifier.fillMaxWidth().padding(top = 6.dp).clip(RoundedCornerShape(18.dp))
                                     .clickable { vm.open(com.bucks.app.ui.nav.Routes.PRO_ONBOARD) },
@@ -1140,8 +1146,14 @@ fun ServicesScreen(
                                 Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Icon(Icons.Rounded.Storefront, null, Modifier.size(20.dp), tint = MaterialTheme.accent.colour)
                                     Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                                        Text("Run a shop in your area?", style = MaterialTheme.typography.titleSmall)
-                                        Muted("List free for 1 month (0% commission) · then ₹499/mo")
+                                        Text(
+                                            if (proAccess.isPro) "Run a shop in your area?" else "${proAccess.freeOrdersLimit} free orders reached",
+                                            style = MaterialTheme.typography.titleSmall
+                                        )
+                                        Muted(
+                                            if (proAccess.isPro) "First ${proAccess.freeOrdersLimit} orders free (0% commission) · then ₹499/mo"
+                                            else "Subscribe at ₹499/mo (save up to 25% on 6 & 12 mo)"
+                                        )
                                     }
                                     Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }

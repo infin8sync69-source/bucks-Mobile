@@ -434,7 +434,7 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, onStartRouteHandl
                                         onServices = { nav.navigate(Routes.listingEdit(null, "BUSINESS", "LOCAL_SERVICES", "LOCAL_SERVICE")) },
                                         onBucksId = { nav.navigate(Routes.BUCKS_ID) },
                                         onAttachBike = { nav.navigate(Routes.vehicleEdit(null, "BIKE")) },
-                                        gateReason = "Upgrade to Bucks Pro (₹499/mo · 6 & 12 month discounts) to list your business.",
+                                        gateReason = "Free limit of ${com.bucks.app.data.ProState.freeOrdersLimit} orders reached. Subscribe to Bucks Pro (₹499/mo · 6 & 12 month discounts) to list a business.",
                                         initialTrack = "BUSINESS"
                                     )
                                 } else {
@@ -465,7 +465,7 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, onStartRouteHandl
                                         onServices = { nav.navigate(Routes.listingEdit(null, "BUSINESS", "LOCAL_SERVICES", "LOCAL_SERVICE")) },
                                         onBucksId = { nav.navigate(Routes.BUCKS_ID) },
                                         onAttachBike = { nav.navigate(Routes.vehicleEdit(null, "BIKE")) },
-                                        gateReason = "Upgrade to Bucks Pro (₹499/mo · 6 & 12 month discounts) to attach your vehicle.",
+                                        gateReason = "Free limit of ${com.bucks.app.data.ProState.freeOrdersLimit} orders reached. Subscribe to Bucks Pro (₹499/mo · 6 & 12 month discounts) to attach a vehicle.",
                                         initialTrack = "BUSINESS"
                                     )
                                 } else {

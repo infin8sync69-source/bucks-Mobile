@@ -78,6 +78,7 @@ struct YouHubView: View {
         .task(id: session.me?.id) {
             guard session.me != nil else { return }
             if session.listings.listings.isEmpty && session.listings.vehicles.isEmpty { session.listings.refresh() }
+            await session.refreshProStatus()
             licences = (try? await Backend.shared.myLicences()) ?? licences
         }
         .bucksConfirm(isPresented: $logoutAsk, title: "Log out?", message: "You can sign back in any time with your mobile number.", confirmTitle: "Log out") {
@@ -96,15 +97,28 @@ struct YouHubView: View {
     private func idCard(_ me: ProfileRow) -> some View {
         let info = BucksIdCardInfo.of(me.idIssuedAt)
         let expired = info?.expired == true
+        let pro = session.proAccess
         let statusText: String = {
+            if pro.paidActive { return "Bucks Pro · Active" }
+            if pro.isPro { return "Bucks Pro · Free (\(pro.ordersUsed)/\(pro.freeOrdersLimit))" }
+            if pro.subscriptionRequired { return "Bucks Pro · Renewal due" }
             if let lic = primaryLicence { return "\(lic.planLabel) · \(lic.state.capitalized)" }
             if expired { return "Expired" }
             if info?.renewable == true { return "Renew soon" }
             return "Active"
         }()
-        let validText = primaryLicence.map { LicenceRow.day($0.validTill) } ?? info?.validTill ?? "–"
-        let sub = primaryLicence.map { "\($0.planLabel) · \(area.isEmpty ? "Bucks Pro" : area)" }
-            ?? (area.isEmpty ? "Bucks ID" : area)
+        let validText: String = {
+            if pro.paidActive, let till = session.proStatus?.validTill { return LicenceRow.day(till) }
+            if pro.isPro { return "\(pro.ordersRemaining) free left" }
+            if pro.subscriptionRequired { return "\(pro.ordersUsed)/\(pro.freeOrdersLimit) used" }
+            return primaryLicence.map { LicenceRow.day($0.validTill) } ?? info?.validTill ?? "–"
+        }()
+        let sub: String = {
+            if pro.paidActive { return "Bucks Pro · \(area.isEmpty ? "Unlimited" : area)" }
+            if pro.isPro { return "Bucks Pro · \(area.isEmpty ? "First \(pro.freeOrdersLimit) orders free" : area)" }
+            return primaryLicence.map { "\($0.planLabel) · \(area.isEmpty ? "Bucks Pro" : area)" }
+                ?? (area.isEmpty ? "Bucks ID" : area)
+        }()
 
         return VStack(alignment: .leading, spacing: BucksSpace.m) {
                 HStack(alignment: .top, spacing: 12) {
@@ -189,18 +203,24 @@ struct YouHubView: View {
     }
 
     private var earnCard: some View {
-        BucksCard {
+        let pro = session.proAccess
+        return BucksCard {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
-                    Text("Earn with 0% commission").font(.bucks(.titleMedium)).fontWeight(.bold).foregroundStyle(BucksColor.onSurface)
+                    Text(pro.isPro ? "Earn with 0% commission" : "Bucks Pro")
+                        .font(.bucks(.titleMedium)).fontWeight(.bold).foregroundStyle(BucksColor.onSurface)
                     Spacer(minLength: 8)
-                    Text("Suggested")
+                    Text(pro.paidActive ? "Active" : (pro.isPro ? "Free · \(pro.ordersRemaining) left" : "Limit reached"))
                         .font(.bucks(.labelSmall)).fontWeight(.bold)
-                        .foregroundStyle(BucksColor.good)
+                        .foregroundStyle(pro.isPro ? BucksColor.good : BucksColor.warn)
                         .padding(.horizontal, 10).padding(.vertical, 4)
-                        .background(Capsule().fill(BucksColor.goodTint))
+                        .background(Capsule().fill(pro.isPro ? BucksColor.goodTint : BucksColor.warnTint))
                 }
-                Text("Create a business page for your products or services in under a minute.")
+                Text(
+                    pro.isPro
+                        ? "First \(pro.freeOrdersLimit) orders are free — create a business page or attach a vehicle in under a minute."
+                        : "You have completed \(pro.ordersUsed) free starter orders. Manage your Bucks Pro status to continue listing businesses and vehicles."
+                )
                     .font(.bucks(.bodySmall)).foregroundStyle(BucksColor.onSurfaceVariant)
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {

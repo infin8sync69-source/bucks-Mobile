@@ -90,6 +90,9 @@ public final class AppSession: DispatchHost {
     public private(set) var locationGranted = false
     /// Set for an App Store or Play reviewer's number: the app stands at the demo world instead of the phone's GPS (ReviewAnchor).
     public private(set) var reviewAnchor: ReviewAnchor?
+    /// Unified Bucks Pro status & 100 free starter orders quota (`my_pro_status`).
+    public private(set) var proStatus: ProStatusRow?
+    public var proAccess: ProAccess { resolveProAccess(proStatus) }
     public var mePos: LatLng { here }
 
     // MARK: ride planning
@@ -188,6 +191,7 @@ public final class AppSession: DispatchHost {
                 // A failed read asks again at the next launch rather than locking someone out on a bad connection.
                 if let s = try? await Backend.shared.mySafety() { needsBirthDate = !s.birthDateSet; needsGuardian = s.guardianConsent == false }
                 if let t = try? await Backend.shared.termsStatus(), t.needed { termsNeeded = t.current }
+                Task { await refreshProStatus() }
                 return
             } catch is CancellationError { return } catch {
                 tries += 1
@@ -278,10 +282,15 @@ public final class AppSession: DispatchHost {
         catch { try? auth?.signOut(); toast("Your profile, listings, posts and messages were removed, but your sign-in couldn't be. Sign in again and delete the account once more.") }
         phase = .signedOut
     }
+    public func refreshProStatus() async {
+        guard cloud, auth?.uid != nil else { return }
+        if let st = try? await Backend.shared.myProStatus() { proStatus = st }
+    }
+
     private func clearLocalState() {
         // Cart, orders, search results, listings, jobs, chats and the feed belong to the person who signed out, not the next account on this phone.
         commerce.signedOut(); discover.signedOut(); listings.signedOut(); services.signedOut(); jobs.signedOut(); social.signedOut(); chat.signedOut(); feed.clear()
-        me = nil; user = nil; names = [:]; photos = [:]; fareConfig = [:]; reviewAnchor = nil; needsBirthDate = false; needsGuardian = false; termsNeeded = nil; reportTarget = nil; tempPhone = ""; otpStatus = ""; rideDest = nil; ridePickup = nil; pending = nil; earningsToday = 0
+        me = nil; user = nil; names = [:]; photos = [:]; fareConfig = [:]; reviewAnchor = nil; proStatus = nil; needsBirthDate = false; needsGuardian = false; termsNeeded = nil; reportTarget = nil; tempPhone = ""; otpStatus = ""; rideDest = nil; ridePickup = nil; pending = nil; earningsToday = 0
         defaults.removeObject(forKey: "storedUser")
         Task { await MediaCache.clear() }   // signed links and kept pictures (private chat and post media) go with the account
     }
