@@ -149,7 +149,13 @@ struct MainStack: View {
         .environment(\.bucksCartAction, session.cloud ? CartAction(count: session.commerce.count) { if router.path.last != .cart { router.push(.cart) } } : nil)
         // A tap on anyone's name or picture opens their profile; my own opens the Profile tab.
         .environment(\.openPerson, { id in
+            router.menuOpen = false
             if id == session.me?.id { router.select(.account, accountTab: "profile") } else if router.path.last != .person(id) { router.push(.person(id)) }
+        })
+        // A tap on any business/page name or picture opens that listing's universal profile.
+        .environment(\.openListing, { id in
+            router.menuOpen = false
+            if router.path.last != .listing(id) { router.push(.listing(id)) }
         })
         // Single top-level full-screen media viewer so opening attachments/photos inside Profile tabs never traps touch routing.
         .environment(\.openMedia, { viewingMedia = $0 })
@@ -200,7 +206,7 @@ struct MainStack: View {
         case .feed: FeedScreen()
         case .services: ServicesScreen()
         case .recommended: ExploreScreen()
-        case .account: AccountScreen().tabBarSpace(true)
+        case .account: AccountScreen()
         }
     }
 
@@ -236,9 +242,7 @@ struct MainStack: View {
         case .pay: PayScreen()
         case .rateRide: RateRideScreen()
         case .vehicles: VehiclesScreen()
-        case .vehicleEdit(let id):
-            if id == nil && !session.proAccess.isPro { ProOnboardingScreen() }
-            else { VehicleEditScreen(id: id) }
+        case .vehicleEdit(let id): VehicleEditScreen(id: id)
         case .vehicleStats: VehicleStatsScreen()
         case .paymentQr: PaymentQrScreen()
         case .invites: InvitesScreen()
@@ -252,9 +256,7 @@ struct MainStack: View {
         case .deliveryTrack(let id): DeliveryTrackScreen(id: id)
         case .myListings: StudioScreen()
         case .studio(let id): ListingDashboardScreen(id: id)
-        case .listingEdit(let id, let kind, let service, let type):
-            if id == nil && (kind == "BUSINESS" || kind == "SKILL") && !session.proAccess.isPro { ProOnboardingScreen() }
-            else { ListingEditScreen(id: id, kind: kind, service: service, initialType: type) }
+        case .listingEdit(let id, let kind, let service, let type): ListingEditScreen(id: id, kind: kind, service: service, initialType: type)
         case .listingDocs(let id): ListingDocsScreen(id: id)
         case .staffReview: StaffReviewScreen()
         case .itemEdit(let listing, let item): ItemEditScreen(listing: listing, item: item)

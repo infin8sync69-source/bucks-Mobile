@@ -626,10 +626,11 @@ private fun ReviewsTab(vm: BucksViewModel, p: ListingProfile, mine: ReviewRow?, 
     if (p.reviews.isEmpty()) Muted(if (p.mine) stringResource(R.string.g3_lp_no_votes) else stringResource(R.string.g3_lp_reviews_empty, l.title), Modifier.padding(vertical = 16.dp))
     p.reviews.forEach { r ->
         val up = r.vote > 0
+        val reviewer = vm.social.nameOf(r.authorId)
         Row(Modifier.padding(vertical = 14.dp), verticalAlignment = Alignment.Top) {
-            Avatar(initials(vm.social.nameOf(r.authorId)).ifBlank { "?" }, size = 40)
+            Box(Modifier.opensProfile(r.authorId, reviewer)) { Avatar(initials(reviewer).ifBlank { "?" }, size = 40, photoUrl = vm.social.photoOf(r.authorId)) }
             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) { Text(vm.social.nameOf(r.authorId), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false)); Muted("  ${ago(r.createdAt)}") }
+                Row(Modifier.opensProfile(r.authorId, reviewer), verticalAlignment = Alignment.CenterVertically) { Text(reviewer, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false)); Muted("  ${ago(r.createdAt)}") }
                 if (r.comment.isNotBlank()) Text(r.comment, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 2.dp))
                 else Muted(if (up) stringResource(R.string.g3_lp_rec_no_comment) else stringResource(R.string.g3_lp_notrec_no_comment), Modifier.padding(top = 2.dp))
                 r.reason?.let { code -> VOTE_REASONS.firstOrNull { it.first == code }?.let { Text(it.second, style = MaterialTheme.typography.labelSmall, color = st.bad, modifier = Modifier.padding(top = 4.dp)) } }

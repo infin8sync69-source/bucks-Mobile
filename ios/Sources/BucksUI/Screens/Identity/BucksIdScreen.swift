@@ -87,7 +87,7 @@ struct BucksIdScreen: View {
                 dateColumn("VALID FROM", info?.validFrom)
                 dateColumn("VALID TILL", info?.validTill)
             }
-            if session.proStatus != nil || !licences.isEmpty { cardLicences }
+            if session.proAccess.paidActive || session.proAccess.subscriptionRequired || !licences.isEmpty { cardLicences }
         }
         .padding(20).frame(maxWidth: .infinity, alignment: .leading)
         .background(BucksColor.ink)
@@ -103,7 +103,7 @@ struct BucksIdScreen: View {
 
     // MARK: licences
 
-    /// On the card: Bucks Pro quota/status + individual legacy licences (at most three; no prices or links).
+    /// On the card: Bucks Pro status (only shown once paid or 100-order milestone reached) + individual legacy licences.
     private var cardLicences: some View {
         let pro = session.proAccess
         return VStack(alignment: .leading, spacing: 6) {
@@ -113,25 +113,21 @@ struct BucksIdScreen: View {
                 Spacer()
                 Text(pro.paidActive ? "VALID TILL" : "STATUS").bucks(.labelSmall).tracking(1).foregroundStyle(.white.opacity(0.7))
             }
-            if session.proStatus != nil {
+            if pro.paidActive || pro.subscriptionRequired {
                 HStack(alignment: .center) {
                     VStack(alignment: .leading, spacing: 0) {
                         Text("Bucks Pro").bucks(.titleSmall).foregroundStyle(.white).lineLimit(1)
                         Text(
                             pro.paidActive
                                 ? (session.proStatus?.planLabel ?? "Active")
-                                : (pro.isPro ? "Free starter · \(pro.ordersUsed) of \(pro.freeOrdersLimit) orders" : "\(pro.freeOrdersLimit) free orders completed")
+                                : "\(pro.ordersUsed) orders completed · Milestone notice"
                         )
                         .font(.system(size: 11, design: .monospaced)).foregroundStyle(.white.opacity(0.7))
                     }
                     Spacer(minLength: 10)
-                    Text(
-                        pro.paidActive
-                            ? LicenceRow.day(session.proStatus?.validTill)
-                            : (pro.isPro ? "\(pro.ordersRemaining) free left" : "Renewal due")
-                    )
-                    .bucks(.titleSmall)
-                    .foregroundStyle(pro.isPro ? .white : Color(red: 1, green: 0xC2 / 255, blue: 0xB8 / 255))
+                    Text(pro.paidActive ? LicenceRow.day(session.proStatus?.validTill) : "Notice")
+                        .bucks(.titleSmall)
+                        .foregroundStyle(pro.paidActive ? .white : Color(red: 1, green: 0xC2 / 255, blue: 0xB8 / 255))
                 }
             }
             ForEach(licences.prefix(3)) { lic in

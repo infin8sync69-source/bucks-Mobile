@@ -7,9 +7,12 @@ set search_path = public, extensions;
 
 -- ---------- configurable toggle & free quota ----------
 insert into public.billing_config (key, value) values
-  ('enforce_pro_gate', 'on'),   -- 'on' enforces subscription once free_orders_limit is reached
-  ('free_orders_limit', '100')  -- every user gets full Pro access free up to this many orders
-on conflict (key) do nothing;
+  ('enforce_pro_gate', 'off'),   -- 'off': no upfront block or payment nag; notify automatically after 100 orders
+  ('free_orders_limit', '100')   -- every user gets full Pro access free up to this many orders
+on conflict (key) do update set value = case
+  when billing_config.key = 'enforce_pro_gate' then excluded.value
+  else billing_config.value
+end;
 
 -- ---------- Pro membership plans (GST included, paise) ----------
 create table if not exists public.pro_plans (
@@ -348,9 +351,83 @@ begin
   return jsonb_build_object('already_paid', false, 'track', plan.track, 'valid_till', new_till, 'plan_code', o.plan_code, 'plan_label', plan.label);
 end $$;
 
--- ---------- HARD SERVER-SIDE ENFORCEMENT ----------
+-- ---------- 100-order milestone notification log (deduped per profile) ----------
+create table if not exists public.pro_limit_notices (
+  profile_id  uuid primary key references public.profiles on delete cascade,
+  orders_used int  not null default 0,
+  notified_at timestamptz not null default now()
+);
+alter table public.pro_limit_notices enable row level security;
+revoke all on public.pro_limit_notices from public, anon, authenticated;
+
+-- ---------- HARD SERVER-SIDE ENFORCEMENT & POST-100 NOTIFICATION ----------
+create or replace function public.pro_maybe_notify_limit(p_profile uuid) returns void
+language plpgsql security definer set search_path = public, extensions as $$
+declare
+  used int;
+  lim  int := public.pro_free_orders_limit();
+begin
+  if p_profile is null or public.pro_has_paid(p_profile, 'BUSINESS') then return; end if;
+  used := public.pro_orders_used(p_profile);
+  if used < lim then return; end if;
+  insert into public.pro_limit_notices (profile_id, orders_used, notified_at)
+  values (p_profile, used, now())
+  on conflict (profile_id) do nothing;
+  if found then
+    perform public.push_note(
+      p_profile,
+      'PRO',
+      '100 orders milestone reached',
+      format('You have completed %s orders on Bucks. Your Bucks Pro monthly subscription starts from here.', lim),
+      'bucks-id'
+    );
+  end if;
+end $$;
+
+create or replace function public.on_order_pro_limit() returns trigger
+language plpgsql security definer set search_path = public, extensions as $$
+declare v_owner uuid;
+begin
+  if new.status not in ('REJECTED', 'CANCELLED') then
+    select owner_id into v_owner from public.listings where id = new.listing_id;
+    perform public.pro_maybe_notify_limit(v_owner);
+  end if;
+  return null;
+end $$;
+drop trigger if exists zz_order_pro_limit on public.orders;
+create trigger zz_order_pro_limit after insert or update of status on public.orders
+  for each row execute function public.on_order_pro_limit();
+
+create or replace function public.on_task_pro_limit() returns trigger
+language plpgsql security definer set search_path = public, extensions as $$
+begin
+  if new.driver_id is not null and new.status in ('MATCHED', 'ARRIVED', 'IN_PROGRESS', 'COMPLETED', 'PAID') then
+    perform public.pro_maybe_notify_limit(new.driver_id);
+  end if;
+  return null;
+end $$;
+drop trigger if exists zz_task_pro_limit on public.tasks;
+create trigger zz_task_pro_limit after insert or update of status, driver_id on public.tasks
+  for each row execute function public.on_task_pro_limit();
+
+create or replace function public.on_booking_pro_limit() returns trigger
+language plpgsql security definer set search_path = public, extensions as $$
+begin
+  if new.status in ('BOOKED', 'IN_PROGRESS', 'COMPLETED') then
+    perform public.pro_maybe_notify_limit(new.owner_id);
+    if new.driver_id is distinct from new.owner_id then
+      perform public.pro_maybe_notify_limit(new.driver_id);
+    end if;
+  end if;
+  return null;
+end $$;
+drop trigger if exists zz_booking_pro_limit on public.bookings;
+create trigger zz_booking_pro_limit after insert or update of status, owner_id, driver_id on public.bookings
+  for each row execute function public.on_booking_pro_limit();
+
+-- Triggers run SECURITY INVOKER so current_user accurately identifies 'authenticated' vs internal triggers.
 create or replace function public.enforce_pro_for_listing()
-returns trigger language plpgsql security definer set search_path = public, extensions as $$
+returns trigger language plpgsql set search_path = public, extensions as $$
 begin
   if current_user = 'authenticated'
      and public.pro_gate_on()
@@ -365,7 +442,7 @@ create trigger aa_enforce_pro_listing before insert on public.listings
   for each row execute function public.enforce_pro_for_listing();
 
 create or replace function public.enforce_pro_for_vehicle()
-returns trigger language plpgsql security definer set search_path = public, extensions as $$
+returns trigger language plpgsql set search_path = public, extensions as $$
 begin
   if current_user = 'authenticated'
      and public.pro_gate_on()
@@ -379,7 +456,7 @@ create trigger aa_enforce_pro_vehicle before insert on public.vehicles
   for each row execute function public.enforce_pro_for_vehicle();
 
 -- ---------- grants ----------
-revoke execute on function public.pro_activate_order(text, text, text), public.enforce_pro_for_listing(), public.enforce_pro_for_vehicle(), public.pro_orders_used(uuid), public.pro_has_paid(uuid, text) from public, anon, authenticated;
+revoke execute on function public.pro_activate_order(text, text, text), public.pro_orders_used(uuid), public.pro_has_paid(uuid, text), public.pro_maybe_notify_limit(uuid), public.on_order_pro_limit(), public.on_task_pro_limit(), public.on_booking_pro_limit(), public.enforce_pro_for_listing(), public.enforce_pro_for_vehicle() from public, anon, authenticated;
 grant execute on function public.pro_activate_order(text, text, text), public.pro_orders_used(uuid), public.pro_has_paid(uuid, text) to service_role;
 revoke execute on function public.is_pro(uuid, text), public.pro_gate_on(), public.pro_free_orders_limit(), public.my_pro_status(), public.claim_pro_trial() from public, anon;
 grant execute on function public.is_pro(uuid, text), public.pro_gate_on(), public.pro_free_orders_limit(), public.my_pro_status() to authenticated, service_role;

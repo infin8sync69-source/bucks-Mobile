@@ -27,12 +27,13 @@ struct MomentViewerScreen: View {
     var body: some View {
         ZStack {
             if let cur {
-                Group {
-                    media(cur)
+                media(cur)
+                // Lay out header, middle tap zones, and footer vertically so middle tap zones never block header/footer buttons.
+                VStack(spacing: 0) {
+                    header(cur.moment)
                     tapZones
-                    VStack(spacing: 0) { header(cur.moment); Spacer(minLength: 0) }
+                    footer(cur.moment)
                 }.ignoresSafeArea(.keyboard)
-                VStack(spacing: 0) { Spacer(minLength: 0); footer(cur.moment) }
             } else { BucksLoader(color: .white) }
             if let list = viewers { viewersDialog(list) }
         }
@@ -78,14 +79,15 @@ struct MomentViewerScreen: View {
         }
     }
 
-    /// Left third goes back, the rest goes forward.
+    /// Left third goes back, the rest goes forward (constrained between header and footer).
     private var tapZones: some View {
         GeometryReader { g in
             HStack(spacing: 0) {
                 Color.clear.frame(width: g.size.width / 3).contentShape(Rectangle()).onTapGesture { if index > 0 { go(to: index - 1) } else { progress = 0 } }
                 Color.clear.contentShape(Rectangle()).onTapGesture { next() }
             }
-        }.ignoresSafeArea()
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private func header(_ m: MomentRow) -> some View {

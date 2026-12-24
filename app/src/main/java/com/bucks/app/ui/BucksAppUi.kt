@@ -84,9 +84,12 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, onStartRouteHandl
         // Report (posts, comments, Moments, messages, people) and open someone's profile, from any screen that offers it.
         var reporting by remember { mutableStateOf<com.bucks.app.ui.social.ReportTarget?>(null) }
         val openPerson: (String) -> Unit = { id -> if (id == vm.social.me?.id) nav.navigate("account") { popUpTo(Routes.HOME); launchSingleTop = true } else nav.navigate(Routes.person(id)) }
+        val openListing: (String) -> Unit = { id -> nav.navigate(Routes.listing(id)) }
         CompositionLocalProvider(LocalCartAction provides (if (vm.social.enabled) CartAction(vm.commerce.count) { nav.navigate(Routes.CLOUD_CART) { launchSingleTop = true } } else null),
             LocalNotifAction provides (if (vm.social.enabled) NotifAction(vm.social.notesUnread) { nav.navigate(Routes.NOTIFICATIONS) { launchSingleTop = true } } else null),
-            com.bucks.app.ui.social.LocalReporter provides { t -> reporting = t }, com.bucks.app.ui.social.LocalOpenPerson provides openPerson) {
+            com.bucks.app.ui.social.LocalReporter provides { t -> reporting = t },
+            com.bucks.app.ui.social.LocalOpenPerson provides openPerson,
+            com.bucks.app.ui.social.LocalOpenListing provides openListing) {
         val width = windowWidth()
         // Cold start for someone already signed in: the purple system splash hands over to the wordmark intro, which fades up
         // into Home. Skipped when a notification tap opened the app (get them to the screen straight away) and after a rotation.
@@ -426,24 +429,12 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, onStartRouteHandl
                                     navArgument("type") { type = NavType.StringType; nullable = true; defaultValue = null })) { e ->
                                 val editingId = e.arguments?.getString("id")
                                 val kindArg = e.arguments?.getString("kind") ?: "BUSINESS"
-                                if (editingId == null && kindArg in setOf("BUSINESS", "SKILL") && !com.bucks.app.data.ProState.isPro) {
-                                    com.bucks.app.ui.screens.pro.ProOnboardingScreen(
-                                        vm,
-                                        onBack = { nav.popBackStack() },
-                                        onProducts = { nav.navigate(Routes.listingEdit(null, "BUSINESS", "SHOPPING", "RETAIL_SHOP")) },
-                                        onServices = { nav.navigate(Routes.listingEdit(null, "BUSINESS", "LOCAL_SERVICES", "LOCAL_SERVICE")) },
-                                        onBucksId = { nav.navigate(Routes.BUCKS_ID) },
-                                        onAttachBike = { nav.navigate(Routes.vehicleEdit(null, "BIKE")) },
-                                        gateReason = "Free limit of ${com.bucks.app.data.ProState.freeOrdersLimit} orders reached. Subscribe to Bucks Pro (₹499/mo · 6 & 12 month discounts) to list a business.",
-                                        initialTrack = "BUSINESS"
-                                    )
-                                } else {
-                                    ListingEditScreen(vm, kind = kindArg, id = editingId, onBack = { nav.popBackStack() }, onDone = { nav.popBackStack() },
-                                        service = e.arguments?.getString("service"), typeKey = e.arguments?.getString("type"),
-                                        onDocs = { id -> nav.navigate(Routes.listingDocs(id)) },
-                                        // A just-created listing opens its dashboard (with the go-live checklist) in place of the empty "Add" form.
-                                        onCreated = { id -> nav.navigate(Routes.studioListing(id)) { popUpTo(Routes.LISTING_EDIT) { inclusive = true } } })
-                                } }
+                                ListingEditScreen(vm, kind = kindArg, id = editingId, onBack = { nav.popBackStack() }, onDone = { nav.popBackStack() },
+                                    service = e.arguments?.getString("service"), typeKey = e.arguments?.getString("type"),
+                                    onDocs = { id -> nav.navigate(Routes.listingDocs(id)) },
+                                    // A just-created listing opens its dashboard (with the go-live checklist) in place of the empty "Add" form.
+                                    onCreated = { id -> nav.navigate(Routes.studioListing(id)) { popUpTo(Routes.LISTING_EDIT) { inclusive = true } } })
+                                }
                             composable(Routes.LISTING_DOCS, arguments = listOf(navArgument("id") { type = NavType.StringType })) { e -> ListingDocsScreen(vm, e.arguments!!.getString("id")!!, onBack = { nav.popBackStack() }) }
                             composable(Routes.SHOWCASE_DOCS, arguments = listOf(navArgument("id") { type = NavType.StringType })) { e -> ShowcaseDocsManageScreen(vm, e.arguments!!.getString("id")!!, onBack = { nav.popBackStack() }) }
                             composable(Routes.STAFF_REVIEW) { StaffReviewScreen(vm, onBack = { nav.popBackStack() }) }
@@ -457,20 +448,7 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, onStartRouteHandl
                                 navArgument("kind") { type = NavType.StringType; nullable = true; defaultValue = null }
                             )) { e ->
                                 val vId = e.arguments?.getString("id")
-                                if (vId == null && !com.bucks.app.data.ProState.isPro) {
-                                    com.bucks.app.ui.screens.pro.ProOnboardingScreen(
-                                        vm,
-                                        onBack = { nav.popBackStack() },
-                                        onProducts = { nav.navigate(Routes.listingEdit(null, "BUSINESS", "SHOPPING", "RETAIL_SHOP")) },
-                                        onServices = { nav.navigate(Routes.listingEdit(null, "BUSINESS", "LOCAL_SERVICES", "LOCAL_SERVICE")) },
-                                        onBucksId = { nav.navigate(Routes.BUCKS_ID) },
-                                        onAttachBike = { nav.navigate(Routes.vehicleEdit(null, "BIKE")) },
-                                        gateReason = "Free limit of ${com.bucks.app.data.ProState.freeOrdersLimit} orders reached. Subscribe to Bucks Pro (₹499/mo · 6 & 12 month discounts) to attach a vehicle.",
-                                        initialTrack = "BUSINESS"
-                                    )
-                                } else {
-                                    VehicleEditScreen(vm, vId, onBack = { nav.popBackStack() }, initialKind = e.arguments?.getString("kind"))
-                                }
+                                VehicleEditScreen(vm, vId, onBack = { nav.popBackStack() }, initialKind = e.arguments?.getString("kind"))
                             }
                             composable(Routes.RECOMMEND_SHOW, arguments = listOf(navArgument("id") { type = NavType.StringType })) { e -> RecommendShowScreen(vm, e.arguments!!.getString("id")!!, onBack = { nav.popBackStack() }) }
                             composable(Routes.RECOMMEND_SCAN) { RecommendScanScreen(vm, onBack = { nav.popBackStack() }) }

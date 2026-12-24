@@ -31,6 +31,14 @@ extension Backend {
         return try await rpcList("search_listings", params)
     }
     public func listing(_ id: String) async throws -> ListingRow? { try await selectOne("listings", filters: [.eq("id", id)]) }
+    /// The person who owns a listing (`listing_owner` RPC).
+    public func listingOwner(_ listingId: String) async throws -> OwnerRow? {
+        let rows: [OwnerRow] = try await rpcList("listing_owner", ["p_listing": listingId]); return rows.first
+    }
+    /// Other live pages owned by the same person (for the owner sheet).
+    public func livePagesOf(_ ownerId: String) async throws -> [ListingRow] {
+        try await select("listings", filters: [.eq("owner_id", ownerId), .eq("status", "LIVE")])
+    }
     /// Opens (or reuses) my chat with the people who run a listing.
     public func startListingChat(_ listingId: String) async throws -> String { try await rpc("start_listing_chat", ["p_listing": listingId]) }
 

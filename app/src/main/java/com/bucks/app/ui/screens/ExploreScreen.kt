@@ -284,6 +284,8 @@ fun RecommendedBy(name: String?, count: Int, modifier: Modifier = Modifier) {
 /** A video the way a video site lists it: the frame edge to edge with a play mark, then who posted it, the first line, and the arrows. */
 @Composable
 private fun VideoCard(vm: BucksViewModel, p: FeedRow, m: PostMediaItem, onOpen: () -> Unit, onVote: (Int) -> Unit, onPerson: () -> Unit, onComments: () -> Unit) {
+    val openListing = com.bucks.app.ui.social.LocalOpenListing.current
+    val hasPage = !p.listingId.isNullOrBlank(); val pageId = p.listingId.orEmpty()
     val who = p.listingTitle ?: p.authorName; val title = p.headline(stringResource(R.string.r1_explore_video_by, who))
     Column(Modifier.fillMaxWidth().padding(bottom = 20.dp)) {
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Brush.linearGradient(listOf(Color(0xFF2B1B4D), Color(0xFF0E0A18)))).clickable(onClickLabel = stringResource(R.string.g2_cd_play_video), onClick = onOpen), contentAlignment = Alignment.Center) {
@@ -293,10 +295,18 @@ private fun VideoCard(vm: BucksViewModel, p: FeedRow, m: PostMediaItem, onOpen: 
             Box(Modifier.size(56.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.PlayArrow, null, Modifier.size(34.dp), tint = Color.White) }
         }
         Row(Modifier.padding(start = Gutter, end = 8.dp, top = 10.dp), verticalAlignment = Alignment.Top) {
-            Box(Modifier.clip(CircleShape).clickable(onClickLabel = stringResource(R.string.g1_cd_open_profile_of, p.authorName), onClick = onPerson)) { Avatar(initials(p.authorName.ifBlank { "?" }), size = 38, photoUrl = vm.social.photoOf(p.authorId)) }
+            Box(Modifier.clip(CircleShape).clickable(onClickLabel = stringResource(R.string.g1_cd_open_profile_of, who)) {
+                if (hasPage) openListing(pageId) else onPerson()
+            }) { Avatar(initials(who.ifBlank { "?" }), size = 38, photoUrl = vm.social.photoOf(p.authorId)) }
             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                Text(title, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(listOfNotNull(who, ago(p.createdAt), p.area.ifBlank { null }).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(title, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.clip(MaterialTheme.shapes.small).clickable { if (hasPage) openListing(pageId) else onPerson() })
+                Text(listOfNotNull(who, ago(p.createdAt), p.area.ifBlank { null }).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.clip(MaterialTheme.shapes.small).clickable { if (hasPage) openListing(pageId) else onPerson() })
+                if (hasPage && p.authorName.isNotBlank()) {
+                    Text("by ${p.authorName}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.clip(MaterialTheme.shapes.small).clickable(onClick = onPerson))
+                }
                 if (p.recommenders > 0) RecommendedBy(p.recommenderName, p.recommenders, Modifier.padding(top = 6.dp))
             }
         }

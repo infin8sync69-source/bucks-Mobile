@@ -453,3 +453,28 @@ public struct Picked: Hashable, Sendable {
         return UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased() + "." + (ext.isEmpty ? (isImage ? "jpg" : "bin") : ext)
     }
 }
+
+/// The person who owns a page (`listing_owner` RPC), matching Android `OwnerRow`.
+public struct OwnerRow: Codable, Hashable, Sendable, Identifiable {
+    public var id: String
+    public var name: String
+    public var shortCode: String
+    public var photoUrl: String?
+    public var area: String
+    public var memberSince: String
+    public var idChecked: Bool
+    public var pages: Int
+    public var identityLabel: String { idChecked ? "ID checked by Bucks" : "Phone verified" }
+    public init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: K.self)
+        id = try c.decode(String.self, forKey: .id)
+        name = c.str(.name, "Bucks member")
+        shortCode = c.str(.shortCode)
+        photoUrl = c.opt(.photoUrl)
+        area = c.str(.area)
+        memberSince = c.str(.memberSince)
+        idChecked = c.bool(.idChecked, false)
+        pages = c.int(.pages, 0)
+    }
+    private enum K: String, CodingKey { case id, name, shortCode, photoUrl, area, memberSince, idChecked, pages }
+}

@@ -423,14 +423,21 @@ fun CloudPostCard(vm: BucksViewModel, p: FeedRow, onVote: (Int) -> Unit, onComme
             text = { BucksField(draft, { draft = it.take(2000) }, singleLine = false, minLines = 3) },
             confirmButton = { TextButton({ val t = draft.trim(); editing = false; if (t != body && (t.isNotEmpty() || p.media.isNotEmpty())) vm.social.editPost(p.id, t) { body = t } }, enabled = draft.isNotBlank() || p.media.isNotEmpty()) { Text(stringResource(R.string.gl_save)) } },
             dismissButton = { TextButton({ editing = false }) { Text(stringResource(R.string.g1_action_cancel)) } }) }
-    val report = com.bucks.app.ui.social.LocalReporter.current; val openPerson = com.bucks.app.ui.social.LocalOpenPerson.current; val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    val report = com.bucks.app.ui.social.LocalReporter.current; val openPerson = com.bucks.app.ui.social.LocalOpenPerson.current; val openListing = com.bucks.app.ui.social.LocalOpenListing.current; val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    val hasPage = !p.listingId.isNullOrBlank(); val pageId = p.listingId.orEmpty()
     if (confirmDelete) AlertDialog(onDismissRequest = { confirmDelete = false }, title = { Text(stringResource(R.string.g1_home_delete_title)) }, text = { Text(stringResource(R.string.g1_home_delete_body)) },
         confirmButton = { TextButton({ confirmDelete = false; onDelete() }) { Text(stringResource(R.string.g1_action_delete), color = MaterialTheme.colorScheme.error) } },
         dismissButton = { TextButton({ confirmDelete = false }) { Text(stringResource(R.string.g1_action_cancel)) } })
     Column(Modifier.fillMaxWidth().combinedClickable(onClick = {}, onLongClick = { menu = true }).padding(horizontal = Gutter, vertical = 14.dp)) {
-        // Picture and name open the author's profile.
-        Row(verticalAlignment = Alignment.CenterVertically) { Box(Modifier.opensProfile(p.authorId, p.authorName)) { Avatar(initials(p.authorName), size = 40, photoUrl = vm.social.photoOf(p.authorId)) }
-            Column(Modifier.padding(start = 10.dp).weight(1f).opensProfile(p.authorId, p.authorName)) { Row(verticalAlignment = Alignment.CenterVertically) { Text(p.listingTitle ?: p.authorName, style = MaterialTheme.typography.titleMedium); if (mine) Muted("  ·  " + stringResource(R.string.g2_you)) else if (p.synced) Muted("  ·  " + stringResource(R.string.g2_synced)) }
+        // Picture and title open the listing page (if posted by a page) or the author's profile.
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            val avatarMod = if (hasPage) Modifier.opensListing(pageId, p.listingTitle.orEmpty()) else Modifier.opensProfile(p.authorId, p.authorName)
+            Box(avatarMod) { Avatar(initials((p.listingTitle ?: p.authorName).ifBlank { "?" }), size = 40, photoUrl = vm.social.photoOf(p.authorId)) }
+            Column(Modifier.padding(start = 10.dp).weight(1f).then(if (hasPage) Modifier.opensListing(pageId, p.listingTitle.orEmpty()) else Modifier.opensProfile(p.authorId, p.authorName))) {
+                Row(verticalAlignment = Alignment.CenterVertically) { Text(p.listingTitle ?: p.authorName, style = MaterialTheme.typography.titleMedium); if (mine) Muted("  ·  " + stringResource(R.string.g2_you)) else if (p.synced) Muted("  ·  " + stringResource(R.string.g2_synced)) }
+                if (hasPage && p.authorName.isNotBlank()) {
+                    Text("by ${p.authorName}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.opensProfile(p.authorId, p.authorName))
+                }
                 Muted(listOfNotNull(ago(p.createdAt), p.area.ifBlank { null }, when (p.visibility) { "SYNCED" -> stringResource(R.string.g2_visibility_synced); "PUBLIC" -> stringResource(R.string.g2_visibility_public); else -> null }).joinToString(" · ")) }
             // Every post has a ⋯ menu (QA BUG-052): share and copy for all; delete (after a confirm) on mine; profile, report and block on others'.
             Box { IconButton({ menu = true }) { Icon(Icons.Rounded.MoreHoriz, stringResource(R.string.g2_more)) }
@@ -440,6 +447,7 @@ fun CloudPostCard(vm: BucksViewModel, p: FeedRow, onVote: (Int) -> Unit, onComme
                     if (mine) DropdownMenuItem({ Text(stringResource(R.string.gl_post_edit)) }, { menu = false; editing = true }, leadingIcon = { Icon(Icons.Rounded.Edit, null) })
                     if (mine) DropdownMenuItem({ Text(stringResource(R.string.g2_delete_post), color = MaterialTheme.colorScheme.error) }, { menu = false; confirmDelete = true }, leadingIcon = { Icon(Icons.Rounded.DeleteOutline, null, tint = MaterialTheme.colorScheme.error) })
                     else {
+                        if (hasPage) DropdownMenuItem({ Text("View ${p.listingTitle ?: "page"}") }, { menu = false; openListing(pageId) }, leadingIcon = { Icon(Icons.Rounded.Storefront, null) })
                         DropdownMenuItem({ Text(stringResource(R.string.g1_home_view_profile)) }, { menu = false; openPerson(p.authorId) }, leadingIcon = { Icon(Icons.Rounded.Person, null) })
                         if (report != null) DropdownMenuItem({ Text(stringResource(R.string.g1_home_report_post)) }, { menu = false; report(com.bucks.app.ui.social.ReportTarget("POST", p.id, p.authorId, p.authorName)) }, leadingIcon = { Icon(Icons.Rounded.OutlinedFlag, null) })
                         DropdownMenuItem({ Text(stringResource(R.string.g1_home_block, p.authorName.substringBefore(' '))) }, { menu = false; vm.social.block(p.authorId); vm.social.refreshFeed() }, leadingIcon = { Icon(Icons.Rounded.Block, null) })
@@ -478,7 +486,7 @@ fun CloudCommentsSheet(vm: BucksViewModel, postId: String, onDismiss: () -> Unit
         confirmButton = { TextButton({ removing = null; social.deleteComment(postId, c.id) { rows = rows.filterNot { it.id == c.id } } }) { Text(stringResource(R.string.g1_action_delete), color = MaterialTheme.colorScheme.error) } },
         dismissButton = { TextButton({ removing = null }) { Text(stringResource(R.string.g1_action_cancel)) } }) }
     ModalBottomSheet(onDismissRequest = onDismiss, dragHandle = { SheetCloseHandle(onDismiss) }) { Column(Modifier.padding(20.dp).padding(bottom = 24.dp)) { Text(stringResource(R.string.g2_comments), style = MaterialTheme.typography.titleLarge)
-        if (rows.isEmpty()) Muted(stringResource(R.string.g2_comments_empty), Modifier.padding(vertical = 12.dp)) else rows.forEach { c -> Row(Modifier.padding(vertical = 10.dp), verticalAlignment = Alignment.Top) { Column(Modifier.weight(1f)) { Row(Modifier.opensProfile(c.authorId, social.nameOf(c.authorId), before = onDismiss)) { Text(social.nameOf(c.authorId), style = MaterialTheme.typography.titleSmall); Muted("  ${ago(c.createdAt)}") }; Text(c.body, style = MaterialTheme.typography.bodyMedium) }
+        if (rows.isEmpty()) Muted(stringResource(R.string.g2_comments_empty), Modifier.padding(vertical = 12.dp)) else rows.forEach { c -> Row(Modifier.padding(vertical = 10.dp), verticalAlignment = Alignment.Top) { Box(Modifier.padding(end = 10.dp).opensProfile(c.authorId, social.nameOf(c.authorId), before = onDismiss)) { Avatar(initials(social.nameOf(c.authorId).ifBlank { "?" }), size = 34, photoUrl = social.photoOf(c.authorId)) }; Column(Modifier.weight(1f)) { Row(Modifier.opensProfile(c.authorId, social.nameOf(c.authorId), before = onDismiss)) { Text(social.nameOf(c.authorId), style = MaterialTheme.typography.titleSmall); Muted("  ${ago(c.createdAt)}") }; Text(c.body, style = MaterialTheme.typography.bodyMedium) }
             if (myPost || c.authorId == social.me?.id) IconButton({ removing = c }) { Icon(Icons.Rounded.DeleteOutline, stringResource(R.string.gl_comment_delete), tint = MaterialTheme.colorScheme.onSurfaceVariant) } }; Divider() }
         Row(Modifier.padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) { OutlinedTextField(reply, { reply = it }, placeholder = { Text(stringResource(R.string.g2_reply)) }, modifier = Modifier.weight(1f), shape = MaterialTheme.shapes.medium, singleLine = true); Spacer(Modifier.width(8.dp))
             FilledIconButton(onClick = { val t = reply.trim(); if (t.isNotEmpty()) social.comment(postId, t) { reply = ""; tick++ } }, enabled = reply.isNotBlank()) { Icon(Icons.AutoMirrored.Rounded.Send, stringResource(R.string.g2_cd_send)) } } } }

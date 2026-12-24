@@ -141,55 +141,43 @@ fun YouHubScreen(
             }
 
             val proAccess = com.bucks.app.data.ProState.access
-            val nearFreeLimit = !proAccess.paidActive && (proAccess.subscriptionRequired || proAccess.ordersUsed >= (proAccess.freeOrdersLimit - 20).coerceAtLeast(1))
-            if (nearFreeLimit) {
+            // Notification starts only after completing 100 orders without a paid subscription.
+            if (!proAccess.paidActive && proAccess.subscriptionRequired) {
                 Surface(
                     shape = RoundedCornerShape(18.dp),
                     color = MaterialTheme.colorScheme.secondaryContainer,
                     modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).clickable(role = Role.Button) { onOpen(Routes.PRO_ONBOARD) }
                 ) {
                     Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Icon(Icons.Rounded.Schedule, null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
+                        Icon(Icons.Rounded.NotificationsActive, null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
                         Column(Modifier.weight(1f)) {
-                            Text(
-                                if (proAccess.subscriptionRequired) "${proAccess.freeOrdersLimit} free orders reached"
-                                else "${proAccess.ordersRemaining} free orders left (${proAccess.ordersUsed}/${proAccess.freeOrdersLimit})",
-                                style = MaterialTheme.typography.titleSmall
-                            )
-                            Muted(
-                                if (proAccess.subscriptionRequired) "Subscribe at ₹499/mo or save up to 25% on 6 & 12 months · No auto-debit"
-                                else "Then ₹499/mo or save up to 25% on 6 & 12 months · No auto-debit"
-                            )
+                            Text("${proAccess.freeOrdersLimit} orders milestone reached", style = MaterialTheme.typography.titleSmall)
+                            Muted("${proAccess.ordersUsed} orders completed · Bucks Pro subscription notification applies from here")
                         }
                         Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
                     }
                 }
             }
 
-            if (!isPro || !onboarded) {
+            if (!onboarded) {
                 BucksCard {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            if (isPro) stringResource(R.string.you_earn_title) else "Subscribe to Bucks Pro",
+                            stringResource(R.string.you_earn_title),
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                             modifier = Modifier.weight(1f)
                         )
-                        Surface(shape = CircleShape, color = if (isPro) MaterialTheme.status.goodTint else MaterialTheme.colorScheme.primaryContainer) {
+                        Surface(shape = CircleShape, color = MaterialTheme.status.goodTint) {
                             Text(
-                                when {
-                                    proAccess.paidActive -> "PRO ACTIVE"
-                                    isPro -> "FREE · ${proAccess.ordersRemaining} LEFT"
-                                    else -> "PRO"
-                                },
+                                stringResource(R.string.you_earn_suggested),
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = if (isPro) MaterialTheme.status.good else MaterialTheme.colorScheme.onPrimaryContainer,
+                                color = MaterialTheme.status.good,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                             )
                         }
                     }
                     Muted(
-                        if (isPro) "First ${proAccess.freeOrdersLimit} orders are FREE (0% commission) — create a business or attach a vehicle right away. Then ₹499/mo."
-                        else "You completed ${proAccess.ordersUsed} free orders. Subscribe at ₹499/mo (save up to 25% on 6 & 12 months) to continue listing businesses & vehicles.",
+                        stringResource(R.string.you_earn_body),
                         Modifier.padding(top = 4.dp)
                     )
                     Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -199,8 +187,7 @@ fun YouHubScreen(
                             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
                         ) {
                             Text(
-                                if (isPro) stringResource(R.string.you_row_create_biz)
-                                else "Subscribe (₹499/mo)",
+                                stringResource(R.string.you_row_create_biz),
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
                             )
                         }
@@ -276,8 +263,7 @@ private fun YouProIdCard(
     val proAccess = com.bucks.app.data.ProState.access
     val statusText = when {
         proAccess.paidActive -> "Bucks Pro · Active"
-        proAccess.isPro -> "Bucks Pro · Free (${proAccess.ordersUsed}/${proAccess.freeOrdersLimit})"
-        proAccess.subscriptionRequired -> "Bucks Pro · Renewal due"
+        proAccess.subscriptionRequired -> "Bucks Pro · Notice (${proAccess.ordersUsed} orders)"
         primaryLicence != null -> "${primaryLicence.planLabel} · ${primaryLicence.state.lowercase().replaceFirstChar { it.uppercase() }}"
         expired -> stringResource(R.string.you_status_expired)
         info?.renewable == true -> stringResource(R.string.you_status_renew_soon)
@@ -285,13 +271,10 @@ private fun YouProIdCard(
     }
     val validText = when {
         proAccess.paidActive -> licenceDay(proStatus?.validTill)
-        proAccess.isPro -> "${proAccess.ordersRemaining} free left"
-        proAccess.subscriptionRequired -> "${proAccess.ordersUsed}/${proAccess.freeOrdersLimit} used"
         else -> primaryLicence?.validTill?.let { licenceDay(it) } ?: info?.validTill ?: "–"
     }
     val sub = when {
-        proAccess.paidActive -> "Bucks Pro · ${area.ifBlank { "Unlimited" }}"
-        proAccess.isPro -> "Bucks Pro · ${area.ifBlank { "First ${proAccess.freeOrdersLimit} orders free" }}"
+        proAccess.paidActive -> "Bucks Pro · ${area.ifBlank { "Active" }}"
         else -> primaryLicence?.let { "${it.planLabel} · ${area.ifBlank { "Bucks Pro" }}" } ?: area.ifBlank { "Bucks ID" }
     }
 

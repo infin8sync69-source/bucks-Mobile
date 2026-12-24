@@ -77,8 +77,15 @@ struct MomentsTray: View {
             HStack(alignment: .top, spacing: 14) {
                 VStack(spacing: 4) {
                     ZStack(alignment: .bottomTrailing) {
-                        MomentStack(initials: initials(myName), count: mine?.moments ?? 0, unseen: false)
-                            .contentShape(Rectangle()).onTapGesture { if let mine { onOpen(mine.authorId) } else { onNew() } }
+                        Button {
+                            if let mine { onOpen(mine.authorId) } else { onNew() }
+                        } label: {
+                            MomentStack(initials: initials(myName), count: mine?.moments ?? 0, unseen: false)
+                        }
+                        .buttonStyle(.plain)
+                        .contentShape(Rectangle())
+                        .accessibilityLabel(mine != nil ? "Your moment" : "Add moment")
+
                         Button(action: onNew) {
                             Image(systemName: "plus").font(.system(size: 11, weight: .bold)).foregroundStyle(BucksColor.onPrimary)
                                 .frame(width: 22, height: 22).background(Circle().fill(BucksColor.primary))
@@ -88,13 +95,19 @@ struct MomentsTray: View {
                     Text(mine != nil ? "Your moment" : "Add moment").bucks(.labelSmall).foregroundStyle(BucksColor.onSurface).lineLimit(1)
                 }.frame(width: 68)
                 ForEach(others) { t in
-                    VStack(spacing: 4) {
-                        MomentStack(initials: initials(t.listingTitle ?? t.authorName), count: t.moments, unseen: t.unseen > 0)
-                        Text(t.listingTitle ?? t.authorName.split(separator: " ").first.map(String.init) ?? t.authorName).bucks(.labelSmall).foregroundStyle(BucksColor.onSurface).lineLimit(1)
+                    Button { onOpen(t.authorId) } label: {
+                        VStack(spacing: 4) {
+                            MomentStack(initials: initials(t.listingTitle ?? t.authorName), count: t.moments, unseen: t.unseen > 0)
+                            Text(t.listingTitle ?? t.authorName.split(separator: " ").first.map(String.init) ?? t.authorName)
+                                .bucks(.labelSmall).foregroundStyle(BucksColor.onSurface).lineLimit(1)
+                        }
+                        .frame(width: 68)
+                        .contentShape(Rectangle())
                     }
-                    .frame(width: 68).contentShape(Rectangle())
-                    .onTapGesture { onOpen(t.authorId) }
-                    .onLongPressGesture { onMute?(t) }
+                    .buttonStyle(.plain)
+                    .contextMenu {
+                        if let onMute { Button("Mute moments", systemImage: "eye.slash") { onMute(t) } }
+                    }
                     .accessibilityElement(children: .combine).accessibilityAddTraits(.isButton)
                 }
                 if let onMore {
@@ -200,6 +213,7 @@ struct PostCard: View {
     let onDelete: () -> Void
 
     @Environment(\.openPerson) private var openPerson
+    @Environment(\.openListing) private var openListing
     @State private var confirmDelete = false
     /// QA BUG-041: my post's words can be changed; the card shows the new words at once wherever it is listed.
     @State private var edited: String?
@@ -220,6 +234,9 @@ struct PostCard: View {
             Button("Edit post", systemImage: "pencil") { draft = text; editing = true }
             Button("Delete post", systemImage: "trash", role: .destructive) { confirmDelete = true }
         } else {
+            if let lid = post.listingId, !lid.isEmpty, let openListing {
+                Button("View \(post.listingTitle ?? "page")", systemImage: "storefront") { openListing(lid) }
+            }
             if let openPerson { Button("View profile", systemImage: "person") { openPerson(post.authorId) } }
             Button("Report post", systemImage: "flag", role: .destructive, action: report)
             Button("Block \(post.authorName.split(separator: " ").first.map(String.init) ?? post.authorName)", systemImage: "nosign", role: .destructive) {
@@ -266,16 +283,34 @@ struct PostCard: View {
     }
 
     private var header: some View {
-        HStack(spacing: 10) {
-            // Picture and name open the author's profile (Android's SocialPostCard header).
-            HStack(spacing: 10) {
-            Avatar(initials: initials(post.authorName), size: 40)
-            VStack(alignment: .leading, spacing: 0) {
-                (Text(post.listingTitle ?? post.authorName).font(.bucks(.titleMedium)).foregroundColor(BucksColor.onSurface)
-                 + Text(mine ? "  ·  You" : (post.synced ? "  ·  Synced" : "")).font(.bucks(.bodySmall)).foregroundColor(BucksColor.onSurfaceVariant)).lineLimit(1)
-                Muted([feedAgo(post.createdAt), post.area.isEmpty ? nil : post.area, post.visibility == "SYNCED" ? "Synced only" : (post.visibility == "PUBLIC" ? "Public" : nil)].compactMap { $0 }.joined(separator: " · "))
-            }.frame(maxWidth: .infinity, alignment: .leading)
-            }.opensProfile(post.authorId, name: post.authorName)
+        let hasPage = !(post.listingId?.isEmpty ?? true)
+        return HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                if hasPage, let lid = post.listingId {
+                    HStack(spacing: 10) {
+                        Avatar(initials: initials(post.listingTitle ?? post.authorName), size: 40, photoUrl: session.photos[post.authorId] ?? nil)
+                        VStack(alignment: .leading, spacing: 0) {
+                            (Text(post.listingTitle ?? post.authorName).font(.bucks(.titleMedium)).foregroundColor(BucksColor.onSurface)
+                             + Text(mine ? "  ·  You" : (post.synced ? "  ·  Synced" : "")).font(.bucks(.bodySmall)).foregroundColor(BucksColor.onSurfaceVariant)).lineLimit(1)
+                            if !post.authorName.isEmpty {
+                                Button { openPerson?(post.authorId) } label: {
+                                    Text("by \(post.authorName)").bucks(.labelSmall).foregroundStyle(BucksColor.primary)
+                                }.buttonStyle(.plain).accessibilityHint("Opens \(post.authorName)'s profile")
+                            }
+                            Muted([feedAgo(post.createdAt), post.area.isEmpty ? nil : post.area, post.visibility == "SYNCED" ? "Synced only" : (post.visibility == "PUBLIC" ? "Public" : nil)].compactMap { $0 }.joined(separator: " · "))
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                    }.opensListing(lid, title: post.listingTitle ?? "")
+                } else {
+                    HStack(spacing: 10) {
+                        Avatar(initials: initials(post.authorName), size: 40, photoUrl: session.photos[post.authorId] ?? nil)
+                        VStack(alignment: .leading, spacing: 0) {
+                            (Text(post.authorName).font(.bucks(.titleMedium)).foregroundColor(BucksColor.onSurface)
+                             + Text(mine ? "  ·  You" : (post.synced ? "  ·  Synced" : "")).font(.bucks(.bodySmall)).foregroundColor(BucksColor.onSurfaceVariant)).lineLimit(1)
+                            Muted([feedAgo(post.createdAt), post.area.isEmpty ? nil : post.area, post.visibility == "SYNCED" ? "Synced only" : (post.visibility == "PUBLIC" ? "Public" : nil)].compactMap { $0 }.joined(separator: " · "))
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                    }.opensProfile(post.authorId, name: post.authorName)
+                }
+            }
             Menu { menuItems } label: {
                 Image(systemName: "ellipsis").font(.system(size: 18)).foregroundStyle(BucksColor.onSurface).frame(width: 44, height: 44).contentShape(Rectangle())
             }.menuIndicator(.hidden).buttonStyle(.plain).fixedSize().accessibilityLabel("More")
@@ -338,13 +373,17 @@ struct CommentsSheet: View {
                         .sheet(item: $reporting) { ReportSheet(target: $0) }
                     if rows.isEmpty { Muted("Be the first to reply.").padding(.vertical, 12) }
                     ForEach(rows) { c in
-                        HStack(alignment: .top, spacing: 8) {
-                        VStack(alignment: .leading, spacing: 0) {
+                        let commenter = feed.nameOf(c.authorId)
+                        HStack(alignment: .top, spacing: 10) {
                             Button { openFromSheet(c.authorId) } label: {
-                                (Text(feed.nameOf(c.authorId)).font(.bucks(.titleSmall)).foregroundColor(BucksColor.onSurface) + Text("  \(feedAgo(c.createdAt))").font(.bucks(.bodySmall)).foregroundColor(BucksColor.onSurfaceVariant))
-                            }.buttonStyle(.plain).accessibilityHint("Opens \(feed.nameOf(c.authorId))'s profile")
-                            Text(c.body).bucks(.bodyMedium).foregroundStyle(BucksColor.onSurface)
-                        }.frame(maxWidth: .infinity, alignment: .leading)
+                                Avatar(initials: initials(commenter), size: 34, photoUrl: session.photos[c.authorId] ?? nil)
+                            }.buttonStyle(.plain).accessibilityHidden(true)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Button { openFromSheet(c.authorId) } label: {
+                                    (Text(commenter).font(.bucks(.titleSmall)).foregroundColor(BucksColor.onSurface) + Text("  \(feedAgo(c.createdAt))").font(.bucks(.bodySmall)).foregroundColor(BucksColor.onSurfaceVariant))
+                                }.buttonStyle(.plain).accessibilityHint("Opens \(commenter)'s profile")
+                                Text(c.body).bucks(.bodyMedium).foregroundStyle(BucksColor.onSurface)
+                            }.frame(maxWidth: .infinity, alignment: .leading)
                             if canRemove(c) {
                                 Button { removing = c } label: {
                                     Image(systemName: "trash").font(.system(size: 15)).foregroundStyle(BucksColor.onSurfaceVariant).frame(width: 44, height: 44).contentShape(Rectangle())

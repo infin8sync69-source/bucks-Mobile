@@ -317,10 +317,12 @@ struct RecommendedBy: View {
 /// A video the way a video site lists it: the frame edge to edge with a play mark, then who posted it, the first line, and the arrows.
 private struct VideoCard: View {
     @Environment(AppSession.self) private var session
+    @Environment(\.openListing) private var openListing
     let post: FeedRow, item: PostMediaItem
     let onOpen: () -> Void, onVote: (Int) -> Void, onPerson: () -> Void, onComments: () -> Void
 
     var body: some View {
+        let hasPage = !(post.listingId?.isEmpty ?? true)
         VStack(alignment: .leading, spacing: 0) {
             Button(action: onOpen) {
                 ZStack {
@@ -329,11 +331,24 @@ private struct VideoCard: View {
                 }.aspectRatio(16 / 9, contentMode: .fit).frame(maxWidth: .infinity)
             }.buttonStyle(.plain).accessibilityLabel("Play video")
             HStack(alignment: .top, spacing: 12) {
-                Button(action: onPerson) { Avatar(initials: initials(post.authorName.isEmpty ? "?" : post.authorName), size: 38) }
-                    .buttonStyle(.plain).accessibilityLabel("Open \(post.authorName)'s profile")
+                Button {
+                    if let lid = post.listingId, !lid.isEmpty { openListing?(lid) } else { onPerson() }
+                } label: { Avatar(initials: initials(post.who.isEmpty ? "?" : post.who), size: 38, photoUrl: session.photos[post.authorId] ?? nil) }
+                    .buttonStyle(.plain).accessibilityLabel("Open \(post.who)")
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(post.headline("Video by \(post.who)")).font(.bucks(.titleSmall)).fontWeight(.semibold).foregroundStyle(BucksColor.onSurface).lineLimit(2)
-                    Muted([post.who, feedAgo(post.createdAt), post.area.isEmpty ? nil : post.area].compactMap { $0 }.joined(separator: " · "), maxLines: 1)
+                    Button {
+                        if let lid = post.listingId, !lid.isEmpty { openListing?(lid) } else { onPerson() }
+                    } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(post.headline("Video by \(post.who)")).font(.bucks(.titleSmall)).fontWeight(.semibold).foregroundStyle(BucksColor.onSurface).lineLimit(2).multilineTextAlignment(.leading)
+                            Muted([post.who, feedAgo(post.createdAt), post.area.isEmpty ? nil : post.area].compactMap { $0 }.joined(separator: " · "), maxLines: 1)
+                        }
+                    }.buttonStyle(.plain)
+                    if hasPage && !post.authorName.isEmpty {
+                        Button(action: onPerson) {
+                            Text("by \(post.authorName)").bucks(.labelSmall).foregroundStyle(BucksColor.primary)
+                        }.buttonStyle(.plain).accessibilityHint("Opens \(post.authorName)'s profile")
+                    }
                     if post.recommenders > 0 { RecommendedBy(name: post.recommenderName, count: post.recommenders).padding(.top, 4) }
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }.padding(.horizontal, Gutter).padding(.top, 10)

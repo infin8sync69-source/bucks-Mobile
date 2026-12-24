@@ -19,6 +19,7 @@ struct PersonScreen: View {
     @State private var tab = "feed"
     /// Phase 1b (B5): their "% recommend", only when the server says `shown`.
     @State private var trust: PersonTrust?
+    @State private var hasPro = false
 
     private var social: SocialStore { session.social }
     private var synced: Bool { social.synced.contains { $0.id == id } }
@@ -50,8 +51,7 @@ struct PersonScreen: View {
             content: { key in
                 switch key {
                 case "about": ProAboutTab(profileId: id, name: firstName ?? "", area: person?.area ?? "", bio: person?.bio ?? "", code: person?.shortCode, mine: false)
-                case "media": AccountMediaTab(feed: posts, failed: false, emptyText: "Photos and videos \(firstName ?? "they") share in posts you can see collect here.", part: .visual)
-                case "files": AccountMediaTab(feed: posts, failed: false, emptyText: "Documents \(firstName ?? "they") share in posts you can see collect here.", part: .files)
+                case "media": AccountMediaTab(feed: posts, failed: false, emptyText: "Photos, videos and files \(firstName ?? "they") share in posts you can see collect here.", part: .all)
                 case "recommendations": PersonRecommendationsTab(personId: id, firstName: firstName ?? "they")
                 default: feedTab
                 }
@@ -74,16 +74,20 @@ struct PersonScreen: View {
         }
     }
 
-    /// Sync (or its state) · Message · Share. A person has no type action.
+    /// Sync (or its state) · Message · Share · Pro profile (when visible), matching Android.
     private var actions: [ProfileAction] {
         let sync: ProfileAction
         if synced { sync = ProfileAction(systemImage: "checkmark", label: "Synced", on: true) { showMenu = true } }
         else if incoming { sync = ProfileAction(systemImage: "checkmark", label: "Accept sync") { social.acceptSync(id) } }
         else if requested { sync = ProfileAction(systemImage: "clock", label: "Requested", on: true) }
         else { sync = ProfileAction(systemImage: "arrow.triangle.2.circlepath", label: "Sync") { if person != nil { requested = true; social.syncWith(id, name: name) } } }
-        return [sync,
-                ProfileAction(systemImage: "message", label: "Message") { Task { if let c = await session.chat.openDirect(id) { router.push(.chat(c)) } } },
-                ProfileAction(systemImage: "square.and.arrow.up", label: "Share", share: "\(name) on Bucks" + (person.map { " · Bucks ID \($0.shortCode)" } ?? ""))]
+        var out = [sync,
+                   ProfileAction(systemImage: "message", label: "Message") { Task { if let c = await session.chat.openDirect(id) { router.push(.chat(c)) } } },
+                   ProfileAction(systemImage: "square.and.arrow.up", label: "Share", share: "\(name) on Bucks" + (person.map { " · Bucks ID \($0.shortCode)" } ?? ""))]
+        if hasPro {
+            out.append(ProfileAction(systemImage: "briefcase", label: "Pro profile", on: tab == "about") { withAnimation { tab = "about" } })
+        }
+        return out
     }
 
     @ViewBuilder private var feedTab: some View {
@@ -104,6 +108,9 @@ struct PersonScreen: View {
         missing = person == nil
         social.refreshSyncs()
         posts = (try? await Backend.shared.postsBy(id)) ?? []
+        if let bundle = try? await Backend.shared.proBundle(profileId: id, mine: false) {
+            hasPro = bundle.profile != nil || !bundle.experience.isEmpty || !bundle.education.isEmpty || !bundle.skills.isEmpty || !bundle.certifications.isEmpty || !bundle.services.isEmpty
+        }
     }
 
     /// Tapping the vote I already gave takes it back.

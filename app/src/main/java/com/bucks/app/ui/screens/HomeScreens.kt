@@ -1066,6 +1066,12 @@ fun ServicesScreen(
     val unread = vm.unreadCount(chats) + (alerts?.count ?: 0)
     val locality = areaOf(s.hereLabel) ?: vm.social.me?.area?.substringBefore(',')?.ifBlank { null }
     val tabBarPadding = if (windowWidth() == Width.COMPACT) 96.dp else 24.dp
+    val autoCount = remember(s.drivers, s.me) { vm.onlineCount(VehicleKind.AUTO) }
+    val cabCount = remember(s.drivers, s.me) { vm.onlineCount(VehicleKind.CAB) }
+    val bikeCount = remember(s.drivers, s.me) { vm.onlineCount(VehicleKind.BIKE) }
+    val totalDriversOnline = remember(s.drivers) { s.drivers.count { it.online && it.at != null } }
+    val bookingsOn = Features.has(Features.BOOKINGS)
+    val proAccess = com.bucks.app.data.ProState.access
 
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         ContentColumn(Modifier.fillMaxSize()) {
@@ -1086,78 +1092,187 @@ fun ServicesScreen(
                 Modifier.fillMaxSize().verticalScroll(rememberScrollState())
                     .padding(horizontal = Gutter)
                     .padding(bottom = tabBarPadding + if ((cart?.count ?: 0) > 0) 76.dp else 16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                Muted(
-                    if (locality != null) "Explore businesses listed in $locality"
-                    else "Browse vegetables, meat, grocery, food and services near you"
-                )
-
-                // Horizontal category chips with live local counts
-                Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                // Quick search trigger across shops, local services, autos, cabs and parcel bikes
+                Surface(
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable(onClick = onSearch),
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh
                 ) {
-                    val allLabel = if (localAll.isNotEmpty()) "${stringResource(R.string.svc_cat_all)} (${localAll.size})" else stringResource(R.string.svc_cat_all)
-                    Chip(allLabel, selected = bizCat == "ALL") { bizCat = "ALL" }
-                    bizServiceKeys.forEach { key ->
-                        val def = serviceDef(key) ?: return@forEach
-                        val n = counts[key] ?: 0
-                        Chip(if (n > 0) "${def.label} ($n)" else def.label, selected = bizCat == key, icon = def.icon) { bizCat = key }
+                    Row(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Icon(Icons.Rounded.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Search shops, services, auto, parcel…", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
 
-                when {
-                    s.me == null && vm.social.enabled -> LocationNeeded(vm, stringResource(R.string.svc_loc_prompt))
-                    localLoading && shown.isEmpty() -> SkeletonLines(4)
-                    localError != null && shown.isEmpty() -> com.bucks.app.ui.screens.manage.LoadError(localError!!) { refreshTick++ }
-                    shown.isEmpty() -> BucksCard {
-                        val catName = if (bizCat == "ALL") null else serviceDef(bizCat)?.label
-                        Text(
-                            when {
-                                catName != null && locality != null -> "No $catName shop in $locality yet"
-                                catName != null -> stringResource(R.string.svc_no_biz_cat, catName)
-                                else -> stringResource(R.string.svc_no_biz_all)
-                            },
-                            style = MaterialTheme.typography.titleSmall
-                        )
-                        val proAccess = com.bucks.app.data.ProState.access
-                        Muted(
-                            if (proAccess.isPro) "Be the first to list — first ${proAccess.freeOrdersLimit} orders FREE (0% commission), then ₹499/mo."
-                            else "Free limit of ${proAccess.freeOrdersLimit} orders reached. Subscribe to Bucks Pro (₹499/mo) to list your business.",
-                            Modifier.padding(top = 4.dp, bottom = 12.dp)
-                        )
-                        PrimaryButton(if (proAccess.isPro) stringResource(R.string.svc_list_your_biz) else "Subscribe to Bucks Pro") {
-                            vm.open(com.bucks.app.ui.nav.Routes.PRO_ONBOARD)
+                // 1. Vehicles & Rides Hub (Book rides, parcels, rent/offer bookings, or attach a vehicle)
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("Vehicles & Rides", style = MaterialTheme.typography.titleMedium)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Box(Modifier.size(8.dp).clip(CircleShape).background(if (totalDriversOnline > 0) MaterialTheme.status.good else MaterialTheme.colorScheme.outline))
+                            Muted(if (totalDriversOnline > 0) "$totalDriversOnline online nearby" else "Rides & vehicles")
                         }
                     }
-                    else -> Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        shown.forEach { hit ->
-                            V1BusinessCard(hit) { vm.open(com.bucks.app.ui.nav.Routes.listing(hit.id)) }
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        VehicleQuickTile(
+                            icon = Icons.Rounded.ElectricRickshaw,
+                            title = "Auto",
+                            sub = if (autoCount > 0) "$autoCount online · ₹${VehicleKind.AUTO.farePerKm}/km+" else "Book · ₹${VehicleKind.AUTO.farePerKm}/km+"
+                        ) { vm.setRideKind(VehicleKind.AUTO); onRide() }
+                        VehicleQuickTile(
+                            icon = Icons.Rounded.LocalTaxi,
+                            title = "Cab",
+                            sub = if (cabCount > 0) "$cabCount online · ₹${VehicleKind.CAB.farePerKm}/km+" else "Book · ₹${VehicleKind.CAB.farePerKm}/km+"
+                        ) { vm.setRideKind(VehicleKind.CAB); onRide() }
+                        VehicleQuickTile(
+                            icon = Icons.Rounded.DeliveryDining,
+                            title = "Send parcel",
+                            sub = if (bikeCount > 0) "$bikeCount bikes · Pickup & drop" else "Bike pickup & drop"
+                        ) { if (bookingsOn) vm.open(com.bucks.app.ui.nav.Routes.book("GOODS")) else onOpenService("PARCEL") }
+                        if (bookingsOn) {
+                            VehicleQuickTile(
+                                icon = Icons.Rounded.AirportShuttle,
+                                title = "Book by offer",
+                                sub = "Compare owner rates"
+                            ) { vm.open(com.bucks.app.ui.nav.Routes.book("PEOPLE")) }
+                            VehicleQuickTile(
+                                icon = Icons.Rounded.DirectionsCar,
+                                title = "Rent vehicle",
+                                sub = "Cars, SUVs & vans"
+                            ) { vm.open(com.bucks.app.ui.nav.Routes.book("RENT")) }
                         }
-                        val proAccess = com.bucks.app.data.ProState.access
-                        if (!proAccess.paidActive) {
-                            Surface(
-                                Modifier.fillMaxWidth().padding(top = 6.dp).clip(RoundedCornerShape(18.dp))
-                                    .clickable { vm.open(com.bucks.app.ui.nav.Routes.PRO_ONBOARD) },
-                                shape = RoundedCornerShape(18.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainerHigh
-                            ) {
-                                Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Rounded.Storefront, null, Modifier.size(20.dp), tint = MaterialTheme.accent.colour)
-                                    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                                        Text(
-                                            if (proAccess.isPro) "Run a shop in your area?" else "${proAccess.freeOrdersLimit} free orders reached",
-                                            style = MaterialTheme.typography.titleSmall
-                                        )
-                                        Muted(
-                                            if (proAccess.isPro) "First ${proAccess.freeOrdersLimit} orders free (0% commission) · then ₹499/mo"
-                                            else "Subscribe at ₹499/mo (save up to 25% on 6 & 12 mo)"
-                                        )
+                        VehicleQuickTile(
+                            icon = Icons.Rounded.TwoWheeler,
+                            title = "Attach vehicle",
+                            sub = "Manage & go online"
+                        ) { vm.open(com.bucks.app.ui.nav.Routes.MY_VEHICLES) }
+                    }
+                    if (bookingsOn) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Chip("My bookings", icon = Icons.Rounded.ReceiptLong) { vm.open(com.bucks.app.ui.nav.Routes.MY_BOOKINGS) }
+                            Chip("Attach or drive", icon = Icons.Rounded.VerifiedUser) { vm.open(com.bucks.app.ui.nav.Routes.MY_VEHICLES) }
+                        }
+                    }
+                }
+
+                // 2. Businesses & Categories in Locality
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        if (locality != null) "Businesses in $locality" else "Local businesses & services",
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    Muted(
+                        if (locality != null) "Vegetables, meat, grocery, food, local shops & more in $locality"
+                        else "Browse vegetables, meat, grocery, food and services near you"
+                    )
+
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        val allLabel = if (localAll.isNotEmpty()) "${stringResource(R.string.svc_cat_all)} (${localAll.size})" else stringResource(R.string.svc_cat_all)
+                        Chip(allLabel, selected = bizCat == "ALL") { bizCat = "ALL" }
+                        bizServiceKeys.forEach { key ->
+                            val def = serviceDef(key) ?: return@forEach
+                            val n = counts[key] ?: 0
+                            Chip(if (n > 0) "${def.label} ($n)" else def.label, selected = bizCat == key, icon = def.icon) { bizCat = key }
+                        }
+                    }
+
+                    when {
+                        s.me == null && vm.social.enabled -> LocationNeeded(vm, stringResource(R.string.svc_loc_prompt))
+                        localLoading && shown.isEmpty() -> SkeletonLines(4)
+                        localError != null && shown.isEmpty() -> com.bucks.app.ui.screens.manage.LoadError(localError!!) { refreshTick++ }
+                        shown.isEmpty() -> BucksCard {
+                            val catName = if (bizCat == "ALL") null else serviceDef(bizCat)?.label
+                            Text(
+                                when {
+                                    catName != null && locality != null -> "No $catName shop in $locality yet"
+                                    catName != null -> stringResource(R.string.svc_no_biz_cat, catName)
+                                    else -> stringResource(R.string.svc_no_biz_all)
+                                },
+                                style = MaterialTheme.typography.titleSmall
+                            )
+                            Muted(
+                                "List your business in your locality so nearby customers can order or book directly.",
+                                Modifier.padding(top = 4.dp, bottom = 12.dp)
+                            )
+                            PrimaryButton(stringResource(R.string.svc_list_your_biz)) {
+                                if (bizCat == "ALL") vm.open(com.bucks.app.ui.nav.Routes.listingEdit(null, "BUSINESS"))
+                                else onListService(bizCat)
+                            }
+                        }
+                        else -> Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            shown.forEach { hit ->
+                                V1BusinessCard(hit) { vm.open(com.bucks.app.ui.nav.Routes.listing(hit.id)) }
+                            }
+                            if (!proAccess.paidActive && proAccess.subscriptionRequired) {
+                                Surface(
+                                    Modifier.fillMaxWidth().padding(top = 6.dp).clip(RoundedCornerShape(18.dp))
+                                        .clickable { vm.open(com.bucks.app.ui.nav.Routes.PRO_ONBOARD) },
+                                    shape = RoundedCornerShape(18.dp),
+                                    color = MaterialTheme.colorScheme.secondaryContainer
+                                ) {
+                                    Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(Icons.Rounded.NotificationsActive, null, Modifier.size(20.dp), tint = MaterialTheme.accent.colour)
+                                        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                                            Text("${proAccess.freeOrdersLimit} orders milestone reached", style = MaterialTheme.typography.titleSmall)
+                                            Muted("Tap to view monthly Bucks Pro options")
+                                        }
+                                        Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
-                                    Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            } else {
+                                Surface(
+                                    Modifier.fillMaxWidth().padding(top = 6.dp).clip(RoundedCornerShape(18.dp))
+                                        .clickable {
+                                            if (bizCat == "ALL") vm.open(com.bucks.app.ui.nav.Routes.listingEdit(null, "BUSINESS"))
+                                            else onListService(bizCat)
+                                        },
+                                    shape = RoundedCornerShape(18.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh
+                                ) {
+                                    Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(Icons.Rounded.Storefront, null, Modifier.size(20.dp), tint = MaterialTheme.accent.colour)
+                                        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                                            Text("Run a shop or local service?", style = MaterialTheme.typography.titleSmall)
+                                            Muted("List your business page so nearby neighbours can find you")
+                                        }
+                                        Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
                                 }
                             }
+                        }
+                    }
+                }
+
+                // 3. Skills, Jobs & Spaces directory
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Skills, Jobs & Spaces", style = MaterialTheme.typography.titleMedium)
+                    BucksCard {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            ServiceDirectoryRow(
+                                icon = Icons.Rounded.Handyman,
+                                title = stringResource(R.string.gl_svc_skills_title),
+                                sub = "Plumber, electrician, tutor, repair & local pros"
+                            ) { onOpenService("GIGS") }
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            ServiceDirectoryRow(
+                                icon = Icons.Rounded.WorkOutline,
+                                title = stringResource(R.string.gl_svc_jobs_title),
+                                sub = "Open roles at local businesses · apply in a tap"
+                            ) { vm.open(com.bucks.app.ui.nav.Routes.JOBS_NEAR) }
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            ServiceDirectoryRow(
+                                icon = Icons.Rounded.Apartment,
+                                title = stringResource(R.string.gl_svc_spaces_title),
+                                sub = "Homes, shops, offices and land to rent or buy"
+                            ) { vm.open(com.bucks.app.ui.nav.Routes.SPACES) }
                         }
                     }
                 }
@@ -1170,5 +1285,42 @@ fun ServicesScreen(
                 V1CartPill(cart.count, vm.commerce.subtotal, cart.open)
             }
         }
+    }
+}
+
+@Composable
+private fun VehicleQuickTile(icon: ImageVector, title: String, sub: String, onClick: () -> Unit) {
+    Surface(
+        modifier = Modifier.width(136.dp).clip(RoundedCornerShape(18.dp)).clickable(onClick = onClick),
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Box(
+                Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.secondaryContainer),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(icon, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
+            }
+            Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(sub, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@Composable
+private fun ServiceDirectoryRow(icon: ImageVector, title: String, sub: String, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(vertical = 10.dp, horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Icon(icon, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Muted(sub)
+        }
+        Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

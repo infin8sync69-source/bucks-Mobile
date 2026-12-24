@@ -545,18 +545,21 @@ public extension EnvironmentValues {
     var bucksNotifAction: NotifAction? { get { self[NotifActionKey.self] } set { self[NotifActionKey.self] = newValue } }
 }
 
-/// Opens a person's profile from wherever their name or picture shows (Android's LocalOpenPerson): my own id goes to the Profile tab,
-/// anyone else to their profile. Provided once by the signed-in shell.
+/// Opens a person's profile or a business/listing page from wherever their name or picture shows.
 private struct OpenPersonKey: EnvironmentKey { static let defaultValue: ((String) -> Void)? = nil }
+private struct OpenListingKey: EnvironmentKey { static let defaultValue: ((String) -> Void)? = nil }
 private struct OpenMediaKey: EnvironmentKey { static let defaultValue: ((MediaRequest) -> Void)? = nil }
 public extension EnvironmentValues {
     var openPerson: ((String) -> Void)? { get { self[OpenPersonKey.self] } set { self[OpenPersonKey.self] = newValue } }
+    var openListing: ((String) -> Void)? { get { self[OpenListingKey.self] } set { self[OpenListingKey.self] = newValue } }
     var openMedia: ((MediaRequest) -> Void)? { get { self[OpenMediaKey.self] } set { self[OpenMediaKey.self] = newValue } }
 }
 public extension View {
     /// Makes a name or picture open that person's profile. Nil or empty `id` leaves it as it is.
     /// `inSheet`: the name sits in a sheet, which closes first so the profile shows.
     func opensProfile(_ id: String?, name: String = "", inSheet: Bool = false) -> some View { modifier(OpensProfile(id: id, name: name, inSheet: inSheet)) }
+    /// Makes a business/page name or picture open that listing's universal profile.
+    func opensListing(_ id: String?, title: String = "", inSheet: Bool = false) -> some View { modifier(OpensListing(id: id, title: title, inSheet: inSheet)) }
 }
 private struct OpensProfile: ViewModifier {
     let id: String?; let name: String; let inSheet: Bool
@@ -568,6 +571,19 @@ private struct OpensProfile: ViewModifier {
                 if inSheet { dismiss(); Task { @MainActor in try? await Task.sleep(nanoseconds: 350_000_000); openPerson(id) } } else { openPerson(id) }
             } label: { content.contentShape(Rectangle()) }
                 .buttonStyle(.plain).accessibilityHint(name.isEmpty ? "Opens their profile" : "Opens \(name)'s profile")
+        } else { content }
+    }
+}
+private struct OpensListing: ViewModifier {
+    let id: String?; let title: String; let inSheet: Bool
+    @Environment(\.openListing) private var openListing
+    @Environment(\.dismiss) private var dismiss
+    func body(content: Content) -> some View {
+        if let id, !id.isEmpty, let openListing {
+            Button {
+                if inSheet { dismiss(); Task { @MainActor in try? await Task.sleep(nanoseconds: 350_000_000); openListing(id) } } else { openListing(id) }
+            } label: { content.contentShape(Rectangle()) }
+                .buttonStyle(.plain).accessibilityHint(title.isEmpty ? "Opens page" : "Opens \(title)")
         } else { content }
     }
 }

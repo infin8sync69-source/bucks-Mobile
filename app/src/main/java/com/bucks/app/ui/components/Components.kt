@@ -127,6 +127,17 @@ fun Modifier.opensProfile(id: String?, name: String = "", before: (() -> Unit)? 
     return this.clip(MaterialTheme.shapes.small).clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = label) { before?.invoke(); open(id) }
 }
 
+/**
+ * Makes a business/page name or picture open that listing's universal profile through LocalOpenListing.
+ */
+@Composable
+fun Modifier.opensListing(id: String?, title: String = "", before: (() -> Unit)? = null): Modifier {
+    if (id.isNullOrBlank()) return this
+    val open = com.bucks.app.ui.social.LocalOpenListing.current
+    val label = if (title.isBlank()) "Open page" else "Open $title"
+    return this.clip(MaterialTheme.shapes.small).clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = label) { before?.invoke(); open(id) }
+}
+
 /** The bell in every top bar that has Messages: how many notifications are unread and what a tap does. Null hides it. */
 class NotifAction(val count: Int, val open: () -> Unit)
 val LocalNotifAction = androidx.compose.runtime.compositionLocalOf<NotifAction?> { null }
@@ -155,7 +166,7 @@ fun BadgedIcon(icon: ImageVector, description: String, count: Int, size: Int = 2
 
 /** The five tabs (handoff 1.5): Home, Feed, Services, Explore, You. Outline icons, as for all navigation. */
 enum class BottomTab(@StringRes val labelRes: Int, val icon: ImageVector) {
-    HOME(R.string.g4_tab_home, Icons.Outlined.Home), FEED(R.string.g4_tab_feed, Icons.Outlined.VideoLibrary), SERVICES(R.string.g4_tab_services, Icons.Outlined.Storefront), RECOMMENDED(R.string.g4_tab_for_you, Icons.Outlined.Explore), ACCOUNT(R.string.g4_tab_profile, Icons.Outlined.Person);
+    HOME(R.string.g4_tab_home, Icons.Outlined.Home), FEED(R.string.g4_tab_feed, Icons.Outlined.VideoLibrary), SERVICES(R.string.g4_tab_services, Icons.Outlined.GridView), RECOMMENDED(R.string.g4_tab_for_you, Icons.Outlined.Explore), ACCOUNT(R.string.g4_tab_profile, Icons.Outlined.Person);
     val label: String get() = Str.get(labelRes)
 }
 /**

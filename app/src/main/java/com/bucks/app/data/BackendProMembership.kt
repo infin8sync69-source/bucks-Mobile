@@ -67,7 +67,7 @@ data class ProAccess(
     val subscriptionRequired: Boolean,
 )
 
-/** Evaluates [ProStatus] into [ProAccess], keeping the first 100 orders free by default. */
+/** Evaluates [ProStatus] into [ProAccess]. No upfront payment is requested; notifications begin at 100 orders. */
 fun resolveProAccess(status: ProStatus?): ProAccess {
     val st = status ?: return ProAccess(
         isPro = true,

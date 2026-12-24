@@ -7,3 +7,6 @@ import androidx.compose.runtime.staticCompositionLocalOf
 
 /** Open someone's profile from anywhere (post author, comment, search result). Provided by BucksAppUi. */
 val LocalOpenPerson = staticCompositionLocalOf<(String) -> Unit> { {} }
+
+/** Open a business/skill/asset/driver page from anywhere (post header, explore, owner sheet). Provided by BucksAppUi. */
+val LocalOpenListing = staticCompositionLocalOf<(String) -> Unit> { {} }

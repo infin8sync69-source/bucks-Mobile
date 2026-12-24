@@ -202,8 +202,8 @@ fun ProOnboardingScreen(
                     Text(
                         when {
                             paidActive -> "Bucks Pro Active"
-                            active -> "Bucks Pro · Free (${access.ordersUsed}/${access.freeOrdersLimit})"
-                            else -> "100 Free Orders Used"
+                            access.subscriptionRequired -> "100 Orders Milestone Reached"
+                            else -> "Bucks Pro"
                         },
                         style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
                         color = Color.White,
@@ -216,61 +216,37 @@ fun ProOnboardingScreen(
                             val valid = validTillIso?.let { licenceDay(it) } ?: "Active"
                             "Valid till $valid. Unlocks unlimited businesses, services & vehicles on your Bucks Pro ID."
                         }
-                        active -> {
-                            "Every account gets the first ${access.freeOrdersLimit} orders FREE (${access.ordersRemaining} left). Only after ${access.freeOrdersLimit} orders do you choose a monthly plan (from ₹499/mo)."
+                        access.subscriptionRequired -> {
+                            "You have completed ${access.ordersUsed} orders on Bucks. Your Bucks Pro monthly subscription notification starts from here."
                         }
                         else -> {
-                            "You have completed ${access.ordersUsed} free orders! Subscribe to Bucks Pro (from ₹499/mo) to continue listing businesses & attaching vehicles."
+                            "Start listing Products or Services AND attach Vehicles for local rides and deliveries — with 0% commission."
                         }
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     color = Color.White.copy(alpha = 0.88f)
                 )
-                if (!paidActive) {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 4.dp)) {
-                        ProBenefit("First ${access.freeOrdersLimit} orders FREE — start right away")
-                        ProBenefit("List Products or Services with 0% commission")
-                        ProBenefit("Attach vehicles with custom base & per-km rates")
-                        ProBenefit("Direct UPI & COD orders + 3 km ring alerts")
-                        ProBenefit("After ${access.freeOrdersLimit} orders: ₹499/mo (save up to 25%)")
-                    }
-                }
             }
 
-            // Free 100-order starter quota progress card
-            if (!paidActive) {
-                val limit = access.freeOrdersLimit.coerceAtLeast(1)
-                val fraction = (access.ordersUsed.toFloat() / limit.toFloat()).coerceIn(0f, 1f)
+            // Show the subscription milestone notification ONLY after 100 orders (no upfront payment prompt).
+            if (!paidActive && access.subscriptionRequired) {
                 Surface(
                     shape = RoundedCornerShape(20.dp),
-                    color = if (active) MaterialTheme.status.goodTint else MaterialTheme.colorScheme.secondaryContainer,
-                    border = BorderStroke(1.5.dp, if (active) MaterialTheme.status.good else MaterialTheme.accent.colour),
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    border = BorderStroke(1.5.dp, MaterialTheme.accent.colour),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Icon(
-                                if (active) Icons.Rounded.Verified else Icons.Rounded.CardMembership,
-                                null,
-                                tint = if (active) MaterialTheme.status.good else MaterialTheme.accent.colour,
-                                modifier = Modifier.size(22.dp)
-                            )
+                            Icon(Icons.Rounded.NotificationsActive, null, tint = MaterialTheme.accent.colour, modifier = Modifier.size(22.dp))
                             Text(
-                                if (active) "Free Starter Tier · ${access.ordersRemaining} of ${access.freeOrdersLimit} left"
-                                else "Free limit reached (${access.ordersUsed}/${access.freeOrdersLimit})",
+                                "100 orders completed (${access.ordersUsed})",
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
-                                color = if (active) MaterialTheme.status.good else MaterialTheme.colorScheme.onSecondaryContainer
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
                             )
                         }
-                        LinearProgressIndicator(
-                            progress = { fraction },
-                            modifier = Modifier.fillMaxWidth().height(8.dp).clip(CircleShape),
-                            color = if (active) MaterialTheme.status.good else MaterialTheme.colorScheme.error,
-                            trackColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.6f)
-                        )
                         Text(
-                            if (active) "${access.ordersUsed} of ${access.freeOrdersLimit} orders used · No payment required until you cross ${access.freeOrdersLimit} orders."
-                            else "Choose a monthly package below to unlock unlimited orders, new listings & vehicles.",
+                            "Subscription notification starts after 100 orders. Select a monthly package below when ready to activate.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -278,26 +254,20 @@ fun ProOnboardingScreen(
                 }
             }
 
-            if (active) {
-                Text("Start earning", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 4.dp))
-                ProActionRow(Icons.Rounded.Storefront, stringResource(R.string.pro_onb_business), stringResource(R.string.pro_onb_business_sub), onProducts)
-                ProActionRow(Icons.Rounded.Handyman, stringResource(R.string.pro_onb_skill), stringResource(R.string.pro_onb_skill_sub), onServices)
-                ProActionRow(Icons.Rounded.TwoWheeler, "Attach vehicle", "Set base & per-km rates · 3 km alerts", onAttachBike)
-                ProActionRow(Icons.Rounded.QrCode2, stringResource(R.string.pro_onb_s3_cta), "View your Bucks Pro ID & quota status", onBucksId)
+            Text("Start earning", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 4.dp))
+            ProActionRow(Icons.Rounded.Storefront, stringResource(R.string.pro_onb_business), stringResource(R.string.pro_onb_business_sub), onProducts)
+            ProActionRow(Icons.Rounded.Handyman, stringResource(R.string.pro_onb_skill), stringResource(R.string.pro_onb_skill_sub), onServices)
+            ProActionRow(Icons.Rounded.TwoWheeler, "Attach vehicle", "Set base & per-km rates · 3 km alerts", onAttachBike)
+            ProActionRow(Icons.Rounded.QrCode2, stringResource(R.string.pro_onb_s3_cta), "View your Bucks Pro ID & status", onBucksId)
 
-                if (!showRenew) {
-                    GhostButton(
-                        if (paidActive) "Extend with 6 or 12 month discount" else "View monthly plans (after ${access.freeOrdersLimit} orders)",
-                        Modifier.padding(top = 6.dp)
-                    ) { showRenew = true }
-                }
+            if (access.subscriptionRequired && !showRenew) {
+                GhostButton("View monthly plans (after ${access.freeOrdersLimit} orders)", Modifier.padding(top = 6.dp)) { showRenew = true }
             }
 
-            // Single 3-package Razorpay selector (1 mo · 6 mo · 12 mo)
-            if (!active || showRenew) {
+            // Monthly subscription packages are surfaced ONLY after reaching 100 orders.
+            if (access.subscriptionRequired && !paidActive && showRenew) {
                 Text(
-                    if (paidActive) "Extend & save (stacks on current validity)"
-                    else "Monthly subscription plans (₹499/mo+)",
+                    "Monthly subscription plans (₹499/mo+)",
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.padding(top = 4.dp)
                 )
