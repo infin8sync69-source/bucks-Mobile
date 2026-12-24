@@ -488,13 +488,15 @@ select pg_temp.check(pg_temp.blocked($$select request_ride('AUTO', 12.9250, 77.5
 select pg_temp.clean() \gset
 select pg_temp.check(pg_temp.blocked($$select request_ride('AUTO', 12.9250, 77.5938, 'P', 28.6139, 77.2090, 'Delhi', 2000, 20)$$, 'too far for Bucks'), 'D4 a 1,750 km trip is refused: that trip is too far for Bucks');
 select pg_temp.clean() \gset
-select pg_temp.check(pg_temp.blocked($$select request_ride('BIKE', 12.9250, 77.5938, 'P', 12.9757, 77.6063, 'D', 7.5, 60)$$, 'goods only'), 'D4 bikes carry goods only');
-select pg_temp.check(pg_temp.blocked($$select request_ride('TRUCK', 12.9250, 77.5938, 'P', 12.9757, 77.6063, 'D', 7.5, 60)$$, ''), 'D4 only AUTO and CAB are accepted kinds');
+select (request_ride('BIKE', 12.9250, 77.5938, 'P', 12.9757, 77.6063, 'D', 7.5, 1)).id as t_bike \gset
+select pg_temp.eq((select fare || ' ' || km from tasks_geo where id = :'t_bike'), '80 7.5', 'D4 a bike is 20 + 8/km: Rs 80');
+select cancel_task(:'t_bike', 'PLANS_CHANGED') \gset
+select pg_temp.check(pg_temp.blocked($$select request_ride('TRUCK', 12.9250, 77.5938, 'P', 12.9757, 77.6063, 'D', 7.5, 60)$$, ''), 'D4 only BIKE, AUTO and CAB are accepted kinds');
 select pg_temp.check(pg_temp.blocked($$select request_ride('AUTO', 'NaN'::float8, 77.5938, 'P', 12.9757, 77.6063, 'D', 7.5, 60)$$, 'not valid'), 'D4 a NaN coordinate is refused');
 select pg_temp.check(pg_temp.blocked($$select request_ride('AUTO', 95, 77.5938, 'P', 12.9757, 77.6063, 'D', 7.5, 60)$$, 'not valid'), 'D4 a latitude outside -90..90 is refused');
 select pg_temp.clean() \gset
 select (request_ride('AUTO', 12.9250, 77.5938, repeat('p', 500), 12.9757, 77.6063, repeat('d', 500), 7.5, 110)).id as t5 \gset
-select pg_temp.eq(pg_temp.sq(format($$select length(pickup_label) || ' ' || length(drop_label) from public.tasks where id = %L$$, :'t5')), '120 120', 'D4 labels are cut to 120 characters');
+select pg_temp.eq(pg_temp.sq(format($$select length(pickup_label) || ' ' || length(drop_label) from public.tasks where id = %L$$, :'t5')), '260 260', 'D4 labels are cut to 260 characters');
 select pg_temp.check(pg_temp.blocked($$select request_ride('AUTO', 12.9250, 77.5938, 'P', 12.9757, 77.6063, 'D', 7.5, 110)$$, 'already have a ride in progress'),
                      'D4 a second ride while one is open is refused (double tap, or a script)');
 select pg_temp.check((select count(*) = 1 from pg_indexes where indexname = 'tasks_one_open_ride'), 'D4 the one-open-ride rule is a unique partial index');
