@@ -184,8 +184,15 @@ fun MediaViewer(vm: BucksViewModel, items: List<ViewerMedia>, start: Int = 0, ti
                     IconButton(share) { Icon(Icons.Rounded.Share, stringResource(R.string.g7_cd_share), tint = Color.White) }
                 }
             }
-            if (current.caption.isNotBlank() || vote != null) AnimatedVisibility(chrome && drag.value == 0f, Modifier.align(Alignment.BottomCenter), enter = fadeIn(), exit = fadeOut()) {
+            if (current.caption.isNotBlank() || vote != null || items.size > 1) AnimatedVisibility(chrome && drag.value == 0f, Modifier.align(Alignment.BottomCenter), enter = fadeIn(), exit = fadeOut()) {
                 Column(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.7f)))).navigationBarsPadding().padding(16.dp)) {
+                    if (items.size > 1) {
+                        Row(Modifier.fillMaxWidth().padding(bottom = if (current.caption.isNotBlank() || vote != null) 10.dp else 0.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                            items.indices.forEach { idx ->
+                                Box(Modifier.padding(horizontal = 3.dp).height(6.dp).width(if (idx == page) 18.dp else 6.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Color.White.copy(alpha = if (idx == page) 0.95f else 0.4f)))
+                            }
+                        }
+                    }
                     if (current.caption.isNotBlank()) Text(current.caption, color = Color.White, style = MaterialTheme.typography.bodyMedium)
                     vote?.let { ViewerVoteBar(it, Modifier.padding(top = if (current.caption.isNotBlank()) 12.dp else 0.dp)) }
                 }
@@ -206,7 +213,18 @@ private fun ZoomableImage(vm: BucksViewModel, item: ViewerMedia, active: Boolean
     fun set(s: Float, o: Offset) { scale = s; offset = if (s <= 1f) Offset.Zero else clamp(o, s); onZoomed(scale > 1f) }
     LaunchedEffect(active) { if (!active) { scale = 1f; offset = Offset.Zero } }
     Box(Modifier.fillMaxSize().onSizeChanged { size = it }
-        .pointerInput(Unit) { detectTapGestures(onTap = { onTap() }, onDoubleTap = { if (scale > 1f) set(1f, Offset.Zero) else set(2.5f, Offset.Zero) }) }
+        .pointerInput(Unit) {
+            detectTapGestures(
+                onTap = { onTap() },
+                onDoubleTap = { tap ->
+                    if (scale > 1f) set(1f, Offset.Zero)
+                    else {
+                        val center = Offset(size.width / 2f, size.height / 2f)
+                        set(2.5f, (center - tap) * 1.5f)
+                    }
+                }
+            )
+        }
         .pointerInput(Unit) {
             awaitEachGesture {
                 awaitFirstDown(requireUnconsumed = false)
@@ -224,13 +242,13 @@ private fun ZoomableImage(vm: BucksViewModel, item: ViewerMedia, active: Boolean
     }
 }
 
-/** A video that plays while its page is on screen and pauses when swiped away. Tapping shows or hides the bars. */
+/** A video that plays while its page is on screen and pauses when swiped away, with full playback controls synced to viewer chrome. */
 @Composable
 private fun ViewerVideo(vm: BucksViewModel, item: ViewerMedia, playing: Boolean, onTap: () -> Unit) {
     val url = rememberMediaUrl(vm, item)
-    Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures(onTap = { onTap() }) }, contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         if (url == null) BucksLoader(color = Color.White, label = stringResource(R.string.g7_loading))
-        else MomentVideo(url, paused = !playing, modifier = Modifier.fillMaxSize(), loop = true)
+        else MomentVideo(url, paused = !playing, modifier = Modifier.fillMaxSize(), loop = true, showControls = true, onToggleChrome = onTap)
     }
 }
 

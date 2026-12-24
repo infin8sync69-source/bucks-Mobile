@@ -7,20 +7,25 @@ import UIKit
 import AppKit
 #endif
 
-/// A post's photos and video: one fills the width, several scroll sideways. A photo opens full screen when tapped (QA BUG-042);
-/// a video shows a frame of itself and plays in place when tapped, with the system's own full-screen button.
+/// A post's photos and video: one fills the width, several scroll sideways. Tapping any photo or video opens the unified
+/// swipeable full-screen gallery viewer; videos show their server-stored poster JPEG (or disk-cached extracted frame) and
+/// play inline with full transport controls.
 struct PostMediaView: View {
     let media: [JSONValue]
     @Environment(\.openMedia) private var openMedia
     var body: some View {
         let items = postMediaItems(media)
         if !items.isEmpty {
+            let refs = items.map { AttachmentRef(bucket: "posts", path: $0.path, mime: $0.isVideo ? "video/mp4" : ($0.mime.isEmpty ? "image/jpeg" : $0.mime)) }
             let row = HStack(spacing: 8) {
-                ForEach(items, id: \.path) { item in
+                ForEach(Array(items.enumerated()), id: \.element.path) { idx, item in
                     Group {
-                        if item.isVideo { PostVideo(path: item.path) }
-                        else {
-                            Button { openMedia?(.attachment(AttachmentRef(bucket: "posts", path: item.path, mime: item.mime.isEmpty ? "image/jpeg" : item.mime))) } label: {
+                        if item.isVideo {
+                            PostVideo(path: item.path, posterPath: item.poster) {
+                                openMedia?(.post(items: refs, start: idx))
+                            }
+                        } else {
+                            Button { openMedia?(.post(items: refs, start: idx)) } label: {
                                 SignedImage(bucket: "posts", path: item.path).contentShape(Rectangle())
                             }
                             .buttonStyle(.plain).accessibilityLabel("Photo").accessibilityHint("Opens full screen")
@@ -38,29 +43,35 @@ struct PostMediaView: View {
     }
 }
 
-/// A post's video. Before it plays: a frame from the clip as its thumbnail, a play button and the length. Tapped: it plays in place with
-/// the system controls (play and pause, the scrubber, mute and full screen).
+/// A post's video. Before it plays: prefers the server-stored poster JPEG (zero video bytes downloaded!), otherwise falls back to a
+/// disk-cached frame extracted from the clip. Tapped: plays inline with custom auto-hiding transport controls and a full-screen button.
 struct PostVideo: View {
     let path: String
+    var posterPath: String = ""
+    var onFullscreen: (() -> Void)? = nil
     @State private var poster: CGImage?
     @State private var duration: String?
-    @State private var player: AVPlayer?
+    @State private var videoURL: URL?
     @State private var starting = false
 
     var body: some View {
         ZStack {
             Color.black
-            if let player {
-                VideoPlayer(player: player)
+            if let videoURL {
+                MomentVideo(url: videoURL, paused: false, loop: true, showControls: true, onFullscreen: onFullscreen)
             } else {
-                if let poster { Image(decorative: poster, scale: 1).resizable().scaledToFill() }
+                if !posterPath.isEmpty {
+                    SignedImage(bucket: "posts", path: posterPath)
+                } else if let poster {
+                    Image(decorative: poster, scale: 1).resizable().scaledToFill()
+                }
                 Button(action: start) {
                     ZStack {
                         Color.clear
                         if starting { BucksLoader(color: .white) }
                         else {
                             Image(systemName: "play.fill").font(.system(size: 24)).foregroundStyle(.white)
-                                .frame(width: 60, height: 60).background(Circle().fill(.black.opacity(0.45)))
+                                .frame(width: 60, height: 60).background(Circle().fill(.black.opacity(0.5)))
                         }
                     }
                     .overlay(alignment: .bottomTrailing) {
@@ -74,10 +85,23 @@ struct PostVideo: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel(duration.map { "Play video, \($0)" } ?? "Play video")
             }
+            if videoURL == nil, let onFullscreen {
+                VStack {
+                    HStack {
+                        Spacer()
+                        Button(action: onFullscreen) {
+                            Image(systemName: "arrow.up.left.and.arrow.down.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
+                                .frame(width: 34, height: 34).background(Circle().fill(.black.opacity(0.5)))
+                        }.buttonStyle(.plain).padding(8).accessibilityLabel("Open video full screen")
+                    }
+                    Spacer()
+                }
+            }
         }
         .clipped()
-        .task(id: path) { await loadPoster() }
-        .onDisappear { player?.pause() }
+        .task(id: path) {
+            if posterPath.isEmpty { await loadPoster() }
+        }
     }
 
     private func start() {
@@ -85,32 +109,80 @@ struct PostVideo: View {
         starting = true
         Task {
             if let url = try? await Backend.shared.signedURL(bucket: "posts", path: path) {
-                let p = AVPlayer(url: url); player = p; p.play()
+                videoURL = url
             }
             starting = false
         }
     }
 
     private func loadPoster() async {
-        if let hit = VideoPosters.cache[path] { poster = hit.image; duration = hit.duration; return }
+        if let hit = VideoPosters.get(path) { poster = hit.image; duration = hit.duration; return }
+        if let disk = VideoPosters.readDisk(path) { poster = disk; return }
         guard let url = try? await Backend.shared.signedURL(bucket: "posts", path: path) else { return }
         let asset = AVURLAsset(url: url)
         let gen = AVAssetImageGenerator(asset: asset)
         gen.appliesPreferredTrackTransform = true
-        gen.maximumSize = CGSize(width: 720, height: 720)
+        gen.maximumSize = CGSize(width: 640, height: 640)
         let seconds = (try? await asset.load(.duration)).map(CMTimeGetSeconds) ?? 0
         let at = CMTime(seconds: seconds > 1 ? 0.5 : 0, preferredTimescale: 600)
         let frame = try? await gen.image(at: at).image
         let length = seconds.isFinite && seconds > 0 ? VideoPosters.clock(seconds) : nil
         if Task.isCancelled { return }
-        if let frame { VideoPosters.cache[path] = (frame, length) }
+        if let frame {
+            VideoPosters.put(path, image: frame, duration: length)
+            VideoPosters.writeDisk(path, image: frame)
+        }
         poster = frame; duration = length
     }
 }
 
-/// Thumbnails already taken from post videos, so scrolling back doesn't fetch the clip again.
+/// Bounded memory + disk cache for extracted video poster thumbnails (max 40 frames in RAM).
 @MainActor enum VideoPosters {
-    static var cache: [String: (image: CGImage, duration: String?)] = [:]
+    private static var cache: [String: (image: CGImage, duration: String?)] = [:]
+    private static var order: [String] = []
+    private static let maxMemory = 40
+    private static var folder: URL {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("bucks-posters", isDirectory: true)
+    }
+
+    static func get(_ key: String) -> (image: CGImage, duration: String?)? { cache[key] }
+
+    static func put(_ key: String, image: CGImage, duration: String?) {
+        if cache[key] == nil { order.append(key) }
+        cache[key] = (image, duration)
+        while order.count > maxMemory {
+            let old = order.removeFirst()
+            cache.removeValue(forKey: old)
+        }
+    }
+
+    private static func fileURL(_ key: String) -> URL {
+        let safe = key.replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: ":", with: "_")
+        return folder.appendingPathComponent(safe + ".jpg")
+    }
+
+    static func readDisk(_ key: String) -> CGImage? {
+        #if canImport(UIKit)
+        guard let data = try? Data(contentsOf: fileURL(key)), let img = UIImage(data: data)?.cgImage else { return nil }
+        return img
+        #else
+        guard let data = try? Data(contentsOf: fileURL(key)), let img = NSImage(data: data),
+              let cg = img.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
+        return cg
+        #endif
+    }
+
+    static func writeDisk(_ key: String, image: CGImage) {
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        #if canImport(UIKit)
+        let data = UIImage(cgImage: image).jpegData(compressionQuality: 0.72)
+        #else
+        let rep = NSBitmapImageRep(cgImage: image)
+        let data = rep.representation(using: .jpeg, properties: [.compressionFactor: 0.72])
+        #endif
+        if let data { try? data.write(to: fileURL(key), options: .atomic) }
+    }
+
     /// "0:07", "1:23", "1:02:03".
     nonisolated static func clock(_ seconds: Double) -> String {
         let t = Int(seconds.rounded()), h = t / 3600, m = (t % 3600) / 60, s = t % 60

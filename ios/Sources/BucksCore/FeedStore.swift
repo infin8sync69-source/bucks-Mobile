@@ -27,11 +27,15 @@ public func humanFileSize(_ bytes: Int) -> String {
     return bytes > 0 ? "\(bytes) B" : ""
 }
 
-/// One photo or video of a post: its path in the posts bucket and its mime type.
+/// One photo or video of a post: its path in the posts bucket, its mime type, and optional poster JPEG path.
 public struct PostMediaItem: Hashable, Sendable {
     public var path: String
     public var mime: String
+    public var poster: String
     public var isVideo: Bool { mime.hasPrefix("video/") || path.lowercased().hasSuffix(".mp4") }
+    public init(path: String, mime: String, poster: String = "") {
+        self.path = path; self.mime = mime; self.poster = poster
+    }
 }
 
 /// The attachments of a post row, in order; entries without a path are dropped (PostMedia in CloudSocialScreens.kt).
@@ -40,7 +44,9 @@ public func postMediaItems(_ media: [JSONValue]) -> [PostMediaItem] {
         guard case .object(let o) = v, case .string(let path)? = o["path"], !path.isEmpty else { return nil }
         var mime = ""
         if case .string(let m)? = o["mime"] { mime = m }
-        return PostMediaItem(path: path, mime: mime)
+        var poster = ""
+        if case .string(let p)? = o["poster"] { poster = p }
+        return PostMediaItem(path: path, mime: mime, poster: poster)
     }
 }
 

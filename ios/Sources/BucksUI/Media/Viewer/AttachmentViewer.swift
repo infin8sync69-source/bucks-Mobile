@@ -15,12 +15,14 @@ public struct AttachmentRef: Identifiable, Hashable {
 /// Top-level media viewer request presented once from `MainStack` so nested covers inside scrollable profile tabs never break touch routing.
 public enum MediaRequest: Identifiable, Hashable {
     case attachment(AttachmentRef)
+    case post(items: [AttachmentRef], start: Int, title: String? = nil)
     case gallery(photos: [MediaPhoto], start: Int, title: String? = nil)
     case remote(url: URL, title: String? = nil)
 
     public var id: String {
         switch self {
         case .attachment(let a): "a:\(a.bucket)/\(a.path)"
+        case .post(let items, let start, _): "p:\(start):\(items.first?.id ?? ""):\(items.count)"
         case .gallery(let photos, let start, _): "g:\(start):\(photos.first?.url ?? ""):\(photos.count)"
         case .remote(let url, _): "r:\(url.absoluteString)"
         }
@@ -41,6 +43,8 @@ public extension View {
             switch item.wrappedValue {
             case .attachment(let a):
                 AttachmentViewer(bucket: a.bucket, path: a.path, name: a.name, mime: a.mime, onClose: { item.wrappedValue = nil })
+            case .post(let items, let start, let title):
+                PostMediaGalleryViewer(items: items, start: start, title: title, onClose: { item.wrappedValue = nil })
             case .gallery(let photos, let start, let title):
                 GalleryPhotoViewer(photos: photos, start: start, title: title, onClose: { item.wrappedValue = nil })
             case .remote(let url, let title):
@@ -102,7 +106,7 @@ public struct AttachmentViewer: View {
                 Text("Check your connection and try again.").bucks(.bodyMedium).foregroundStyle(.white.opacity(0.7))
             }
         } else if isVideo {
-            if let url { MomentVideo(url: url, paused: false, loop: true).ignoresSafeArea() } else { BucksLoader(color: .white) }
+            if let url { MomentVideo(url: url, paused: false, loop: true, showControls: true).ignoresSafeArea() } else { BucksLoader(color: .white) }
         } else if isImage {
             if let url { zoomable(url) } else { BucksLoader(color: .white) }
         } else if isPDF {
@@ -117,17 +121,37 @@ public struct AttachmentViewer: View {
     }
 
     private func zoomable(_ url: URL) -> some View {
-        CachedImage(url: url) { phase in
-            switch phase {
-            case .success(let image): image.resizable().scaledToFit()
-            case .failure: Image(systemName: "photo").font(.system(size: 40)).foregroundStyle(.white.opacity(0.7))
-            default: BucksLoader(color: .white)
+        GeometryReader { geo in
+            CachedImage(url: url) { phase in
+                switch phase {
+                case .success(let image): image.resizable().scaledToFit()
+                case .failure: Image(systemName: "photo").font(.system(size: 40)).foregroundStyle(.white.opacity(0.7))
+                default: BucksLoader(color: .white)
+                }
+            }
+            .frame(width: geo.size.width, height: geo.size.height)
+            .scaleEffect(scale).offset(offset)
+            .gesture(MagnificationGesture().onChanged { v in
+                let next = min(max(lastScale * v, 1), 5)
+                scale = next
+                if next <= 1 { offset = .zero; lastOffset = .zero }
+            }.onEnded { _ in lastScale = scale })
+            .simultaneousGesture(DragGesture().onChanged { v in
+                guard scale > 1 else { return }
+                let maxX = geo.size.width * (scale - 1) / 2
+                let maxY = geo.size.height * (scale - 1) / 2
+                offset = CGSize(
+                    width: min(max(lastOffset.width + v.translation.width, -maxX), maxX),
+                    height: min(max(lastOffset.height + v.translation.height, -maxY), maxY)
+                )
+            }.onEnded { _ in lastOffset = offset })
+            .onTapGesture(count: 2) {
+                withAnimation(.easeOut(duration: 0.2)) {
+                    if scale > 1.01 { scale = 1; lastScale = 1; offset = .zero; lastOffset = .zero }
+                    else { scale = 2.5; lastScale = 2.5; offset = .zero; lastOffset = .zero }
+                }
             }
         }
-        .scaleEffect(scale).offset(offset)
-        .gesture(MagnificationGesture().onChanged { v in scale = min(max(lastScale * v, 1), 5); if scale <= 1 { offset = .zero } }.onEnded { _ in lastScale = scale })
-        .simultaneousGesture(DragGesture().onChanged { v in if scale > 1 { offset = CGSize(width: lastOffset.width + v.translation.width, height: lastOffset.height + v.translation.height) } }.onEnded { _ in lastOffset = offset })
-        .onTapGesture(count: 2) { withAnimation(.easeOut(duration: 0.2)) { scale = 1; lastScale = 1; offset = .zero; lastOffset = .zero } }
     }
 
     private var topBar: some View {
@@ -136,7 +160,11 @@ public struct AttachmentViewer: View {
             if isImage || isVideo { Button("Save") { Task { await save() } }.buttonStyle(.plain).bucksFont(.labelLarge).foregroundStyle(.white).padding(.horizontal, 12).frame(minHeight: 44) }
             iconButton("square.and.arrow.up", "Share") { Task { await share() } }
             iconButton("xmark", "Close") { close() }
-        }.padding(.horizontal, 4)
+        }
+        .padding(.horizontal, 4)
+        .padding(.bottom, 10)
+        .frame(maxWidth: .infinity, alignment: .trailing)
+        .background(LinearGradient(colors: [.black.opacity(0.65), .clear], startPoint: .top, endPoint: .bottom))
     }
     private func iconButton(_ systemImage: String, _ label: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) { Image(systemName: systemImage).font(.system(size: 18, weight: .semibold)).foregroundStyle(.white).frame(width: 44, height: 44).contentShape(Rectangle()) }
@@ -298,5 +326,74 @@ struct RemotePhotoViewer: View {
         }
         .preferredColorScheme(.dark)
         .swipeToDismiss(enabled: scale <= 1.01, onDismiss: onClose)
+    }
+}
+
+/// Unified full-screen swipeable viewer for mixed photo + video posts.
+struct PostMediaGalleryViewer: View {
+    let items: [AttachmentRef]
+    let title: String?
+    let onClose: () -> Void
+    @State private var index: Int
+    @State private var zoomed = false
+
+    init(items: [AttachmentRef], start: Int, title: String? = nil, onClose: @escaping () -> Void) {
+        self.items = items
+        self.title = title
+        self.onClose = onClose
+        _index = State(initialValue: items.isEmpty ? 0 : min(max(0, start), items.count - 1))
+    }
+
+    var body: some View {
+        if items.isEmpty { Color.black.onAppear(perform: onClose) }
+        else {
+            let current = items[min(index, items.count - 1)]
+            ZStack {
+                Color.black.ignoresSafeArea()
+                AttachmentViewer(bucket: current.bucket, path: current.path, name: current.name, mime: current.mime, embedded: true, onZoom: { zoomed = $0 }, onClose: onClose)
+                    .id(current.id)
+                if items.count > 1 {
+                    HStack {
+                        if index > 0 { arrow("chevron.left", "Previous") { zoomed = false; index -= 1 } }
+                        Spacer()
+                        if index < items.count - 1 { arrow("chevron.right", "Next") { zoomed = false; index += 1 } }
+                    }
+                    VStack {
+                        HStack {
+                            Text("\(index + 1) of \(items.count)")
+                                .bucks(.labelMedium).foregroundStyle(.white)
+                                .padding(.horizontal, 10).padding(.vertical, 4)
+                                .background(Capsule().fill(.black.opacity(0.5)))
+                            Spacer()
+                        }
+                        .padding(.leading, 12).padding(.top, 10)
+                        Spacer()
+                        HStack(spacing: 6) {
+                            ForEach(items.indices, id: \.self) { i in
+                                Capsule().fill(Color.white.opacity(i == index ? 0.95 : 0.4))
+                                    .frame(width: i == index ? 18 : 6, height: 6)
+                            }
+                        }
+                        .padding(.bottom, 18)
+                    }
+                    .allowsHitTesting(false)
+                }
+            }
+            .preferredColorScheme(.dark)
+            .simultaneousGesture(DragGesture(minimumDistance: 40).onEnded { v in
+                guard !zoomed, items.count > 1, abs(v.translation.width) > abs(v.translation.height) * 1.2 else { return }
+                if v.translation.width < -60, index < items.count - 1 { zoomed = false; index += 1 }
+                else if v.translation.width > 60, index > 0 { zoomed = false; index -= 1 }
+            })
+            .swipeToDismiss(enabled: !zoomed, onDismiss: onClose)
+        }
+    }
+
+    private func arrow(_ name: String, _ label: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: name).font(.system(size: 20, weight: .semibold)).foregroundStyle(.white)
+                .frame(width: 44, height: 44).background(Circle().fill(.black.opacity(0.45))).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).padding(.horizontal, 8).accessibilityLabel(label)
     }
 }

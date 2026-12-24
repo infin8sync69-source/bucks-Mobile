@@ -87,25 +87,65 @@ fun ago(iso: String): String = runCatching {
 
 /** Loads a private file's short-lived URL and shows it. */
 @Composable
-fun SignedImage(vm: BucksViewModel, bucket: String, path: String, modifier: Modifier, contentScale: ContentScale = ContentScale.Crop) {
+fun SignedImage(vm: BucksViewModel, bucket: String, path: String, modifier: Modifier, contentScale: ContentScale = ContentScale.Crop, maxPx: Int = 960) {
+    val ctx = LocalContext.current
     val url by produceState<String?>(null, path) { value = runCatching { vm.social.fileUrl(bucket, path) }.getOrNull() }
     Box(modifier.background(MaterialTheme.colorScheme.surfaceContainer), contentAlignment = Alignment.Center) {
-        if (url == null) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp) else AsyncImage(url, null, Modifier.fillMaxSize(), contentScale = contentScale)
+        if (url == null) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+        else {
+            val req = remember(url, maxPx) {
+                coil.request.ImageRequest.Builder(ctx)
+                    .data(url)
+                    .size(maxPx)
+                    .crossfade(true)
+                    .build()
+            }
+            AsyncImage(req, null, Modifier.fillMaxSize(), contentScale = contentScale)
+        }
     }
 }
 private fun JsonObject.s(k: String) = this[k]?.jsonPrimitive?.content ?: ""
 
+private fun formatClockMs(ms: Long): String {
+    val totalSec = (ms / 1000L).coerceAtLeast(0L)
+    val h = totalSec / 3600L; val m = (totalSec % 3600L) / 60L; val s = totalSec % 60L
+    return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
+}
+
 /**
  * Plays one video (a signed URL or a content:// URI picked on the phone) with Media3 ExoPlayer.
  * [onProgress] gets 0..1 from the player's own position; [onEnded] fires once at the end (unless [loop]).
- * The player is created per [url] and released when this leaves the screen.
+ * When [showControls] is true, displays auto-hiding playback controls: play/pause, ±10s skip, seek slider,
+ * elapsed/total duration, mute/unmute, optional full-screen button, and error retry state.
  */
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
-fun MomentVideo(url: String, paused: Boolean, modifier: Modifier = Modifier, loop: Boolean = false, muted: Boolean = false, onProgress: (Float) -> Unit = {}, onEnded: () -> Unit = {}) {
+fun MomentVideo(
+    url: String,
+    paused: Boolean,
+    modifier: Modifier = Modifier,
+    loop: Boolean = false,
+    muted: Boolean = false,
+    showControls: Boolean = false,
+    onToggleChrome: (() -> Unit)? = null,
+    onFullscreen: (() -> Unit)? = null,
+    onProgress: (Float) -> Unit = {},
+    onEnded: () -> Unit = {}
+) {
     val ctx = LocalContext.current
     var buffering by remember { mutableStateOf(true) }
-    val ended by rememberUpdatedState(onEnded); val progress by rememberUpdatedState(onProgress); val isPaused by rememberUpdatedState(paused)
+    var failed by remember(url) { mutableStateOf(false) }
+    var userPaused by remember(url) { mutableStateOf(false) }
+    var isMuted by remember(url, muted) { mutableStateOf(muted) }
+    var posMs by remember(url) { mutableLongStateOf(0L) }
+    var durMs by remember(url) { mutableLongStateOf(0L) }
+    var dragging by remember { mutableStateOf(false) }
+    var dragFrac by remember { mutableFloatStateOf(0f) }
+    var controlsVisible by remember { mutableStateOf(true) }
+    var lastTouch by remember { mutableIntStateOf(0) }
+    val ended by rememberUpdatedState(onEnded); val progress by rememberUpdatedState(onProgress)
+    val effectivePaused = paused || userPaused
+    val isPaused by rememberUpdatedState(effectivePaused)
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val player = remember(url) {
         // handleAudioFocus: a call or another app's audio pauses the clip instead of playing over it.
@@ -116,7 +156,15 @@ fun MomentVideo(url: String, paused: Boolean, modifier: Modifier = Modifier, loo
     }
     DisposableEffect(player) {
         val listener = object : Player.Listener {
-            override fun onPlaybackStateChanged(playbackState: Int) { buffering = playbackState == Player.STATE_BUFFERING; if (playbackState == Player.STATE_ENDED) ended() }
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                buffering = playbackState == Player.STATE_BUFFERING
+                if (playbackState == Player.STATE_READY) { failed = false; durMs = player.duration.coerceAtLeast(0L) }
+                if (playbackState == Player.STATE_ENDED) ended()
+            }
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                buffering = false
+                failed = true
+            }
         }
         player.addListener(listener)
         onDispose { player.removeListener(listener); player.release() }
@@ -127,11 +175,104 @@ fun MomentVideo(url: String, paused: Boolean, modifier: Modifier = Modifier, loo
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
     }
-    LaunchedEffect(player, paused) { player.playWhenReady = !paused && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) }
-    LaunchedEffect(player) { while (true) { val d = player.duration; if (d > 0) progress((player.currentPosition.toFloat() / d).coerceIn(0f, 1f)); delay(50) } }
-    Box(modifier.background(Color.Black), contentAlignment = Alignment.Center) {
-        AndroidView(factory = { c -> PlayerView(c).apply { useController = false; resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT; setShutterBackgroundColor(android.graphics.Color.BLACK) } }, update = { it.player = player }, modifier = Modifier.fillMaxSize())
-        if (buffering) BucksLoader(color = Color.White, label = stringResource(R.string.g2_cd_buffering))
+    LaunchedEffect(player, effectivePaused) { player.playWhenReady = !effectivePaused && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) }
+    LaunchedEffect(player, isMuted) { player.volume = if (isMuted) 0f else 1f }
+    LaunchedEffect(player) {
+        while (true) {
+            val d = player.duration
+            if (d > 0) {
+                durMs = d
+                if (!dragging) posMs = player.currentPosition.coerceIn(0L, d)
+                progress((player.currentPosition.toFloat() / d).coerceIn(0f, 1f))
+            }
+            delay(100)
+        }
+    }
+    LaunchedEffect(showControls, controlsVisible, effectivePaused, dragging, lastTouch) {
+        if (showControls && controlsVisible && !effectivePaused && !dragging) {
+            delay(3200)
+            controlsVisible = false
+        }
+    }
+    Box(
+        modifier.background(Color.Black).then(
+            if (showControls) Modifier.clickable(
+                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                indication = null
+            ) {
+                controlsVisible = !controlsVisible
+                lastTouch++
+                onToggleChrome?.invoke()
+            } else Modifier
+        ),
+        contentAlignment = Alignment.Center
+    ) {
+        AndroidView(
+            factory = { c -> PlayerView(c).apply { useController = false; resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT; setShutterBackgroundColor(android.graphics.Color.BLACK) } },
+            update = { it.player = player },
+            modifier = Modifier.fillMaxSize()
+        )
+        if (failed) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(16.dp)) {
+                Text("Couldn't play video", color = Color.White, style = MaterialTheme.typography.titleSmall)
+                Spacer(Modifier.height(8.dp))
+                SmallButton("Retry") { failed = false; buffering = true; player.prepare(); player.playWhenReady = !effectivePaused }
+            }
+        } else if (buffering) {
+            BucksLoader(color = Color.White, label = stringResource(R.string.g2_cd_buffering))
+        }
+        if (showControls && !failed && (controlsVisible || userPaused)) {
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.25f)))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                IconButton(
+                    { player.seekTo((player.currentPosition - 10_000L).coerceAtLeast(0L)); lastTouch++ },
+                    Modifier.size(44.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f))
+                ) { Icon(Icons.Rounded.Replay10, "Back 10 seconds", tint = Color.White) }
+                IconButton(
+                    { userPaused = !userPaused; lastTouch++ },
+                    Modifier.size(60.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f))
+                ) {
+                    Icon(if (effectivePaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause, if (effectivePaused) "Play" else "Pause", Modifier.size(34.dp), tint = Color.White)
+                }
+                IconButton(
+                    { val max = durMs.takeIf { it > 0 } ?: Long.MAX_VALUE; player.seekTo((player.currentPosition + 10_000L).coerceAtMost(max)); lastTouch++ },
+                    Modifier.size(44.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f))
+                ) { Icon(Icons.Rounded.Forward10, "Forward 10 seconds", tint = Color.White) }
+            }
+            Column(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.72f))))
+                    .padding(horizontal = 12.dp, vertical = 6.dp)
+            ) {
+                if (durMs > 0) {
+                    Slider(
+                        value = if (dragging) dragFrac else (posMs.toFloat() / durMs.toFloat()).coerceIn(0f, 1f),
+                        onValueChange = { dragging = true; dragFrac = it; lastTouch++ },
+                        onValueChangeFinished = {
+                            val target = (dragFrac * durMs).toLong().coerceIn(0L, durMs)
+                            player.seekTo(target); posMs = target; dragging = false; lastTouch++
+                        },
+                        colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Color.White, inactiveTrackColor = Color.White.copy(alpha = 0.35f)),
+                        modifier = Modifier.fillMaxWidth().height(24.dp)
+                    )
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                    val shownMs = if (dragging) (dragFrac * durMs).toLong() else posMs
+                    Text(
+                        if (durMs > 0) "${formatClockMs(shownMs)} / ${formatClockMs(durMs)}" else formatClockMs(shownMs),
+                        color = Color.White, style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f)
+                    )
+                    IconButton({ isMuted = !isMuted; lastTouch++ }, Modifier.size(36.dp)) {
+                        Icon(if (isMuted) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp, if (isMuted) "Unmute" else "Mute", Modifier.size(20.dp), tint = Color.White)
+                    }
+                    if (onFullscreen != null) {
+                        IconButton({ onFullscreen() }, Modifier.size(36.dp)) {
+                            Icon(Icons.Rounded.Fullscreen, stringResource(R.string.g2_cd_full_screen), Modifier.size(20.dp), tint = Color.White)
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -377,7 +518,29 @@ fun NewPostSheet(vm: BucksViewModel, onDismiss: () -> Unit) {
         Text(stringResource(R.string.g2_new_post), style = MaterialTheme.typography.titleLarge)
         BucksField(text, { text = it }, placeholder = stringResource(R.string.g2_new_post_hint), modifier = Modifier.padding(top = 14.dp), singleLine = false, minLines = 4)
         Label(stringResource(R.string.g2_who_can_see)); Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { listOf("LOCAL" to stringResource(R.string.g2_audience_nearby), "SYNCED" to stringResource(R.string.g2_visibility_synced), "PUBLIC" to stringResource(R.string.g2_audience_everyone)).forEach { (k, l) -> Chip(l, selected = visibility == k) { visibility = k } } }
-        Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) { SmallButton(stringResource(R.string.g2_camera), tonal = true) { camera.takePhoto() }; Spacer(Modifier.width(6.dp)); SmallButton(stringResource(R.string.g2_record), tonal = true) { camera.recordVideo() }; Spacer(Modifier.width(6.dp)); SmallButton(if (photos.isEmpty()) stringResource(R.string.g2_gallery) else pluralStringResource(R.plurals.g2_attached, photos.size, photos.size), tonal = true) { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) }; if (photos.isNotEmpty()) TextButton({ photos = emptyList() }) { Text(stringResource(R.string.g2_remove)) } }
+        if (photos.isNotEmpty()) {
+            Spacer(Modifier.height(10.dp))
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                photos.forEachIndexed { idx, p ->
+                    val mb = "%.1f MB".format(p.bytes.size / (1024f * 1024f))
+                    Box(Modifier.size(84.dp).clip(MaterialTheme.shapes.medium).background(MaterialTheme.colorScheme.surfaceContainer)) {
+                        if (p.isImage) {
+                            AsyncImage(p.bytes, p.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                        } else {
+                            Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+                                Icon(Icons.Rounded.PlayArrow, null, Modifier.size(30.dp), tint = Color.White)
+                                Text(mb, color = Color.White, style = MaterialTheme.typography.labelSmall, modifier = Modifier.align(Alignment.BottomStart).padding(4.dp))
+                            }
+                        }
+                        IconButton(
+                            { photos = photos.filterIndexed { i, _ -> i != idx } },
+                            Modifier.align(Alignment.TopEnd).padding(2.dp).size(24.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.65f))
+                        ) { Icon(Icons.Rounded.Close, "Remove attachment", Modifier.size(14.dp), tint = Color.White) }
+                    }
+                }
+            }
+        }
+        Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) { SmallButton(stringResource(R.string.g2_camera), tonal = true) { camera.takePhoto() }; Spacer(Modifier.width(6.dp)); SmallButton(stringResource(R.string.g2_record), tonal = true) { camera.recordVideo() }; Spacer(Modifier.width(6.dp)); SmallButton(if (photos.isEmpty()) stringResource(R.string.g2_gallery) else pluralStringResource(R.plurals.g2_attached, photos.size, photos.size), tonal = true) { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) } }
         PrimaryButton(if (social.busy) stringResource(R.string.g2_posting) else stringResource(R.string.g2_post_action), Modifier.padding(top = 14.dp), enabled = !social.busy && (text.isNotBlank() || photos.isNotEmpty())) { social.post(text.trim(), photos, visibility, s.user?.area?.substringBefore(',') ?: ""); onDismiss() }
     } }
 }
@@ -880,38 +1043,55 @@ private fun humanSize(b: Long) = when { b >= 1_048_576 -> "%.1f MB".format(b / 1
 /** [vote]: the post's arrows, shown in the full-screen viewer so people can recommend a photo or video where they see it. */
 /** [onOpen]: when given, a tap hands over the index of the photo or video (among this post's) and the caller shows it; Explore uses it to open a viewer that swipes on to the next post. */
 fun PostMedia(vm: BucksViewModel, media: kotlinx.serialization.json.JsonArray, modifier: Modifier = Modifier, vote: com.bucks.app.ui.ViewerVote? = null, onOpen: ((Int) -> Unit)? = null) {
-    val items = media.mapNotNull { (it as? JsonObject)?.let { o -> o.s("path").takeIf { p -> p.isNotBlank() }?.let { p -> p to o.s("mime") } } }
+    val items = media.mapNotNull { (it as? JsonObject)?.let { o -> o.s("path").takeIf { p -> p.isNotBlank() }?.let { p -> Triple(p, o.s("mime"), o.s("poster")) } } }
     if (items.isEmpty()) return
     val width = if (items.size == 1) Modifier.fillMaxWidth() else Modifier.width(280.dp)
+    val thumbMaxPx = if (items.size == 1) 1080 else 720
     val scroll = rememberScrollState()
     // Tapping a photo opens all of the post's photos and videos full screen, on that one.
     var shown by remember { mutableStateOf<Int?>(null) }
     fun show(i: Int) { if (onOpen != null) onOpen(i) else shown = i }
     Row(modifier.padding(top = 10.dp).then(if (items.size > 1) Modifier.horizontalScroll(scroll) else Modifier), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        items.forEachIndexed { i, (path, mime) ->
+        items.forEachIndexed { i, (path, mime, poster) ->
             val shape = Modifier.then(width).height(260.dp).clip(MaterialTheme.shapes.medium)
             if (mime.startsWith("video/") || path.endsWith(".mp4", true)) Box(shape) {
-                PostVideo(vm, path, Modifier.fillMaxSize())
-                IconButton({ show(i) }, Modifier.align(Alignment.TopEnd).padding(4.dp).size(36.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.4f))) {
+                PostVideo(vm, path, posterPath = poster, modifier = Modifier.fillMaxSize(), onFullscreen = { show(i) })
+                IconButton({ show(i) }, Modifier.align(Alignment.TopEnd).padding(6.dp).size(36.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f))) {
                     Icon(Icons.Rounded.Fullscreen, stringResource(R.string.g2_cd_full_screen), tint = Color.White) }
             }
-            else SignedImage(vm, "posts", path, shape.clickable(onClickLabel = stringResource(R.string.g2_cd_view_full_screen)) { show(i) })
+            else SignedImage(vm, "posts", path, shape.clickable(onClickLabel = stringResource(R.string.g2_cd_view_full_screen)) { show(i) }, maxPx = thumbMaxPx)
         }
     }
     shown?.let { i -> com.bucks.app.ui.MediaViewer(vm, com.bucks.app.ui.ViewerMedia.ofPost(media), start = i, vote = vote) { shown = null } }
 }
 
 @Composable
-private fun PostVideo(vm: BucksViewModel, path: String, modifier: Modifier) {
+private fun PostVideo(vm: BucksViewModel, path: String, posterPath: String, modifier: Modifier, onFullscreen: () -> Unit) {
     var playing by remember { mutableStateOf(false) }
     val url by produceState<String?>(null, playing) { if (playing) value = runCatching { vm.social.fileUrl("posts", path) }.getOrNull() }
-    Box(modifier.background(Color.Black).clickable { playing = !playing }, contentAlignment = Alignment.Center) {
+    Box(modifier.background(Color.Black), contentAlignment = Alignment.Center) {
         val u = url
-        if (playing && u != null) MomentVideo(u, paused = false, modifier = Modifier.fillMaxSize(), loop = true)
-        else if (playing) BucksLoader(color = Color.White, label = stringResource(R.string.g2_cd_loading))
-        else Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(Modifier.size(64.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.25f)), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.PlayArrow, stringResource(R.string.g2_cd_play_video), Modifier.size(40.dp), tint = Color.White) }
-            Text(stringResource(R.string.g2_video), color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.labelMedium)
+        if (playing && u != null) {
+            MomentVideo(u, paused = false, modifier = Modifier.fillMaxSize(), loop = true, showControls = true, onFullscreen = onFullscreen)
+        } else if (playing) {
+            BucksLoader(color = Color.White, label = stringResource(R.string.g2_cd_loading))
+        } else {
+            Box(Modifier.fillMaxSize().clickable { playing = true }, contentAlignment = Alignment.Center) {
+                if (posterPath.isNotBlank()) {
+                    SignedImage(vm, "posts", posterPath, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, maxPx = 800)
+                } else {
+                    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF1F2937), Color(0xFF0F172A)))))
+                }
+                Box(Modifier.size(60.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.PlayArrow, stringResource(R.string.g2_cd_play_video), Modifier.size(36.dp), tint = Color.White)
+                }
+                Text(
+                    stringResource(R.string.g2_video),
+                    color = Color.White,
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier.align(Alignment.BottomStart).padding(10.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)).padding(horizontal = 8.dp, vertical = 3.dp)
+                )
+            }
         }
     }
 }
