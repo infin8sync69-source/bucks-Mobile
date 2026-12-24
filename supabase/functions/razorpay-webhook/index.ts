@@ -58,7 +58,7 @@ Deno.serve(async (req: Request) => {
 
   try {
     // If this webhook is for an in-app Bucks Pro checkout order (pro_orders), activate the user's Pro account automatically.
-    const payEntity = (event as { payload?: { payment?: { entity?: { id?: string; order_id?: string } } } })
+    const payEntity = (event as { payload?: { payment?: { entity?: { id?: string; order_id?: string; amount?: number; contact?: string; notes?: Record<string, unknown> } } } })
       ?.payload?.payment?.entity;
     const orderId = payEntity?.order_id;
     const paymentId = payEntity?.id;
@@ -71,6 +71,20 @@ Deno.serve(async (req: Request) => {
         const proResult = await rpc("pro_activate_order", { p_order_id: orderId, p_payment_id: paymentId, p_signature: null });
         console.log(JSON.stringify({ event: event.event, id: eventId, proResult }));
         return json({ ok: true, proResult });
+      }
+    }
+
+    // Also match direct payments made via https://razorpay.me/@buckstech/<amount> (₹499 / ₹2,499 / ₹4,499)
+    if (event.event === "payment.captured" && typeof paymentId === "string" && typeof payEntity?.amount === "number") {
+      const linkResult = await rpc("pro_activate_link_payment", {
+        p_payment_id: paymentId,
+        p_amount_paise: payEntity.amount,
+        p_contact: payEntity.contact ?? "",
+        p_notes: payEntity.notes ?? {},
+      }) as { matched?: boolean } | null;
+      if (linkResult?.matched) {
+        console.log(JSON.stringify({ event: event.event, id: eventId, linkResult }));
+        return json({ ok: true, linkResult });
       }
     }
 

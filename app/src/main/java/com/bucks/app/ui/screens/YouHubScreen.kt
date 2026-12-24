@@ -66,7 +66,6 @@ fun YouHubScreen(
     )
     val primaryLicence = licences.firstOrNull { it.state != "EXPIRED" } ?: licences.firstOrNull()
     val isPro = com.bucks.app.data.ProState.isPro
-    val isBikePro = com.bucks.app.data.ProState.isBikePro
     val openActivityCount = activityItems(vm).size
     var showAddresses by remember { mutableStateOf(false) }
 
@@ -208,7 +207,7 @@ fun YouHubScreen(
             HubGroupCard {
                 HubMenuRow(stringResource(R.string.you_row_create_biz), badge = if (isPro) stringResource(R.string.you_row_create_biz_sub) else "PRO") { onOpen(Routes.PRO_ONBOARD) }
                 Divider()
-                HubMenuRow(stringResource(R.string.you_row_attach_bike), badge = if (isBikePro) stringResource(R.string.you_row_attach_bike_sub) else "₹199/mo") {
+                HubMenuRow(stringResource(R.string.you_row_attach_bike), badge = if (isPro) stringResource(R.string.you_row_attach_bike_sub) else "PRO") {
                     onOpen(Routes.vehicleEdit(null, "BIKE"))
                 }
                 Divider()
@@ -264,9 +263,7 @@ private fun YouProIdCard(
     val qr = remember(me.shortCode) { qrBitmap(BucksQr.forBucksId(me.shortCode), 240) }
     val proStatus = com.bucks.app.data.ProState.status
     val statusText = when {
-        proStatus?.isPro == true && proStatus.bikePro -> "Business + Vehicle Pro"
-        proStatus?.isPro == true -> if (proStatus.isTrial) "Business Pro · Trial" else "Business Pro · Active"
-        proStatus?.bikePro == true -> "Vehicle Pro · Active"
+        proStatus?.isPro == true -> if (proStatus.isTrial) "Bucks Pro · Trial" else "Bucks Pro · Active"
         primaryLicence != null -> "${primaryLicence.planLabel} · ${primaryLicence.state.lowercase().replaceFirstChar { it.uppercase() }}"
         expired -> stringResource(R.string.you_status_expired)
         info?.renewable == true -> stringResource(R.string.you_status_renew_soon)
@@ -274,13 +271,10 @@ private fun YouProIdCard(
     }
     val validText = when {
         proStatus?.isPro == true -> licenceDay(proStatus.validTill)
-        proStatus?.bikePro == true -> licenceDay(proStatus.bikeValidTill)
         else -> primaryLicence?.validTill?.let { licenceDay(it) } ?: info?.validTill ?: "–"
     }
     val sub = when {
-        proStatus?.isPro == true && proStatus.bikePro -> "Vehicle Pro till ${licenceDay(proStatus.bikeValidTill)} · ${area.ifBlank { "Bucks Pro" }}"
-        proStatus?.isPro == true -> "Business Pro · ${area.ifBlank { "Bucks Pro" }}"
-        proStatus?.bikePro == true -> "Vehicle Pro · ${area.ifBlank { "Bucks Pro" }}"
+        proStatus?.isPro == true -> "Bucks Pro · ${area.ifBlank { "All features unlocked" }}"
         else -> primaryLicence?.let { "${it.planLabel} · ${area.ifBlank { "Bucks Pro" }}" } ?: area.ifBlank { "Bucks ID" }
     }
 

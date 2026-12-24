@@ -1,5 +1,10 @@
 package com.bucks.app.ui.screens.pro
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -42,10 +47,11 @@ import com.bucks.app.ui.theme.status
 import kotlinx.coroutines.launch
 
 /**
- * Bucks Pro Onboarding & Razorpay Checkout with two tracks:
- *  - Business Pro: 1 month FREE trial for new users, then ₹499/mo (6 mo ₹2,499 · Save 16%, 12 mo ₹4,499 · Save 25%).
- *  - 2-Wheeler Pro: ₹199/mo (6 mo ₹999 · Save 16%, 12 mo ₹1,799 · Save 25%).
- * Both licence validities appear directly on the user's Bucks Pro ID card.
+ * Single unified Bucks Pro subscription & Razorpay Checkout:
+ *  - 1 month: ₹499/mo
+ *  - 6 months: ₹2,499 (Save 16% · Popular)
+ *  - 12 months: ₹4,499 (Save 25% · Best value)
+ * Unlocks listing businesses/services AND attaching vehicles for delivery/rides.
  */
 @Composable
 fun ProOnboardingScreen(
@@ -56,29 +62,27 @@ fun ProOnboardingScreen(
     onBucksId: () -> Unit,
     onAttachBike: () -> Unit = {},
     gateReason: String? = null,
-    initialTrack: String = "BUSINESS",
+    @Suppress("UNUSED_PARAMETER") initialTrack: String = "BUSINESS",
 ) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    var track by remember(initialTrack) { mutableStateOf(if (initialTrack.equals("BIKE", ignoreCase = true)) "BIKE" else "BUSINESS") }
     val status = ProState.status
-    val isBiz = track == "BUSINESS"
-    val active = if (isBiz) ProState.isPro else ProState.isBikePro
-    val validTillIso = if (isBiz) status?.validTill else status?.bikeValidTill
-    val trialEligible = isBiz && !ProState.isPro && (status?.trialEligible != false)
-    val trackPlans = ProState.plansFor(track)
-    var selectedCode by remember(track, trackPlans) {
+    val active = ProState.isPro
+    val validTillIso = status?.validTill
+    val trialEligible = !active && (status?.trialEligible != false)
+    val trackPlans = ProState.plansFor("BUSINESS")
+    var selectedCode by remember(trackPlans) {
         mutableStateOf(
             trackPlans.firstOrNull { it.months == 6 }?.code
                 ?: trackPlans.firstOrNull()?.code
-                ?: if (isBiz) "PRO_6M" else "BIKE_6M"
+                ?: "PRO_6M"
         )
     }
     val selectedPlan = trackPlans.firstOrNull { it.code == selectedCode } ?: trackPlans.firstOrNull()
     var busy by remember { mutableStateOf(false) }
     var statusMsg by remember { mutableStateOf<String?>(null) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
-    var showRenew by remember(track) { mutableStateOf(false) }
+    var showRenew by remember { mutableStateOf(false) }
 
     LaunchedEffect(vm.social.me?.id) {
         if (vm.social.me != null) ProState.refresh()
@@ -94,14 +98,14 @@ fun ProOnboardingScreen(
         }
         busy = true
         errorMsg = null
-        statusMsg = "Activating your 1-month free Business Pro trial…"
+        statusMsg = "Activating your 1-month free Bucks Pro trial…"
         scope.launch {
             runCatching { Backend.claimProTrial() }
                 .onSuccess { res ->
                     ProState.markActive("BUSINESS", res.planCode ?: "PRO_1M", res.planLabel ?: "1 month free", res.validTill, isTrial = true)
                     busy = false
                     statusMsg = null
-                    vm.toast("1 month free Pro activated! Business listings unlocked.")
+                    vm.toast("1 month free Bucks Pro activated! Everything unlocked.")
                 }
                 .onFailure { e ->
                     busy = false
@@ -111,10 +115,32 @@ fun ProOnboardingScreen(
         }
     }
 
+    fun openPaymentLink(plan: ProPlan) {
+        val url = plan.paymentLinkUrl
+        val bucksId = vm.social.me?.shortCode?.takeIf { it.isNotBlank() }
+        if (bucksId != null) {
+            runCatching {
+                (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
+                    .setPrimaryClip(ClipData.newPlainText("Bucks ID", bucksId))
+            }
+        }
+        runCatching {
+            ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            errorMsg = null
+            statusMsg = if (bucksId != null) {
+                "Opened razorpay.me/@buckstech/${plan.rupees} · Bucks ID ($bucksId) copied to paste in payment note."
+            } else {
+                "Opened razorpay.me/@buckstech/${plan.rupees}."
+            }
+        }.onFailure {
+            errorMsg = "Couldn't open browser for $url"
+        }
+    }
+
     fun startPayment(plan: ProPlan) {
         val activity = ctx.findActivity()
         if (activity == null) {
-            errorMsg = "Could not start payment screen."
+            openPaymentLink(plan)
             return
         }
         if (vm.social.me == null) {
@@ -123,7 +149,7 @@ fun ProOnboardingScreen(
         }
         busy = true
         errorMsg = null
-        statusMsg = "Creating secure Razorpay order…"
+        statusMsg = "Connecting to Razorpay…"
         scope.launch {
             runCatching { Backend.createProOrder(plan.code) }
                 .onSuccess { order ->
@@ -137,7 +163,7 @@ fun ProOnboardingScreen(
                                 runCatching { Backend.verifyProPayment(oid, pid, sig) }
                                     .onSuccess { res ->
                                         ProState.markActive(
-                                            res.track.ifBlank { plan.track },
+                                            "BUSINESS",
                                             res.planCode ?: plan.code,
                                             res.planLabel ?: plan.label,
                                             res.validTill
@@ -145,7 +171,7 @@ fun ProOnboardingScreen(
                                         busy = false
                                         statusMsg = null
                                         showRenew = false
-                                        vm.toast(if (plan.track == "BIKE") "Vehicle Delivery Pro activated!" else "Business Pro activated!")
+                                        vm.toast("Bucks Pro activated! Businesses & vehicles unlocked.")
                                     }
                                     .onFailure { e ->
                                         busy = false
@@ -161,10 +187,9 @@ fun ProOnboardingScreen(
                         }
                     )
                 }
-                .onFailure { e ->
+                .onFailure {
                     busy = false
-                    statusMsg = null
-                    errorMsg = e.message ?: "Could not connect to Razorpay gateway."
+                    openPaymentLink(plan)
                 }
         }
     }
@@ -177,15 +202,6 @@ fun ProOnboardingScreen(
                 .padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            // Track Switcher: Business Pro (₹499/mo · 1 mo free) | 2-Wheeler Pro (₹199/mo)
-            Row(
-                Modifier.fillMaxWidth().clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                TrackTab("Business Pro", selected = isBiz, active = ProState.isPro, Modifier.weight(1f)) { track = "BUSINESS"; errorMsg = null }
-                TrackTab("Vehicle Pro", selected = !isBiz, active = ProState.isBikePro, Modifier.weight(1f)) { track = "BIKE"; errorMsg = null }
-            }
-
             if (!gateReason.isNullOrBlank() && !active) {
                 Surface(
                     shape = RoundedCornerShape(16.dp),
@@ -199,7 +215,7 @@ fun ProOnboardingScreen(
                 }
             }
 
-            // Hero Card
+            // Unified Bucks Pro Hero Card
             Column(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
                     .background(Brush.linearGradient(listOf(Color(0xFF18181B), Color(0xFF3A0A8C), Color(0xFF6D28D9))))
@@ -207,57 +223,40 @@ fun ProOnboardingScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(if (isBiz) Icons.Rounded.WorkspacePremium else Icons.Rounded.TwoWheeler, null, tint = Color(0xFFFDE047), modifier = Modifier.size(26.dp))
+                    Icon(Icons.Rounded.WorkspacePremium, null, tint = Color(0xFFFDE047), modifier = Modifier.size(26.dp))
                     Text(
-                        when {
-                            active && isBiz -> "Business Pro Active"
-                            active && !isBiz -> "Vehicle Pro Active"
-                            isBiz -> "Bucks Business Pro"
-                            else -> "Vehicle Delivery Pro"
-                        },
+                        if (active) "Bucks Pro Active" else "Bucks Pro",
                         style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
                         color = Color.White,
                         modifier = Modifier.semantics { heading() }
                     )
                 }
                 Text(
-                    when {
-                        active -> {
-                            val valid = validTillIso?.let { licenceDay(it) } ?: "Active"
-                            val trialTag = if (isBiz && status?.isTrial == true) " (Free trial)" else ""
-                            "Valid till $valid$trialTag. Shown on your Bucks Pro ID licence card."
-                        }
-                        isBiz -> "List your business (Products / Services) with 0% commission. New users get 1 month FREE, then ₹499/mo."
-                        else -> "Attach your vehicle & receive 3 km delivery ring alerts. Starts at ₹199/mo with discounts on 6 & 12 months."
+                    if (active) {
+                        val valid = validTillIso?.let { licenceDay(it) } ?: "Active"
+                        val trialTag = if (status?.isTrial == true) " (Free trial)" else ""
+                        "Valid till $valid$trialTag. Unlocks businesses, services & vehicles on your Bucks Pro ID card."
+                    } else {
+                        "One simple subscription unlocks everything — list Products & Services AND attach Vehicles for rides & delivery."
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     color = Color.White.copy(alpha = 0.88f)
                 )
                 if (!active) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 4.dp)) {
-                        if (isBiz) {
-                            ProBenefit("List Products or Services with 0% commission")
-                            ProBenefit("Direct UPI & COD orders from local buyers")
-                            ProBenefit("In-app voice & video calls with customers")
-                            ProBenefit("Validity recorded on your Bucks Pro Licence")
-                        } else {
-                            ProBenefit("Attach your vehicle with custom base & per-km rates")
-                            ProBenefit("Instant ring alerts for orders within 3 km")
-                            ProBenefit("Go online/offline anytime from Home")
-                            ProBenefit("Validity recorded on your Bucks Pro Licence")
-                        }
+                        ProBenefit("List Products or Services with 0% commission")
+                        ProBenefit("Attach vehicles with custom base & per-km rates")
+                        ProBenefit("Direct UPI & COD orders + 3 km ring alerts")
+                        ProBenefit("In-app voice & video calls with customers")
                     }
                 }
             }
 
             if (active) {
                 Text("Start earning", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 4.dp))
-                if (isBiz) {
-                    ProActionRow(Icons.Rounded.Storefront, stringResource(R.string.pro_onb_business), stringResource(R.string.pro_onb_business_sub), onProducts)
-                    ProActionRow(Icons.Rounded.Handyman, stringResource(R.string.pro_onb_skill), stringResource(R.string.pro_onb_skill_sub), onServices)
-                } else {
-                    ProActionRow(Icons.Rounded.TwoWheeler, "Attach vehicle for delivery", "Set base price & per-km price · 3 km alerts", onAttachBike)
-                }
+                ProActionRow(Icons.Rounded.Storefront, stringResource(R.string.pro_onb_business), stringResource(R.string.pro_onb_business_sub), onProducts)
+                ProActionRow(Icons.Rounded.Handyman, stringResource(R.string.pro_onb_skill), stringResource(R.string.pro_onb_skill_sub), onServices)
+                ProActionRow(Icons.Rounded.TwoWheeler, "Attach vehicle", "Set base & per-km rates · 3 km alerts", onAttachBike)
                 ProActionRow(Icons.Rounded.QrCode2, stringResource(R.string.pro_onb_s3_cta), "View your Bucks Pro ID & licence validity", onBucksId)
 
                 if (!showRenew) {
@@ -265,7 +264,7 @@ fun ProOnboardingScreen(
                 }
             }
 
-            // Free 1-month trial CTA for new Business Pro users
+            // Free 1-month trial CTA for new users
             if (trialEligible) {
                 Surface(
                     shape = RoundedCornerShape(20.dp),
@@ -279,7 +278,7 @@ fun ProOnboardingScreen(
                             Text("Start 1 Month Free", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold), color = MaterialTheme.status.good)
                         }
                         Text(
-                            "New to Bucks Business Pro? Get 30 days completely free — no payment required. Extend anytime at ₹499/mo or save up to 25% on 6 & 12 months.",
+                            "New to Bucks Pro? Get 30 days completely free — no payment required. Extend anytime at ₹499/mo or save up to 25% on 6 & 12 months.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -295,12 +294,11 @@ fun ProOnboardingScreen(
                 }
             }
 
-            // Razorpay Plan Selector & Checkout CTA
+            // Single 3-package Razorpay selector (1 mo · 6 mo · 12 mo)
             if (!active || showRenew) {
                 Text(
                     if (active) "Extend & save (stacks on current validity)"
-                    else if (isBiz) "Or subscribe / extend via Razorpay"
-                    else "Choose a Vehicle Pro plan",
+                    else "Choose your Bucks Pro package",
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.padding(top = 4.dp)
                 )
@@ -335,8 +333,7 @@ fun ProOnboardingScreen(
                                 Muted("₹${plan.perMonthRupees}/month · GST included")
                             }
                             Column(horizontalAlignment = Alignment.End) {
-                                val monthlyBase = if (isBiz) 499 else 199
-                                val fullTotal = monthlyBase * plan.months
+                                val fullTotal = 499 * plan.months
                                 if (plan.months > 1 && fullTotal > plan.rupees) {
                                     Text(
                                         "₹$fullTotal",
@@ -371,10 +368,16 @@ fun ProOnboardingScreen(
 
                 if (selectedPlan != null) {
                     PrimaryButton(
-                        text = if (busy) "Processing…" else "Pay ₹${selectedPlan.rupees} via Razorpay",
+                        text = if (busy) "Processing…" else "Pay ₹${selectedPlan.rupees} · razorpay.me/@buckstech",
                         enabled = !busy,
                         modifier = Modifier.padding(top = 4.dp),
                         onClick = { startPayment(selectedPlan) }
+                    )
+                    GhostButton(
+                        text = "Open razorpay.me/@buckstech/${selectedPlan.rupees} directly",
+                        enabled = !busy,
+                        modifier = Modifier.padding(top = 2.dp),
+                        onClick = { openPaymentLink(selectedPlan) }
                     )
                 }
                 Row(
@@ -384,34 +387,8 @@ fun ProOnboardingScreen(
                 ) {
                     Icon(Icons.Rounded.VerifiedUser, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.width(6.dp))
-                    Muted("No auto-debit · Secured by Razorpay · UPI, Cards, NetBanking")
+                    Muted("No auto-debit · razorpay.me/@buckstech · UPI, Cards, NetBanking")
                 }
-            }
-        }
-    }
-}
-
-@Composable
-private fun TrackTab(label: String, selected: Boolean, active: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Surface(
-        modifier = modifier.heightIn(min = 42.dp).clip(CircleShape).clickable(onClick = onClick),
-        shape = CircleShape,
-        color = if (selected) MaterialTheme.colorScheme.surface else Color.Transparent,
-        shadowElevation = if (selected) 1.dp else 0.dp
-    ) {
-        Row(
-            Modifier.padding(horizontal = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center
-        ) {
-            Text(
-                label,
-                style = MaterialTheme.typography.labelLarge.copy(fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium),
-                color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            if (active) {
-                Spacer(Modifier.width(6.dp))
-                Box(Modifier.size(7.dp).clip(CircleShape).background(MaterialTheme.status.good))
             }
         }
     }

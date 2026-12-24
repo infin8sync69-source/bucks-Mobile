@@ -70,7 +70,7 @@ fun VehicleHubScreen(
     var completeTarget by remember { mutableStateOf<VehicleJob?>(null) }
 
     val openAttachVehicle = {
-        if (!vm.social.enabled || ProState.isBikePro) onEdit(null) else vm.open(Routes.PRO_ONBOARD)
+        if (!vm.social.enabled || ProState.isPro) onEdit(null) else vm.open(Routes.PRO_ONBOARD)
     }
 
     LaunchedEffect(meId, refreshTick) {
@@ -124,7 +124,7 @@ fun VehicleHubScreen(
                     driverRide = s.driverRide,
                     online = vm.dispatch.online || (!vm.dispatch.enabled && s.vehicleOnline),
                     activeVehicle = vm.dispatch.vehicle ?: m.vehicles.firstOrNull { it.status == "ACTIVE" },
-                    hasPro = !vm.social.enabled || ProState.isBikePro,
+                    hasPro = !vm.social.enabled || ProState.isPro,
                     onAttach = openAttachVehicle,
                     onUnlockPro = { vm.open(Routes.PRO_ONBOARD) },
                     onResumeDelivery = { vm.open(Routes.HOME) }
@@ -176,7 +176,7 @@ fun VehicleHubScreen(
                                     androidx.compose.ui.res.stringResource(R.string.g5_veh_none_body)
                                 )
                                 PrimaryButton(
-                                    if (!vm.social.enabled || ProState.isBikePro) androidx.compose.ui.res.stringResource(R.string.vh_btn_attach)
+                                    if (!vm.social.enabled || ProState.isPro) androidx.compose.ui.res.stringResource(R.string.vh_btn_attach)
                                     else androidx.compose.ui.res.stringResource(R.string.vh_btn_unlock_pro),
                                     Modifier.padding(top = 12.dp),
                                     onClick = openAttachVehicle

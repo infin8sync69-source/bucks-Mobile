@@ -6,13 +6,13 @@
     <string name="vh_tab_earnings">Earnings</string>
     <string name="vh_duty_online">Online · Ready for deliveries</string>
     <string name="vh_duty_offline">Offline · Go online to get alerts</string>
-    <string name="vh_duty_no_active">Pending verification or Vehicle Pro</string>
+    <string name="vh_duty_no_active">Pending verification or Bucks Pro</string>
     <string name="vh_duty_live_delivery">Live delivery in progress</string>
     <string name="vh_btn_go_online">Go online</string>
     <string name="vh_btn_manage_duty">Duty status</string>
     <string name="vh_btn_resume">Resume</string>
     <string name="vh_btn_attach">Attach vehicle</string>
-    <string name="vh_btn_unlock_pro">Get Vehicle Pro</string>
+    <string name="vh_btn_unlock_pro">Get Bucks Pro</string>
     <string name="vh_kpi_earned">30d earned</string>
     <string name="vh_kpi_trips">Trips</string>
     <string name="vh_kpi_distance">Distance</string>

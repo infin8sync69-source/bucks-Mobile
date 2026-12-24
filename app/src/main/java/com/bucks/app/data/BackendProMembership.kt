@@ -16,6 +16,8 @@ import kotlinx.serialization.json.Json
 import java.net.HttpURLConnection
 import java.net.URL
 
+const val PRO_PAYMENT_LINK_BASE = "https://razorpay.me/@buckstech"
+
 @Serializable
 data class ProPlan(
     val code: String,
@@ -25,9 +27,11 @@ data class ProPlan(
     @SerialName("price_paise") val pricePaise: Int,
     val badge: String? = null,
     @SerialName("sort_order") val sortOrder: Int = 0,
+    @SerialName("payment_url") val paymentUrl: String? = null,
 ) {
     val rupees: Int get() = pricePaise / 100
     val perMonthRupees: Int get() = if (months > 0) (rupees / months) else rupees
+    val paymentLinkUrl: String get() = paymentUrl?.takeIf { it.isNotBlank() } ?: "$PRO_PAYMENT_LINK_BASE/$rupees"
 }
 
 @Serializable
@@ -80,14 +84,11 @@ data class ProVerifyResponse(
     @SerialName("plan_label") val planLabel: String? = null,
 )
 
-/** Fallback display plans shown if the table has not been applied yet (server always sets the charged amount). */
+/** Single unified Bucks Pro subscription plans (server always sets the charged amount). */
 val DEFAULT_PRO_PLANS = listOf(
-    ProPlan("PRO_1M", "BUSINESS", "1 month", 1, 49900, null, 1),
-    ProPlan("PRO_6M", "BUSINESS", "6 months", 6, 249900, "Save 16% · Popular", 2),
-    ProPlan("PRO_12M", "BUSINESS", "12 months", 12, 449900, "Save 25% · Best value", 3),
-    ProPlan("BIKE_1M", "BIKE", "1 month", 1, 19900, null, 4),
-    ProPlan("BIKE_6M", "BIKE", "6 months", 6, 99900, "Save 16% · Popular", 5),
-    ProPlan("BIKE_12M", "BIKE", "12 months", 12, 179900, "Save 25% · Best value", 6),
+    ProPlan("PRO_1M", "BUSINESS", "1 month", 1, 49900, null, 1, "$PRO_PAYMENT_LINK_BASE/499"),
+    ProPlan("PRO_6M", "BUSINESS", "6 months", 6, 249900, "Save 16% · Popular", 2, "$PRO_PAYMENT_LINK_BASE/2499"),
+    ProPlan("PRO_12M", "BUSINESS", "12 months", 12, 449900, "Save 25% · Best value", 3, "$PRO_PAYMENT_LINK_BASE/4499"),
 )
 
 private val proJson = Json { ignoreUnknownKeys = true }
@@ -142,7 +143,7 @@ suspend fun Backend.verifyProPayment(orderId: String, paymentId: String, signatu
     return proJson.decodeFromString(ProVerifyResponse.serializer(), raw)
 }
 
-/** Reactive app-wide Bucks Pro membership holder (Business Pro + 2-Wheeler Delivery Pro). */
+/** Reactive app-wide Bucks Pro membership holder (single plan unlocks Businesses, Services & Vehicles). */
 object ProState {
     var status by mutableStateOf<ProStatus?>(null)
         private set
@@ -151,43 +152,33 @@ object ProState {
     var loaded by mutableStateOf(false)
         private set
 
-    /** Active Business Pro membership (lists Products / Services). */
+    /** Active Bucks Pro membership (unlocks Products, Services & attaching Vehicles). */
     val isPro: Boolean get() = status?.isPro == true
 
-    /** Active 2-Wheeler Delivery Pro membership (attaches a 2-wheeler for delivery). */
-    val isBikePro: Boolean get() = status?.bikePro == true
+    /** Back-compat alias — unified under the single Bucks Pro subscription. */
+    val isBikePro: Boolean get() = isPro
 
-    fun plansFor(track: String): List<ProPlan> =
-        plans.filter { it.track.equals(track, ignoreCase = true) }
-            .ifEmpty { DEFAULT_PRO_PLANS.filter { it.track.equals(track, ignoreCase = true) } }
+    fun plansFor(@Suppress("UNUSED_PARAMETER") track: String = "BUSINESS"): List<ProPlan> =
+        plans.filter { it.track.equals("BUSINESS", ignoreCase = true) }
+            .ifEmpty { DEFAULT_PRO_PLANS }
 
     suspend fun refresh() {
-        runCatching { Backend.proPlans() }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { plans = it }
+        runCatching { Backend.proPlans() }.getOrNull()?.filter { it.track.equals("BUSINESS", ignoreCase = true) }?.takeIf { it.isNotEmpty() }?.let { plans = it }
         status = runCatching { Backend.myProStatus() }.getOrNull() ?: ProStatus()
         loaded = true
     }
 
-    fun markActive(track: String, planCode: String?, planLabel: String?, validTill: String?, isTrial: Boolean = false) {
+    fun markActive(@Suppress("UNUSED_PARAMETER") track: String, planCode: String?, planLabel: String?, validTill: String?, isTrial: Boolean = false) {
         val cur = status ?: ProStatus()
-        status = if (track.equals("BIKE", ignoreCase = true)) {
-            cur.copy(
-                bikePro = true,
-                bikePlanCode = planCode,
-                bikePlanLabel = planLabel,
-                bikeValidTill = validTill,
-                bikeDaysLeft = cur.bikeDaysLeft.takeIf { it > 0 } ?: 30,
-            )
-        } else {
-            cur.copy(
-                isPro = true,
-                isTrial = isTrial,
-                trialEligible = false,
-                planCode = planCode,
-                planLabel = planLabel,
-                validTill = validTill,
-                daysLeft = cur.daysLeft.takeIf { it > 0 } ?: 30,
-            )
-        }
+        status = cur.copy(
+            isPro = true,
+            isTrial = isTrial,
+            trialEligible = false,
+            planCode = planCode,
+            planLabel = planLabel,
+            validTill = validTill,
+            daysLeft = cur.daysLeft.takeIf { it > 0 } ?: 30,
+        )
         loaded = true
     }
 

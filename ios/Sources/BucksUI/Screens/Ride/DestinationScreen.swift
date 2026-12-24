@@ -399,7 +399,7 @@ struct FullLocalAddressSheet: View {
             .onAppear {
                 if street.isEmpty && !prefillStreet.isEmpty { street = prefillStreet }
                 if area.isEmpty, let a = session.me?.area, !a.isEmpty { area = a }
-                if phone.isEmpty, let p = session.me?.phone { phone = String(p.filter(\.isNumber).suffix(10)) }
+                if phone.isEmpty, let p = session.user?.phone, !p.isEmpty { phone = String(p.filter(\.isNumber).suffix(10)) }
             }
         }
     }

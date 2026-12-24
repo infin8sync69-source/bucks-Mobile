@@ -366,9 +366,9 @@ struct HomeScreen: View {
     private func driverPreviewCard(_ drv: Driver) -> some View {
         BucksCard(padding: 12) {
             HStack(alignment: .top, spacing: 10) {
-                Image(systemName: drv.kind.systemImage).foregroundStyle(homeVehicleColor).font(.system(size: 20)).padding(.top, 2)
+                Image(systemName: drv.vehicle.systemImage).foregroundStyle(homeVehicleColor).font(.system(size: 20)).padding(.top, 2)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(drv.kind.label + " online").bucks(.titleSmall).foregroundStyle(BucksColor.onSurface)
+                    Text(drv.vehicle.label + " online").bucks(.titleSmall).foregroundStyle(BucksColor.onSurface)
                     if let at = drv.at { Muted(String(format: "%.1f km away · Ready for rides", Geo.distanceKm(session.mePos, at))) }
                 }.frame(maxWidth: .infinity, alignment: .leading)
                 Button { selectedDriver = nil } label: {
@@ -376,8 +376,8 @@ struct HomeScreen: View {
                 }.buttonStyle(.plain)
             }
             HStack(spacing: 8) {
-                SmallButton("Book \(drv.kind.label.lowercased())") {
-                    session.setRideKind(drv.kind)
+                SmallButton("Book \(drv.vehicle.label.lowercased())") {
+                    session.setRideKind(drv.vehicle)
                     session.startRide()
                     router.push(.destination)
                 }
@@ -407,7 +407,7 @@ struct HomeScreen: View {
         if filter == .all || filter == .online || filter == .vehicles {
             for r in onlineRiders {
                 if let at = r.at {
-                    out.append(MapPin(id: "d-\(r.id)", at: at, title: r.kind.label, tint: homeVehicleColor, badge: r.kind.label, selected: selectedDriver?.id == r.id))
+                    out.append(MapPin(id: "d-\(r.id)", at: at, title: r.vehicle.label, tint: homeVehicleColor, badge: r.vehicle.label, selected: selectedDriver?.id == r.id))
                 }
             }
         }

@@ -1121,7 +1121,7 @@ fun ServicesScreen(
                             },
                             style = MaterialTheme.typography.titleSmall
                         )
-                        Muted("Be the first to list — 1 month FREE Business Pro (0% commission), then ₹499/mo.", Modifier.padding(top = 4.dp, bottom = 12.dp))
+                        Muted("Be the first to list — 1 month FREE Bucks Pro (0% commission), then ₹499/mo.", Modifier.padding(top = 4.dp, bottom = 12.dp))
                         PrimaryButton(if (com.bucks.app.data.ProState.isPro) stringResource(R.string.svc_list_your_biz) else "Start 1 Month Free") {
                             vm.open(com.bucks.app.ui.nav.Routes.PRO_ONBOARD)
                         }

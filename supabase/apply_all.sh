@@ -91,6 +91,8 @@ files=(
   migrations/calls.sql
   migrations/pro_razorpay.sql
   migrations/business_alerts.sql
+  migrations/vehicle_pricing_ride_picker.sql
+  migrations/pro_single_plan.sql
 )
 
 case "${1:-}" in

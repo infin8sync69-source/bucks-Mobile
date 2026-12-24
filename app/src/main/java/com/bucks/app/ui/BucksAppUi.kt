@@ -434,7 +434,7 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, onStartRouteHandl
                                         onServices = { nav.navigate(Routes.listingEdit(null, "BUSINESS", "LOCAL_SERVICES", "LOCAL_SERVICE")) },
                                         onBucksId = { nav.navigate(Routes.BUCKS_ID) },
                                         onAttachBike = { nav.navigate(Routes.vehicleEdit(null, "BIKE")) },
-                                        gateReason = "Start your 1-month FREE trial (then ₹499/mo) to list your business.",
+                                        gateReason = "Upgrade to Bucks Pro (₹499/mo · 6 & 12 month discounts) to list your business.",
                                         initialTrack = "BUSINESS"
                                     )
                                 } else {
@@ -457,7 +457,7 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, onStartRouteHandl
                                 navArgument("kind") { type = NavType.StringType; nullable = true; defaultValue = null }
                             )) { e ->
                                 val vId = e.arguments?.getString("id")
-                                if (vId == null && !com.bucks.app.data.ProState.isBikePro) {
+                                if (vId == null && !com.bucks.app.data.ProState.isPro) {
                                     com.bucks.app.ui.screens.pro.ProOnboardingScreen(
                                         vm,
                                         onBack = { nav.popBackStack() },
@@ -465,8 +465,8 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, onStartRouteHandl
                                         onServices = { nav.navigate(Routes.listingEdit(null, "BUSINESS", "LOCAL_SERVICES", "LOCAL_SERVICE")) },
                                         onBucksId = { nav.navigate(Routes.BUCKS_ID) },
                                         onAttachBike = { nav.navigate(Routes.vehicleEdit(null, "BIKE")) },
-                                        gateReason = "Activate Vehicle Delivery Pro (starts at ₹199/mo) to attach your vehicle for delivery.",
-                                        initialTrack = "BIKE"
+                                        gateReason = "Upgrade to Bucks Pro (₹499/mo · 6 & 12 month discounts) to attach your vehicle.",
+                                        initialTrack = "BUSINESS"
                                     )
                                 } else {
                                     VehicleEditScreen(vm, vId, onBack = { nav.popBackStack() }, initialKind = e.arguments?.getString("kind"))
