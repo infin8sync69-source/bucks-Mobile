@@ -80,7 +80,6 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, onStartRouteHandl
     BucksTheme(dark = dark, textScale = Prefs.textSize.scale, accent = Prefs.accent) {
         val startDest = remember { when { vm.isLoggedIn -> Routes.HOME; !Prefs.languageChosen && com.bucks.app.data.AppLanguages.all.size > 1 -> Routes.LANGUAGE; else -> Routes.LOGIN } }
         val nav = rememberNavController(); val snack = remember { SnackbarHostState() }; val scope = rememberCoroutineScope()
-        val drawer = rememberDrawerState(DrawerValue.Closed)
         val s by vm.state.collectAsState()
         // Report (posts, comments, Moments, messages, people) and open someone's profile, from any screen that offers it.
         var reporting by remember { mutableStateOf<com.bucks.app.ui.social.ReportTarget?>(null) }
@@ -247,8 +246,7 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, onStartRouteHandl
         val ringing = s.driverRide?.status == com.bucks.app.data.DriverRideStatus.RINGING
         RideRingEffect(ringing)
         LaunchedEffect(ringing) { if (ringing && current != Routes.HOME) tab(BottomTab.HOME) }
-        val openMenu: () -> Unit = { scope.launch { drawer.open() } }
-        val closeMenu: () -> Unit = { scope.launch { drawer.close() } }
+        val openMenu: () -> Unit = { nav.navigate(Routes.YOU_HUB) { launchSingleTop = true } }
         val messages: () -> Unit = { nav.navigate(Routes.MESSAGES) }
         val chatWith: (String, String) -> Unit = { n, r -> nav.navigate(Routes.chat(vm.openChat(n, r))) }
         val call: (String, String) -> Unit = { n, p -> vm.startCall(n, p) }
@@ -260,116 +258,9 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, onStartRouteHandl
         val logout: () -> Unit = { vm.logout(); nav.navigate(Routes.LOGIN) { popUpTo(0) } }
         var logoutAsk by remember { mutableStateOf(false) }
         if (logoutAsk) AlertDialog(onDismissRequest = { logoutAsk = false }, title = { Text(stringResource(R.string.g2_set_log_out_q)) }, text = { Text(stringResource(R.string.g2_set_log_out_body)) },
-            confirmButton = { TextButton({ logoutAsk = false; scope.launch { drawer.close() }; logout() }) { Text(stringResource(R.string.g2_set_log_out)) } }, dismissButton = { TextButton({ logoutAsk = false }) { Text(stringResource(R.string.g2_cancel)) } })
+            confirmButton = { TextButton({ logoutAsk = false; logout() }) { Text(stringResource(R.string.g2_set_log_out)) } }, dismissButton = { TextButton({ logoutAsk = false }) { Text(stringResource(R.string.g2_cancel)) } })
 
         Box(Modifier.fillMaxSize()) {
-        ModalNavigationDrawer(drawerState = drawer, gesturesEnabled = loggedIn, drawerContent = {
-            ModalDrawerSheet(drawerContainerColor = MaterialTheme.colorScheme.surface, drawerShape = RoundedCornerShape(topEnd = 20.dp, bottomEnd = 20.dp), modifier = Modifier.width(300.dp)) { s.user?.let { u ->
-                // Demo builds keep the local vehicle; cloud builds use my checked vehicle on the server (never in s.pro).
-                val v = if (vm.dispatch.enabled) null else s.pro?.vehicle; val cv = vm.cloudVehicle
-                val studio = vm.social.enabled; val m = vm.myListings
-                // The menu is the professional side (Studio) only; the personal side lives under Profile. Fresh numbers each time it opens.
-                LaunchedEffect(drawer.isOpen) { if (drawer.isOpen && studio && vm.social.me != null) m.refresh() }
-                Column(Modifier.fillMaxHeight()) { Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-                    Row(Modifier.padding(start = 20.dp, end = 8.dp, top = 20.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("Bucks Pro", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
-                        IconButton(onClick = closeMenu) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.g3_cd_close_menu), tint = MaterialTheme.colorScheme.primary) }
-                    }
-                    // Bucks ID first, at the top of the menu: my ID and how long the card is valid, one tap to the full card (QR, barcode, renew).
-                    if (studio) vm.social.me?.let { me ->
-                        val info = BucksIdCardInfo.of(me.idIssuedAt)
-                        Row(Modifier.padding(horizontal = 12.dp).padding(bottom = 8.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp))
-                            .background(Brush.linearGradient(listOf(Color(0xFF811FF0), Color(0xFF4A0AA6)))).clickable(onClickLabel = stringResource(R.string.g3_cd_open_pro_id)) { closeMenu(); nav.navigate(Routes.BUCKS_ID) }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.QrCode2, null, tint = Color.White)
-                            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                                Text(stringResource(R.string.g3_pro_id), color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.labelSmall)
-                                Text(pretty(me.shortCode), color = Color.White, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace))
-                                Text(when { info == null -> stringResource(R.string.g3_pro_id_show); info.expired -> stringResource(R.string.g3_pro_id_expired, info.validTill); info.renewable -> stringResource(R.string.g3_pro_id_renew_soon, info.validTill); else -> stringResource(R.string.g3_pro_id_valid_till, info.validTill) },
-                                    color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.bodySmall)
-                            }
-                            Icon(Icons.Rounded.ChevronRight, null, tint = Color.White)
-                        }
-                    }
-                    // My Pro licence up front (QA BUG-057): once I run a page or a vehicle, the licence that needs me soonest, its state and
-                    // date; one tap to the Bucks ID, which lists them all. Before that, the way in to becoming a Pro (QA BUG-054).
-                    if (studio && vm.social.me != null) {
-                        val licences = com.bucks.app.ui.screens.manage.rememberMyLicences(drawer.isOpen)
-                        val onboarded = m.listings.isNotEmpty() || cv != null || !licences.isNullOrEmpty()
-                        val first = licences?.minWithOrNull(compareBy({ when (it.state) { "EXPIRED" -> 0; "GRACE" -> 1; else -> 2 } }, { it.validTill ?: "9" }))
-                        if (first != null) Row(Modifier.padding(horizontal = 12.dp).padding(bottom = 8.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp))
-                            .background(MaterialTheme.colorScheme.surfaceContainer).clickable { closeMenu(); nav.navigate(Routes.BUCKS_ID) }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.WorkspacePremium, null, tint = MaterialTheme.colorScheme.primary)
-                            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text(stringResource(R.string.pro_menu_licence), style = MaterialTheme.typography.titleSmall)
-                                    com.bucks.app.ui.screens.manage.LicencePill(first)
-                                }
-                                val line = com.bucks.app.ui.screens.manage.licenceLine(first, vehicle = first.vehicleId != null)
-                                Text(listOfNotNull(first.subject.ifBlank { first.planLabel }, line.ifBlank { null }).joinToString(" · ").let { if (licences.size > 1) stringResource(R.string.pro_menu_licence_more, it, licences.size - 1) else it },
-                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        } else if (!onboarded && !m.loading) Row(Modifier.padding(horizontal = 12.dp).padding(bottom = 8.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp))
-                            .background(MaterialTheme.colorScheme.primaryContainer).clickable { closeMenu(); nav.navigate(Routes.PRO_ONBOARD) }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.RocketLaunch, null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
-                            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                                Text(stringResource(R.string.pro_menu_become), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                                Text(stringResource(R.string.pro_menu_become_sub), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                            }
-                            Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
-                        }
-                    }
-                    // Pro profile: my professional side, one tap from the menu (adults only; the screen says so otherwise).
-                    if (studio && vm.social.me != null) Row(Modifier.padding(horizontal = 12.dp).padding(bottom = 8.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainer).clickable { closeMenu(); nav.navigate(Routes.PRO_PROFILE) }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Avatar(initials(vm.social.me?.name.orEmpty().ifBlank { "?" }), size = 44, photoUrl = vm.social.me?.photoUrl)
-                        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                            Text(stringResource(R.string.g3_pro_profile), style = MaterialTheme.typography.titleSmall)
-                            Text(stringResource(R.string.g3_pro_profile_sub), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Icon(Icons.Rounded.ChevronRight, stringResource(R.string.g3_cd_open_pro_profile), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Column(Modifier.padding(12.dp)) {
-                        DrawerItem(Icons.Rounded.GridView, stringResource(if (studio) R.string.g3_menu_pro_home else R.string.g3_menu_manage_listings), current == Routes.MY_LISTINGS || current.startsWith("studio/") || current.startsWith(Routes.LISTINGS) || current.startsWith(Routes.VEHICLE_FORM) || current.startsWith(Routes.ADD_SKILL) || current == Routes.MY_VEHICLES) { closeMenu(); nav.navigate(if (studio) Routes.MY_LISTINGS else Routes.LISTINGS) }
-                        // Quick access: every listing I run, one tap to its dashboard, and the switch right here when it's live.
-                        if (studio) m.listings.sortedWith(compareBy({ it.status != "LIVE" }, { it.title.lowercase() })).forEach { l ->
-                            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { closeMenu(); nav.navigate(Routes.studioListing(l.id)) }.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                PhotoOrIcon(l.photoUrl ?: l.gallery.firstOrNull()?.url, studioIcon(l), size = 40)
-                                Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                                    Text(l.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(when (l.status) { "LIVE" -> onlineLabel(l, l.online); "SUSPENDED" -> stringResource(R.string.g3_listing_suspended); else -> stringResource(R.string.g3_listing_not_live, PageTypes.of(l)?.label ?: kindLabel(l.kind)) }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                                }
-                                if (l.status == "LIVE" && m.canManage(l.id)) ListingSwitch(l.online) { on -> m.setOnline(l.id, on) }
-                            }
-                        }
-                        // The vehicle and whether it's online; going online and offline happens in one place, on Home.
-                        if (v != null) ListingCard({ ListingThumb(v.kind.icon, size = 44) }, v.model, pill = v.mode.label, onEdit = { closeMenu(); nav.navigate("${Routes.VEHICLE_FORM}?id=${Uri.encode(v.id)}") }) { Muted(if (s.online) stringResource(R.string.g3_plate_online, v.plate) else v.plate) }
-                        if (cv != null) ListingCard({ VehicleArtwork(cv.kind, width = 56.dp, height = 40.dp) }, cv.model.ifBlank { vehicleKindLabel(cv.kind) }, pill = vehicleKindLabel(cv.kind), onEdit = { closeMenu(); nav.navigate(Routes.vehicleEdit(cv.id)) }) { Muted(stringResource(if (s.vehicleOnline) R.string.g3_plate_online else R.string.g3_plate_go_online, cv.plate)) }
-                        if (studio) DrawerItem(Icons.Rounded.Add, stringResource(R.string.g3_menu_create_listing), false) { closeMenu(); nav.navigate(Routes.MY_LISTINGS) }
-                    }
-                    if (studio) {
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-                        Column(Modifier.padding(12.dp)) {
-                            if (vm.dispatch.enabled) DrawerItem(Icons.Rounded.Payments, stringResource(R.string.g2_set_payment_qr), current == Routes.PAYMENT_QR) { closeMenu(); nav.navigate(Routes.PAYMENT_QR) }
-                            DrawerItem(Icons.Rounded.MailOutline, if (m.pendingCount > 0) stringResource(R.string.g3_menu_invites_count, m.pendingCount) else stringResource(R.string.g3_menu_invites), current == Routes.INVITES) { closeMenu(); nav.navigate(Routes.INVITES) }
-                        }
-                    }
-                    // Personal: orders and activity, settings, help. They moved here from Profile, which is now only who I am and what I post.
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-                    Column(Modifier.padding(12.dp)) {
-                        DrawerItem(Icons.Rounded.ShoppingBag, stringResource(R.string.g5_row_activity), current == Routes.MY_ORDERS || backEntry?.arguments?.getString("tab") == "activity") { closeMenu(); nav.navigate(Routes.ACTIVITY) { launchSingleTop = true } }
-                        DrawerItem(Icons.Rounded.Settings, stringResource(R.string.g5_row_settings), current.startsWith(Routes.SETTINGS)) { closeMenu(); nav.navigate(if (studio) Routes.SETTINGS else "account?tab=settings") { launchSingleTop = true } }
-                        DrawerItem(Icons.AutoMirrored.Rounded.HelpOutline, stringResource(R.string.g5_row_help), current == Routes.HELP) { closeMenu(); nav.navigate(if (studio) Routes.HELP else "account?tab=settings") { launchSingleTop = true } }
-                    }
-                    }
-                    // Log out stays in view at the foot of the menu, whatever the length of the list above; it asks first.
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-                    Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp).navigationBarsPadding()) {
-                        DrawerItem(Icons.AutoMirrored.Rounded.Logout, stringResource(R.string.g2_set_log_out), false) { logoutAsk = true }
-                    }
-                }
-            } }
-        }) {
             // The welcome screen is purple edge to edge, including behind the status and navigation bars.
             CompositionLocalProvider(LocalTabBar provides tabBarState, LocalViewerIsMinor provides vm.safety.isMinor) {
             Scaffold(containerColor = if (current == Routes.SPLASH) com.bucks.app.ui.theme.Purple else MaterialTheme.colorScheme.surface, snackbarHost = { SnackbarHost(snack) { d -> Snackbar(d, shape = MaterialTheme.shapes.medium, containerColor = MaterialTheme.colorScheme.inverseSurface, contentColor = MaterialTheme.colorScheme.inverseOnSurface, modifier = Modifier.padding(horizontal = 4.dp)) } }, bottomBar = { if (showBottomBar && !tabBarState.hidden) BucksBottomBar(currentTab) { tab(it) } }) { pad ->
@@ -414,7 +305,7 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, onStartRouteHandl
                             composable(Routes.VEHICLE_OFFERS, arguments = listOf(navArgument("id") { type = NavType.StringType })) { e -> com.bucks.app.ui.screens.booking.VehicleOffersScreen(vm, e.arguments?.getString("id").orEmpty()) { nav.popBackStack() } }
                             composable(Routes.SYNC_SUGGEST) { com.bucks.app.ui.screens.SyncSuggestScreen(vm) { nav.navigate(Routes.HOME) { popUpTo(0) } } }
                             composable(Routes.HOME) { HomeScreen(vm, openMenu, messages, onSearch = { nav.navigate(Routes.SEARCH) }, onRide = ride, onQuery = query, onServices = { tab(BottomTab.SERVICES) }, onProCreate = { nav.navigate(Routes.VEHICLE_FORM) }, onEarnings = { nav.navigate(Routes.EARNINGS) }, onListings = { nav.navigate(Routes.LISTINGS) }, onChatWith = chatWith, onCall = call, onPlace = { nav.navigate(Routes.MAPS) }, onReturnToRide = returnToRide, onListing = { nav.navigate(Routes.listing(it)) }, onPost = { nav.navigate(Routes.CREATE_POST) }, onYouHub = { nav.navigate(Routes.YOU_HUB) { launchSingleTop = true } }) }
-                            composable(Routes.YOU_HUB) { YouHubScreen(vm, onBack = { nav.popBackStack() }, onPublicProfile = { nav.navigate(Routes.ACCOUNT) { popUpTo(Routes.HOME); launchSingleTop = true } }, onActivity = { nav.navigate(Routes.ACTIVITY) { launchSingleTop = true } }, onSettings = { nav.navigate(if (vm.social.enabled) Routes.SETTINGS else "account?tab=settings") { launchSingleTop = true } }, onOpen = { nav.navigate(it) }, onLogout = { scope.launch { drawer.close() }; logoutAsk = true }) }
+                            composable(Routes.YOU_HUB) { YouHubScreen(vm, onBack = { nav.popBackStack() }, onPublicProfile = { nav.navigate(Routes.ACCOUNT) { popUpTo(Routes.HOME); launchSingleTop = true } }, onActivity = { nav.navigate(Routes.ACTIVITY) { launchSingleTop = true } }, onSettings = { nav.navigate(if (vm.social.enabled) Routes.SETTINGS else "account?tab=settings") { launchSingleTop = true } }, onOpen = { nav.navigate(it) }, onLogout = { logoutAsk = true }) }
                             composable(Routes.SERVICES) {
                                 // "Set up your page" on a locked tile of a page-type group (local services, companies, NGOs, institutions) opens the type picker on that group.
                                 var pickGroup by remember { mutableStateOf<String?>(null) }
@@ -633,7 +524,6 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, onStartRouteHandl
                 }
             }
             }
-        }
         if (showIntro) com.bucks.app.ui.components.BrandIntro { showIntro = false }
         // Test builds: a newer build on GitHub shows a one-tap update once the intro is out of the way.
         LaunchedEffect(showIntro) { if (!showIntro) vm.updates.check(ctx, manual = false) }
@@ -656,7 +546,3 @@ private fun resolveSafeRoute(r: String): String = when {
 /** Demo-mode fallback for the cloud-only jobs routes: say why and go back. */
 @Composable
 private fun JobsNeedCloud(vm: BucksViewModel, onBack: () -> Unit) { LaunchedEffect(Unit) { vm.toast(com.bucks.app.data.Str.get(R.string.g3_jobs_need_cloud)); onBack() } }
-
-@Composable
-private fun DrawerItem(icon: ImageVector, label: String, selected: Boolean, onClick: () -> Unit) = NavigationDrawerItem(icon = { Icon(icon, null) }, label = { Text(label, style = MaterialTheme.typography.bodyLarge) }, selected = selected, onClick = onClick, shape = MaterialTheme.shapes.small, modifier = Modifier.padding(vertical = 1.dp),
-    colors = NavigationDrawerItemDefaults.colors(selectedContainerColor = MaterialTheme.colorScheme.primaryContainer, selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer, selectedTextColor = MaterialTheme.colorScheme.onPrimaryContainer, unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant, unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant, unselectedContainerColor = Color.Transparent))

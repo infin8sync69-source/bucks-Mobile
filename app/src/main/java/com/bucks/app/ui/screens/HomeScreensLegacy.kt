@@ -198,9 +198,7 @@ fun HomeScreenLegacy(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> U
     val wide = windowWidth() != Width.COMPACT
     val unread = vm.unreadCount(chats)
     // The map: centred on me once, then mine to move. My location re-centres it; the Recommended layer adds places (RecommendedMap.kt).
-    val cmds = remember { MapCommands() }; val rec = rememberRecommendedLayer(); val ctx = LocalContext.current
-    val cloud = vm.social.enabled && vm.social.me != null
-    if (cloud) RecommendedLoader(rec, cmds, signedIn = true)
+    val cmds = remember { MapCommands() }; val ctx = LocalContext.current
     var locating by remember { mutableStateOf(false) }
     fun locate() {
         val ok = androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.ACCESS_FINE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED ||
@@ -213,16 +211,13 @@ fun HomeScreenLegacy(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> U
                 .addOnFailureListener { locating = false; cmds.moveTo(vm.mePos, 15.0) }
         }.onFailure { locating = false; cmds.moveTo(vm.mePos, 15.0) }
     }
-    val onPinTap: (MapPin) -> Unit = { pin -> rec.places.firstOrNull { it.key == pin.id }?.let { rec.selected = it; cmds.moveTo(it.at) } }
-    val onMapMoved: () -> Unit = { if (rec.on && rec.loaded) rec.stale = true }
     // Drivers with a checked vehicle get the button while offline too (it opens the sheet with their vehicle switch), on every layout.
     // Drivers with a checked vehicle or live listing use Go online on Home while offline.
     run {
         // Provider pins come from the demo seed only (cloud sign-in clears it); cloud listings have no map position here, so the map shows me and the riders online.
         val shopPins = providers.filter { it.scope == Scope.LOCAL }.take(6)
         // Me and online riders at their real positions; the demo's sample shops keep their spots on the Bengaluru grid.
-        val pins = listOf(pinAt(vm.mePos, stringResource(R.string.g3_map_you), MeColorLegacy, big = true)) + shopPins.map { MapPin(it.x, it.y, it.name, MaterialTheme.colorScheme.primary) } + drivers.filter { it.online }.map { pinAt(it.pos, "", MaterialTheme.status.good) } +
-            (if (cloud) rec.pins(MaterialTheme.colorScheme.primary) else emptyList())
+        val pins = listOf(pinAt(vm.mePos, stringResource(R.string.g3_map_you), MeColorLegacy, big = true)) + shopPins.map { MapPin(it.x, it.y, it.name, MaterialTheme.colorScheme.primary) } + drivers.filter { it.online }.map { pinAt(it.pos, "", MaterialTheme.status.good) }
         // Same content on phones (in the sheet) and wide screens (in the side panel): an unfinished ride, the vehicle note, the search pill; services live in the Services tab.
         val panel: @Composable ColumnScope.() -> Unit = {
             s.ride?.let { r -> ActiveRideCard(r, onReturnToRide) }
@@ -232,15 +227,13 @@ fun HomeScreenLegacy(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> U
                 Notice(if (v.status == "SUSPENDED") stringResource(R.string.g3_vehicle_suspended, vName, v.plate)
                        else stringResource(R.string.gl_vehicle_checking, vName, v.plate))
                 SmallButton(stringResource(R.string.g3_menu_manage_listings), Modifier.padding(top = 8.dp), tonal = true, onClick = onListings) } }
-            if (cloud) RecommendedSheetContent(vm, rec, s.me, onListing = onListing, onPlace = onPlace, onPost = onPost)
             val hint = stringResource(R.string.g3_home_search_hint)
             if (vm.social.enabled) HomeSearchLegacy(vm, hint, onSearchAll = onQuery, onPlace = onPlace) else SearchBarLegacy(hint, onClick = onSearch)
         }
         if (wide) Column(Modifier.fillMaxSize()) {
             BucksTopBar(onMenu = onMenu, unread = unread, onChat = onMessages)
             Row(Modifier.weight(1f)) {
-                Box(Modifier.weight(1.2f).fillMaxHeight()) { BucksMap(Modifier.fillMaxSize(), pins, commands = cmds, recentre = s.me == null, onPinTap = onPinTap, onUserMove = onMapMoved, onMyLocation = ::locate, locating = locating)
-                    if (cloud) RecommendedControls(rec, Modifier.align(Alignment.TopCenter).padding(top = 10.dp))
+                Box(Modifier.weight(1.2f).fillMaxHeight()) { BucksMap(Modifier.fillMaxSize(), pins, commands = cmds, recentre = s.me == null, onMyLocation = ::locate, locating = locating)
                     MapFooter(Modifier.align(Alignment.BottomStart).padding(8.dp), shops = shopPins.isNotEmpty())
                     if (vm.providerOnline) OnlineFab(Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 32.dp), live = true) { showOnline = true } }
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(Gutter)) {
@@ -250,9 +243,8 @@ fun HomeScreenLegacy(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> U
         }
         // Phone: full-bleed map with the wordmark bar laid over it; the sheet holds the search pill, services live in the Services tab.
         else Box(Modifier.fillMaxSize()) {
-            BucksMap(Modifier.fillMaxSize(), pins, commands = cmds, recentre = s.me == null, onPinTap = onPinTap, onUserMove = onMapMoved, onMyLocation = ::locate, locating = locating)
+            BucksMap(Modifier.fillMaxSize(), pins, commands = cmds, recentre = s.me == null, onMyLocation = ::locate, locating = locating)
             BucksTopBar(onMenu = onMenu, unread = unread, onChat = onMessages)
-            if (cloud) RecommendedControls(rec, Modifier.align(Alignment.TopCenter).padding(top = 64.dp))
             // Kept clear of the top bar; a panel taller than the space left scrolls and keeps [ActivityFab, OnlineFab] docked above MapFooter.
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(top = 64.dp)) {
                 if (activity.isNotEmpty() || vm.providerOnline) {
