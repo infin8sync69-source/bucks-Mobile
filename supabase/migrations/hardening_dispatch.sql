@@ -157,8 +157,8 @@ create trigger vehicle_offline after update on public.vehicles for each row
 -- any other text is UPI, empty stays empty), and the moments a trip or order reached are stamped for the review checks.
 create or replace function public.tasks_hygiene() returns trigger language plpgsql set search_path = public, extensions as $$
 begin
-  new.pickup_label := left(coalesce(new.pickup_label, ''), 120);
-  new.drop_label := left(coalesce(new.drop_label, ''), 120);
+  new.pickup_label := left(coalesce(new.pickup_label, ''), 260);
+  new.drop_label := left(coalesce(new.drop_label, ''), 260);
   if new.paid_with is not null then
     new.paid_with := left(new.paid_with, 40);
     new.paid_with := case when btrim(new.paid_with) = '' then null when lower(new.paid_with) like '%cash%' then 'CASH' else 'UPI' end;
@@ -174,7 +174,7 @@ create trigger tasks_hygiene before insert or update on public.tasks for each ro
 
 create or replace function public.orders_hygiene() returns trigger language plpgsql set search_path = public, extensions as $$
 begin
-  new.drop_label := left(coalesce(new.drop_label, ''), 120);
+  new.drop_label := left(coalesce(new.drop_label, ''), 260);
   if tg_op = 'INSERT' or new.status is distinct from old.status then
     if new.status = 'ACCEPTED' then new.accepted_at := now(); end if;
     if new.status = 'DELIVERED' then new.delivered_at := now(); end if;
@@ -186,11 +186,11 @@ create trigger orders_hygiene before insert or update on public.orders for each 
 
 -- NOT VALID: rows from before this migration survive (and are fixed by the triggers above the next time they change).
 alter table public.tasks drop constraint if exists tasks_labels_ok;
-alter table public.tasks add constraint tasks_labels_ok check (length(pickup_label) <= 120 and length(drop_label) <= 120) not valid;
+alter table public.tasks add constraint tasks_labels_ok check (length(pickup_label) <= 260 and length(drop_label) <= 260) not valid;
 alter table public.tasks drop constraint if exists tasks_paid_with_ok;
 alter table public.tasks add constraint tasks_paid_with_ok check (paid_with is null or paid_with in ('CASH', 'UPI')) not valid;
 alter table public.orders drop constraint if exists orders_label_ok;
-alter table public.orders add constraint orders_label_ok check (length(drop_label) <= 120) not valid;
+alter table public.orders add constraint orders_label_ok check (length(drop_label) <= 260) not valid;
 
 -- ---------- timeouts ----------
 -- SEARCHING requests older than ring_window_seconds become NO_DRIVER (rides and deliveries); a MATCHED or ARRIVED trip whose driver

@@ -931,5 +931,36 @@ grant execute on function public.pro_activate_link_payment(text, int, text, json
 revoke execute on function public.my_pro_status() from public, anon;
 grant execute on function public.my_pro_status() to authenticated, service_role;
 
+-- Allow full 260-char local addresses + landmarks on ride pickups, drops, and delivery orders.
+create or replace function public.tasks_hygiene() returns trigger language plpgsql set search_path = public, extensions as $$
+begin
+  new.pickup_label := left(coalesce(new.pickup_label, ''), 260);
+  new.drop_label := left(coalesce(new.drop_label, ''), 260);
+  if new.paid_with is not null then
+    new.paid_with := left(new.paid_with, 40);
+    new.paid_with := case when btrim(new.paid_with) = '' then null when lower(new.paid_with) like '%cash%' then 'CASH' else 'UPI' end;
+  end if;
+  if tg_op = 'INSERT' or new.status is distinct from old.status then
+    if new.status = 'IN_PROGRESS' then new.started_at := now(); end if;
+    if new.status = 'COMPLETED' then new.completed_at := now(); end if;
+  end if;
+  return new;
+end $$;
+
+create or replace function public.orders_hygiene() returns trigger language plpgsql set search_path = public, extensions as $$
+begin
+  new.drop_label := left(coalesce(new.drop_label, ''), 260);
+  if tg_op = 'INSERT' or new.status is distinct from old.status then
+    if new.status = 'ACCEPTED' then new.accepted_at := now(); end if;
+    if new.status = 'DELIVERED' then new.delivered_at := now(); end if;
+  end if;
+  return new;
+end $$;
+
+alter table public.tasks drop constraint if exists tasks_labels_ok;
+alter table public.tasks add constraint tasks_labels_ok check (length(pickup_label) <= 260 and length(drop_label) <= 260) not valid;
+alter table public.orders drop constraint if exists orders_label_ok;
+alter table public.orders add constraint orders_label_ok check (length(drop_label) <= 260) not valid;
+
 -- Refresh PostgREST schema cache so new columns & RPCs take effect immediately.
 notify pgrst, 'reload schema';

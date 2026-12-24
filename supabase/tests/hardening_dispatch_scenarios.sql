@@ -532,7 +532,7 @@ select pg_temp.as_user('gary');
 select pg_temp.eq(pg_temp.harvest_orders(array[:'erin_shop', :'fay_shop']::uuid[]), 'phones=0 upi=0', 'D5 place / contact_for_order / cancel over the shops reveals no owner phone or UPI');
 select pg_temp.as_user('frank');
 select place_order(:'erin_shop', pg_temp.line(pg_temp.item(:'erin_shop', 'Rice'), 1), 12.9300, 77.6000, repeat('x', 400), 'UPI', 'PICKUP') as o4 \gset
-select pg_temp.eq(pg_temp.sq(format($$select length(drop_label) from public.orders where id = %L$$, :'o4')), '120', 'D5 the drop label is cut to 120 characters');
+select pg_temp.eq(pg_temp.sq(format($$select length(drop_label) from public.orders where id = %L$$, :'o4')), '260', 'D5 the drop label is cut to 260 characters');
 select pg_temp.eq((select count(*)::text from contact_for_order(:'o4')), '0', 'D5 the buyer gets no owner contact while the order is only PLACED');
 select pg_temp.as_user('erin');
 select pg_temp.eq((select phone from contact_for_order(:'o4')), '9100000004', 'D5 the shop sees the buyer''s phone from PLACED');

@@ -552,7 +552,7 @@ begin
   end if;
   insert into orders (listing_id, buyer_id, lines, subtotal, delivery_fee, fee_paid_by, delivery_mode, payment, drop_location, drop_label, accept_by)
   values (p_listing, my, lines, sub, fee, case when coalesce((l.details->>'free_delivery')::boolean, false) then 'VENDOR' else 'BUYER' end,
-          p_mode, p_payment, drop_at, left(coalesce(p_drop_label, ''), 120), now() + make_interval(mins => setting('order_accept_minutes')::int))
+          p_mode, p_payment, drop_at, left(coalesce(p_drop_label, ''), 260), now() + make_interval(mins => setting('order_accept_minutes')::int))
   returning id into oid;
   return oid;
 end $$;
