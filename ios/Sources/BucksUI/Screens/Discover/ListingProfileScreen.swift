@@ -104,10 +104,10 @@ struct ListingProfileScreen: View {
     /// Synced · posts · one type stat (products, services, or the recommendations).
     private func stats(_ p: ListingProfile) -> [ProfileStat] {
         let l = p.listing
-        var out = [ProfileStat(value: p.syncs.formatted(), label: "synced"), ProfileStat(value: p.posts.count.formatted(), label: p.posts.count == 1 ? "post" : "posts", go: { tab = "feed" })]
-        if l.kind == "BUSINESS" && !p.products.isEmpty { out.append(ProfileStat(value: p.products.count.formatted(), label: "products", go: { tab = "products" })) }
-        else if l.kind == "SKILL" && !p.services.isEmpty { out.append(ProfileStat(value: p.services.count.formatted(), label: "services", go: { tab = "services" })) }
-        else { out.append(ProfileStat(value: l.trustUp.formatted(), label: "recommend", go: { tab = "recommendations" })) }
+        var out = [ProfileStat(value: p.syncs.formatted(), label: "synced"), ProfileStat(value: p.posts.count.formatted(), label: p.posts.count == 1 ? "post" : "posts", go: { selectedTab = "feed" })]
+        if l.kind == "BUSINESS" && !p.products.isEmpty { out.append(ProfileStat(value: p.products.count.formatted(), label: "products", go: { selectedTab = "products" })) }
+        else if l.kind == "SKILL" && !p.services.isEmpty { out.append(ProfileStat(value: p.services.count.formatted(), label: "services", go: { selectedTab = "services" })) }
+        else { out.append(ProfileStat(value: l.trustUp.formatted(), label: "recommend", go: { selectedTab = "recommendations" })) }
         return out
     }
 

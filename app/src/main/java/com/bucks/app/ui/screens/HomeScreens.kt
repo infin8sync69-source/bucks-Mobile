@@ -1066,10 +1066,11 @@ fun ServicesScreen(
     val unread = vm.unreadCount(chats) + (alerts?.count ?: 0)
     val locality = areaOf(s.hereLabel) ?: vm.social.me?.area?.substringBefore(',')?.ifBlank { null }
     val tabBarPadding = if (windowWidth() == Width.COMPACT) 96.dp else 24.dp
-    val autoCount = remember(s.drivers, s.me) { vm.onlineCount(VehicleKind.AUTO) }
-    val cabCount = remember(s.drivers, s.me) { vm.onlineCount(VehicleKind.CAB) }
-    val bikeCount = remember(s.drivers, s.me) { vm.onlineCount(VehicleKind.BIKE) }
-    val totalDriversOnline = remember(s.drivers) { s.drivers.count { it.online && it.at != null } }
+    val drivers by vm.repo.drivers.collectAsState()
+    val autoCount = remember(drivers, s.me) { vm.onlineCount(VehicleKind.AUTO) }
+    val cabCount = remember(drivers, s.me) { vm.onlineCount(VehicleKind.CAB) }
+    val bikeCount = remember(drivers, s.me) { vm.onlineCount(VehicleKind.BIKE) }
+    val totalDriversOnline = remember(drivers) { drivers.count { it.online && it.at != null } }
     val bookingsOn = Features.has(Features.BOOKINGS)
     val proAccess = com.bucks.app.data.ProState.access
 
@@ -1294,7 +1295,7 @@ private fun VehicleQuickTile(icon: ImageVector, title: String, sub: String, onCl
         modifier = Modifier.width(136.dp).clip(RoundedCornerShape(18.dp)).clickable(onClick = onClick),
         shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Box(

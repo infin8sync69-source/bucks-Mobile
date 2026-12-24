@@ -530,7 +530,8 @@ begin
   values (p_profile, used, now())
   on conflict (profile_id) do nothing;
   if found then
-    perform public.push_note(
+    insert into public.notifications (profile_id, kind, title, body, route)
+    values (
       p_profile,
       'PRO',
       '100 orders milestone reached',
@@ -539,6 +540,7 @@ begin
     );
   end if;
 end $$;
+revoke all on function public.pro_maybe_notify_limit(uuid) from public, anon, authenticated;
 
 create or replace function public.on_order_pro_limit() returns trigger
 language plpgsql security definer set search_path = public, extensions as $$

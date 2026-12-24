@@ -281,7 +281,7 @@ struct ServicesScreen: View {
         do {
             localAll = try await Backend.shared.search("", at: session.here, radiusM: 10_000, kinds: ["BUSINESS"])
         } catch {
-            loadError = friendly(error)
+            loadError = friendlyError(error)
         }
         loading = false
     }
@@ -293,7 +293,7 @@ struct ServicesScreen: View {
         do {
             localCat = try await Backend.shared.search("", at: session.here, radiusM: 10_000, kinds: ["BUSINESS"], services: [bizCat])
         } catch {
-            loadError = friendly(error)
+            loadError = friendlyError(error)
         }
         loading = false
     }
