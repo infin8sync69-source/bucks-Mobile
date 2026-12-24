@@ -20,9 +20,11 @@ create table if not exists public.pro_plans (
   price_paise  int  not null check (price_paise > 0),
   badge        text,
   sort_order   int  not null default 0,
-  active       boolean not null default true
+  active       boolean not null default true,
+  payment_url  text
 );
 alter table public.pro_plans add column if not exists track text not null default 'BUSINESS';
+alter table public.pro_plans add column if not exists payment_url text;
 
 alter table public.pro_plans enable row level security;
 revoke all on public.pro_plans from public, anon;
@@ -30,13 +32,13 @@ drop policy if exists pro_plans_read on public.pro_plans;
 create policy pro_plans_read on public.pro_plans for select to authenticated using (active = true);
 grant select on public.pro_plans to authenticated;
 
-insert into public.pro_plans (code, track, label, months, price_paise, badge, sort_order, active) values
-  ('PRO_1M',   'BUSINESS', '1 month',   1,  49900, null,                     1, true),
-  ('PRO_6M',   'BUSINESS', '6 months',  6, 249900, 'Save 16% · Popular',     2, true),
-  ('PRO_12M',  'BUSINESS', '12 months', 12, 449900, 'Save 25% · Best value', 3, true),
-  ('BIKE_1M',  'BIKE',     '1 month',   1,  19900, null,                     4, true),
-  ('BIKE_6M',  'BIKE',     '6 months',  6,  99900, 'Save 16% · Popular',     5, true),
-  ('BIKE_12M', 'BIKE',     '12 months', 12, 179900, 'Save 25% · Best value', 6, true)
+insert into public.pro_plans (code, track, label, months, price_paise, badge, sort_order, active, payment_url) values
+  ('PRO_1M',   'BUSINESS', '1 month',   1,  49900, null,                     1, true,  'https://razorpay.me/@buckstech/499'),
+  ('PRO_6M',   'BUSINESS', '6 months',  6, 249900, 'Save 16% · Popular',     2, true,  'https://razorpay.me/@buckstech/2499'),
+  ('PRO_12M',  'BUSINESS', '12 months', 12, 449900, 'Save 25% · Best value', 3, true,  'https://razorpay.me/@buckstech/4499'),
+  ('BIKE_1M',  'BIKE',     '1 month',   1,  19900, null,                     4, false, null),
+  ('BIKE_6M',  'BIKE',     '6 months',  6,  99900, 'Save 16% · Popular',     5, false, null),
+  ('BIKE_12M', 'BIKE',     '12 months', 12, 179900, 'Save 25% · Best value', 6, false, null)
 on conflict (code) do update set
   track = excluded.track,
   label = excluded.label,
@@ -44,7 +46,8 @@ on conflict (code) do update set
   price_paise = excluded.price_paise,
   badge = excluded.badge,
   sort_order = excluded.sort_order,
-  active = excluded.active;
+  active = excluded.active,
+  payment_url = excluded.payment_url;
 
 -- ---------- Account-level Pro memberships (one row per profile per track: BUSINESS / BIKE) ----------
 create table if not exists public.pro_memberships (
@@ -147,14 +150,6 @@ language sql stable security definer set search_path = public, extensions as $$
       join public.pro_plans p on p.code = m.plan_code
       join me_row r on r.uid = m.profile_id
      where m.track = 'BUSINESS'
-  ),
-  bike as (
-    select m.plan_code, p.label, m.valid_till,
-           (m.status = 'ACTIVE' and m.valid_till > now()) as active
-      from public.pro_memberships m
-      join public.pro_plans p on p.code = m.plan_code
-      join me_row r on r.uid = m.profile_id
-     where m.track = 'BIKE'
   )
   select coalesce((select active from biz), false),
          coalesce((select is_trial from biz where active), false),
@@ -164,11 +159,11 @@ language sql stable security definer set search_path = public, extensions as $$
          (select valid_from from biz),
          (select valid_till from biz),
          coalesce((select greatest(0, ceil(extract(epoch from (valid_till - now())) / 86400.0)::int) from biz where active), 0),
-         coalesce((select active from bike), false),
-         (select plan_code from bike),
-         (select label from bike),
-         (select valid_till from bike),
-         coalesce((select greatest(0, ceil(extract(epoch from (valid_till - now())) / 86400.0)::int) from bike where active), 0)
+         coalesce((select active from biz), false),
+         (select plan_code from biz),
+         (select label from biz),
+         (select valid_till from biz),
+         coalesce((select greatest(0, ceil(extract(epoch from (valid_till - now())) / 86400.0)::int) from biz where active), 0)
 $$;
 
 -- One-time 1-month (30-day) FREE Business Pro trial for new users (no payment required).
@@ -272,7 +267,7 @@ begin
      and public.pro_gate_on()
      and new.kind in ('BUSINESS', 'SKILL')
      and not public.is_pro(new.owner_id, 'BUSINESS') then
-    raise exception 'Bucks Business Pro required to list a business. Start your 1-month free trial to continue.';
+    raise exception 'Bucks Pro subscription (₹499/mo · 6 & 12 month packages) required to list a business.';
   end if;
   return new;
 end $$;
@@ -285,8 +280,8 @@ returns trigger language plpgsql security definer set search_path = public, exte
 begin
   if current_user = 'authenticated'
      and public.pro_gate_on()
-     and not public.is_pro(new.owner_id, 'BIKE') then
-    raise exception 'Active 2-Wheeler Delivery Pro licence (₹199/mo) required to attach a 2-wheeler for delivery.';
+     and not public.is_pro(new.owner_id, 'BUSINESS') then
+    raise exception 'Bucks Pro subscription (₹499/mo · 6 & 12 month packages) required to attach a vehicle.';
   end if;
   return new;
 end $$;

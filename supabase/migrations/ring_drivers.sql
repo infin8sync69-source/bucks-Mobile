@@ -16,7 +16,14 @@ language sql stable security definer set search_path = public, extensions as $$
     and p.profile_id <> t.requester_id
     and (t.only_riders is null or p.profile_id = any(t.only_riders))
     and p.updated_at > now() - interval '5 minutes'
-    and st_dwithin(t.pickup, p.location, case when t.type = 'DELIVERY' then public.setting('delivery_radius_m') else public.setting('ride_radius_m') end)
+    and st_dwithin(
+      t.pickup,
+      p.location,
+      case when t.type = 'DELIVERY'
+        then coalesce(public.setting('delivery_radius_m'), 3000)
+        else coalesce(public.setting('ride_radius_m'), 5000)
+      end
+    )
   order by st_distance(t.pickup, p.location)
   limit 20
 $$;

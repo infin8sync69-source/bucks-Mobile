@@ -79,13 +79,13 @@ select set_config('request.jwt.claims', '{"sub":"buyer"}', false);
 select 'buyer edits item -> updated rows: ' || count(*) from (select 1) x where false; update items set price = 1 where name = 'Chicken dum biryani'; 
 reset role; select 'price after buyer attempt: ' || price from items where name = 'Chicken dum biryani'; set role authenticated;
 
-\echo '== 6. Rider registers a bike, goes online nearby; bikes cannot take passengers'
+\echo '== 6. Rider registers a bike, goes online nearby; non-passenger truck refused'
 select set_config('request.jwt.claims', '{"sub":"rider"}', false);
 insert into vehicles (owner_id, kind, model, plate) values (me(), 'BIKE', 'Honda Activa', 'KA05AB1234');
 reset role; update vehicles set status = 'ACTIVE'; set role authenticated;
 insert into driver_presence (profile_id, vehicle_id, kind, online, location) select me(), id, 'BIKE', true, geo(12.9080, 77.5870) from vehicles where plate = 'KA05AB1234';
 select set_config('request.jwt.claims', '{"sub":"buyer"}', false);
-select 'bike passenger ride -> ' || pg_temp.expect_fail($$select request_ride('BIKE', 12.91, 77.58, 'x', 12.97, 77.60, 'MG Road', 8, 90)$$, 'goods only');
+select 'invalid ride kind -> ' || pg_temp.expect_fail($$select request_ride('TRUCK', 12.91, 77.58, 'x', 12.97, 77.60, 'MG Road', 8, 90)$$, 'choose a bike, auto, or cab');
 
 reset role; update listings set online = true where title = 'Asha Biryani House'; set role authenticated;   -- the owner opens the shop
 \echo '== 7. Order -> vendor accepts -> bike delivery task -> rider claims -> PIN -> delivered'

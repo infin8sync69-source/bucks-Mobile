@@ -235,11 +235,10 @@ drop function if exists public.request_ride(text, double precision, double preci
 create or replace function public.request_ride(p_kind text, p_lat double precision, p_lng double precision, p_pickup_label text, d_lat double precision, d_lng double precision, p_drop_label text, p_km numeric, p_fare integer, p_picks uuid[] default null)
 returns public.tasks
 language plpgsql security definer set search_path = public, extensions as $$
-declare t tasks; my uuid := public.me(); straight numeric; km numeric; fare int; floor_factor numeric := coalesce(setting('ride_min_km_factor'), 1.2); picked uuid[];
+declare t tasks; my uuid := public.me(); straight numeric; km numeric; fare int; floor_factor numeric := coalesce(setting('ride_min_km_factor'), 1.2); picked uuid[]; v_base int; v_per_km int;
 begin
   if my is null then raise exception 'not signed in'; end if;
-  if p_kind = 'BIKE' then raise exception 'bikes carry goods only'; end if;
-  if p_kind is null or p_kind not in ('AUTO', 'CAB') then raise exception 'choose an auto or a cab'; end if;
+  if p_kind is null or p_kind not in ('BIKE', 'AUTO', 'CAB') then raise exception 'choose a bike, auto, or cab'; end if;
   if p_lat is null or p_lng is null or d_lat is null or d_lng is null or not (p_lat between -90 and 90 and d_lat between -90 and 90 and p_lng between -180 and 180 and d_lng between -180 and 180) then raise exception 'that location is not valid'; end if;
   perform pg_advisory_xact_lock(hashtextextended('ride:' || my::text, 0));
   update tasks set status = 'NO_DRIVER' where requester_id = my and type = 'RIDE' and order_id is null and status = 'SEARCHING' and status_at < now() - make_interval(secs => public.dispatch_cfg('ring_window_seconds', 180)::double precision);
@@ -253,10 +252,19 @@ begin
     picked := public.ride_picks_resolve(p_picks, my, p_kind, p_lat, p_lng);
     if coalesce(cardinality(picked), 0) = 0 then raise exception 'the drivers you picked are no longer free. Ring everyone nearby instead'; end if;
   end if;
-  fare := round(public.dispatch_cfg('fare_base', 20) + public.dispatch_cfg('fare_' || lower(p_kind) || '_per_km', case p_kind when 'AUTO' then 12 else 18 end) * km)::int;
+  if coalesce(cardinality(picked), 0) = 1 then
+    select coalesce(v.base_price, round(public.dispatch_cfg('fare_base', 20))::int),
+           coalesce(v.per_km_price, round(public.dispatch_cfg('fare_' || lower(p_kind) || '_per_km', case p_kind when 'BIKE' then 8 when 'AUTO' then 12 else 18 end))::int)
+      into v_base, v_per_km
+      from driver_presence dp join vehicles v on v.id = dp.vehicle_id
+      where dp.profile_id = picked[1];
+  end if;
+  v_base := coalesce(v_base, round(public.dispatch_cfg('fare_base', 20))::int);
+  v_per_km := coalesce(v_per_km, round(public.dispatch_cfg('fare_' || lower(p_kind) || '_per_km', case p_kind when 'BIKE' then 8 when 'AUTO' then 12 else 18 end))::int);
+  fare := round(v_base + v_per_km * km)::int;
   begin
     insert into tasks (type, requester_id, vehicle_kind, pickup, pickup_label, drop_at, drop_label, km, fare, only_riders)
-    values ('RIDE', my, p_kind, geo(p_lat, p_lng), left(coalesce(p_pickup_label, ''), 120), geo(d_lat, d_lng), left(coalesce(p_drop_label, ''), 120), km, fare, picked)
+    values ('RIDE', my, p_kind, geo(p_lat, p_lng), left(coalesce(p_pickup_label, ''), 260), geo(d_lat, d_lng), left(coalesce(p_drop_label, ''), 260), km, fare, picked)
     returning * into t;
   exception when unique_violation then raise exception 'you already have a ride in progress';
   end;
