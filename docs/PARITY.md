@@ -47,7 +47,8 @@ that iOS doesn't and this table doesn't list. Port the feature, then delete its 
 | Map privacy: consent to show posts on the map, my map posts, "it shows my location" report | `data/BackendMap.kt`, `ui/screens/MapPrivacyScreen.kt` | `set_map_consent`, `set_post_on_map`, `my_map_posts`, `report_map_location`, `for_you` | Small |
 | Delivery riders for a shop's order (assign, reassign), rating the rider, my review of an order | `data/BackendDelivery.kt`, `data/BackendStudio.kt`, `ui/Commerce.kt` | `order_delivery`, `reassign_delivery`, `rate_rider`, `my_order_review` | Medium |
 | Staff queues: reports, vehicle checks | `ui/Safety.kt`, `ui/screens/manage/DocumentsScreens.kt` | `report_queue`, `review_report`, `vehicles_to_review`, `review_vehicle` | Medium (staff only) |
-| Places in search (find a place, add one), the page owner line and phone on a page | `data/BackendDiscover.kt`, `ui/screens/discover/OwnerLine.kt` | `search_places`, `add_place`, `listing_owner`, `listing_phone` | Medium |
+| Places in search (add a place), the page owner phone on a page | `data/BackendDiscover.kt`, `ui/screens/discover/OwnerLine.kt` | `add_place`, `listing_owner`, `listing_phone` | Small (`search_places` and `listing_owner` are now on iOS too) |
+| Audio/video call answering RPC | `data/BackendCalls.kt` | `answer_call` | Small (WebRTC/LiveKit call screen wiring) |
 | Cancellation history shown before cancelling | `data/BackendCancel.kt`, `ui/components/CancelSheet.kt` | `my_cancel_stats` | Small |
 | App language (20 languages on Android; iOS is English only) | `data/AppLanguages.kt`, `res/values-*/` | `set_my_locale` | Large: every iOS string is hard-coded in English |
 | Synced-only feed tab, Moments by author | `data/Backend.kt` | `feed_synced`, `moments_of` | Small (`moments_of` is unused on Android too) |

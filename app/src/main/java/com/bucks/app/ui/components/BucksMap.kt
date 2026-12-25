@@ -66,6 +66,12 @@ class MapCommands {
         val v = view ?: return
         if (points.isEmpty()) return
         if (points.size == 1) { moveTo(points.first(), maxZoom.coerceAtMost(15.2)); return }
+        val minLat = points.minOf { it.lat }; val maxLat = points.maxOf { it.lat }
+        val minLng = points.minOf { it.lng }; val maxLng = points.maxOf { it.lng }
+        if (maxLat - minLat < 0.001 && maxLng - minLng < 0.001) {
+            moveTo(LatLng((minLat + maxLat) / 2.0, (minLng + maxLng) / 2.0), maxZoom.coerceAtMost(15.2))
+            return
+        }
         v.post {
             runCatching {
                 val box = BoundingBox.fromGeoPoints(points.map { GeoPoint(it.lat, it.lng) }).increaseByScale(1.7f)

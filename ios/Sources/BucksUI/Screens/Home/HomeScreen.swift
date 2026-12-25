@@ -18,7 +18,14 @@ private let homeServiceColor = Color(red: 0.310, green: 0.275, blue: 0.898)   //
 private let homeVehicleColor = Color(red: 0.851, green: 0.467, blue: 0.024)   // amber #D97706
 
 private let homeQuickKeywords = ["Biriyani", "Vegetables", "Grocery", "Food", "Auto", "Cab"]
-private let homeVehicleRegex = try? NSRegularExpression(pattern: "\\b(auto|autos|rickshaw|cab|cabs|taxi|ride|bike|scooter|commute|vehicle|vehicles|tempo|van|parcel|delivery)\\b", options: .caseInsensitive)
+private let homeVehicleRegex = try? NSRegularExpression(pattern: "\\b(auto|autos|rickshaw|cab|cabs|taxi|ride|bike|scooter|commute|vehicle|vehicles|tempo|van|parcel)\\b", options: .caseInsensitive)
+private let homeNonRideRegex = try? NSRegularExpression(pattern: "\\b(repair|service|mechanic|wash|parts|showroom|tyre|puncture|spare|accessories|helmet|rental|shop|store)\\b", options: .caseInsensitive)
+
+private func isRideKeyword(_ q: String) -> Bool {
+    let range = NSRange(q.startIndex..., in: q)
+    guard homeVehicleRegex?.firstMatch(in: q, range: range) != nil else { return false }
+    return homeNonRideRegex?.firstMatch(in: q, range: range) == nil
+}
 
 private func inferredVehicleKind(_ q: String) -> VehicleKind? {
     let l = q.lowercased()
@@ -29,9 +36,9 @@ private func inferredVehicleKind(_ q: String) -> VehicleKind? {
 }
 
 /// Ensures map highlight badges keep spatial separation so adjacent pins never overlap.
-func shouldShowSpacedBadge(_ pt: LatLng, badged: inout [LatLng], mePt: LatLng, maxBadges: Int, minGapKm: Double) -> Bool {
+func shouldShowSpacedBadge(_ pt: LatLng, badged: inout [LatLng], mePt: LatLng, maxBadges: Int, minGapKm: Double, minFromMeKm: Double = 0.22) -> Bool {
     guard badged.count < maxBadges else { return false }
-    guard Geo.distanceKm(pt, mePt) >= 0.22 else { return false }
+    if minFromMeKm > 0, Geo.distanceKm(pt, mePt) < minFromMeKm { return false }
     guard !badged.contains(where: { Geo.distanceKm($0, pt) < minGapKm }) else { return false }
     badged.append(pt)
     return true
@@ -548,9 +555,7 @@ struct HomeScreen: View {
     private var trimmedKeyword: String { keyword.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var keywordActive: Bool { trimmedKeyword.count >= 2 }
     private var isVehicleKeyword: Bool {
-        guard keywordActive, let homeVehicleRegex else { return false }
-        let q = trimmedKeyword
-        return homeVehicleRegex.firstMatch(in: q, range: NSRange(q.startIndex..., in: q)) != nil
+        keywordActive && isRideKeyword(trimmedKeyword)
     }
 
     private var liveSummaryText: String {
@@ -582,7 +587,7 @@ struct HomeScreen: View {
                 } else {
                     label = String(h.title.prefix(14))
                 }
-                let showBadge = isSel || shouldShowSpacedBadge(pt, badged: &badged, mePt: mePt, maxBadges: 8, minGapKm: 0.14)
+                let showBadge = isSel || shouldShowSpacedBadge(pt, badged: &badged, mePt: mePt, maxBadges: 8, minGapKm: 0.14, minFromMeKm: 0)
                 out.append(MapPin(id: "h-\(h.id)", at: pt, title: h.title, tint: tint, badge: showBadge ? label : nil, selected: isSel))
             }
             if isVehicleKeyword {
@@ -594,7 +599,7 @@ struct HomeScreen: View {
                         ?? liveVehicles.filter { $0.vehicle == r.vehicle }[safe: i]
                     let isSel = selectedDriver?.id == r.id
                     let label = opt.map { "\(r.vehicle.label) · ₹\($0.base)+\($0.perKm)" } ?? r.vehicle.label
-                    let showBadge = isSel || shouldShowSpacedBadge(at, badged: &badged, mePt: mePt, maxBadges: 8, minGapKm: 0.14)
+                    let showBadge = isSel || shouldShowSpacedBadge(at, badged: &badged, mePt: mePt, maxBadges: 8, minGapKm: 0.14, minFromMeKm: 0)
                     out.append(MapPin(id: "d-\(r.id)", at: at, title: r.vehicle.label, tint: homeVehicleColor, badge: showBadge ? label : nil, selected: isSel))
                 }
             }
@@ -679,9 +684,10 @@ struct HomeScreen: View {
         keywordPoints = pts
         keywordVehicles = opts
         searchingKeyword = false
-        var fitTargets = hits.prefix(15).compactMap { pts[$0.id] }
+        let nearbyPts = hits.prefix(15).compactMap { pts[$0.id] }.filter { Geo.distanceKm(center, $0) <= 20 }
+        var fitTargets = nearbyPts.isEmpty ? hits.prefix(1).compactMap { pts[$0.id] } : nearbyPts
         if !fitTargets.isEmpty {
-            if session.hereKnown, fitTargets.contains(where: { Geo.distanceKm(session.mePos, $0) <= 20 }) {
+            if session.hereKnown, Geo.distanceKm(center, session.mePos) <= 20, fitTargets.contains(where: { Geo.distanceKm(session.mePos, $0) <= 20 }) {
                 fitTargets.append(session.mePos)
             }
             cmds.fitPoints(fitTargets, maxZoom: 15.5)

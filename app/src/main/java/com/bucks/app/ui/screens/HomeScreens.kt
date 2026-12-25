@@ -366,7 +366,11 @@ private fun ActiveRideCard(r: Ride, onReturn: () -> Unit) {
 private enum class HomeMapLayer { ALL, ONLINE, SHOPS, SERVICES, VEHICLES }
 
 private val HOME_QUICK_KEYWORDS = listOf("Biriyani", "Vegetables", "Grocery", "Food", "Auto", "Cab")
-private val HOME_VEHICLE_KW = Regex("\\b(auto|autos|rickshaw|cab|cabs|taxi|ride|bike|scooter|commute|vehicle|vehicles|tempo|van|parcel|delivery)\\b", RegexOption.IGNORE_CASE)
+private val HOME_VEHICLE_KW = Regex("\\b(auto|autos|rickshaw|cab|cabs|taxi|ride|bike|scooter|commute|vehicle|vehicles|tempo|van|parcel)\\b", RegexOption.IGNORE_CASE)
+private val HOME_NON_RIDE_KW = Regex("\\b(repair|service|mechanic|wash|parts|showroom|tyre|puncture|spare|accessories|helmet|rental|shop|store)\\b", RegexOption.IGNORE_CASE)
+
+private fun isRideKeyword(q: String): Boolean =
+    HOME_VEHICLE_KW.containsMatchIn(q) && !HOME_NON_RIDE_KW.containsMatchIn(q)
 
 private fun inferredVehicleKind(q: String): VehicleKind? {
     val l = q.lowercase()
@@ -379,9 +383,16 @@ private fun inferredVehicleKind(q: String): VehicleKind? {
 }
 
 /** Keeps persistent map badges spatially separated so nearby pins never stack unreadable boxes. */
-internal fun shouldShowSpacedBadge(pt: LatLng, badgedPts: MutableList<LatLng>, mePt: LatLng, maxBadges: Int, minGapKm: Double): Boolean {
+internal fun shouldShowSpacedBadge(
+    pt: LatLng,
+    badgedPts: MutableList<LatLng>,
+    mePt: LatLng,
+    maxBadges: Int,
+    minGapKm: Double,
+    minFromMeKm: Double = 0.22
+): Boolean {
     if (badgedPts.size >= maxBadges) return false
-    if (Geo.distanceKm(pt, mePt) < 0.22) return false
+    if (minFromMeKm > 0.0 && Geo.distanceKm(pt, mePt) < minFromMeKm) return false
     if (badgedPts.any { Geo.distanceKm(it, pt) < minGapKm }) return false
     badgedPts.add(pt)
     return true
@@ -464,7 +475,7 @@ fun HomeScreen(
     var searchingKeyword by remember { mutableStateOf(false) }
     val trimmedKw = keyword.trim()
     val keywordActive = trimmedKw.length >= 2
-    val isVehicleKw = keywordActive && HOME_VEHICLE_KW.containsMatchIn(trimmedKw)
+    val isVehicleKw = keywordActive && isRideKeyword(trimmedKw)
     val wantedVehicleKind = if (isVehicleKw) inferredVehicleKind(trimmedKw) else null
     val focusMgr = LocalFocusManager.current
 
@@ -508,17 +519,18 @@ fun HomeScreen(
             Backend.search(trimmedKw, searchCenter, radiusM = 15_000).filter { it.kind != "DRIVER" }
         }.getOrDefault(emptyList())
         val pts = runCatching { Backend.listingPoints(hits.take(30).map { it.id }) }.getOrDefault(emptyMap())
-        val opts = if (HOME_VEHICLE_KW.containsMatchIn(trimmedKw)) {
+        val opts = if (isRideKeyword(trimmedKw)) {
             runCatching { Backend.rideOptions(searchCenter, inferredVehicleKind(trimmedKw)) }.getOrDefault(emptyList())
         } else emptyList()
         keywordHits = hits
         keywordPoints = pts
         keywordVehicles = opts
         searchingKeyword = false
-        val fitTargets = hits.take(15).mapNotNull { pts[it.id] }.toMutableList()
+        val nearbyPts = hits.take(15).mapNotNull { pts[it.id] }.filter { Geo.distanceKm(searchCenter, it) <= 20.0 }
+        val fitTargets = nearbyPts.ifEmpty { hits.take(1).mapNotNull { pts[it.id] } }.toMutableList()
         if (fitTargets.isNotEmpty()) {
             val cur = s.me
-            if (cur != null && fitTargets.any { Geo.distanceKm(cur, it) <= 20.0 }) {
+            if (cur != null && Geo.distanceKm(searchCenter, cur) <= 20.0 && fitTargets.any { Geo.distanceKm(cur, it) <= 20.0 }) {
                 fitTargets.add(cur)
             }
             cmds.fitPoints(fitTargets, maxZoom = 15.5)
@@ -582,7 +594,7 @@ fun HomeScreen(
                     val richLabel = if (h.matchedItem != null && (h.matchedPrice ?: 0) > 0) {
                         "${h.matchedItem!!.take(10)} · ₹${h.matchedPrice}"
                     } else h.title.take(14)
-                    val badge = if (isSel || shouldShowSpacedBadge(pt, badged, mePt, maxBadges = 8, minGapKm = 0.14)) richLabel else null
+                    val badge = if (isSel || shouldShowSpacedBadge(pt, badged, mePt, maxBadges = 8, minGapKm = 0.14, minFromMeKm = 0.0)) richLabel else null
                     add(MapPin(0f, 0f, h.title, color, big = false, at = pt, id = "l:${h.id}", badge = badge, selected = isSel))
                 }
                 if (isVehicleKw) {
@@ -592,7 +604,7 @@ fun HomeScreen(
                             ?: liveVehicles.filter { it.vehicle == d.vehicle }.getOrNull(idx)
                         val isSel = selectedVehicle != null && selectedVehicle?.pick == opt?.pick
                         val vLabel = "${d.vehicle.label} · ₹${opt?.base ?: 20}+${opt?.perKm ?: d.vehicle.farePerKm}"
-                        val badge = if (isSel || shouldShowSpacedBadge(d.pos, badged, mePt, maxBadges = 8, minGapKm = 0.14)) vLabel else null
+                        val badge = if (isSel || shouldShowSpacedBadge(d.pos, badged, mePt, maxBadges = 8, minGapKm = 0.14, minFromMeKm = 0.0)) vLabel else null
                         val id = opt?.let { "v:${it.pick}" } ?: "d:${d.id}"
                         add(MapPin(0f, 0f, d.vehicle.label, vehicleAmber, big = false, at = d.pos, id = id, badge = badge, selected = isSel))
                     }

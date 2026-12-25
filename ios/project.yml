@@ -84,7 +84,7 @@ targets:
         NSLocationWhenInUseUsageDescription: Bucks uses your location to find your pick-up point and nearby riders. Drivers who are online share it so riders can see them arrive.
         NSLocationAlwaysAndWhenInUseUsageDescription: Online drivers share their location in the background so riders can follow the trip.
         NSCameraUsageDescription: Bucks uses the camera to take photos and videos for posts, Moments and messages, and to scan recommendation codes.
-        NSMicrophoneUsageDescription: Bucks uses the microphone for voice commands and for the sound in videos you record.
+        NSMicrophoneUsageDescription: Bucks uses the microphone for audio/video calls and for the sound in videos you record.
         NSSpeechRecognitionUsageDescription: Bucks turns what you say into a search or command.
         NSPhotoLibraryUsageDescription: Bucks reads the photos and videos you choose, such as a vehicle document, a post or your UPI QR code.
         NSPhotoLibraryAddUsageDescription: Bucks saves photos and videos you choose to keep to your gallery.

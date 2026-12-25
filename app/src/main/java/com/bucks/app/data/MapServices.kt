@@ -152,6 +152,16 @@ object MapServices {
      *  then enriches blank city/state from India Post when a 6-digit pincode is resolved. */
     suspend fun reverseAddress(at: LatLng): GeoAddress? = reverseAddresses.of(cell(at)) { reverseAddressNow(at) }
 
+    private val INDIAN_PINCODE_RE = Regex("^[1-9][0-9]{5}$")
+    private fun extractIndianPincode(raw: String?): String {
+        val digits = raw.orEmpty().filter { it.isDigit() }
+        if (digits.length >= 6) {
+            val candidate = digits.take(6)
+            if (INDIAN_PINCODE_RE.matches(candidate)) return candidate
+        }
+        return ""
+    }
+
     private fun mergeAddr(primary: GeoAddress?, fallback: GeoAddress?): GeoAddress? {
         if (primary == null) return fallback
         if (fallback == null) return primary
@@ -177,7 +187,7 @@ object MapServices {
             val line2 = a.subLocality.orEmpty().ifBlank { a.subAdminArea.orEmpty() }
             val city = a.locality.orEmpty().ifBlank { a.subAdminArea.orEmpty() }
             val state = a.adminArea.orEmpty()
-            val pin = a.postalCode.orEmpty().filter { it.isDigit() }.take(6)
+            val pin = extractIndianPincode(a.postalCode)
             GeoAddress(line1, line2, city, state, pin).takeIf { it.line1.isNotBlank() || it.city.isNotBlank() || it.pincode.isNotBlank() }
         }.getOrNull()
     }
@@ -190,7 +200,7 @@ object MapServices {
         val line2 = a.s("suburb") ?: a.s("village") ?: a.s("hamlet") ?: a.s("county").orEmpty()
         val city = a.s("city") ?: a.s("town") ?: a.s("state_district") ?: a.s("county") ?: a.s("village").orEmpty()
         val state = a.s("state").orEmpty()
-        val pin = a.s("postcode").orEmpty().filter { it.isDigit() }.take(6)
+        val pin = extractIndianPincode(a.s("postcode"))
         return GeoAddress(line1, line2, city, state, pin).takeIf { it.line1.isNotBlank() || it.city.isNotBlank() || it.pincode.isNotBlank() }
     }
 
@@ -208,7 +218,7 @@ object MapServices {
                 val line2 = cName("locality")
                 val city = cName("place").ifBlank { cName("locality") }
                 val state = cName("region")
-                val pin = cName("postcode").filter { it.isDigit() }.take(6)
+                val pin = extractIndianPincode(cName("postcode"))
                 acc = GeoAddress(line1, line2, city, state, pin).takeIf { it.line1.isNotBlank() || it.city.isNotBlank() || it.pincode.isNotBlank() }
             }
         }
@@ -226,7 +236,7 @@ object MapServices {
                 val line2 = p.s("district") ?: p.s("locality").orEmpty()
                 val city = p.s("city") ?: p.s("county") ?: p.s("locality").orEmpty()
                 val state = p.s("state").orEmpty()
-                val pin = p.s("postcode").orEmpty().filter { it.isDigit() }.take(6)
+                val pin = extractIndianPincode(p.s("postcode"))
                 acc = mergeAddr(acc, GeoAddress(line1, line2, city, state, pin).takeIf { it.line1.isNotBlank() || it.city.isNotBlank() || it.pincode.isNotBlank() })
             }
         }

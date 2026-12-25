@@ -146,6 +146,15 @@ public enum MapServices {
     public static func reverseAddress(at: LatLng) async -> GeoAddress? {
         await reverseAddresses.of(cell(at)) { await reverseAddressNow(at: at) }
     }
+    private static func extractIndianPincode(_ raw: String?) -> String {
+        let digits = (raw ?? "").filter(\.isNumber)
+        if digits.count >= 6 {
+            let candidate = String(digits.prefix(6))
+            if candidate.range(of: "^[1-9][0-9]{5}$", options: .regularExpression) != nil { return candidate }
+        }
+        return ""
+    }
+
     private static func mergeAddr(_ primary: GeoAddress?, _ fallback: GeoAddress?) -> GeoAddress? {
         guard let primary else { return fallback }
         guard let fallback else { return primary }
@@ -167,7 +176,7 @@ public enum MapServices {
         let line2 = pm.subLocality ?? pm.subAdministrativeArea ?? ""
         let city = pm.locality ?? pm.subAdministrativeArea ?? ""
         let state = pm.administrativeArea ?? ""
-        let pin = String((pm.postalCode ?? "").filter(\.isNumber).prefix(6))
+        let pin = extractIndianPincode(pm.postalCode)
         let out = GeoAddress(line1: line1, line2: line2, city: city, state: state, pincode: pin)
         return (!out.line1.isEmpty || !out.city.isEmpty || !out.pincode.isEmpty) ? out : nil
     }
@@ -181,7 +190,7 @@ public enum MapServices {
         let line2 = str(a, "suburb") ?? str(a, "village") ?? str(a, "hamlet") ?? str(a, "county") ?? ""
         let city = str(a, "city") ?? str(a, "town") ?? str(a, "state_district") ?? str(a, "county") ?? str(a, "village") ?? ""
         let state = str(a, "state") ?? ""
-        let pin = String((str(a, "postcode") ?? "").filter(\.isNumber).prefix(6))
+        let pin = extractIndianPincode(str(a, "postcode"))
         let out = GeoAddress(line1: line1, line2: line2, city: city, state: state, pincode: pin)
         return (!out.line1.isEmpty || !out.city.isEmpty || !out.pincode.isEmpty) ? out : nil
     }
@@ -200,7 +209,7 @@ public enum MapServices {
             let place = cName("place")
             let city = place.isEmpty ? line2 : place
             let state = cName("region")
-            let pin = String(cName("postcode").filter(\.isNumber).prefix(6))
+            let pin = extractIndianPincode(cName("postcode"))
             let mb = GeoAddress(line1: line1, line2: line2, city: city, state: state, pincode: pin)
             if !mb.line1.isEmpty || !mb.city.isEmpty || !mb.pincode.isEmpty { acc = mb }
         }
@@ -217,7 +226,7 @@ public enum MapServices {
                 let line2 = str(p, "district") ?? str(p, "locality") ?? ""
                 let city = str(p, "city") ?? str(p, "county") ?? str(p, "locality") ?? ""
                 let state = str(p, "state") ?? ""
-                let pin = String((str(p, "postcode") ?? "").filter(\.isNumber).prefix(6))
+                let pin = extractIndianPincode(str(p, "postcode"))
                 let ph = GeoAddress(line1: line1, line2: line2, city: city, state: state, pincode: pin)
                 if !ph.line1.isEmpty || !ph.city.isEmpty || !ph.pincode.isEmpty { acc = mergeAddr(acc, ph) }
             }

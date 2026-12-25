@@ -58,7 +58,7 @@
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Bucks uses your location to find your pick-up point and nearby riders. Drivers who are online share it so riders can see them arrive.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Bucks uses the microphone for voice commands and for the sound in videos you record.</string>
+	<string>Bucks uses the microphone for audio/video calls and for the sound in videos you record.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Bucks saves photos and videos you choose to keep to your gallery.</string>
 	<key>NSPhotoLibraryUsageDescription</key>

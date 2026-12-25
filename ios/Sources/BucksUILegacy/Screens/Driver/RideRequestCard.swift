@@ -74,7 +74,7 @@ struct RideRequestCard: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 GeometryReader { g in
                     Rectangle().fill(BucksColor.onPrimary.opacity(0.75))
-                        .frame(width: g.size.width * CGFloat(min(max(Double(dr.secondsLeft) / 15, 0), 1)), height: 4)
+                        .frame(width: g.size.width * CGFloat(min(max(Double(dr.secondsLeft) / 30, 0), 1)), height: 4)
                         .frame(maxHeight: .infinity, alignment: .bottom)
                         .animation(.linear(duration: 1), value: dr.secondsLeft)
                 }.accessibilityHidden(true)

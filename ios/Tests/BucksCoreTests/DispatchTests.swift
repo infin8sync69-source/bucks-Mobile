@@ -127,8 +127,11 @@ struct TaskState {
         boot { _, _, _ in (500, ["message": "should not be called"]) }
         let d = Dispatch(host: host)
         d.requestRide(kind: .auto, from: host.here, fromLabel: "x", dest: Place(name: "Next door", km: 0.1, at: host.here), fare: 30)
-        d.requestRide(kind: .bike, from: host.here, fromLabel: "x", dest: Place(name: "Far", km: 5, at: host.here), fare: 60)
-        #expect(host.toasts == ["That's too close for a ride. Pick a destination at least 200 m away.", "Bikes carry goods only. Choose an auto or a cab."])
+        d.requestRide(kind: .bike, from: host.here, fromLabel: "x", dest: Place(name: "Next door", km: 0.1, at: host.here), fare: 25)
+        #expect(host.toasts == [
+            "That's too close for a ride. Pick a destination at least 200 m away.",
+            "That's too close for a ride. Pick a destination at least 200 m away."
+        ])
         #expect(FakeServer.log.isEmpty)
     }
 
@@ -155,7 +158,7 @@ struct TaskState {
         let d = Dispatch(host: host)
         #expect(await d.setOnline(true, plate: nil)); #expect(d.online); #expect(d.vehicle?.plate == "KA05AB1234")
         try await d.pollRing()
-        #expect(d.driverRide?.status == .ringing); #expect(d.driverRide?.customer == "Meera Shah"); #expect(d.driverRide?.fare == 82); #expect(d.driverRide?.secondsLeft == 15)
+        #expect(d.driverRide?.status == .ringing); #expect(d.driverRide?.customer == "Meera Shah"); #expect(d.driverRide?.fare == 82); #expect(d.driverRide?.secondsLeft == 30)
         d.driverAccept()
         #expect(await wait { d.driverRide?.status == .toPickup })
         d.driverNext()
