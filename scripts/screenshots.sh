@@ -12,6 +12,14 @@ tap() { for _ in 1 2 3 4 5 6 7 8; do
     if grep -q "isn't responding" /tmp/ui.xml && xy=$(python3 scripts/ui_find.py "Wait" < /tmp/ui.xml); then adb shell input tap $xy; sleep 2; continue; fi
     if xy=$(python3 scripts/ui_find.py "$1" < /tmp/ui.xml); then adb shell input tap $xy; sleep 1.5; return 0; fi; sleep 1
   done; echo "::warning::not found on screen: $1"; missed="$missed $1;"; return 1; }
+tap_any() { for _ in 1 2 3 4 5 6 7 8; do
+    dump
+    if grep -q "isn't responding" /tmp/ui.xml && xy=$(python3 scripts/ui_find.py "Wait" < /tmp/ui.xml); then adb shell input tap $xy; sleep 2; continue; fi
+    for label in "$@"; do
+      if xy=$(python3 scripts/ui_find.py "$label" < /tmp/ui.xml); then adb shell input tap $xy; sleep 1.5; return 0; fi
+    done
+    sleep 1
+  done; echo "::warning::not found on screen: $*"; missed="$missed $1;"; return 1; }
 # Types into a field and closes the keyboard (ESC), so the keyboard never covers the next button.
 type_in() { tap "$1" && adb shell input text "$2" && adb shell input keyevent 111; sleep 1; }
 shot() { n=$((n+1)); f=$(printf "shots/%02d_%s.png" $n "$1"); adb exec-out screencap -p > "$f"; echo "saved $f"; }
@@ -43,8 +51,8 @@ tap "Services"; sleep 4;                 shot services
 tap "Send parcel"; sleep 1;              shot coming_soon
 adb shell input keyevent 4; sleep 1     # close the "coming soon" sheet
 tap "Cab"; sleep 3; tap "MG Road";       shot destination
-tap "Confirm"; sleep 3;                  shot choose_vehicle
-tap "Confirm"; sleep 4;                  shot pickup
+tap "Confirm"; sleep 3;                                       shot choose_vehicle
+tap_any "Book cab" "Book auto" "Book bike"; sleep 4;          shot pickup
 tap "Confirm pick-up"; sleep 2;          shot confirm_booking
 tap "Confirm"; sleep 15;                 shot driver_here
 tap "Driver has my PIN · Start trip"; sleep 3; shot arrived
