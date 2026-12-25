@@ -40,9 +40,9 @@ tap "Let's go"; sleep 4;                 shot profile_details
 tap "Finish"; sleep 6;                   shot home
 # A ride with the demo driver, from booking to review.
 tap "Services"; sleep 4;                 shot services
-tap "Parcel"; sleep 1;                   shot coming_soon
+tap "Send parcel"; sleep 1;              shot coming_soon
 adb shell input keyevent 4; sleep 1     # close the "coming soon" sheet
-tap "Taxi"; sleep 3; tap "MG Road";      shot destination
+tap "Cab"; sleep 3; tap "MG Road";       shot destination
 tap "Confirm"; sleep 3;                  shot choose_vehicle
 tap "Confirm"; sleep 4;                  shot pickup
 tap "Confirm pick-up"; sleep 2;          shot confirm_booking

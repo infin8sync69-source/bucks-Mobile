@@ -17,7 +17,7 @@ private let homeShopColor = Color(red: 0.086, green: 0.639, blue: 0.290)      //
 private let homeServiceColor = Color(red: 0.310, green: 0.275, blue: 0.898)   // indigo #4F46E5
 private let homeVehicleColor = Color(red: 0.851, green: 0.467, blue: 0.024)   // amber #D97706
 
-private let homeQuickKeywords = ["Vegetables", "Grocery", "Food", "Auto", "Cab", "Services"]
+private let homeQuickKeywords = ["Biriyani", "Vegetables", "Grocery", "Food", "Auto", "Cab"]
 private let homeVehicleRegex = try? NSRegularExpression(pattern: "\\b(auto|autos|rickshaw|cab|cabs|taxi|ride|bike|scooter|commute|vehicle|vehicles|tempo|van|parcel|delivery)\\b", options: .caseInsensitive)
 
 private func inferredVehicleKind(_ q: String) -> VehicleKind? {
@@ -118,6 +118,7 @@ struct HomeScreen: View {
         ZStack {
             BucksMap(
                 pins: pins,
+                circle: homeAccuracyRing,
                 commands: cmds,
                 onUserMove: {
                     if let b = cmds.bounds(), let last = lastLoadedCenter {
@@ -219,7 +220,8 @@ struct HomeScreen: View {
                 .buttonStyle(.plain).accessibilityLabel("You")
 
                 if let loc = session.hereLabel ?? session.me?.area, !loc.isEmpty {
-                    Text(loc).bucks(.labelLarge).foregroundStyle(BucksColor.onSurface).lineLimit(1)
+                    let badge = session.herePincode.map { "\(loc) · \($0)" } ?? loc
+                    Text(badge).bucks(.labelLarge).foregroundStyle(BucksColor.onSurface).lineLimit(1)
                         .padding(.horizontal, 12).frame(minHeight: 38)
                         .bucksGlass(.regular, in: Capsule(style: .continuous))
                 }
@@ -537,6 +539,10 @@ struct HomeScreen: View {
     // MARK: helpers & pins
 
     private var myInitials: String { let i = initials(session.me?.name ?? ""); return i.isEmpty ? "?" : i }
+    private var homeAccuracyRing: (center: LatLng, meters: Double)? {
+        guard session.hereKnown, let acc = session.hereAccuracyM, acc >= 15, acc <= 500 else { return nil }
+        return (session.mePos, acc)
+    }
     private var inboxCount: Int { session.chat.unread + session.chat.notesUnread }
     private var onlineRiders: [Driver] { d.drivers.filter { $0.online && $0.at != nil } }
     private var trimmedKeyword: String { keyword.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -576,7 +582,7 @@ struct HomeScreen: View {
                 } else {
                     label = String(h.title.prefix(14))
                 }
-                let showBadge = isSel || shouldShowSpacedBadge(pt, badged: &badged, mePt: mePt, maxBadges: 5, minGapKm: 0.28)
+                let showBadge = isSel || shouldShowSpacedBadge(pt, badged: &badged, mePt: mePt, maxBadges: 8, minGapKm: 0.14)
                 out.append(MapPin(id: "h-\(h.id)", at: pt, title: h.title, tint: tint, badge: showBadge ? label : nil, selected: isSel))
             }
             if isVehicleKeyword {
@@ -588,7 +594,7 @@ struct HomeScreen: View {
                         ?? liveVehicles.filter { $0.vehicle == r.vehicle }[safe: i]
                     let isSel = selectedDriver?.id == r.id
                     let label = opt.map { "\(r.vehicle.label) · ₹\($0.base)+\($0.perKm)" } ?? r.vehicle.label
-                    let showBadge = isSel || shouldShowSpacedBadge(at, badged: &badged, mePt: mePt, maxBadges: 5, minGapKm: 0.28)
+                    let showBadge = isSel || shouldShowSpacedBadge(at, badged: &badged, mePt: mePt, maxBadges: 8, minGapKm: 0.14)
                     out.append(MapPin(id: "d-\(r.id)", at: at, title: r.vehicle.label, tint: homeVehicleColor, badge: showBadge ? label : nil, selected: isSel))
                 }
             }
@@ -673,8 +679,12 @@ struct HomeScreen: View {
         keywordPoints = pts
         keywordVehicles = opts
         searchingKeyword = false
-        if let first = hits.first(where: { pts[$0.id] != nil }), let pt = pts[first.id] {
-            cmds.moveTo(pt, zoom: 14.8)
+        var fitTargets = hits.prefix(15).compactMap { pts[$0.id] }
+        if !fitTargets.isEmpty {
+            if session.hereKnown, fitTargets.contains(where: { Geo.distanceKm(session.mePos, $0) <= 20 }) {
+                fitTargets.append(session.mePos)
+            }
+            cmds.fitPoints(fitTargets, maxZoom: 15.5)
         }
     }
 

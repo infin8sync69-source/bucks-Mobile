@@ -86,6 +86,8 @@ public final class AppSession: DispatchHost {
     /// True once a real fix has set `here`; until then it is only the map's default centre and must not be sent as my position.
     public private(set) var hereKnown = false
     public private(set) var hereLabel: String?
+    public private(set) var herePincode: String?
+    public private(set) var hereAccuracyM: Double?
     public private(set) var mockLocation = false
     public private(set) var locationGranted = false
     /// Set for an App Store or Play reviewer's number: the app stands at the demo world instead of the phone's GPS (ReviewAnchor).
@@ -297,26 +299,35 @@ public final class AppSession: DispatchHost {
 
     // MARK: location
 
-    public func onLocation(_ fix: LatLng, mocked fixMocked: Bool) {
+    public func onLocation(_ fix: LatLng, mocked fixMocked: Bool, accuracyM: Double? = nil) {
         // A reviewer's account stays at its review position whatever the GPS says.
         let p = reviewAnchor?.at ?? fix, mocked = reviewAnchor == nil ? fixMocked : false
         let wasMocked = mockLocation
         here = p; hereKnown = true; lastFixAt = Date(); mockLocation = mocked; locationGranted = true
+        if let accuracyM { hereAccuracyM = accuracyM }
         if mocked && !wasMocked { toast("A fake-location app is on. Turn it off to book or take rides.") }
         dispatch.driverMoved(p)
         // A driver on duty streams the position to the server at most every 5 s (it moves the car on the rider's screen and keeps presence fresh).
         if dispatch.online, Date().timeIntervalSince(lastPush) >= 5 { lastPush = Date(); Task { try? await Backend.shared.updateLocation(p) } }
-        // Name the pick-up point from the map, again only after moving ~250 m (the lookup service is shared and free).
-        // The old name is dropped at once: after 250 m it no longer describes where I am.
+        // Name the pick-up point & fetch its 6-digit pincode, again only after moving ~250 m.
         if labelledAt.map({ Geo.distanceKm($0, p) > 0.25 }) ?? true {
-            labelledAt = p; hereLabel = nil
-            Task { if let l = await MapServices.label(at: p), labelledAt == p { hereLabel = l } }
+            labelledAt = p; hereLabel = nil; herePincode = nil
+            Task {
+                let l = await MapServices.label(at: p)
+                let addr = await MapServices.reverseAddress(at: p)
+                let bestLabel = l ?? [addr?.line1, addr?.city].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
+                let pin = addr?.pincode.count == 6 ? addr?.pincode : nil
+                if labelledAt == p {
+                    if !bestLabel.isEmpty { hereLabel = bestLabel }
+                    herePincode = pin
+                }
+            }
         }
     }
     /// A fix taken now, for booking. False when there is none (no permission, location switched off, no answer in time); a fix under 90 s old still counts.
     public func refreshLocation() async -> Bool {
         if let a = reviewAnchor { onLocation(a.at, mocked: false); return true }
-        if let f = await location.fresh() { onLocation(f.at, mocked: f.mocked); return true }
+        if let f = await location.fresh() { onLocation(f.at, mocked: f.mocked, accuracyM: f.accuracyM); return true }
         return hereKnown && (lastFixAt.map { Date().timeIntervalSince($0) < 90 } ?? false)
     }
 

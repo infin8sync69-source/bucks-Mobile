@@ -76,6 +76,7 @@ import com.bucks.app.ui.Role
 import com.bucks.app.ui.components.*
 import com.bucks.app.ui.theme.status
 import com.bucks.app.ui.theme.accent
+import kotlinx.coroutines.launch
 import com.bucks.app.ui.screens.commerce.flag
 import androidx.compose.ui.draw.shadow
 import com.bucks.app.data.DriverLocationService
@@ -364,7 +365,7 @@ private fun ActiveRideCard(r: Ride, onReturn: () -> Unit) {
 @OptIn(ExperimentalMaterial3Api::class)
 private enum class HomeMapLayer { ALL, ONLINE, SHOPS, SERVICES, VEHICLES }
 
-private val HOME_QUICK_KEYWORDS = listOf("Vegetables", "Grocery", "Food", "Auto", "Cab", "Services")
+private val HOME_QUICK_KEYWORDS = listOf("Biriyani", "Vegetables", "Grocery", "Food", "Auto", "Cab")
 private val HOME_VEHICLE_KW = Regex("\\b(auto|autos|rickshaw|cab|cabs|taxi|ride|bike|scooter|commute|vehicle|vehicles|tempo|van|parcel|delivery)\\b", RegexOption.IGNORE_CASE)
 
 private fun inferredVehicleKind(q: String): VehicleKind? {
@@ -441,6 +442,7 @@ fun HomeScreen(
     }
 
     val cmds = remember { MapCommands() }
+    val scope = rememberCoroutineScope()
     var locating by remember { mutableStateOf(false) }
     var mapCenter by remember { mutableStateOf(s.me ?: vm.mePos) }
     var searchCenter by remember { mutableStateOf(s.me ?: vm.mePos) }
@@ -513,8 +515,13 @@ fun HomeScreen(
         keywordPoints = pts
         keywordVehicles = opts
         searchingKeyword = false
-        hits.firstOrNull { pts[it.id] != null }?.let { first ->
-            pts[first.id]?.let { cmds.moveTo(it, 14.8) }
+        val fitTargets = hits.take(15).mapNotNull { pts[it.id] }.toMutableList()
+        if (fitTargets.isNotEmpty()) {
+            val cur = s.me
+            if (cur != null && fitTargets.any { Geo.distanceKm(cur, it) <= 20.0 }) {
+                fitTargets.add(cur)
+            }
+            cmds.fitPoints(fitTargets, maxZoom = 15.5)
         }
     }
 
@@ -523,22 +530,19 @@ fun HomeScreen(
             androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.ACCESS_COARSE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED
         if (!ok) { locFixer.turnOn(); return }
         locating = true
-        runCatching {
-            com.google.android.gms.location.LocationServices.getFusedLocationProviderClient(ctx)
-                .getCurrentLocation(com.google.android.gms.location.Priority.PRIORITY_HIGH_ACCURACY, null)
-                .addOnSuccessListener { l ->
-                    locating = false
-                    val p = l?.let { LatLng(it.latitude, it.longitude) }
-                    if (p != null) {
-                        vm.onLocation(p, false)
-                        searchCenter = p
-                        mapCenter = p
-                        cmds.moveTo(p, 15.0)
-                        fetchTick++
-                    }
-                }
-                .addOnFailureListener { locating = false }
-        }.onFailure { locating = false }
+        scope.launch {
+            val fix = Here.fresh(ctx)
+            locating = false
+            if (fix != null) {
+                vm.onLocation(fix.at, fix.mocked, fix.accuracyM)
+                searchCenter = fix.at
+                mapCenter = fix.at
+                cmds.moveTo(fix.at, 15.0)
+                fetchTick++
+            } else {
+                vm.toast(Str.get(R.string.g8_no_fix))
+            }
+        }
     }
 
     val onlineGreen = Color(0xFF16A34A)
@@ -578,7 +582,7 @@ fun HomeScreen(
                     val richLabel = if (h.matchedItem != null && (h.matchedPrice ?: 0) > 0) {
                         "${h.matchedItem!!.take(10)} · ₹${h.matchedPrice}"
                     } else h.title.take(14)
-                    val badge = if (isSel || shouldShowSpacedBadge(pt, badged, mePt, maxBadges = 5, minGapKm = 0.28)) richLabel else null
+                    val badge = if (isSel || shouldShowSpacedBadge(pt, badged, mePt, maxBadges = 8, minGapKm = 0.14)) richLabel else null
                     add(MapPin(0f, 0f, h.title, color, big = false, at = pt, id = "l:${h.id}", badge = badge, selected = isSel))
                 }
                 if (isVehicleKw) {
@@ -588,7 +592,7 @@ fun HomeScreen(
                             ?: liveVehicles.filter { it.vehicle == d.vehicle }.getOrNull(idx)
                         val isSel = selectedVehicle != null && selectedVehicle?.pick == opt?.pick
                         val vLabel = "${d.vehicle.label} · ₹${opt?.base ?: 20}+${opt?.perKm ?: d.vehicle.farePerKm}"
-                        val badge = if (isSel || shouldShowSpacedBadge(d.pos, badged, mePt, maxBadges = 5, minGapKm = 0.28)) vLabel else null
+                        val badge = if (isSel || shouldShowSpacedBadge(d.pos, badged, mePt, maxBadges = 8, minGapKm = 0.14)) vLabel else null
                         val id = opt?.let { "v:${it.pick}" } ?: "d:${d.id}"
                         add(MapPin(0f, 0f, d.vehicle.label, vehicleAmber, big = false, at = d.pos, id = id, badge = badge, selected = isSel))
                     }
@@ -627,6 +631,8 @@ fun HomeScreen(
     val totalAlerts = unread + (alerts?.count ?: 0)
     val cartItems = cart?.count ?: 0
     val locality = areaOf(s.hereLabel) ?: me?.area?.substringBefore(',')?.ifBlank { null } ?: "Set location"
+    val localityWithPin = s.herePincode?.let { "$locality · $it" } ?: locality
+    val accuracyCircle = s.me?.let { me -> s.hereAccuracyM?.takeIf { it in 15f..500f }?.let { me to it.toDouble() } }
     val tabBarPadding = if (windowWidth() == Width.COMPACT) 96.dp else 20.dp
     val pannedFar = Geo.distanceKm(mapCenter, searchCenter) > 0.45
 
@@ -636,6 +642,7 @@ fun HomeScreen(
             modifier = Modifier.fillMaxSize(),
             pins = pins,
             zoom = 14.2,
+            circle = accuracyCircle,
             commands = cmds,
             recentre = s.me == null,
             onCenter = { mapCenter = it },
@@ -687,7 +694,7 @@ fun HomeScreen(
                     Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.LocationOn, null, Modifier.size(16.dp), tint = MaterialTheme.accent.colour)
                         Spacer(Modifier.width(6.dp))
-                        Text(locality, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                        Text(localityWithPin, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                         Icon(Icons.Rounded.KeyboardArrowDown, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }

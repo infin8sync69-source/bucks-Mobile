@@ -61,6 +61,19 @@ class MapCommands {
     fun zoomIn() { view?.controller?.zoomIn() }
     fun zoomOut() { view?.controller?.zoomOut() }
     fun moveTo(at: LatLng, zoom: Double? = null) { view?.let { v -> zoom?.let { v.controller.setZoom(it) }; v.controller.animateTo(GeoPoint(at.lat, at.lng)) } }
+    /** Frames all [points] on screen with comfortable margin so every keyword match (e.g. nearby restaurants) is visible together. */
+    fun fitPoints(points: List<LatLng>, maxZoom: Double = 15.5) {
+        val v = view ?: return
+        if (points.isEmpty()) return
+        if (points.size == 1) { moveTo(points.first(), maxZoom.coerceAtMost(15.2)); return }
+        v.post {
+            runCatching {
+                val box = BoundingBox.fromGeoPoints(points.map { GeoPoint(it.lat, it.lng) }).increaseByScale(1.7f)
+                v.zoomToBoundingBox(box, true)
+                if (v.zoomLevelDouble > maxZoom) v.controller.setZoom(maxZoom)
+            }
+        }
+    }
     /** The area on screen now; null before the map has been laid out. */
     fun bounds(): MapBounds? = view?.takeIf { it.width > 0 && it.height > 0 }?.boundingBox?.let { MapBounds(it.latSouth, it.lonWest, it.latNorth, it.lonEast) }
 }

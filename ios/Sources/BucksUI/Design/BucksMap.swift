@@ -39,6 +39,8 @@ extension LatLng {
     public func zoomIn() { coordinator?.zoom(by: 0.5) }
     public func zoomOut() { coordinator?.zoom(by: 2) }
     public func moveTo(_ at: LatLng, zoom: Double? = nil) { coordinator?.move(to: at, zoom: zoom) }
+    /// Frames all `points` cleanly on screen so every matching keyword pin (e.g. nearby biriyani spots) is visible together.
+    public func fitPoints(_ points: [LatLng], maxZoom: Double = 15.5) { coordinator?.fit(points: points, maxZoom: maxZoom) }
     /// The area on screen now (south, west, north, east); nil before the map has been laid out.
     public func bounds() -> (s: Double, w: Double, n: Double, e: Double)? { coordinator?.bounds() }
 }
@@ -289,6 +291,18 @@ public struct MapAttribution: View {
         } else {
             setRegion(MKCoordinateRegion(center: at.coordinate, span: map.region.span), animated: true)
         }
+    }
+
+    func fit(points: [LatLng], maxZoom: Double) {
+        guard !points.isEmpty else { return }
+        if points.count == 1 { move(to: points[0], zoom: min(maxZoom, 15.2)); return }
+        let lats = points.map(\.lat), lngs = points.map(\.lng)
+        let minLat = lats.min()!, maxLat = lats.max()!, minLng = lngs.min()!, maxLng = lngs.max()!
+        let center = LatLng((minLat + maxLat) / 2, (minLng + maxLng) / 2)
+        let minSpan = 360.0 / pow(2, maxZoom)
+        let latSpan = max((maxLat - minLat) * 1.75, minSpan * 0.7)
+        let lngSpan = max((maxLng - minLng) * 1.7, minSpan * 0.7)
+        setRegion(MKCoordinateRegion(center: center.coordinate, span: MKCoordinateSpan(latitudeDelta: min(140, latSpan), longitudeDelta: min(280, lngSpan))), animated: true)
     }
 
     func bounds() -> (s: Double, w: Double, n: Double, e: Double)? {

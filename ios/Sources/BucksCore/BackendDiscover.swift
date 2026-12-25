@@ -105,4 +105,21 @@ extension Backend {
     func discoverSend(conversation: String, me: String, body: String) async throws {
         try await insertVoid("messages", ["conversation_id": conversation, "sender_id": me, "body": body])
     }
+
+    // MARK: places maps miss (places.sql: Bucks pages, areas, dropped pins, India Post localities & pincodes)
+
+    private struct PlaceRow: Decodable {
+        var source: String
+        var id: String?
+        var name: String
+        var detail: String?
+        var lat: Double
+        var lng: Double
+    }
+
+    /// Bucks pages, areas, dropped pins, and India Post pincode/locality matches near `near` (matching BackendDiscover.kt).
+    public func searchPlaces(_ q: String, near: LatLng) async throws -> [MapServices.PlaceHit] {
+        let rows: [PlaceRow] = try await rpcList("search_places", ["q": q, "lat": near.lat, "lng": near.lng, "lim": 10])
+        return rows.map { MapServices.PlaceHit(name: $0.name, detail: $0.detail ?? "", at: LatLng($0.lat, $0.lng), source: $0.source) }
+    }
 }

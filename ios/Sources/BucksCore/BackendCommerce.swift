@@ -178,8 +178,11 @@ public struct AddressRow: Codable, Hashable, Sendable, Identifiable {
     public var state: String
     public var pincode: String
     public var isDefault: Bool
-    public init(id: String? = nil, label: String = "", name: String, phone: String, line1: String, line2: String = "", city: String, state: String, pincode: String, isDefault: Bool = false) {
-        self.id = id; self.label = label; self.name = name; self.phone = phone; self.line1 = line1; self.line2 = line2; self.city = city; self.state = state; self.pincode = pincode; self.isDefault = isDefault
+    public var lat: Double?
+    public var lng: Double?
+    public var pin: LatLng? { guard let lat, let lng else { return nil }; return LatLng(lat, lng) }
+    public init(id: String? = nil, label: String = "", name: String, phone: String, line1: String, line2: String = "", city: String, state: String, pincode: String, isDefault: Bool = false, lat: Double? = nil, lng: Double? = nil) {
+        self.id = id; self.label = label; self.name = name; self.phone = phone; self.line1 = line1; self.line2 = line2; self.city = city; self.state = state; self.pincode = pincode; self.isDefault = isDefault; self.lat = lat; self.lng = lng
     }
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: K.self)
@@ -187,8 +190,10 @@ public struct AddressRow: Codable, Hashable, Sendable, Identifiable {
         id = (try? c.decodeIfPresent(String.self, forKey: .id)) ?? nil
         label = s(.label); name = s(.name); phone = s(.phone); line1 = s(.line1); line2 = s(.line2); city = s(.city); state = s(.state); pincode = s(.pincode)
         isDefault = (try? c.decodeIfPresent(Bool.self, forKey: .isDefault)) ?? false
+        lat = try? c.decodeIfPresent(Double.self, forKey: .lat)
+        lng = try? c.decodeIfPresent(Double.self, forKey: .lng)
     }
-    private enum K: String, CodingKey { case id, label, name, phone, line1, line2, city, state, pincode, isDefault }
+    private enum K: String, CodingKey { case id, label, name, phone, line1, line2, city, state, pincode, isDefault, lat, lng }
 
     public var oneLine: String { [line1, line2, "\(city), \(state) \(pincode)"].filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }.joined(separator: ", ") }
     /// What place_order_ship takes as p_address.
@@ -199,7 +204,8 @@ extension Backend {
     public func addresses() async throws -> [AddressRow] { try await select("addresses", order: "created_at", ascending: false) }
     /// Saves a new address (no id) or edits one; returns the stored row.
     public func saveAddress(me: String, _ a: AddressRow) async throws -> AddressRow {
-        let body: [String: Any?] = ["label": a.label, "name": a.name, "phone": a.phone, "line1": a.line1, "line2": a.line2, "city": a.city, "state": a.state, "pincode": a.pincode, "is_default": a.isDefault]
+        var body: [String: Any?] = ["label": a.label, "name": a.name, "phone": a.phone, "line1": a.line1, "line2": a.line2, "city": a.city, "state": a.state, "pincode": a.pincode, "is_default": a.isDefault]
+        if let lat = a.lat, let lng = a.lng { body["lat"] = lat; body["lng"] = lng }
         if let id = a.id {
             guard let r = try await update("addresses", body, filters: [.eq("id", id)], returning: AddressRow.self) else { throw BackendError.decoding("addresses: empty update") }
             return r

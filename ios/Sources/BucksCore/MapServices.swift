@@ -1,4 +1,5 @@
 import Foundation
+import CoreLocation
 
 /// Place search, address lookup and road routes for the live map (same providers, order and fall-backs as MapServices.kt):
 ///  - Mapbox (when a token is built in, `MapServices.token`): forward geocoding v6 for search, Directions v5 for routes with turn-by-turn steps.
@@ -8,8 +9,14 @@ import Foundation
 /// Every call fails soft (nil / empty), so the app falls back to straight lines and the built-in place list.
 public enum MapServices {
     public struct PlaceHit: Hashable, Sendable {
-        public var name: String; public var detail: String; public var at: LatLng
-        public init(name: String, detail: String, at: LatLng) { self.name = name; self.detail = detail; self.at = at }
+        public var name: String; public var detail: String; public var at: LatLng; public var source: String
+        public init(name: String, detail: String, at: LatLng, source: String = "MAP") { self.name = name; self.detail = detail; self.at = at; self.source = source }
+    }
+    public struct GeoAddress: Hashable, Sendable {
+        public var line1: String; public var line2: String; public var city: String; public var state: String; public var pincode: String
+        public init(line1: String = "", line2: String = "", city: String = "", state: String = "", pincode: String = "") {
+            self.line1 = line1; self.line2 = line2; self.city = city; self.state = state; self.pincode = pincode
+        }
     }
     /// One instruction of a route: what to do, how long the step is, where the maneuver happens, and its type and modifier (for the arrow).
     public struct Step: Hashable, Sendable { public var text: String; public var metres: Double; public var at: LatLng; public var type: String; public var modifier: String }
@@ -22,6 +29,8 @@ public enum MapServices {
 
     // The same pin, search and route are not asked for (and billed) again for a while; see Memo.
     private static let labels = Memo<String>(max: 200, ttl: 24 * 3600)
+    private static let areas = Memo<String>(max: 100, ttl: 24 * 3600)
+    private static let reverseAddresses = Memo<GeoAddress>(max: 120, ttl: 24 * 3600)
     private static let searches = Memo<[PlaceHit]>(max: 60, ttl: 600)
     private static let routes = Memo<RoadRoute>(max: 40, ttl: 600)
     private static let liveRoutes = Memo<RoadRoute>(max: 20, ttl: 120)   // driving-traffic: the minutes change with the traffic
@@ -79,7 +88,15 @@ public enum MapServices {
     public static func searchOrNull(_ query: String, near: LatLng) async -> [PlaceHit]? {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard q.count >= 3 else { return [] }
-        return await searches.of(q.lowercased() + "@" + cell(near, places: 2)) { await searchNow(q, near: near) }
+        // Bucks' own places first (live pages, areas, dropped pins, India Post pincodes & villages), matching Android.
+        let ours = Backend.shared.enabled ? (try? await Backend.shared.searchPlaces(q, near: near)) : nil
+        let theirs = await searches.of(q.lowercased() + "@" + cell(near, places: 2)) { await searchNow(q, near: near) }
+        guard let ours else { return theirs }
+        var seen = Set<String>()
+        return (ours + (theirs ?? [])).filter {
+            let k = "\($0.name.lowercased())@\((($0.at.lat * 500).rounded())),\((($0.at.lng * 500).rounded()))"
+            return seen.insert(k).inserted
+        }
     }
     private static func searchNow(_ q: String, near: LatLng) async -> [PlaceHit]? {
         if !token.isEmpty {
@@ -109,6 +126,114 @@ public enum MapServices {
         let area = h.detail.components(separatedBy: ", ").first { !$0.isEmpty }
         return [h.name, area.flatMap { $0 != h.name ? $0 : nil }].compactMap { $0 }.joined(separator: ", ")
     }
+    /// Neighbourhood, locality or town around `at` (never a street or house number).
+    public static func areaName(at: LatLng) async -> String? { await areas.of(cell(at, places: 3)) { await areaNameNow(at: at) } }
+    private static func areaNameNow(at: LatLng) async -> String? {
+        if !token.isEmpty,
+           let o = await get("https://api.mapbox.com/search/geocode/v6/reverse?longitude=\(at.lng)&latitude=\(at.lat)&types=neighborhood,locality,place&limit=1&language=en&access_token=\(token)") as? [String: Any],
+           let feats = o["features"] as? [[String: Any]],
+           let p = feats.first?["properties"] as? [String: Any],
+           let n = str(p, "name") {
+            return n
+        }
+        guard let o = await get("https://photon.komoot.io/reverse?lat=\(at.lat)&lon=\(at.lng)&limit=1&lang=en") as? [String: Any],
+              let p = (o["features"] as? [[String: Any]])?.first?["properties"] as? [String: Any] else { return nil }
+        return str(p, "district") ?? str(p, "locality") ?? str(p, "city") ?? str(p, "county")
+    }
+
+    /// Full street address + 6-digit Indian pincode at `at`, cached per ~11 m cell.
+    /// 4-tier waterfall: Mapbox -> Apple CLGeocoder -> Photon -> Nominatim (when pincode is missing) -> India Post enrichment.
+    public static func reverseAddress(at: LatLng) async -> GeoAddress? {
+        await reverseAddresses.of(cell(at)) { await reverseAddressNow(at: at) }
+    }
+    private static func mergeAddr(_ primary: GeoAddress?, _ fallback: GeoAddress?) -> GeoAddress? {
+        guard let primary else { return fallback }
+        guard let fallback else { return primary }
+        return GeoAddress(
+            line1: primary.line1.isEmpty ? fallback.line1 : primary.line1,
+            line2: primary.line2.isEmpty ? fallback.line2 : primary.line2,
+            city: primary.city.isEmpty ? fallback.city : primary.city,
+            state: primary.state.isEmpty ? fallback.state : primary.state,
+            pincode: primary.pincode.isEmpty ? fallback.pincode : primary.pincode
+        )
+    }
+    private static func nativeReverseAddress(at: LatLng) async -> GeoAddress? {
+        let loc = CLLocation(latitude: at.lat, longitude: at.lng)
+        guard let pm = try? await CLGeocoder().reverseGeocodeLocation(loc, preferredLocale: Locale(identifier: "en_IN")).first else { return nil }
+        let street = [pm.subThoroughfare, pm.thoroughfare].compactMap { $0 }.joined(separator: " ")
+        let name = pm.name.flatMap { n in (n != pm.postalCode && n != street && n.range(of: "^[0-9]+$", options: .regularExpression) == nil) ? n : nil }
+        var seen = Set<String>()
+        let line1 = [name, street.isEmpty ? nil : street].compactMap { $0 }.filter { !$0.isEmpty && seen.insert($0).inserted }.joined(separator: ", ")
+        let line2 = pm.subLocality ?? pm.subAdministrativeArea ?? ""
+        let city = pm.locality ?? pm.subAdministrativeArea ?? ""
+        let state = pm.administrativeArea ?? ""
+        let pin = String((pm.postalCode ?? "").filter(\.isNumber).prefix(6))
+        let out = GeoAddress(line1: line1, line2: line2, city: city, state: state, pincode: pin)
+        return (!out.line1.isEmpty || !out.city.isEmpty || !out.pincode.isEmpty) ? out : nil
+    }
+    private static func nominatimReverseAddress(at: LatLng) async -> GeoAddress? {
+        guard let o = await get("https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=\(at.lat)&lon=\(at.lng)&zoom=18&addressdetails=1") as? [String: Any],
+              let a = o["address"] as? [String: Any] else { return nil }
+        let road = [str(a, "house_number"), str(a, "road")].compactMap { $0 }.joined(separator: " ")
+        var seen = Set<String>()
+        let line1 = [str(o, "name").flatMap { $0 != road ? $0 : nil }, road.isEmpty ? nil : road, str(a, "neighbourhood")]
+            .compactMap { $0 }.filter { !$0.isEmpty && seen.insert($0).inserted }.joined(separator: ", ")
+        let line2 = str(a, "suburb") ?? str(a, "village") ?? str(a, "hamlet") ?? str(a, "county") ?? ""
+        let city = str(a, "city") ?? str(a, "town") ?? str(a, "state_district") ?? str(a, "county") ?? str(a, "village") ?? ""
+        let state = str(a, "state") ?? ""
+        let pin = String((str(a, "postcode") ?? "").filter(\.isNumber).prefix(6))
+        let out = GeoAddress(line1: line1, line2: line2, city: city, state: state, pincode: pin)
+        return (!out.line1.isEmpty || !out.city.isEmpty || !out.pincode.isEmpty) ? out : nil
+    }
+    private static func reverseAddressNow(at: LatLng) async -> GeoAddress? {
+        var acc: GeoAddress?
+        // 1. Mapbox
+        if !token.isEmpty,
+           let o = await get("https://api.mapbox.com/search/geocode/v6/reverse?longitude=\(at.lng)&latitude=\(at.lat)&types=address,street,neighborhood,locality,postcode,place,region&limit=1&language=en&access_token=\(token)") as? [String: Any],
+           let props = (o["features"] as? [[String: Any]])?.first?["properties"] as? [String: Any] {
+            let ctx = props["context"] as? [String: Any]
+            func cName(_ k: String) -> String { (ctx?[k] as? [String: Any]).flatMap { str($0, "name") } ?? "" }
+            let street = str(props, "name") ?? cName("street")
+            var seen = Set<String>()
+            let line1 = [street, cName("neighborhood")].filter { !$0.isEmpty && seen.insert($0).inserted }.joined(separator: ", ")
+            let line2 = cName("locality")
+            let place = cName("place")
+            let city = place.isEmpty ? line2 : place
+            let state = cName("region")
+            let pin = String(cName("postcode").filter(\.isNumber).prefix(6))
+            let mb = GeoAddress(line1: line1, line2: line2, city: city, state: state, pincode: pin)
+            if !mb.line1.isEmpty || !mb.city.isEmpty || !mb.pincode.isEmpty { acc = mb }
+        }
+        // 2. Apple native CLGeocoder
+        if acc == nil || acc?.pincode.count != 6 || (acc?.line1.isEmpty ?? true) {
+            acc = mergeAddr(acc, await nativeReverseAddress(at: at))
+        }
+        // 3. Photon reverse fallback
+        if acc == nil || (acc?.line1.isEmpty ?? true) || (acc?.city.isEmpty ?? true) {
+            if let o = await get("https://photon.komoot.io/reverse?lat=\(at.lat)&lon=\(at.lng)&limit=1&lang=en") as? [String: Any],
+               let p = (o["features"] as? [[String: Any]])?.first?["properties"] as? [String: Any] {
+                let street = [str(p, "housenumber"), str(p, "street")].compactMap { $0 }.joined(separator: " ")
+                let line1 = [str(p, "name").flatMap { $0 != street ? $0 : nil }, street.isEmpty ? nil : street].compactMap { $0 }.joined(separator: ", ")
+                let line2 = str(p, "district") ?? str(p, "locality") ?? ""
+                let city = str(p, "city") ?? str(p, "county") ?? str(p, "locality") ?? ""
+                let state = str(p, "state") ?? ""
+                let pin = String((str(p, "postcode") ?? "").filter(\.isNumber).prefix(6))
+                let ph = GeoAddress(line1: line1, line2: line2, city: city, state: state, pincode: pin)
+                if !ph.line1.isEmpty || !ph.city.isEmpty || !ph.pincode.isEmpty { acc = mergeAddr(acc, ph) }
+            }
+        }
+        // 4. Nominatim reverse (fills Indian postcodes missed in small towns / rural areas)
+        if acc == nil || acc?.pincode.count != 6 {
+            acc = mergeAddr(acc, await nominatimReverseAddress(at: at))
+        }
+        // 5. India Post enrichment when we have a 6-digit pincode but blank city/state
+        if let cur = acc, cur.pincode.count == 6, (cur.city.isEmpty || cur.state.isEmpty),
+           let info = await Pincode.lookupDetails(cur.pincode) {
+            acc = GeoAddress(line1: cur.line1, line2: cur.line2, city: cur.city.isEmpty ? info.city : cur.city, state: cur.state.isEmpty ? info.state : cur.state, pincode: cur.pincode)
+        }
+        return acc
+    }
+
     /// Mapbox's places at `at` (empty: nothing there); nil only when Mapbox couldn't be reached.
     private static func mapboxPlaces(at: LatLng) async -> [PlaceHit]? {
         let url = "https://api.mapbox.com/search/geocode/v6/reverse?longitude=\(at.lng)&latitude=\(at.lat)&types=address,street,neighborhood,locality,place&language=en&access_token=\(token)"

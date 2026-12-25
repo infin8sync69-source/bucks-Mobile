@@ -61,8 +61,12 @@ data class UiState(
     val syncStatus: SyncStatus = SyncStatus.SYNCED, val lastSynced: String = Str.get(R.string.g8_just_now), val devices: List<LinkedDevice> = emptyList(),
     val call: CallState? = null,
     val me: LatLng? = null, val meX: Float = Seed.ME_X, val meY: Float = Seed.ME_Y, val locationGranted: Boolean = false, val mockLocation: Boolean = false,
+    /** Horizontal GPS accuracy of the latest fix in metres (null when unknown). */
+    val hereAccuracyM: Float? = null,
     /** Street-level name of where I am ("12th Main, Indiranagar"), looked up from the map; null until known or offline. */
     val hereLabel: String? = null,
+    /** 6-digit postal pincode at my current position when resolved by reverse geocoding. */
+    val herePincode: String? = null,
     /** Cloud builds: whether dispatch presence says I'm online with a checked vehicle ([Dispatch.online]). Null in demo builds, where the local vehicle decides. */
     val dispatchOnline: Boolean? = null,
 ) {
@@ -288,15 +292,20 @@ class BucksViewModel(val repo: BucksRepository) : ViewModel() {
 
     // ---------- location ----------
     private var lastFixAt = 0L
-    fun onLocation(p: LatLng, mocked: Boolean) { social.here = p; social.hereKnown = true; lastFixAt = SystemClock.elapsedRealtime(); val wasMocked = s.mockLocation; val (x, y) = Geo.toPercent(p); _s.update { it.copy(me = p, meX = x, meY = y, locationGranted = true, mockLocation = mocked) }; repo.updateDistances(p); if (mocked && !wasMocked) toast(Str.get(R.string.g8_mock_on))
+    fun onLocation(p: LatLng, mocked: Boolean, accuracyM: Float? = null) { social.here = p; social.hereKnown = true; lastFixAt = SystemClock.elapsedRealtime(); val wasMocked = s.mockLocation; val (x, y) = Geo.toPercent(p); _s.update { it.copy(me = p, meX = x, meY = y, locationGranted = true, mockLocation = mocked, hereAccuracyM = accuracyM ?: it.hereAccuracyM) }; repo.updateDistances(p); if (mocked && !wasMocked) toast(Str.get(R.string.g8_mock_on))
         if (dispatch.enabled) dispatch.driverMoved(p)
-        // Name the pick-up point from the map, again only after moving ~250 m (the lookup service is shared and free).
-        // The old name is dropped at once: after 250 m it no longer describes where I am.
-        if (labelledAt?.let { Geo.distanceKm(it, p) > 0.25 } != false) { labelledAt = p; _s.update { it.copy(hereLabel = null) }
-            viewModelScope.launch { MapServices.label(p)?.let { l -> if (labelledAt == p) _s.update { it.copy(hereLabel = l) } } } } }
+        // Name the pick-up point & fetch its 6-digit pincode, again only after moving ~250 m.
+        if (labelledAt?.let { Geo.distanceKm(it, p) > 0.25 } != false) { labelledAt = p; _s.update { it.copy(hereLabel = null, herePincode = null) }
+            viewModelScope.launch {
+                val lbl = MapServices.label(p)
+                val addr = MapServices.reverseAddress(p)
+                val bestLabel = lbl ?: listOfNotNull(addr?.line1?.takeIf(String::isNotBlank), addr?.city?.takeIf(String::isNotBlank)).joinToString(", ").ifBlank { null }
+                val pin = addr?.pincode?.takeIf { it.length == 6 }
+                if (labelledAt == p) _s.update { it.copy(hereLabel = bestLabel ?: it.hereLabel, herePincode = pin) }
+            } } }
     /** A fix taken now, for booking. False when there is none (no permission, location switched off, no answer in time); a fix under 90 s old still counts. */
     suspend fun refreshLocation(ctx: Context): Boolean {
-        Here.fresh(ctx)?.let { onLocation(it.at, it.mocked); return true }
+        Here.fresh(ctx)?.let { onLocation(it.at, it.mocked, it.accuracyM); return true }
         return s.me != null && SystemClock.elapsedRealtime() - lastFixAt < 90_000
     }
     private var labelledAt: LatLng? = null
