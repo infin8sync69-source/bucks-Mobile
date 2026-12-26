@@ -148,7 +148,7 @@ struct PersonResultCard: View {
                     Avatar(initials: initials(hit.name.isEmpty ? "?" : hit.name), size: 48)
                     VStack(alignment: .leading, spacing: 0) {
                         Text(hit.name.isEmpty ? "Bucks ID \(hit.shortCode)" : hit.name).bucks(.titleMedium).foregroundStyle(BucksColor.onSurface).lineLimit(1)
-                        Text("Bucks ID \(BucksIdCode.pretty(hit.shortCode))").font(.system(size: 12, weight: .medium, design: .monospaced)).foregroundStyle(BucksColor.primary).lineLimit(1)
+                        Text("Bucks ID \(BucksIdCode.pretty(hit.shortCode))").font(.bucks(.labelMedium)).monospaced().foregroundStyle(BucksColor.primary).lineLimit(1)
                         let sub = [hit.area.isEmpty ? nil : hit.area, hit.mutual > 0 ? "\(hit.mutual) mutual" : nil].compactMap { $0 }.joined(separator: " · ")
                         if !sub.isEmpty { Muted(sub, maxLines: 1) }
                     }.frame(maxWidth: .infinity, alignment: .leading)

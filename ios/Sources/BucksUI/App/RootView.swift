@@ -39,6 +39,7 @@ public struct RootView: View {
         .sheet(item: Binding(get: { session.reportTarget }, set: { session.reportTarget = $0 })) { t in ReportSheet(target: t) }
         .environment(session)
         .environment(router)
+        .environmentObject(toasts)
         .bucksToasts(toasts)
         .preferredColorScheme(Prefs.shared.colorScheme)
         .dynamicTypeSize(Prefs.shared.dynamicTypeSize)
@@ -96,6 +97,8 @@ struct MainStack: View {
     @State private var locDisclosure = false
     @State private var notifHelp: RingAlert.Problem?
     @State private var viewingMedia: MediaRequest?
+    @State private var updateNeeded: String?
+    @State private var updateDismissed = false
 
     private struct RideKey: Equatable { var id: String?; var status: RideStatus? }
 
@@ -127,6 +130,7 @@ struct MainStack: View {
             // iOS version, so each screen that shows the bar reserves the space itself (`tabBarSpace`), and maps run on under the bar.
             VStack(spacing: 0) {
                 if tripElsewhere { tripBar }
+                if let ver = updateNeeded, !updateDismissed { softUpdateBanner(ver) }
                 NavigationStack(path: $router.path) {
                     tabRoot.tabBarSpace(!onTrip).navigationDestination(for: Route.self) { destination($0) }
                 }
@@ -170,8 +174,8 @@ struct MainStack: View {
         .onChange(of: session.dispatch.driverRide?.id) { _, _ in tripRestored() }
         .onChange(of: session.dispatch.driverRide?.status) { old, new in
             if old == .ringing, new == .toPickup { router.select(.home) }
-            // A request ringing for me brings Home, where the accept card and the map are, to the front (Android does the same).
-            if new == .ringing, old != .ringing, session.dispatch.ride == nil, !(router.tab == .home && router.path.isEmpty) { router.select(.home) }
+            // A request ringing for me brings Home root, where the accept card and the map are, to the front (Android does the same).
+            if new == .ringing, old != .ringing, session.dispatch.ride == nil, !(router.tab == .home && router.path.isEmpty) { router.select(.home); router.popToRoot() }
         }
         // Going online (or arriving already online): say so when a request could not ring the phone outside the app. Waits for the intro.
         .task(id: [session.dispatch.online, showIntro]) {
@@ -180,6 +184,10 @@ struct MainStack: View {
             notifHelp = await RingAlert.problem()
         }
         .task { if let r = session.dispatch.ride, let route = Route.ride(for: r.status) { router.showRide(route) } }
+        .task(id: session.me?.id) {
+            guard session.cloud, session.me != nil else { return }
+            updateNeeded = await VersionGate.checkUpdateNeeded()
+        }
         // Play policy (and App Review): explain what location is used for before the system prompt appears. Prompts wait for the intro.
         .task(id: showIntro) {
             guard !showIntro, !RootView.previewSkipPrompts else { return }
@@ -223,6 +231,19 @@ struct MainStack: View {
             .padding(.horizontal, 12).padding(.vertical, 6)
         }
         .buttonStyle(.plain).accessibilityLabel("Trip in progress. Return to the trip")
+    }
+
+    private func softUpdateBanner(_ version: String) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: "arrow.down.circle.fill").foregroundStyle(BucksColor.primary)
+            Text("Update available (\(version)) for the latest fixes.").bucks(.bodySmall).foregroundStyle(BucksColor.onSurface).frame(maxWidth: .infinity, alignment: .leading)
+            Button { updateDismissed = true } label: {
+                Image(systemName: "xmark").font(.system(size: 13, weight: .semibold)).foregroundStyle(BucksColor.onSurfaceVariant).frame(width: 32, height: 32).contentShape(Rectangle())
+            }.buttonStyle(.plain).accessibilityLabel("Dismiss update notice")
+        }
+        .padding(.horizontal, 14).padding(.vertical, 8)
+        .background(BucksColor.primaryContainer)
+        .padding(.horizontal, 12).padding(.vertical, 4)
     }
 
     private func openSettings() {
@@ -332,6 +353,7 @@ struct MainStack: View {
     private func tripRestored() {
         guard let d = session.dispatch.driverRide, d.status != .ringing else { return }
         router.select(.home)
+        router.popToRoot()
         if !session.dispatch.online { Task { await session.setOnline(true) } }
     }
 }

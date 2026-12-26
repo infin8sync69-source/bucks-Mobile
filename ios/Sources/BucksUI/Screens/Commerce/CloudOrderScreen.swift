@@ -122,21 +122,25 @@ struct CloudOrderScreen: View {
                 }
             }
         }
-        .confirmationDialog(shopSide ? "Order options" : "Need help?", isPresented: $showMore, titleVisibility: .visible) {
-            if let o {
-                if shopSide && ["PLACED", "FINDING_RIDER", "ACCEPTED"].contains(o.status) && !admins.isEmpty {
-                    Button("Assign admin") { showAssign = true }
-                }
-                if shopSide && ["PLACED", "FINDING_RIDER", "ACCEPTED"].contains(o.status) {
-                    Button("Item out of stock?") { showUnavailable = true }
-                }
-                Button("Report an issue") { showIssue = true }
-                if (!shopSide && o.status == "PLACED") || (shopSide && ["ACCEPTED", "READY"].contains(o.status)) {
-                    Button("Cancel order", role: .destructive) { confirmCancel = true }
-                }
-            }
-            Button("Close", role: .cancel) {}
+        .sheet(isPresented: $showMore) {
+            if let o { orderOptionsSheet(o) }
         }
+    }
+
+    private func orderOptionsSheet(_ o: CloudOrderRow) -> some View {
+        var actions: [BucksSheetAction] = []
+        if shopSide && OrderUiState.canAssignOrFlagStock(status: o.status) && !admins.isEmpty {
+            actions.append(BucksSheetAction(id: "assign", title: "Assign admin", systemImage: "person.badge.plus") { showAssign = true })
+        }
+        if shopSide && OrderUiState.canAssignOrFlagStock(status: o.status) {
+            actions.append(BucksSheetAction(id: "stock", title: "Item out of stock?", systemImage: "shippingbox") { showUnavailable = true })
+        }
+        actions.append(BucksSheetAction(id: "issue", title: "Report an issue", systemImage: "exclamationmark.triangle") { showIssue = true })
+        let canCancel = (!shopSide && OrderUiState.canBuyerCancel(status: o.status)) || (shopSide && OrderUiState.canVendorCancel(status: o.status))
+        if canCancel {
+            actions.append(BucksSheetAction(id: "cancel", title: "Cancel order", systemImage: "xmark.circle", destructive: true) { confirmCancel = true })
+        }
+        return BucksActionSheet(title: shopSide ? "Order options" : "Need help?", actions: actions)
     }
 
     // MARK: loading

@@ -126,33 +126,7 @@ struct VendorOrdersScreen: View {
                 }
             }
         }
-        .confirmationDialog(menuFor.map { "Order \(shortOrderId($0.id)) options" } ?? "Order options",
-                            isPresented: Binding(get: { menuFor != nil }, set: { if !$0 { menuFor = nil } }),
-                            titleVisibility: .visible, presenting: menuFor) { o in
-            let d = commerce.deliveries[o.id]
-            let hasRiders = !(commerce.riders[listingId] ?? []).isEmpty
-            let byRider = !["PICKUP", "SHIP"].contains(o.deliveryMode)
-            let assignedName = admins.first { $0.profileId == o.assignedTo }?.name
-            if o.status == "PLACED" && byRider && hasRiders {
-                Button("Accept & send my driver") { choosing = RiderChoice(order: o, accept: true) }
-            }
-            if ["PLACED", "FINDING_RIDER", "ACCEPTED"].contains(o.status) && !admins.isEmpty {
-                Button(assignedName.map { "Assigned: \($0) (change)" } ?? "Assign to team member") { assignFor = o }
-            }
-            if ["PLACED", "FINDING_RIDER", "ACCEPTED"].contains(o.status) {
-                Button("Item out of stock?") { unavailableFor = o }
-            }
-            if let d, d.waiting {
-                Button("Ring riders again") { commerce.reassignDelivery(o.id, rider: nil) }
-                if hasRiders { Button("Send my driver") { choosing = RiderChoice(order: o, accept: false) } }
-            }
-            if let d, !d.waiting, let p = d.riderPhone {
-                let rName = d.riderName.flatMap { $0.split(separator: " ").first.map(String.init) } ?? "driver"
-                Button("Call \(rName)") { dial(p) }
-            }
-            Button("Open order details") { router.push(.order(o.id)) }
-            Button("Close", role: .cancel) {}
-        }
+        .sheet(item: $menuFor) { o in vendorOrderActionsSheet(o) }
         .sheet(item: $choosing) { c in
             RiderSheet(riders: commerce.riders[listingId] ?? [], preselect: UserDefaults.standard.string(forKey: "lastRider.\(listingId)"), accept: c.accept,
                        busy: commerce.isActing(c.order.id), onDismiss: { choosing = nil }) { r in
@@ -270,7 +244,8 @@ struct VendorOrdersScreen: View {
             if let assignedName { Muted("Assigned to \(assignedName)", maxLines: 1) }
             switch o.status {
             case "PLACED":
-                let byRider = !["PICKUP", "SHIP"].contains(o.deliveryMode)
+                let primary = OrderUiState.primaryVendorAction(status: o.status, deliveryMode: o.deliveryMode, shipped: o.shipped, deliveryStatus: d?.status)
+                let byRider = primary == .acceptSmart
                 HStack(spacing: 8) {
                     SmallButton(busy ? "Working…" : byRider ? "Accept / Deliver" : "Accept", enabled: !busy) {
                         if byRider { smartAcceptFor = o } else { commerce.respondOrder(o.id, accept: true) }
@@ -279,19 +254,18 @@ struct VendorOrdersScreen: View {
                     moreButton(o, busy: busy)
                 }.padding(.top, 12)
             case "FINDING_RIDER", "ACCEPTED", "READY", "PICKED_UP", "SHIPPED":
+                let primary = OrderUiState.primaryVendorAction(status: o.status, deliveryMode: o.deliveryMode, shipped: o.shipped, deliveryStatus: d?.status)
                 HStack(spacing: 8) {
                     SmallButton("Call customer", tonal: true) { call(o) }.frame(maxWidth: .infinity)
-                    if d?.status == "NO_DRIVER" && !["PICKUP", "SHIP", "SELF_DELIVERY"].contains(o.deliveryMode) {
-                        SmallButton(busy ? "Working…" : "Ring again", enabled: !busy) { commerce.reassignDelivery(o.id, rider: nil) }.frame(maxWidth: .infinity)
-                    } else if o.shipped {
-                        if o.status == "ACCEPTED" { SmallButton(busy ? "Working…" : "Mark shipped", enabled: !busy) { shipFor = o }.frame(maxWidth: .infinity) }
-                        else if o.status == "SHIPPED" { SmallButton(busy ? "Working…" : "Mark delivered", enabled: !busy) { commerce.markDelivered(o.id) }.frame(maxWidth: .infinity) }
-                    } else if o.deliveryMode == "SELF_DELIVERY" && ["ACCEPTED", "READY"].contains(o.status) {
-                        SmallButton(busy ? "Working…" : "Enter PIN", enabled: !busy) { pinFor = o }.frame(maxWidth: .infinity)
-                    } else if o.status == "ACCEPTED" {
-                        SmallButton(busy ? "Working…" : (o.deliveryMode == "PICKUP" ? "Ready to collect" : "Packed"), enabled: !busy) { commerce.updateOrderStatus(o.id, status: "READY") }.frame(maxWidth: .infinity)
-                    } else if o.status == "READY" && o.deliveryMode == "PICKUP" {
-                        SmallButton(busy ? "Working…" : "Collected", enabled: !busy) { commerce.updateOrderStatus(o.id, status: "DELIVERED") }.frame(maxWidth: .infinity)
+                    switch primary {
+                    case .ringAgain: SmallButton(busy ? "Working…" : "Ring again", enabled: !busy) { commerce.reassignDelivery(o.id, rider: nil) }.frame(maxWidth: .infinity)
+                    case .markShipped: SmallButton(busy ? "Working…" : "Mark shipped", enabled: !busy) { shipFor = o }.frame(maxWidth: .infinity)
+                    case .markDelivered: SmallButton(busy ? "Working…" : "Mark delivered", enabled: !busy) { commerce.markDelivered(o.id) }.frame(maxWidth: .infinity)
+                    case .enterSelfDeliveryPin: SmallButton(busy ? "Working…" : "Enter PIN", enabled: !busy) { pinFor = o }.frame(maxWidth: .infinity)
+                    case .markReadyPickup: SmallButton(busy ? "Working…" : "Ready to collect", enabled: !busy) { commerce.updateOrderStatus(o.id, status: "READY") }.frame(maxWidth: .infinity)
+                    case .markPacked: SmallButton(busy ? "Working…" : "Packed", enabled: !busy) { commerce.updateOrderStatus(o.id, status: "READY") }.frame(maxWidth: .infinity)
+                    case .markCollected: SmallButton(busy ? "Working…" : "Collected", enabled: !busy) { commerce.updateOrderStatus(o.id, status: "DELIVERED") }.frame(maxWidth: .infinity)
+                    default: EmptyView()
                     }
                     moreButton(o, busy: busy)
                 }.padding(.top, 12)
@@ -330,6 +304,33 @@ struct VendorOrdersScreen: View {
             // The pickup PIN goes with the parcel: the rider enters it when they collect.
             if let d, ["MATCHED", "ARRIVED"].contains(d.status), let pin = d.pin, !pin.isEmpty { Muted("Hand it over with pickup PIN \(pin)").padding(.top, 4) }
         }
+    }
+
+    private func vendorOrderActionsSheet(_ o: CloudOrderRow) -> some View {
+        let d = commerce.deliveries[o.id]
+        let hasRiders = !(commerce.riders[listingId] ?? []).isEmpty
+        let byRider = !["PICKUP", "SHIP"].contains(o.deliveryMode)
+        let assignedName = admins.first { $0.profileId == o.assignedTo }?.name
+        var actions: [BucksSheetAction] = []
+        if o.status == "PLACED" && byRider && hasRiders {
+            actions.append(BucksSheetAction(id: "send_accept", title: "Accept & send my driver", systemImage: "bicycle") { choosing = RiderChoice(order: o, accept: true) })
+        }
+        if OrderUiState.canAssignOrFlagStock(status: o.status) && !admins.isEmpty {
+            actions.append(BucksSheetAction(id: "assign", title: assignedName.map { "Assigned: \($0) (change)" } ?? "Assign to team member", systemImage: "person.badge.plus") { assignFor = o })
+        }
+        if OrderUiState.canAssignOrFlagStock(status: o.status) {
+            actions.append(BucksSheetAction(id: "stock", title: "Item out of stock?", systemImage: "shippingbox") { unavailableFor = o })
+        }
+        if let d, d.waiting {
+            actions.append(BucksSheetAction(id: "ring", title: "Ring riders again", systemImage: "bell.badge") { commerce.reassignDelivery(o.id, rider: nil) })
+            if hasRiders { actions.append(BucksSheetAction(id: "send", title: "Send my driver", systemImage: "bicycle") { choosing = RiderChoice(order: o, accept: false) }) }
+        }
+        if let d, !d.waiting, let p = d.riderPhone {
+            let rName = d.riderName.flatMap { $0.split(separator: " ").first.map(String.init) } ?? "driver"
+            actions.append(BucksSheetAction(id: "call_rider", title: "Call \(rName)", systemImage: "phone") { dial(p) })
+        }
+        actions.append(BucksSheetAction(id: "open", title: "Open order details", systemImage: "arrow.up.right.square") { router.push(.order(o.id)) })
+        return BucksActionSheet(title: "Order \(shortOrderId(o.id)) options", actions: actions)
     }
 
     private func call(_ o: CloudOrderRow) {

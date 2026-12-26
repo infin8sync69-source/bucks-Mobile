@@ -176,7 +176,6 @@ private fun AccentPicker() {
 
 @Composable
 fun AppearanceScreen(onBack: () -> Unit) {
-    if (!GlassUi.on) { AppearanceScreenLegacy(onBack = onBack); return }
     ContentColumn(Modifier.fillMaxHeight()) { BucksTopBar(stringResource(R.string.gl_theme_title), onBack = onBack)
         // The last option scrolls clear of the navigation bar, at any text size (QA BUG-035).
         Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(Gutter).padding(bottom = 24.dp)) {

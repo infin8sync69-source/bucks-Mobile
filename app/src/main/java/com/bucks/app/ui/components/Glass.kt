@@ -104,8 +104,6 @@ private fun isDarkScheme(): Boolean = MaterialTheme.colorScheme.background.let {
  */
 @Composable
 fun Modifier.glass(tier: GlassTier, shape: Shape, source: GlassSource? = null, elevated: Boolean = true): Modifier {
-    // Glass switch off: a plain surface, as before the redesign.
-    if (!GlassUi.on) return (if (elevated) this.shadow(4.dp, shape, clip = false) else this).clip(shape).background(MaterialTheme.colorScheme.surface)
     val dark = isDarkScheme()
     val base = glassBase()
     val highlight = if (dark) Color.White.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.90f)

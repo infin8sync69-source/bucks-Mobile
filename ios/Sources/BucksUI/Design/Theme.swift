@@ -69,6 +69,13 @@ public enum BucksColor {
     public static let warnTint = Color(light: 0xFBF3E2, dark: 0x3A2E12)
     public static let bad = Color(light: 0xD92D4C, dark: 0xFFB4AB)
     public static let badTint = Color(light: 0xFBEAEA, dark: 0x3A1717)
+
+    // Semantic live-map & primary decision tokens (single source instead of scattered hex literals).
+    public static let shopLive = Color(hex: 0x16A34A)
+    public static let serviceLive = Color(hex: 0x4F46E5)
+    public static let vehicleLive = Color(hex: 0xD97706)
+    public static let ctaAccept = Color(hex: 0x16A34A)
+    public static let ctaDecline = Color(hex: 0xDC2626)
 }
 
 /// `Brand.primary` etc. read the same as Android's `Brand`.

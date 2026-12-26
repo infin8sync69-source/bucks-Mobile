@@ -65,7 +65,8 @@ import com.bucks.app.ui.theme.*
 
 /** Screen gutter; card interiors use 12dp. */
 /** The screen edge (Glass token: 16). */
-val Gutter: androidx.compose.ui.unit.Dp get() = if (GlassUi.on) 16.dp else 20.dp
+/** Glass horizontal screen edge padding. */
+val Gutter: androidx.compose.ui.unit.Dp get() = 16.dp
 
 /** Up to two initials from the words that start with a letter or digit: "TEST - Bucks QA Shop" gives "TB", never "T-" (QA BUG-018). */
 fun initials(n: String) = n.split(Regex("\\s+")).mapNotNull { w -> w.firstOrNull { it.isLetterOrDigit() } }.take(2).joinToString("") { it.uppercase() }
@@ -520,57 +521,44 @@ fun ReasonChips(selected: String?, onPick: (String?) -> Unit) { val reasons = VO
     }
 }
 
-/** Glass switch (GlassUi): the glass body when on, the pre-redesign one when off. */
 @Composable
-fun BucksBottomBar(current: BottomTab, modifier: Modifier = Modifier, source: GlassSource? = null, onSelect: (BottomTab) -> Unit) { if (GlassUi.on) BucksBottomBarGlass(current = current, modifier = modifier, source = source, onSelect = onSelect) else BucksBottomBarLegacy(current = current, onSelect = onSelect) }
+fun BucksBottomBar(current: BottomTab, modifier: Modifier = Modifier, source: GlassSource? = null, onSelect: (BottomTab) -> Unit) { BucksBottomBarGlass(current = current, modifier = modifier, source = source, onSelect = onSelect) }
 
-/** Glass switch (GlassUi): the glass body when on, the pre-redesign one when off. */
 @Composable
-fun BucksRail(current: BottomTab, onSelect: (BottomTab) -> Unit) { if (GlassUi.on) BucksRailGlass(current = current, onSelect = onSelect) else BucksRailLegacy(current = current, onSelect = onSelect) }
+fun BucksRail(current: BottomTab, onSelect: (BottomTab) -> Unit) { BucksRailGlass(current = current, onSelect = onSelect) }
 
-/** Glass switch (GlassUi): the glass body when on, the pre-redesign one when off. */
 @Composable
-fun PrimaryButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) { if (GlassUi.on) PrimaryButtonGlass(text = text, modifier = modifier, enabled = enabled, onClick = onClick) else PrimaryButtonLegacy(text = text, modifier = modifier, enabled = enabled, onClick = onClick) }
+fun PrimaryButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) { PrimaryButtonGlass(text = text, modifier = modifier, enabled = enabled, onClick = onClick) }
 
-/** Glass switch (GlassUi): the glass body when on, the pre-redesign one when off. */
 @Composable
-fun DarkButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) { if (GlassUi.on) DarkButtonGlass(text = text, modifier = modifier, enabled = enabled, onClick = onClick) else DarkButtonLegacy(text = text, modifier = modifier, enabled = enabled, onClick = onClick) }
+fun DarkButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) { DarkButtonGlass(text = text, modifier = modifier, enabled = enabled, onClick = onClick) }
 
-/** Glass switch (GlassUi): the glass body when on, the pre-redesign one when off. */
 @Composable
-fun GhostButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) { if (GlassUi.on) GhostButtonGlass(text = text, modifier = modifier, enabled = enabled, onClick = onClick) else GhostButtonLegacy(text = text, modifier = modifier, enabled = enabled, onClick = onClick) }
+fun GhostButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) { GhostButtonGlass(text = text, modifier = modifier, enabled = enabled, onClick = onClick) }
 
-/** Glass switch (GlassUi): the glass body when on, the pre-redesign one when off. */
 @Composable
-fun TintButton(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) { if (GlassUi.on) TintButtonGlass(text = text, modifier = modifier, onClick = onClick) else TintButtonLegacy(text = text, modifier = modifier, onClick = onClick) }
+fun TintButton(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) { TintButtonGlass(text = text, modifier = modifier, onClick = onClick) }
 
-/** Glass switch (GlassUi): the glass body when on, the pre-redesign one when off. */
 @Composable
-fun GoodButton(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) { if (GlassUi.on) GoodButtonGlass(text = text, modifier = modifier, onClick = onClick) else GoodButtonLegacy(text = text, modifier = modifier, onClick = onClick) }
+fun GoodButton(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) { GoodButtonGlass(text = text, modifier = modifier, onClick = onClick) }
 
-/** Glass switch (GlassUi): the glass body when on, the pre-redesign one when off. */
 @Composable
-fun BadButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) { if (GlassUi.on) BadButtonGlass(text = text, modifier = modifier, enabled = enabled, onClick = onClick) else BadButtonLegacy(text = text, modifier = modifier, enabled = enabled, onClick = onClick) }
+fun BadButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) { BadButtonGlass(text = text, modifier = modifier, enabled = enabled, onClick = onClick) }
 
-/** Glass switch (GlassUi): the glass body when on, the pre-redesign one when off. */
 @Composable
-fun SmallButton(text: String, modifier: Modifier = Modifier, tonal: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) { if (GlassUi.on) SmallButtonGlass(text = text, modifier = modifier, tonal = tonal, enabled = enabled, onClick = onClick) else SmallButtonLegacy(text = text, modifier = modifier, tonal = tonal, enabled = enabled, onClick = onClick) }
+fun SmallButton(text: String, modifier: Modifier = Modifier, tonal: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) { SmallButtonGlass(text = text, modifier = modifier, tonal = tonal, enabled = enabled, onClick = onClick) }
 
-/** Glass switch (GlassUi): the glass body when on, the pre-redesign one when off. */
 @Composable
-fun Sheet(modifier: Modifier = Modifier, scrollable: Boolean = false, source: GlassSource? = null, pinned: @Composable ColumnScope.() -> Unit = {}, content: @Composable ColumnScope.() -> Unit) { if (GlassUi.on) SheetGlass(modifier = modifier, scrollable = scrollable, source = source, pinned = pinned, content = content) else SheetLegacy(modifier = modifier, scrollable = scrollable, pinned = pinned, content = content) }
+fun Sheet(modifier: Modifier = Modifier, scrollable: Boolean = false, source: GlassSource? = null, pinned: @Composable ColumnScope.() -> Unit = {}, content: @Composable ColumnScope.() -> Unit) { SheetGlass(modifier = modifier, scrollable = scrollable, source = source, pinned = pinned, content = content) }
 
-/** Glass switch (GlassUi): the glass body when on, the pre-redesign one when off. */
 @Composable
-fun TrustBadge(t: Trust, compact: Boolean = false, onClick: (() -> Unit)? = null) { if (GlassUi.on) TrustBadgeGlass(t = t, compact = compact, onClick = onClick) else TrustBadgeLegacy(t = t, compact = compact, onClick = onClick) }
+fun TrustBadge(t: Trust, compact: Boolean = false, onClick: (() -> Unit)? = null) { TrustBadgeGlass(t = t, compact = compact, onClick = onClick) }
 
-/** Glass switch (GlassUi): the glass body when on, the pre-redesign one when off. */
 @Composable
-fun Chip(text: String, selected: Boolean = false, icon: ImageVector? = null, onClick: () -> Unit) { if (GlassUi.on) ChipGlass(text = text, selected = selected, icon = icon, onClick = onClick) else ChipLegacy(text = text, selected = selected, icon = icon, onClick = onClick) }
+fun Chip(text: String, selected: Boolean = false, icon: ImageVector? = null, onClick: () -> Unit) { ChipGlass(text = text, selected = selected, icon = icon, onClick = onClick) }
 
-/** Glass switch (GlassUi): the glass body when on, the pre-redesign one when off. */
 @Composable
-fun ListRow(title: String, subtitle: String? = null, leading: @Composable () -> Unit, trailing: @Composable (() -> Unit)? = null, onClick: (() -> Unit)? = null) { if (GlassUi.on) ListRowGlass(title = title, subtitle = subtitle, leading = leading, trailing = trailing, onClick = onClick) else ListRowLegacy(title = title, subtitle = subtitle, leading = leading, trailing = trailing, onClick = onClick) }
+fun ListRow(title: String, subtitle: String? = null, leading: @Composable () -> Unit, trailing: @Composable (() -> Unit)? = null, onClick: (() -> Unit)? = null) { ListRowGlass(title = title, subtitle = subtitle, leading = leading, trailing = trailing, onClick = onClick) }
 
 /** While the mic listens: the waveform with a ring that grows and fades on repeat behind it, so it is clear the phone is hearing (QA BUG-045). */
 @Composable

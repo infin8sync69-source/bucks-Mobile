@@ -140,7 +140,7 @@ private fun VehicleForm(vm: BucksViewModel, existing: VehicleRow?, initialKind: 
     val added = remember { mutableStateMapOf<String, Picked>() }
     var pickingFor by remember { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
-    val wizard = existing == null && GlassUi.on
+    val wizard = existing == null
     var step by rememberSaveable { mutableIntStateOf(1) }
     val owner = existing == null || existing.ownerId == m.me?.id
     BackHandler(enabled = wizard && step == 2) { step = 1 }

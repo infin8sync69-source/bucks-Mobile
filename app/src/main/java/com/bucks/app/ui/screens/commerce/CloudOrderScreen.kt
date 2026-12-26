@@ -15,6 +15,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.bucks.app.data.Backend
 import com.bucks.app.data.DeliverySupply
+import com.bucks.app.data.OrderUiState
 import com.bucks.app.data.ResilienceBackend
 import com.bucks.app.data.TeamAdmin
 import com.bucks.app.data.asItemChangeOffer
@@ -278,20 +279,15 @@ fun CloudOrderScreen(vm: BucksViewModel, orderId: String, onBack: () -> Unit, on
     }
     if (showMore && o != null) {
         val isVendor = o.buyerId != social.me?.id
-        val canCancel = (!isVendor && o.status == "PLACED") || (isVendor && o.status in setOf("ACCEPTED", "READY"))
-        ModalBottomSheet(onDismissRequest = { showMore = false }, dragHandle = { SheetCloseHandle { showMore = false } }) {
-            Column(Modifier.padding(bottom = 24.dp)) {
-                Text(if (isVendor) "Order options" else "Need help?", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = Gutter, vertical = 8.dp))
-                @Composable fun opt(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, danger: Boolean = false, onClick: () -> Unit) =
-                    ListItem(headlineContent = { Text(label, color = if (danger) MaterialTheme.colorScheme.error else androidx.compose.ui.graphics.Color.Unspecified) },
-                        leadingContent = { Icon(icon, null, tint = if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant) },
-                        modifier = Modifier.clickable { showMore = false; onClick() })
-                if (isVendor && o.status in setOf("PLACED", "FINDING_RIDER", "ACCEPTED") && admins.isNotEmpty()) opt(Icons.Rounded.PersonAddAlt, "Assign admin") { showAssign = true }
-                if (isVendor && o.status in setOf("PLACED", "FINDING_RIDER", "ACCEPTED")) opt(Icons.Rounded.Inventory2, "Item out of stock?") { showUnavailable = true }
-                opt(Icons.Rounded.ReportProblem, "Report an issue") { showIssue = true }
-                if (canCancel) opt(Icons.Rounded.Cancel, stringResource(R.string.g6_order_cancel), danger = true) { confirmCancel = true }
-            }
+        val canCancel = (!isVendor && OrderUiState.canBuyerCancel(o.status)) || (isVendor && OrderUiState.canVendorCancel(o.status))
+        val lblCancel = stringResource(R.string.g6_order_cancel)
+        val actions = buildList {
+            if (isVendor && OrderUiState.canAssignOrFlagStock(o.status) && admins.isNotEmpty()) add(BucksSheetAction("Assign admin", Icons.Rounded.PersonAddAlt) { showAssign = true })
+            if (isVendor && OrderUiState.canAssignOrFlagStock(o.status)) add(BucksSheetAction("Item out of stock?", Icons.Rounded.Inventory2) { showUnavailable = true })
+            add(BucksSheetAction("Report an issue", Icons.Rounded.ReportProblem) { showIssue = true })
+            if (canCancel) add(BucksSheetAction(lblCancel, Icons.Rounded.Cancel, destructive = true) { confirmCancel = true })
         }
+        BucksActionSheet(title = if (isVendor) "Order options" else "Need help?", actions = actions, onDismiss = { showMore = false })
     }
 }
 

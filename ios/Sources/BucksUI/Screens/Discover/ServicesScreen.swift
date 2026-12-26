@@ -16,6 +16,7 @@ struct ServicesScreen: View {
     @State private var refreshTick = 0
     @State private var sheetFor: ServiceDef?
     @State private var parcelSoon = false
+    @State private var showMoreDirs = false
 
     private struct Spot: Hashable { var lat: Int; var lng: Int }
     private var spot: Spot? { session.hereKnown ? Spot(lat: Int(session.here.lat * 200), lng: Int(session.here.lng * 200)) : nil }
@@ -241,8 +242,9 @@ struct ServicesScreen: View {
     // MARK: - 3. Skills, Jobs & Spaces
 
     @ViewBuilder private var directorySection: some View {
+        let dense = localAll.count >= 5
         VStack(alignment: .leading, spacing: BucksSpace.s) {
-            SectionTitle("Skills, Jobs & Spaces")
+            SectionTitle(dense ? "Skills, Jobs & Spaces" : "More local listings")
             BucksCard(padding: 0) {
                 VStack(spacing: 0) {
                     ListRow(
@@ -252,22 +254,33 @@ struct ServicesScreen: View {
                         leading: { RowIcon("wrench.and.screwdriver") },
                         trailing: { Image(systemName: "chevron.right").foregroundStyle(BucksColor.onSurfaceVariant) }
                     )
-                    Divider().padding(.leading, 56)
-                    ListRow(
-                        "Jobs near you",
-                        subtitle: "Open roles at local businesses · apply in a tap",
-                        onTap: { router.push(.jobsNear) },
-                        leading: { RowIcon("briefcase") },
-                        trailing: { Image(systemName: "chevron.right").foregroundStyle(BucksColor.onSurfaceVariant) }
-                    )
-                    Divider().padding(.leading, 56)
-                    ListRow(
-                        "Rent, lease or buy a space",
-                        subtitle: "Homes, shops, offices and land",
-                        onTap: { router.push(.spaces(deal: "RENT", type: nil)) },
-                        leading: { RowIcon("building.2") },
-                        trailing: { Image(systemName: "chevron.right").foregroundStyle(BucksColor.onSurfaceVariant) }
-                    )
+                    if dense || showMoreDirs {
+                        Divider().padding(.leading, 56)
+                        ListRow(
+                            "Jobs near you",
+                            subtitle: "Open roles at local businesses · apply in a tap",
+                            onTap: { router.push(.jobsNear) },
+                            leading: { RowIcon("briefcase") },
+                            trailing: { Image(systemName: "chevron.right").foregroundStyle(BucksColor.onSurfaceVariant) }
+                        )
+                        Divider().padding(.leading, 56)
+                        ListRow(
+                            "Rent, lease or buy a space",
+                            subtitle: "Homes, shops, offices and land",
+                            onTap: { router.push(.spaces(deal: "RENT", type: nil)) },
+                            leading: { RowIcon("building.2") },
+                            trailing: { Image(systemName: "chevron.right").foregroundStyle(BucksColor.onSurfaceVariant) }
+                        )
+                    } else {
+                        Divider().padding(.leading, 56)
+                        Button { withAnimation(.easeOut(duration: 0.2)) { showMoreDirs = true } } label: {
+                            HStack(spacing: 8) {
+                                Text("Show Jobs & Spaces").bucks(.labelLarge).foregroundStyle(BucksColor.primary)
+                                Image(systemName: "chevron.down").font(.system(size: 12, weight: .semibold)).foregroundStyle(BucksColor.primary)
+                            }
+                            .frame(maxWidth: .infinity, minHeight: 48).contentShape(Rectangle())
+                        }.buttonStyle(.plain)
+                    }
                 }
             }
         }

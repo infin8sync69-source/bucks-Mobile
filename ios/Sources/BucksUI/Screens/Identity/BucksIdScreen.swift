@@ -80,8 +80,8 @@ struct BucksIdScreen: View {
                 Spacer(minLength: 0)
             }.padding(.top, 20)
             Text("BUCKS ID").bucks(.labelSmall).tracking(1.5).foregroundStyle(.white.opacity(0.65)).padding(.top, 20)
-            Text(BucksIdCode.pretty(me.shortCode)).font(.system(size: 28, weight: .bold, design: .monospaced)).tracking(4).foregroundStyle(.white)
-            Text(me.id).font(.system(size: 11, design: .monospaced)).foregroundStyle(.white.opacity(0.55)).lineLimit(1).truncationMode(.tail)
+            Text(BucksIdCode.pretty(me.shortCode)).font(.bucks(.headlineMedium).monospaced().weight(.bold)).tracking(4).foregroundStyle(.white)
+            Text(me.id).font(.bucks(.labelSmall)).monospaced().foregroundStyle(.white.opacity(0.55)).lineLimit(1).truncationMode(.tail)
             Rectangle().fill(.white.opacity(0.16)).frame(height: 1).padding(.vertical, 14)
             HStack(alignment: .top) {
                 dateColumn("VALID FROM", info?.validFrom)
@@ -122,7 +122,7 @@ struct BucksIdScreen: View {
                                 ? (session.proStatus?.planLabel ?? "Active")
                                 : "\(pro.ordersUsed) orders completed · Milestone notice"
                         )
-                        .font(.system(size: 11, design: .monospaced)).foregroundStyle(.white.opacity(0.7))
+                        .font(.bucks(.labelSmall)).monospaced().foregroundStyle(.white.opacity(0.7))
                     }
                     Spacer(minLength: 10)
                     Text(pro.paidActive ? LicenceRow.day(session.proStatus?.validTill) : "Notice")
@@ -134,7 +134,7 @@ struct BucksIdScreen: View {
                 HStack(alignment: .center) {
                     VStack(alignment: .leading, spacing: 0) {
                         Text(lic.subject.isEmpty ? lic.planLabel : lic.subject).bucks(.titleSmall).foregroundStyle(.white).lineLimit(1)
-                        Text("\(lic.prettyCode) · \(lic.planLabel)").font(.system(size: 11, design: .monospaced)).foregroundStyle(.white.opacity(0.7))
+                        Text("\(lic.prettyCode) · \(lic.planLabel)").font(.bucks(.labelSmall)).monospaced().foregroundStyle(.white.opacity(0.7))
                     }
                     Spacer(minLength: 10)
                     Text(LicenceRow.day(lic.validTill)).bucks(.titleSmall)
@@ -156,7 +156,7 @@ struct BucksIdScreen: View {
                         pill(lic)
                         Spacer(minLength: 0)
                     }
-                    Text("Licence code \(lic.prettyCode) · \(lic.planLabel) licence").font(.system(size: 14, design: .monospaced)).foregroundStyle(BucksColor.onSurface).padding(.top, 6)
+                    Text("Licence code \(lic.prettyCode) · \(lic.planLabel) licence").font(.bucks(.bodySmall)).monospaced().foregroundStyle(BucksColor.onSurface).padding(.top, 6)
                     Muted(line(lic)).padding(.top, 2)
                     if lic.state != "EXPIRED" { Muted("\(lic.enquiries30d) \(lic.enquiries30d == 1 ? "enquiry" : "enquiries") through Bucks in the last 30 days.").padding(.top, 2) }
                 }

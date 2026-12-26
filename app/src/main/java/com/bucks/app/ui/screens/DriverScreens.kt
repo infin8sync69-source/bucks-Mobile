@@ -84,7 +84,6 @@ private fun metres(km: Double) = if (km < 1) Str.get(R.string.g7_dist_m, (km * 1
  */
 @Composable
 fun RideRequestCard(dr: DriverRide, onAccept: () -> Unit, onDecline: () -> Unit, modifier: Modifier = Modifier, busy: Boolean = false) {
-    if (!GlassUi.on) { RideRequestCardLegacy(dr = dr, onAccept = onAccept, onDecline = onDecline, modifier = modifier, busy = busy); return }
     val left by animateFloatAsState((dr.secondsLeft / 30f).coerceIn(0f, 1f), tween(1000, easing = LinearEasing), label = "countdown")
     val urgent = dr.secondsLeft <= 7
     val delivery = dr.kind == VehicleKind.BIKE || dr.pickupAt.isNotBlank()
@@ -117,7 +116,7 @@ fun RideRequestCard(dr: DriverRide, onAccept: () -> Unit, onDecline: () -> Unit,
                     Text(stringResource(R.string.gl_decline), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelLarge)
                 }
                 Box(Modifier.weight(1.6f).breathe(amount = if (urgent) 0.03f else 0.01f, periodMs = if (urgent) 450 else 900).heightIn(min = 52.dp).clip(CircleShape)
-                    .background(androidx.compose.ui.graphics.Color(0xFF16A34A))
+                    .background(com.bucks.app.ui.theme.CtaAccept)
                     .clickable(enabled = !busy, role = Role.Button, onClickLabel = acceptLabel, onClick = withHaptic(onAccept))
                     .semantics { contentDescription = if (busy) acceptingLabel else acceptLabel }) {
                     Text(if (busy) stringResource(R.string.g7_drv_accepting_dots) else stringResource(R.string.g7_drv_accept_countdown, dr.secondsLeft), color = androidx.compose.ui.graphics.Color.White, style = MaterialTheme.typography.labelLarge, modifier = Modifier.align(Alignment.Center).clearAndSetSemantics { })
@@ -141,7 +140,6 @@ private fun OnlineFabCore(onClick: () -> Unit) = Box(Modifier.size(72.dp).shadow
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun OnlineSheet(vm: BucksViewModel, onDismiss: () -> Unit, onListings: () -> Unit, onEarnings: () -> Unit) {
-    if (!GlassUi.on) { OnlineSheetLegacy(vm = vm, onDismiss = onDismiss, onListings = onListings, onEarnings = onEarnings); return }
     // Cloud builds: the vehicle comes from My vehicles on the server (checked ones only); demo builds use the local one.
     val s by vm.state.collectAsState(); val cloud = vm.dispatch.enabled; val v = if (cloud) null else s.pro?.vehicle; val cv = vm.cloudVehicle
     ModalBottomSheet(onDismissRequest = onDismiss, dragHandle = { SheetCloseHandle(onDismiss) }) { Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 28.dp)) {
@@ -190,7 +188,6 @@ private fun qr(text: String, size: Int = 512): Bitmap { val m = QRCodeWriter().e
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DriverTripScreen(vm: BucksViewModel, onChatWith: (String, String) -> Unit, onCall: (String, String) -> Unit) {
-    if (!GlassUi.on) { DriverTripScreenLegacy(vm = vm, onChatWith = onChatWith, onCall = onCall); return }
     val s by vm.state.collectAsState(); val dr = s.driverRide ?: return
     val ctx = LocalContext.current; val cloud = vm.dispatch.enabled
     var pin by remember(dr.id) { mutableStateOf("") }; var cash by remember(dr.id) { mutableStateOf(false) }; var stars by remember(dr.id) { mutableIntStateOf(0) }; var rateNote by remember(dr.id) { mutableStateOf("") }; var rateReason by remember(dr.id) { mutableStateOf<String?>(null) }
@@ -216,7 +213,7 @@ fun DriverTripScreen(vm: BucksViewModel, onChatWith: (String, String) -> Unit, o
                 add(pinAt(car, stringResource(R.string.g7_drv_you), MeColor, true))
                 add(pinAt(to, "", MaterialTheme.colorScheme.primary))
                 if (dr.status == DriverRideStatus.TO_PICKUP && dr.drop != null) {
-                    add(pinAt(dr.drop, dr.dropAt, androidx.compose.ui.graphics.Color(0xFF16A34A)))
+                    add(pinAt(dr.drop, dr.dropAt, com.bucks.app.ui.theme.ShopLive))
                 }
             }
             BucksMap(
@@ -304,28 +301,20 @@ fun DriverTripScreen(vm: BucksViewModel, onChatWith: (String, String) -> Unit, o
         confirmButton = { TextButton({ failedAsk = false; vm.dispatch.markDeliveryFailed("Customer unreachable") }) { Text("Yes, mark failed", color = MaterialTheme.colorScheme.error) } },
         dismissButton = { TextButton({ failedAsk = false }) { Text("Cancel") } })
     if (cancel) DriverCancelSheet(vm, delivery, atPickup = dr.status == DriverRideStatus.ARRIVED) { cancel = false }
-    if (showProblem) ModalBottomSheet(onDismissRequest = { showProblem = false }, dragHandle = { SheetCloseHandle { showProblem = false } }) {
-        Column(Modifier.padding(bottom = 24.dp)) {
-            Text("Having a problem?", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = Gutter, vertical = 8.dp))
+    if (showProblem) {
+        val lblCantCollect = stringResource(R.string.g7_drv_cant_collect)
+        val lblAbsent = stringResource(R.string.g7_drv_customer_absent)
+        val actions = buildList {
             if (dr.status == DriverRideStatus.ARRIVED) {
-                if (cloud) ListItem(
-                    headlineContent = { Text(if (delivery) "Shop not ready (10+ min wait · no penalty)" else "Customer not here (5+ min wait · no penalty)") },
-                    leadingContent = { Icon(Icons.Rounded.HourglassTop, null) },
-                    modifier = Modifier.clickable { showProblem = false; if (delivery) vm.dispatch.shopDelayRelease() else vm.dispatch.riderNoShow() }
-                )
-                ListItem(
-                    headlineContent = { Text(if (delivery) stringResource(R.string.g7_drv_cant_collect) else stringResource(R.string.g7_drv_customer_absent), color = MaterialTheme.colorScheme.error) },
-                    leadingContent = { Icon(Icons.Rounded.Cancel, null, tint = MaterialTheme.colorScheme.error) },
-                    modifier = Modifier.clickable { showProblem = false; cancel = true }
-                )
+                if (cloud) add(BucksSheetAction(if (delivery) "Shop not ready (10+ min wait · no penalty)" else "Customer not here (5+ min wait · no penalty)", Icons.Rounded.HourglassTop) {
+                    if (delivery) vm.dispatch.shopDelayRelease() else vm.dispatch.riderNoShow()
+                })
+                add(BucksSheetAction(if (delivery) lblCantCollect else lblAbsent, Icons.Rounded.Cancel, destructive = true) { cancel = true })
             } else if (cloud && delivery) {
-                ListItem(
-                    headlineContent = { Text("Customer unreachable · mark failed", color = MaterialTheme.colorScheme.error) },
-                    leadingContent = { Icon(Icons.Rounded.ReportProblem, null, tint = MaterialTheme.colorScheme.error) },
-                    modifier = Modifier.clickable { showProblem = false; failedAsk = true }
-                )
+                add(BucksSheetAction("Customer unreachable · mark failed", Icons.Rounded.ReportProblem, destructive = true) { failedAsk = true })
             }
         }
+        BucksActionSheet(title = "Having a problem?", actions = actions, onDismiss = { showProblem = false })
     }
 }
 

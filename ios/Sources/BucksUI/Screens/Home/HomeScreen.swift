@@ -12,9 +12,9 @@ private enum HomeMapFilter: String, CaseIterable {
     case vehicles = "Vehicles"
 }
 
-private let homeShopColor = Color(red: 0.086, green: 0.639, blue: 0.290)      // emerald #16A34A
-private let homeServiceColor = Color(red: 0.310, green: 0.275, blue: 0.898)   // indigo #4F46E5
-private let homeVehicleColor = Color(red: 0.851, green: 0.467, blue: 0.024)   // amber #D97706
+private let homeShopColor = BucksColor.shopLive
+private let homeServiceColor = BucksColor.serviceLive
+private let homeVehicleColor = BucksColor.vehicleLive
 
 private let homeQuickKeywords = ["Biriyani", "Vegetables", "Grocery", "Food", "Auto", "Cab"]
 private let homeVehicleRegex = try? NSRegularExpression(pattern: "\\b(auto|autos|rickshaw|cab|cabs|taxi|ride|bike|scooter|commute|vehicle|vehicles|tempo|van|parcel)\\b", options: .caseInsensitive)
@@ -73,6 +73,7 @@ struct HomeScreen: View {
     @State private var selectedHit: SearchHit?
     @State private var selectedDriver: Driver?
     @State private var areaReload = 0
+    @State private var topChromeHeight: CGFloat = 132
 
     private var d: Dispatch { session.dispatch }
 
@@ -140,8 +141,11 @@ struct HomeScreen: View {
             .ignoresSafeArea()
 
             VStack(spacing: BucksSpace.s) {
-                topCapsules
-                filterStrip
+                VStack(spacing: BucksSpace.s) {
+                    topCapsules
+                    filterStrip
+                }
+                .background(GeometryReader { g in Color.clear.preference(key: HomeTopChromeHeightKey.self, value: g.size.height) })
                 if staleArea || loadingMap {
                     Button {
                         if let b = cmds.bounds() {
@@ -178,7 +182,8 @@ struct HomeScreen: View {
                 .bucksGlass(.clear, in: Capsule(style: .continuous))
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-            .padding(.trailing, BucksSpace.edge).padding(.top, 132 + (d.online ? 56 : 0))
+            .padding(.trailing, BucksSpace.edge).padding(.top, max(topChromeHeight + BucksSpace.s, 112))
+            .onPreferenceChange(HomeTopChromeHeightKey.self) { h in if h > 0 { topChromeHeight = h } }
 
             VStack(spacing: 0) {
                 Spacer(minLength: 64)
@@ -793,5 +798,12 @@ private struct HomeLocationNotice: View {
             SmallButton("Turn on location") { driverOpenURL(UIApplication.openSettingsURLString) }
             #endif
         }
+    }
+}
+
+private struct HomeTopChromeHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
     }
 }

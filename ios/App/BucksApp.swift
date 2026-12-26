@@ -7,7 +7,6 @@ import FirebaseMessaging
 import UserNotifications
 import BucksCore
 import BucksUI
-import BucksUILegacy
 
 @main
 struct BucksApp: App {
@@ -38,16 +37,13 @@ struct BucksApp: App {
     }
 }
 
-/// The glass redesign sits behind a remote switch (GlassSwitch, off by default); the old UI is the fallback for one release.
-/// The answer is fixed for this launch; the check after sign-in only takes effect the next time the app starts.
+/// Entry point for the unified modern Bucks UI (BucksUILegacy was removed in Phase 2).
 private struct AppRoot: View {
     let session: AppSession
     @Environment(\.scenePhase) private var scenePhase
     @Bindable private var callCenter = CallCenter.shared
     var body: some View {
-        Group {
-            if GlassSwitch.isOn { BucksUI.RootView(session: session) } else { BucksUILegacy.RootView(session: session) }
-        }
+        BucksUI.RootView(session: session)
         .fullScreenCover(item: $callCenter.active) { call in
             LiveKitCallScreen(call: call) { callCenter.clear() }
         }
@@ -73,13 +69,20 @@ private struct AppRoot: View {
                 callCenter.handleIncoming(pending, peerName: session.social.nameOf(pending.callerId))
             }
             let poller = Task {
+                var interval = 5
                 while !Task.isCancelled {
-                    try? await Task.sleep(for: .seconds(5))
+                    try? await Task.sleep(for: .seconds(interval))
                     guard !Task.isCancelled else { return }
-                    guard UIApplication.shared.applicationState == .active, callCenter.active == nil else { continue }
+                    guard UIApplication.shared.applicationState == .active, callCenter.active == nil else {
+                        interval = 5
+                        continue
+                    }
                     if let pending = await Backend.shared.pendingIncomingCall(myId: id), callCenter.active == nil {
+                        interval = 5
                         await session.social.namesFor([pending.callerId])
                         callCenter.handleIncoming(pending, peerName: session.social.nameOf(pending.callerId))
+                    } else {
+                        interval = min(interval + 5, 15)
                     }
                 }
             }

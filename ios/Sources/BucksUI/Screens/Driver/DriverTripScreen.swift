@@ -60,19 +60,7 @@ private struct TripBody: View {
         .task(id: "\(dr.id)-\(dr.status)") {
             if d.enabled { meta = await Backend.shared.taskMeta(taskId: dr.id) }
         }
-        .confirmationDialog("Having a problem?", isPresented: $showProblem, titleVisibility: .visible) {
-            if dr.status == .arrived {
-                if d.enabled {
-                    Button(delivery ? "Shop not ready (10+ min · no penalty)" : "Customer not here (5+ min · no penalty)") {
-                        Task { if delivery { await d.shopDelayRelease() } else { await d.riderNoShow() } }
-                    }
-                }
-                Button(delivery ? "Can't collect it? Hand back" : "Customer not here? Hand back", role: .destructive) { cancel = true }
-            } else if d.enabled && delivery {
-                Button("Customer unreachable · mark failed", role: .destructive) { failedAsk = true }
-            }
-            Button("Close", role: .cancel) {}
-        }
+        .sheet(isPresented: $showProblem) { problemSheet }
         // Handing back needs a reason (release_task): the customer or shop hears why, and it counts against the driver's record.
         .confirmationDialog(cancelTitle, isPresented: $cancel, titleVisibility: .visible) {
             ForEach(CancelReasons.driver) { why in
@@ -233,5 +221,32 @@ private struct TripBody: View {
     private var cancelMessage: String {
         atPickup ? (delivery ? "Use this when you can't collect the order. " : "Use this when the customer isn't there. ") + "It goes to the next driver and you won't be rung for it again."
                  : "The \(delivery ? "order" : "customer") goes to the next driver."
+    }
+
+    private var problemSheet: some View {
+        var actions: [BucksSheetAction] = []
+        if dr.status == .arrived {
+            if d.enabled {
+                actions.append(BucksSheetAction(
+                    id: "delay",
+                    title: delivery ? "Shop not ready (10+ min · no penalty)" : "Customer not here (5+ min · no penalty)",
+                    systemImage: "hourglass"
+                ) { Task { if delivery { await d.shopDelayRelease() } else { await d.riderNoShow() } } })
+            }
+            actions.append(BucksSheetAction(
+                id: "handback",
+                title: delivery ? "Can't collect it? Hand back" : "Customer not here? Hand back",
+                systemImage: "xmark.circle",
+                destructive: true
+            ) { cancel = true })
+        } else if d.enabled && delivery {
+            actions.append(BucksSheetAction(
+                id: "failed",
+                title: "Customer unreachable · mark failed",
+                systemImage: "exclamationmark.triangle",
+                destructive: true
+            ) { failedAsk = true })
+        }
+        return BucksActionSheet(title: "Having a problem?", actions: actions)
     }
 }

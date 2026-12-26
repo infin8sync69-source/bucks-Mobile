@@ -90,7 +90,7 @@ struct RideRequestCard: View {
             Text(busy ? "Accepting…" : "Accept · \(dr.secondsLeft)s").font(.bucks(.labelLarge)).fontWeight(.heavy).foregroundStyle(Color.white)
                 .lineLimit(2).multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity, minHeight: 56)
-                .background(Capsule().fill(Color(red: 0.086, green: 0.639, blue: 0.290)))
+                .background(Capsule().fill(BucksColor.ctaAccept))
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain).disabled(busy)

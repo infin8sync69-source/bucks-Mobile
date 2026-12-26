@@ -606,7 +606,7 @@ public struct CountBadge: View {
         // The wrapper stays put while the count changes, so 0 → 1 pops too.
         ZStack {
             if count > 0 {
-                Text(count > 99 ? "99+" : "\(count)").font(.system(size: 10, weight: .bold)).foregroundStyle(.white).lineLimit(1).fixedSize()
+                Text(count > 99 ? "99+" : "\(count)").font(.bucks(.labelSmall)).foregroundStyle(.white).lineLimit(1).fixedSize()
                     .contentTransition(.numericText(value: Double(count)))
                     .padding(.horizontal, 4.5).frame(minWidth: 17, minHeight: 17)
                     .background(Capsule().fill(BucksColor.error))

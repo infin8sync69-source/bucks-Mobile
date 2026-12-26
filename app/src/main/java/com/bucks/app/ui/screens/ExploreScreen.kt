@@ -105,7 +105,6 @@ object ExploreHandoff {
 
 @Composable
 fun ExploreScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Unit, onListing: (String) -> Unit, onFindPeople: () -> Unit) {
-    if (!GlassUi.on) { ExploreScreenLegacy(vm = vm, onMenu = onMenu, onMessages = onMessages, onListing = onListing, onFindPeople = onFindPeople); return }
     val social = vm.social; val scope = rememberCoroutineScope(); val ctx = LocalContext.current; val focus = LocalFocusManager.current; val openPerson = LocalOpenPerson.current
     var kind by rememberSaveable { mutableStateOf("ALL") }; var q by rememberSaveable { mutableStateOf("") }
     var rows by remember { mutableStateOf<List<FeedRow>?>(null) }; var loading by remember { mutableStateOf(false) }

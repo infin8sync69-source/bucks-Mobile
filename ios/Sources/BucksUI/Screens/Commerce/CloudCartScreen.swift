@@ -7,6 +7,7 @@ import BucksCore
 struct CloudCartScreen: View {
     @Environment(AppSession.self) private var session
     @Environment(Router.self) private var router
+    @EnvironmentObject private var toasts: ToastCenter
     @State private var modes: [String: String] = [:]
     @State private var payments: [String: String] = [:]
     @State private var hasRiders: [String: Bool] = [:]
@@ -302,7 +303,13 @@ struct CloudCartScreen: View {
                 Muted(([rupees(l.item.price)] + (l.item.unit.isEmpty ? [] : [l.item.unit])).joined(separator: " · "))
             }.frame(maxWidth: .infinity, alignment: .leading)
             AddStepper(qty: l.qty) { d in commerce.add(shop, l.item, d) }
-            Button { if let id = l.item.id { commerce.remove(id) } } label: {
+            Button {
+                if let id = l.item.id {
+                    let qty = l.qty, item = l.item
+                    commerce.remove(id)
+                    toasts.show("Removed \(item.name)", actionTitle: "Undo") { commerce.add(shop, item, qty) }
+                }
+            } label: {
                 Image(systemName: "xmark").font(.system(size: 14, weight: .semibold)).foregroundStyle(BucksColor.onSurfaceVariant).frame(width: 44, height: 44).contentShape(Rectangle())
             }.buttonStyle(.plain).accessibilityLabel("Remove \(l.item.name)")
             Text(rupees(l.amount)).bucks(.titleSmall).foregroundStyle(BucksColor.onSurface).frame(minWidth: 56, alignment: .trailing)

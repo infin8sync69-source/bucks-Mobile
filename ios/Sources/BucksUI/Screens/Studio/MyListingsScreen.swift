@@ -10,6 +10,7 @@ struct MyListingsScreen: View {
     @Environment(AppSession.self) private var session
     @Environment(Router.self) private var router
     @State private var tab = 0
+    @State private var menuFor: ListingRow?
 
     var body: some View {
         let m = session.listings
@@ -29,9 +30,10 @@ struct MyListingsScreen: View {
                     LazyVStack(spacing: 12) {
                         // A failed load is not "no business yet": that empty state, with its big Add button, would invite a duplicate listing.
                         if let err = m.error, !m.loaded, rows.isEmpty { ListingsLoadError(message: err) { m.refresh() } }
+                        freeOrdersMeter
                         if rows.isEmpty && m.loaded { EmptyListings(kind: kind, needed: m.needed) { create(kind) } }
                         ForEach(rows) { l in
-                            ListingManageCard(m: m, l: l, showPaymentQr: noUpi && l.kind == "BUSINESS" && m.isOwner(l.id))
+                            ListingManageCard(m: m, l: l, showPaymentQr: noUpi && l.kind == "BUSINESS" && m.isOwner(l.id)) { menuFor = l }
                         }
                         if !rows.isEmpty && kind != "DRIVER" { GhostButton(kind == "BUSINESS" ? "Add another business" : "Add another skill") { create(kind) } }
                         if m.loaded {
@@ -49,7 +51,46 @@ struct MyListingsScreen: View {
         }
         .frame(maxHeight: .infinity, alignment: .top)
         .bucksBackground().bucksHideNavigationBar()
-        .onAppear { m.refresh(); let d: Dispatch = session.dispatch; if session.cloud && !d.paymentLinkLoaded { d.refreshPaymentLink() } }
+        .onAppear { m.refresh(); Task { await session.refreshProStatus() }; let d: Dispatch = session.dispatch; if session.cloud && !d.paymentLinkLoaded { d.refreshPaymentLink() } }
+        .sheet(item: $menuFor) { l in listingActionsSheet(l, m: m) }
+    }
+
+    private func listingActionsSheet(_ l: ListingRow, m: ListingsStore) -> some View {
+        let manage = m.canManage(l.id)
+        var actions: [BucksSheetAction] = []
+        if manage { actions.append(BucksSheetAction(id: "edit", title: "Edit details", systemImage: "pencil") { router.push(.listingEdit(id: l.id, kind: l.kind, service: nil)) }) }
+        if manage && l.kind == "BUSINESS" { actions.append(BucksSheetAction(id: "products", title: "Products", systemImage: "shippingbox") { router.push(.itemEdit(listing: l.id, item: nil)) }) }
+        if manage && l.kind == "SKILL" { actions.append(BucksSheetAction(id: "services", title: "Services", systemImage: "wrench.and.screwdriver") { router.push(.itemEdit(listing: l.id, item: nil)) }) }
+        if manage && l.kind != "DRIVER" { actions.append(BucksSheetAction(id: "docs", title: "Documents", systemImage: "doc.text") { router.push(.listingDocs(l.id)) }) }
+        if l.kind != "DRIVER" { actions.append(BucksSheetAction(id: "members", title: "Team / Members", systemImage: "person.2") { router.push(.members(l.id)) }) }
+        if manage && l.kind == "BUSINESS" { actions.append(BucksSheetAction(id: "jobs", title: "Jobs", systemImage: "briefcase") { router.push(.listingJobs(l.id)) }) }
+        actions.append(BucksSheetAction(id: "profile", title: "View profile", systemImage: "storefront") { router.push(.listing(l.id)) })
+        return BucksActionSheet(title: l.title, actions: actions)
+    }
+
+    @ViewBuilder private var freeOrdersMeter: some View {
+        let pro = session.proAccess
+        if session.cloud && !pro.paidActive && pro.ordersUsed > 0 {
+            let limit = max(pro.freeOrdersLimit, 1)
+            let progress = min(Double(pro.ordersUsed) / Double(limit), 1.0)
+            let nearLimit = pro.ordersUsed >= Int(Double(limit) * 0.8)
+            let reached = pro.subscriptionRequired || pro.ordersUsed >= limit
+            BucksCard(padding: 14) {
+                HStack(spacing: 8) {
+                    Text(reached ? "100 free orders reached" : "\(pro.ordersUsed) / \(limit) free orders used")
+                        .bucks(.titleSmall).foregroundStyle(reached || nearLimit ? BucksColor.warn : BucksColor.onSurface)
+                    Spacer(minLength: 0)
+                    Text(reached ? "₹499/mo Pro" : "\(max(0, limit - pro.ordersUsed)) left")
+                        .bucks(.labelSmall).foregroundStyle(BucksColor.onSurfaceVariant)
+                }
+                ProgressView(value: progress)
+                    .tint(reached || nearLimit ? BucksColor.warn : BucksColor.primary)
+                    .padding(.top, 8)
+                if reached || nearLimit {
+                    Muted(reached ? "Your Pro milestone notice is active. Check Bucks ID anytime." : "Approaching your \(limit) free starter orders. ₹499/mo Pro applies after \(limit).").padding(.top, 6)
+                }
+            }
+        }
     }
 
     private func create(_ kind: String) { router.push(.listingEdit(id: nil, kind: kind, service: nil)) }
@@ -97,6 +138,7 @@ private struct ListingManageCard: View {
     let m: ListingsStore
     let l: ListingRow
     let showPaymentQr: Bool
+    let onMore: () -> Void
     @Environment(Router.self) private var router
 
     var body: some View {
@@ -136,17 +178,19 @@ private struct ListingManageCard: View {
                 Notice("Add your UPI QR so customers can pay your orders by UPI. Until then they have to pay you directly.").padding(.top, 10)
                 SmallButton("Add payment QR") { router.push(.paymentQr) }.padding(.top, 8)
             }
-            FlowLayout(spacing: 8) {
-                if manage { SmallButton("Edit", tonal: true) { router.push(.listingEdit(id: l.id, kind: l.kind, service: nil)) } }
-                if manage && l.kind == "BUSINESS" { SmallButton("Products", tonal: true) { router.push(.itemEdit(listing: l.id, item: nil)) } }
-                if manage && l.kind == "SKILL" { SmallButton("Services", tonal: true) { router.push(.itemEdit(listing: l.id, item: nil)) } }
-                if manage && l.kind != "DRIVER" { SmallButton("Documents", tonal: true) { router.push(.listingDocs(l.id)) } }
-                if l.kind != "DRIVER" { SmallButton("Members", tonal: true) { router.push(.members(l.id)) } }
+            HStack(spacing: 8) {
                 if manage && l.kind == "BUSINESS" {
-                    SmallButton("Orders", tonal: true) { router.push(.vendorOrders(l.id)) }
-                    SmallButton("Jobs", tonal: true) { router.push(.listingJobs(l.id)) }
+                    SmallButton("Orders") { router.push(.vendorOrders(l.id)) }.frame(maxWidth: .infinity)
+                } else if manage {
+                    SmallButton("Edit") { router.push(.listingEdit(id: l.id, kind: l.kind, service: nil)) }.frame(maxWidth: .infinity)
                 }
-                SmallButton("View profile", tonal: true) { router.push(.listing(l.id)) }
+                SmallButton("View profile", tonal: true) { router.push(.listing(l.id)) }.frame(maxWidth: .infinity)
+                Button(action: onMore) {
+                    Image(systemName: "ellipsis").font(.system(size: 18, weight: .semibold)).foregroundStyle(BucksColor.onSurface)
+                        .frame(width: 44, height: 44)
+                        .background(Circle().fill(BucksColor.surfaceContainerHigh))
+                        .contentShape(Circle())
+                }.buttonStyle(.plain).accessibilityLabel("More listing actions")
             }.padding(.top, 12)
         }
     }

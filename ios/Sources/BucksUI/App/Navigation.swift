@@ -44,10 +44,14 @@ public enum Route: Hashable {
     }
 }
 
-/// The main navigation stack's path.
+/// The main navigation stack's path, persisted per bottom tab so switching tabs keeps each tab's context.
 @MainActor @Observable
 public final class Router {
-    public var path: [Route] = []
+    private var paths: [BottomTab: [Route]] = [:]
+    public var path: [Route] {
+        get { paths[tab] ?? [] }
+        set { paths[tab] = newValue }
+    }
     /// The bottom-bar destination showing at the root of the stack.
     public var tab: BottomTab = .home
     /// The "Bucks Pro" side menu.
@@ -55,15 +59,23 @@ public final class Router {
     /// Which part of the You tab opens: "profile" (my personal profile from bottom nav) or "hub" (You Pro hub from top profile icon), "activity" or "settings".
     public var accountTab = "profile"
     public init() {}
-    public func push(_ r: Route) { path.append(r) }
-    public func pop() { if !path.isEmpty { path.removeLast() } }
-    public func popToRoot() { path.removeAll() }
+    public func push(_ r: Route) { paths[tab, default: []].append(r) }
+    public func pop() { if !(paths[tab]?.isEmpty ?? true) { paths[tab]?.removeLast() } }
+    public func popToRoot() { paths[tab] = [] }
     /// Sign-in or sign-out: nothing of the previous person's navigation (tab, open screens, menu) may survive.
-    public func reset() { path.removeAll(); tab = .home; menuOpen = false; accountTab = "profile" }
-    /// A bottom-bar tap: back to the tab's root, whatever was open (Android pops to Home).
+    public func reset() { paths.removeAll(); tab = .home; menuOpen = false; accountTab = "profile" }
+    /// Switching tabs keeps each tab's navigation stack; re-tapping the active tab (or explicitly choosing an account sub-tab) returns to its root.
     public func select(_ t: BottomTab, accountTab: String? = nil) {
-        path.removeAll(); tab = t
-        if t == .account { self.accountTab = accountTab ?? "profile" }
+        if let accountTab, t == .account {
+            self.accountTab = accountTab
+            paths[.account] = []
+        } else if tab == t {
+            paths[t] = []
+        } else if t == .account && self.accountTab != "profile" {
+            self.accountTab = "profile"
+            paths[.account] = []
+        }
+        tab = t
     }
     /// Shows the ride screen for `r`, replacing the booking screens and any earlier ride screen.
     public func showRide(_ r: Route) { path = path.filter { !$0.isRide } + [r] }

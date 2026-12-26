@@ -117,7 +117,7 @@ struct SideMenu: View {
                 Image(systemName: "qrcode").font(.system(size: 22)).foregroundStyle(.white)
                 VStack(alignment: .leading, spacing: 0) {
                     Text("Bucks Pro ID").font(.bucks(.labelSmall)).foregroundStyle(.white.opacity(0.8))
-                    Text(BucksIdCode.pretty(me.shortCode)).font(.system(size: 17, weight: .semibold, design: .monospaced)).foregroundStyle(.white)
+                    Text(BucksIdCode.pretty(me.shortCode)).font(.bucks(.titleLarge)).monospaced().foregroundStyle(.white)
                     Text(line).font(.bucks(.bodySmall)).foregroundStyle(.white.opacity(0.85))
                 }
                 Spacer(minLength: 0)

@@ -96,7 +96,7 @@ public struct ActiveCall: Identifiable, Equatable, Sendable {
     }
 }
 
-/// Shared call state so `ChatScreen` (in `BucksUI` / `BucksUILegacy`) stays free of the iOS-only `LiveKit` SDK.
+/// Shared call state so `ChatScreen` (in `BucksUI`) stays free of the iOS-only `LiveKit` SDK.
 @MainActor @Observable
 public final class CallCenter {
     public static let shared = CallCenter()

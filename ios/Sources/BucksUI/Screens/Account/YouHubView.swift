@@ -134,11 +134,11 @@ struct YouHubView: View {
                 HStack(spacing: 20) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("BUCKS PRO ID").font(.bucks(.labelSmall)).tracking(0.8).foregroundStyle(Color.white.opacity(0.62))
-                        Text(BucksIdCode.pretty(me.shortCode)).font(.system(size: 14, weight: .bold, design: .monospaced)).foregroundStyle(.white)
+                        Text(BucksIdCode.pretty(me.shortCode)).font(.bucks(.titleSmall)).monospaced().foregroundStyle(.white)
                     }
                     VStack(alignment: .leading, spacing: 2) {
                         Text("VALID UNTIL").font(.bucks(.labelSmall)).tracking(0.8).foregroundStyle(Color.white.opacity(0.62))
-                        Text(validText).font(.system(size: 14, weight: .bold)).foregroundStyle(.white)
+                        Text(validText).font(.bucks(.titleSmall)).fontWeight(.bold).foregroundStyle(.white)
                     }
                     Spacer(minLength: 0)
                 }

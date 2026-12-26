@@ -49,6 +49,13 @@ fun CloudCartScreen(vm: BucksViewModel, onBack: () -> Unit, onPlaced: (List<Stri
     val ctx = androidx.compose.ui.platform.LocalContext.current; val scope = rememberCoroutineScope()
     var dropLabel by rememberSaveable { mutableStateOf(social.me?.area ?: "") }
     var confirmClear by remember { mutableStateOf(false) }
+    var removedUndo by remember { mutableStateOf<Triple<com.bucks.app.data.ListingRow, com.bucks.app.data.ItemRow, Int>?>(null) }
+    LaunchedEffect(removedUndo) {
+        if (removedUndo != null) {
+            kotlinx.coroutines.delay(5_000L)
+            removedUndo = null
+        }
+    }
     val ids = stores.map { it.listing.id }
     val points = remember { mutableStateMapOf<String, LatLng>() }
     LaunchedEffect(ids) {
@@ -140,7 +147,7 @@ fun CloudCartScreen(vm: BucksViewModel, onBack: () -> Unit, onPlaced: (List<Stri
                                     Muted(listOfNotNull(rupees(l.item.price), l.item.unit.ifBlank { null }).joinToString(" · "))
                                 }
                                 AddStepper(l.qty) { d -> commerce.add(shop, l.item, d) }
-                                IconButton({ l.item.id?.let { commerce.remove(it) } }, Modifier.size(48.dp)) { Icon(Icons.Rounded.Close, stringResource(R.string.g7_cd_cart_remove, l.item.name), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+                                IconButton({ l.item.id?.let { removedUndo = Triple(shop, l.item, l.qty); commerce.remove(it) } }, Modifier.size(48.dp)) { Icon(Icons.Rounded.Close, stringResource(R.string.g7_cd_cart_remove, l.item.name), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
                                 Text(rupees(l.amount), style = MaterialTheme.typography.titleSmall, modifier = Modifier.widthIn(min = 56.dp), textAlign = TextAlign.End)
                             }
                         }
@@ -253,6 +260,14 @@ fun CloudCartScreen(vm: BucksViewModel, onBack: () -> Unit, onPlaced: (List<Stri
         }
         Surface(shadowElevation = 8.dp, color = MaterialTheme.colorScheme.surface) {
             Column(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 12.dp)) {
+                removedUndo?.let { (uShop, uItem, uQty) ->
+                    Surface(color = MaterialTheme.colorScheme.inverseSurface, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
+                        Row(Modifier.padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("Removed ${uItem.name}", color = MaterialTheme.colorScheme.inverseOnSurface, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f), maxLines = 1)
+                            TextButton({ commerce.add(uShop, uItem, uQty); removedUndo = null }) { Text("Undo", color = MaterialTheme.colorScheme.inversePrimary) }
+                        }
+                    }
+                }
                 // What went wrong last time stays here, next to the button, until the next try (a toast is easy to miss).
                 if (commerce.checkoutErrors.isNotEmpty()) Surface(color = MaterialTheme.colorScheme.errorContainer, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
                     Column(Modifier.padding(12.dp)) {

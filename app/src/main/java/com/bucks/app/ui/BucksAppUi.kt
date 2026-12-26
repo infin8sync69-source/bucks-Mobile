@@ -208,20 +208,33 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, onStartRouteHandl
         LaunchedEffect(vm.social.me?.id) { if (vm.social.me != null) safety.refresh() }
         // The glass UI switch (settings.glass_ui_android); what it says now applies at the next start.
         LaunchedEffect(vm.social.me?.id) { GlassUi.refresh(vm.social.me?.id) }
+        var updateNeeded by remember { mutableStateOf<String?>(null) }
+        var updateDismissed by remember { mutableStateOf(false) }
+        LaunchedEffect(vm.social.me?.id) {
+            if (com.bucks.app.data.Backend.enabled && vm.social.me != null) {
+                updateNeeded = com.bucks.app.data.VersionGate.checkUpdateNeeded()
+            }
+        }
         // Global Realtime listener for incoming 1:1 LiveKit voice/video calls (+ foreground poll fallback if Realtime drops).
         val appFg = com.bucks.app.data.AppLife.foreground.collectAsState().value
         LaunchedEffect(vm.social.me?.id, appFg) {
             val myId = vm.social.me?.id ?: return@LaunchedEffect
+            var delayMs = 5_000L
             while (appFg) {
                 if (com.bucks.app.ui.calls.CallController.active == null) {
                     val pending = com.bucks.app.data.Backend.pendingIncomingCall(myId)
                     if (pending != null && pending.status == "RINGING" && com.bucks.app.ui.calls.CallController.active == null) {
+                        delayMs = 5_000L
                         vm.social.namesFor(listOf(pending.callerId))
                         com.bucks.app.ui.calls.CallController.active =
                             com.bucks.app.ui.calls.ActiveCall(pending, peerName = vm.social.nameOf(pending.callerId), incoming = true)
+                    } else {
+                        delayMs = (delayMs + 5_000L).coerceAtMost(15_000L)
                     }
+                } else {
+                    delayMs = 5_000L
                 }
-                kotlinx.coroutines.delay(5_000L)
+                kotlinx.coroutines.delay(delayMs)
             }
         }
         DisposableEffect(vm.social.me?.id) {
@@ -274,7 +287,7 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, onStartRouteHandl
         // The tab bar floats over Home's map; a full-screen layer there (Search) can hide it.
         val floatBar = true
         // The end of sign-up: the one-time sync suggestions (glass UI, cloud builds), else Home.
-        fun afterSignUp() = if (GlassUi.on && vm.social.enabled && !com.bucks.app.data.Prefs.syncSuggestSeen) Routes.SYNC_SUGGEST else Routes.HOME
+        fun afterSignUp() = if (vm.social.enabled && !com.bucks.app.data.Prefs.syncSuggestSeen) Routes.SYNC_SUGGEST else Routes.HOME
         val tabBarState = remember { TabBarState() }
         fun tab(t: BottomTab) { nav.navigate(TAB_ROUTES[t]!!) { popUpTo(Routes.HOME) { inclusive = t == BottomTab.HOME }; launchSingleTop = true } }
         // A request ringing for me (I'm online as a driver): play the driver tune and bring Home, where the accept card is, to the front.
@@ -311,6 +324,13 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, onStartRouteHandl
                             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.primary).clickable(onClickLabel = stringResource(R.string.g3_cd_return_trip)) { home() }.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text(stringResource(R.string.g3_trip_in_progress), Modifier.weight(1f), color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.titleSmall)
                                 Text(stringResource(R.string.g3_return), color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.labelLarge) }
+                        val ver = updateNeeded
+                        if (loggedIn && ver != null && !updateDismissed)
+                            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.primaryContainer).padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Rounded.SystemUpdate, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                                Text("Update available ($ver) for the latest fixes.", Modifier.weight(1f).padding(start = 10.dp), color = MaterialTheme.colorScheme.onPrimaryContainer, style = MaterialTheme.typography.bodySmall)
+                                IconButton({ updateDismissed = true }, Modifier.size(36.dp)) { Icon(Icons.Rounded.Close, "Dismiss update notice", Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer) }
+                            }
                         // Every screen but Home (its map and sheet handle the keyboard themselves) ends above the keyboard, so a field near the
                         // bottom is never behind it (QA BUG-049). Screens that already pad for it get nothing extra: the inset is consumed here.
                         Box(Modifier.weight(1f).fillMaxWidth().then(if (current == Routes.HOME) Modifier else Modifier.imePadding())) {
