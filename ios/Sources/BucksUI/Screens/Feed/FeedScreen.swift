@@ -81,17 +81,19 @@ struct MomentsTray: View {
                             if let mine { onOpen(mine.authorId) } else { onNew() }
                         } label: {
                             MomentStack(initials: initials(myName), count: mine?.moments ?? 0, unseen: false)
+                                .frame(width: 64, height: 64)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .contentShape(Rectangle())
                         .accessibilityLabel(mine != nil ? "Your moment" : "Add moment")
 
                         Button(action: onNew) {
                             Image(systemName: "plus").font(.system(size: 11, weight: .bold)).foregroundStyle(BucksColor.onPrimary)
                                 .frame(width: 22, height: 22).background(Circle().fill(BucksColor.primary))
                                 .overlay(Circle().strokeBorder(BucksColor.surface, lineWidth: 2))
-                        }.buttonStyle(.plain).accessibilityLabel("Add a moment")
-                    }.frame(width: 64, height: 64)
+                                .frame(width: 30, height: 30).contentShape(Circle())
+                        }.buttonStyle(.plain).zIndex(2).accessibilityLabel("Add a moment")
+                    }.frame(width: 64, height: 64).clipped()
                     Text(mine != nil ? "Your moment" : "Add moment").bucks(.labelSmall).foregroundStyle(BucksColor.onSurface).lineLimit(1)
                 }.frame(width: 68)
                 ForEach(others) { t in

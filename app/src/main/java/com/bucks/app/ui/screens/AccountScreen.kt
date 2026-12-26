@@ -127,9 +127,8 @@ private fun CloudPersonalProfile(vm: BucksViewModel, onEditProfile: () -> Unit, 
             // About is the professional profile, LinkedIn style, editable right here (QA BUG-058).
             ProfileTab.ABOUT -> com.bucks.app.ui.screens.pro.ProAboutTab(vm, me?.id, area, me?.shortCode, bio, onOpenListing = { onOpen(Routes.listing(it)) },
                 onAddService = { onOpen(Routes.listingEdit(null, "SKILL")) }, onOpenChat = { onOpen(Routes.chat(it)) })
-            // Media holds photos and videos, then files (Files moved into Media).
-            // Files from private chats never show on a profile (QA BUG-040); the Media tab is what was posted.
             ProfileTab.MEDIA -> MyMediaTab(vm)
+            ProfileTab.FILES -> MyFilesTab(vm)
             else -> MyRecommendationsTab(vm, onOpen)
         }
         Spacer(Modifier.height(24.dp))

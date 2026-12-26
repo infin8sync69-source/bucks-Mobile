@@ -353,7 +353,7 @@ struct ReviewsTab: View {
                     VStack(alignment: .trailing, spacing: 4) {
                         // Arrow shape plus words, in ink: green stays for verified, red for SOS.
                         HStack(spacing: 4) {
-                            Image(systemName: up ? "arrowshape.up.fill" : "arrowshape.down.fill").font(.system(size: 12, weight: .semibold)).accessibilityHidden(true)
+                            Image(systemName: up ? "arrow.up" : "arrow.down").font(.system(size: 11, weight: .heavy)).accessibilityHidden(true)
                             Text(up ? "Recommends" : "Doesn't recommend").font(.bucks(.labelSmall)).fontWeight(.bold)
                         }
                         .foregroundStyle(BucksColor.onSurface).padding(.horizontal, 9).padding(.vertical, 4).background(Capsule().fill(BucksColor.surfaceVariant))
@@ -386,7 +386,10 @@ struct GalleryTab: View {
                     ForEach(start..<min(start + 3, g.count), id: \.self) { i in
                         Button { openMedia?(.gallery(photos: g, start: i, title: listing.title)) } label: {
                             Color.clear.aspectRatio(1, contentMode: .fit).overlay { RemotePhoto(url: URL(string: g[i].url)) { Color.clear } }
-                                .background(BucksColor.surfaceContainer).clipShape(RoundedRectangle(cornerRadius: BucksRadius.small, style: .continuous))
+                                .clipped()
+                                .background(BucksColor.surfaceContainer)
+                                .clipShape(RoundedRectangle(cornerRadius: BucksRadius.small, style: .continuous))
+                                .contentShape(RoundedRectangle(cornerRadius: BucksRadius.small, style: .continuous))
                         }.buttonStyle(.plain).accessibilityLabel(g[i].caption.isEmpty ? "Photo \(i + 1)" : g[i].caption)
                     }
                     ForEach(0..<(3 - min(3, g.count - start)), id: \.self) { _ in Color.clear.frame(maxWidth: .infinity) }

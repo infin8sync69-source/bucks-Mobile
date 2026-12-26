@@ -75,12 +75,18 @@ struct AccountMediaTab: View {
     private func tile(_ path: String, _ mime: String) -> some View {
         let video = Self.isVideo(path, mime)
         return Button { openMedia?(.attachment(AttachmentRef(bucket: "posts", path: path, mime: video ? "video/mp4" : (mime.isEmpty ? "image/jpeg" : mime)))) } label: {
-            ZStack {
-                if video { Color.black; Image(systemName: "play.fill").font(.system(size: 28)).foregroundStyle(.white) }
-                else { SignedImage(bucket: "posts", path: path) }
-            }
-            .aspectRatio(1, contentMode: .fit).frame(maxWidth: .infinity)
-            .clipShape(RoundedRectangle(cornerRadius: BucksRadius.small, style: .continuous))
+            Color.clear
+                .aspectRatio(1, contentMode: .fit)
+                .overlay {
+                    if video {
+                        ZStack { Color.black; Image(systemName: "play.fill").font(.system(size: 28)).foregroundStyle(.white) }
+                    } else {
+                        SignedImage(bucket: "posts", path: path)
+                    }
+                }
+                .clipped()
+                .clipShape(RoundedRectangle(cornerRadius: BucksRadius.small, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: BucksRadius.small, style: .continuous))
         }.buttonStyle(.plain).accessibilityLabel(video ? "Video" : "Photo")
     }
 }
@@ -130,7 +136,7 @@ struct AccountRecommendationsTab: View {
                         ListRow(l?.title ?? "A listing", subtitle: [String(r.comment.prefix(70)), accountAgo(r.createdAt)].filter { !$0.isEmpty }.joined(separator: " · "),
                                 onTap: l.map { x in { router.push(.listing(x.id)) } },
                                 leading: {
-                                    Image(systemName: r.vote > 0 ? "arrowshape.up.fill" : "arrowshape.down.fill").foregroundStyle(BucksColor.onSurface)
+                                    Image(systemName: r.vote > 0 ? "arrow.up" : "arrow.down").font(.system(size: 16, weight: .bold)).foregroundStyle(BucksColor.onSurface)
                                         .frame(width: 40, height: 40).accessibilityLabel(r.vote > 0 ? "Recommended" : "Not recommended")
                                 })
                         BucksDivider()
@@ -149,6 +155,55 @@ struct AccountRecommendationsTab: View {
         if let l = try? await Backend.shared.accountMyListings(me: me) {
             mine = l
             if let c = try? await Backend.shared.accountRecommendationCounts(l.map(\.id)) { counts = Dictionary(uniqueKeysWithValues: l.map { ($0.id, c[$0.id] ?? 0) }) }
+        }
+    }
+}
+
+/// Public/shared showcase documents for a business or skill page's Files tab (matches Android ShowcaseDocsSection).
+struct ShowcaseDocsList: View {
+    let listingId: String
+    @Environment(\.openMedia) private var openMedia
+    @Environment(AppSession.self) private var session
+    @State private var docs: [ShowcaseDoc]?
+    @State private var failed = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let docs, !docs.isEmpty {
+                SectionTitle("Documents").padding(.horizontal, Gutter).padding(.top, 12)
+                ForEach(docs) { d in
+                    BucksCard(onTap: d.canOpen ? { openDoc(d) } : nil) {
+                        HStack(spacing: 12) {
+                            RowIcon(d.isPdf ? "doc.richtext" : "doc.text")
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(d.title).bucks(.titleSmall).foregroundStyle(BucksColor.onSurface)
+                                let meta = [d.issuer.isEmpty ? nil : d.issuer, d.number.isEmpty ? nil : d.number, d.bucksChecked ? "Checked by Bucks" : nil].compactMap { $0 }.joined(separator: " · ")
+                                if !meta.isEmpty { Muted(meta, maxLines: 2) }
+                            }.frame(maxWidth: .infinity, alignment: .leading)
+                            if d.canOpen { Image(systemName: "chevron.right").foregroundStyle(BucksColor.onSurfaceVariant) }
+                            else { Image(systemName: "lock").foregroundStyle(BucksColor.onSurfaceVariant).accessibilityLabel("Locked") }
+                        }
+                    }.padding(.horizontal, Gutter)
+                }
+            } else if failed {
+                Muted("Couldn't load documents right now.").padding(.horizontal, Gutter).padding(.top, 12)
+            }
+        }
+        .task(id: listingId) {
+            do { docs = try await Backend.shared.showcaseDocs(listingId: listingId); failed = false }
+            catch { failed = true }
+        }
+    }
+
+    private func openDoc(_ d: ShowcaseDoc) {
+        Task {
+            do {
+                let opened = try await Backend.shared.openShowcaseDoc(docId: d.id)
+                let name = opened.title.isEmpty ? d.title : opened.title
+                openMedia?(.attachment(AttachmentRef(bucket: "docs", path: opened.path, name: name, mime: opened.mime.isEmpty ? d.mime : opened.mime)))
+            } catch {
+                session.toast(friendlyError(error))
+            }
         }
     }
 }

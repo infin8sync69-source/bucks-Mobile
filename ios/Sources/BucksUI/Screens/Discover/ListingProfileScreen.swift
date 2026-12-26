@@ -82,20 +82,14 @@ struct ListingProfileScreen: View {
             if l.kind == "SKILL" { SkillJobsTab(profile: p) { message() } } else { JobsTab(profile: p) { router.push(.listingJobs(id)) } }
         case "about":
             AboutTab(profile: p, onOpenListing: { router.push(.listing($0)) }).task(id: l.id) { session.services.loadBadges(l.id) }
-            // A skill profile has no Media tab (QA BUG-060): its photos and what its posts carry close About.
-            if l.kind == "SKILL" {
-                SectionTitle("Photos and files").padding(.horizontal, Gutter).padding(.top, BucksSpace.m)
-                if !l.gallery.isEmpty { GalleryTab(listing: l) }
-                if l.gallery.isEmpty || p.posts.contains(where: { !$0.media.isEmpty }) {
-                    AccountMediaTab(posts: p.posts, failed: false, emptyText: "\(l.title) hasn't added photos, videos or files yet.", part: .all)
-                }
-            }
         case "media":
-            // Gallery (the page's own photos) first, then what its posts carry (matching Android Media tab).
             if !l.gallery.isEmpty { GalleryTab(listing: l).padding(.top, BucksSpace.m) }
             if l.gallery.isEmpty || p.posts.contains(where: { !$0.media.isEmpty }) {
-                AccountMediaTab(posts: p.posts, failed: false, emptyText: "\(l.title) hasn't added photos, videos or files yet.", part: .all)
+                AccountMediaTab(posts: p.posts, failed: false, emptyText: "\(l.title) hasn't added photos or videos yet.", part: .visual)
             }
+        case "files":
+            ShowcaseDocsList(listingId: l.id)
+            AccountMediaTab(posts: p.posts, failed: false, emptyText: "\(l.title) hasn't shared any files yet.", part: .files)
         case "recommendations": ReviewsTab(profile: p, mine: myDirect) { rateVote = $0 }
         default: FeedTab(profile: p)
         }
@@ -240,7 +234,7 @@ struct RateButton: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 8) {
-                Image(systemName: (up ? "arrowshape.up" : "arrowshape.down") + (mine ? ".fill" : "")).font(.system(size: 16, weight: .semibold)).accessibilityHidden(true)
+                Image(systemName: up ? "arrow.up" : "arrow.down").font(.system(size: 15, weight: mine ? .heavy : .semibold)).accessibilityHidden(true)
                 Text(up ? "Recommend" : "Not recommend").font(.bucks(.labelLarge)).fontWeight(.heavy).lineLimit(2).multilineTextAlignment(.center)
             }
             .foregroundStyle(mine ? BucksColor.onSecondary : BucksColor.onSurface).padding(.horizontal, 10).frame(maxWidth: .infinity, minHeight: 48)

@@ -1,16 +1,14 @@
 import Foundation
 
-/// The universal profile's tabs (standardized with Android `UniversalProfile.kt`): Feed · About first and Recommendations last on every
-/// profile. In between:
-/// - a person: Media (photos, videos & attachments together, matching Android);
-/// - a business: Media · Products · Services · Jobs (Products and Services hidden when empty);
-/// - a skill page: Services · Jobs (its photos and files close About).
+/// The universal profile's tabs (standardized with Android `UniversalProfile.kt`):
+/// Feed · About · Media · Files first and Recommendations last on every profile.
+/// In between (business): Products · Services · Jobs (Products and Services hidden when empty).
 public enum ProfileTabs {
     public static func of(kind: String, hasProducts: Bool, hasServices: Bool, hasJobs: Bool) -> [(key: String, label: String)] {
         if kind == "SKILL" {
-            return [("feed", "Feed"), ("about", "About"), ("services", "Services"), ("jobs", "Jobs"), ("recommendations", "Recommendations")]
+            return [("feed", "Feed"), ("about", "About"), ("media", "Media"), ("files", "Files"), ("services", "Services"), ("jobs", "Jobs"), ("recommendations", "Recommendations")]
         }
-        var middle: [(key: String, label: String)] = [("media", "Media")]
+        var middle: [(key: String, label: String)] = [("media", "Media"), ("files", "Files")]
         if kind == "BUSINESS" {
             if hasProducts { middle.append(("products", "Products")) }
             if hasServices { middle.append(("services", "Services")) }

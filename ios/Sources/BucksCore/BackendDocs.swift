@@ -12,8 +12,64 @@ public typealias ReviewDoc = ReviewItem
 private struct RecommenderRow: Decodable { var recommenderId: String }
 private struct SettingValue: Decodable { var value: Double }
 
+/// A public/on-request showcase document attached to a listing's Files tab (migration showcase_docs.sql).
+public struct ShowcaseDoc: Codable, Hashable, Sendable, Identifiable {
+    public var id: String
+    public var listingId: String
+    public var kind: String
+    public var title: String
+    public var issuer: String
+    public var number: String
+    public var mime: String
+    public var sizeBytes: Int
+    public var visibility: String
+    public var expiresOn: String?
+    public var bucksChecked: Bool
+    public var canOpen: Bool
+    public var isPdf: Bool { mime == "application/pdf" }
+
+    public init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: K.self)
+        id = try c.decode(String.self, forKey: .id)
+        listingId = (try? c.decodeIfPresent(String.self, forKey: .listingId)) ?? ""
+        kind = (try? c.decodeIfPresent(String.self, forKey: .kind)) ?? "OTHER"
+        title = (try? c.decodeIfPresent(String.self, forKey: .title)) ?? "Document"
+        issuer = (try? c.decodeIfPresent(String.self, forKey: .issuer)) ?? ""
+        number = (try? c.decodeIfPresent(String.self, forKey: .number)) ?? ""
+        mime = (try? c.decodeIfPresent(String.self, forKey: .mime)) ?? ""
+        sizeBytes = (try? c.decodeIfPresent(Int.self, forKey: .sizeBytes)) ?? 0
+        visibility = (try? c.decodeIfPresent(String.self, forKey: .visibility)) ?? "ON_REQUEST"
+        expiresOn = (try? c.decodeIfPresent(String.self, forKey: .expiresOn)) ?? nil
+        bucksChecked = (try? c.decodeIfPresent(Bool.self, forKey: .bucksChecked)) ?? false
+        canOpen = (try? c.decodeIfPresent(Bool.self, forKey: .canOpen)) ?? false
+    }
+    private enum K: String, CodingKey {
+        case id, listingId, kind, title, issuer, number, mime, sizeBytes, visibility, expiresOn, bucksChecked, canOpen
+    }
+}
+
+public struct OpenedShowcaseDoc: Codable, Hashable, Sendable {
+    public var path: String
+    public var mime: String
+    public var title: String
+    public init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: K.self)
+        path = (try? c.decodeIfPresent(String.self, forKey: .path)) ?? ""
+        mime = (try? c.decodeIfPresent(String.self, forKey: .mime)) ?? ""
+        title = (try? c.decodeIfPresent(String.self, forKey: .title)) ?? ""
+    }
+    private enum K: String, CodingKey { case path, mime, title }
+}
+
 /// Documents, staff review, members, invites and in-person recommendations (BackendManage / BackendStudio / BackendServices / Backend.kt).
 public extension Backend {
+    // MARK: showcase documents (Files tab on business/skill pages)
+    func showcaseDocs(listingId: String) async throws -> [ShowcaseDoc] {
+        try await rpcList("showcase_docs", ["p_listing": listingId])
+    }
+    func openShowcaseDoc(docId: String) async throws -> OpenedShowcaseDoc {
+        try await rpc("open_showcase_doc", ["p_doc": docId])
+    }
     // MARK: members and invites
     func listingMembers(listingId: String) async throws -> [MemberRow] { try await select("listing_members", filters: [.eq("listing_id", listingId)]) }
     func removeListingMember(listingId: String, profileId: String) async throws {

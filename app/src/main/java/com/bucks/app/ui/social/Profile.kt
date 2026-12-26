@@ -159,12 +159,13 @@ fun PersonScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onOpenChat:
             when (tab) {
                 // About is their professional profile, as far as they share it (QA BUG-058).
                 ProfileTab.ABOUT -> item { com.bucks.app.ui.screens.pro.ProAboutTab(vm, id, p?.area.orEmpty(), p?.shortCode, p?.bio.orEmpty(), onOpenListing = { vm.open(com.bucks.app.ui.nav.Routes.listing(it)) }, onAddService = {}, onOpenChat = onOpenChat) }
+                ProfileTab.MEDIA -> item { MyMediaTab(vm, personId = id) }
+                ProfileTab.FILES -> item { com.bucks.app.ui.screens.MyFilesTab(vm, personId = id) }
                 ProfileTab.RECS -> item { Muted(stringResource(R.string.gl_recs_person_note), Modifier.padding(horizontal = Gutter).padding(top = 12.dp)); com.bucks.app.ui.screens.MyRecommendationsTab(vm, { vm.open(it) }, personId = id) }
                 else -> {
-                    // Media = their posts that carry photos, videos or files.
-                    val shown = if (tab == ProfileTab.MEDIA) rows?.filter { it.media.isNotEmpty() } else rows
+                    val shown = rows
                     if (shown == null) item { Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() } }
-                    else if (shown.isEmpty()) item { Muted(stringResource(if (tab == ProfileTab.MEDIA) R.string.gl_media_posts_empty else R.string.g4_profile_nothing), Modifier.padding(Gutter)) }
+                    else if (shown.isEmpty()) item { Muted(stringResource(R.string.g4_profile_nothing), Modifier.padding(Gutter)) }
                     else items(shown, key = { it.id }) { r -> SocialPostCard(vm, r, onVote = { v -> scope.launch { posts.vote(r, v) } }, onComments = { comments = r.id }, onDelete = {}) }
                 }
             }

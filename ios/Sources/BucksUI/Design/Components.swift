@@ -342,18 +342,27 @@ public struct Avatar: View {
         face = .icon(systemImage); self.size = size; self.tinted = tinted; self.photoUrl = nil
     }
     public var body: some View {
-        ZStack {
-            Circle().fill(tinted ? BucksColor.surfaceVariant : BucksColor.surfaceContainerHigh)
-            switch face {
-            case .icon(let n): Image(systemName: n).font(.system(size: size * 0.45)).foregroundStyle(tinted ? BucksColor.onPrimaryContainer : BucksColor.onSurfaceVariant)
-            case .text(let t): Text(t).bucks(size >= 64 ? .headlineSmall : .titleSmall).foregroundStyle(tinted ? BucksColor.onPrimaryContainer : BucksColor.onSurface)
-            }
-            if let url = photoUrl.flatMap({ URL(string: $0) }) {
-                CachedImage(url: url) { phase in
-                    if case .success(let image) = phase { image.resizable().scaledToFill() }
+        Color.clear
+            .frame(width: size, height: size)
+            .background(Circle().fill(tinted ? BucksColor.surfaceVariant : BucksColor.surfaceContainerHigh))
+            .overlay {
+                switch face {
+                case .icon(let n): Image(systemName: n).font(.system(size: size * 0.45)).foregroundStyle(tinted ? BucksColor.onPrimaryContainer : BucksColor.onSurfaceVariant)
+                case .text(let t): Text(t).bucks(size >= 64 ? .headlineSmall : .titleSmall).foregroundStyle(tinted ? BucksColor.onPrimaryContainer : BucksColor.onSurface)
                 }
             }
-        }.frame(width: size, height: size).clipShape(Circle()).accessibilityHidden(true)
+            .overlay {
+                if let url = photoUrl.flatMap({ URL(string: $0) }) {
+                    CachedImage(url: url) { phase in
+                        if case .success(let image) = phase {
+                            Color.clear.overlay { image.resizable().scaledToFill() }.clipped()
+                        }
+                    }
+                }
+            }
+            .clipShape(Circle())
+            .contentShape(Circle())
+            .accessibilityHidden(true)
     }
 }
 
@@ -645,26 +654,27 @@ public struct VotePill: View {
     public var body: some View {
         let shown = postCountsShown(up: up, down: down, my: my)
         HStack(spacing: 0) {
-            half("arrowshape.up", 1, shown.up, label: "Recommend, \(up)", hint: my == 1 ? "Remove recommendation" : "Recommend")
+            half("arrow.up", 1, shown.up, label: "Recommend, \(up)", hint: my == 1 ? "Remove recommendation" : "Recommend")
             Rectangle().fill(BucksColor.outlineVariant).frame(width: 1, height: 20)
-            half("arrowshape.down", -1, shown.down, label: "Not recommend, \(down)", hint: my == -1 ? "Take back my vote" : "Not recommend")
+            half("arrow.down", -1, shown.down, label: "Not recommend, \(down)", hint: my == -1 ? "Take back my vote" : "Not recommend")
         }
         .background(Capsule().fill(BucksColor.surfaceContainer))
         .animation(bucksReduceMotion ? nil : Motion.emphasized(), value: up)
         .animation(bucksReduceMotion ? nil : Motion.emphasized(), value: down)
     }
-    /// Glass: my choice is ink with a filled arrow (shape, not colour alone); green and red stay for verified and SOS.
+    /// Simple line arrow matching Android (bold when selected; shape/weight + fill, never colour alone).
     private func half(_ icon: String, _ v: Int, _ n: Int?, label: String, hint: String) -> some View {
-        let color = my == v ? BucksColor.onSurface : BucksColor.onSurfaceVariant
+        let on = my == v
+        let color = on ? BucksColor.onSurface : BucksColor.onSurfaceVariant
         return Button { onVote(v) } label: {
             HStack(spacing: 0) {
-                Image(systemName: my == v ? icon + ".fill" : icon).font(.system(size: 16, weight: .semibold)).nudgeWhen(my == v, dir: CGFloat(v))
-                if let n { Text(" \(n)").bucks(.labelLarge).contentTransition(.numericText(value: Double(n))) }
+                Image(systemName: icon).font(.system(size: 15, weight: on ? .heavy : .semibold)).nudgeWhen(on, dir: CGFloat(v))
+                if let n { Text(" \(n)").font(.bucks(.labelLarge)).fontWeight(on ? .heavy : .semibold).contentTransition(.numericText(value: Double(n))) }
             }
             .foregroundStyle(color).padding(.horizontal, 12).frame(minHeight: 44).contentShape(Capsule())
         }
         .buttonStyle(.plain).accessibilityLabel(label).accessibilityHint(hint)
-        .accessibilityAddTraits(my == v ? .isSelected : [])
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 
@@ -684,10 +694,10 @@ public struct ArrowVotes: View {
     }
     private func arrow(_ v: Int, _ n: Int, _ word: String) -> some View {
         let on = mine == v
-        let name = (v == 1 ? "arrowshape.up" : "arrowshape.down") + (on ? ".fill" : "")
+        let name = v == 1 ? "arrow.up" : "arrow.down"
         return Button { onVote(v) } label: {
             HStack(spacing: 4) {
-                Image(systemName: name).font(.system(size: 13, weight: .semibold)).accessibilityHidden(true)
+                Image(systemName: name).font(.system(size: 13, weight: on ? .heavy : .semibold)).accessibilityHidden(true)
                 Text("\(n)").font(.bucks(.labelMedium)).fontWeight(.bold).monospacedDigit()
             }
             .foregroundStyle(on ? BucksColor.onSecondary : BucksColor.onSurface)

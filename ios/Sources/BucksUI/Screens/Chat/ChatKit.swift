@@ -222,12 +222,16 @@ struct PdfCard: View {
     var body: some View {
         Button(action: onOpen) {
             VStack(spacing: 0) {
-                ZStack {
-                    Color.white
-                    if let t = thumb { chatImage(t.image).resizable().scaledToFill().frame(width: 240, height: 150, alignment: .top).clipped() }
-                    else if failed { Image(systemName: "doc.richtext").font(.system(size: 36)).foregroundStyle(red) }
-                    else { ProgressView().tint(red) }
-                }.frame(width: 240, height: 150)
+                Color.clear
+                    .frame(width: 240, height: 150)
+                    .background(Color.white)
+                    .overlay {
+                        if let t = thumb { chatImage(t.image).resizable().scaledToFill() }
+                        else if failed { Image(systemName: "doc.richtext").font(.system(size: 36)).foregroundStyle(red) }
+                        else { ProgressView().tint(red) }
+                    }
+                    .clipped()
+                    .contentShape(Rectangle())
                 HStack(spacing: 10) {
                     Text("PDF").bucks(.labelSmall).foregroundStyle(.white).frame(width: 30, height: 30).background(RoundedRectangle(cornerRadius: 6).fill(red))
                     VStack(alignment: .leading, spacing: 1) {

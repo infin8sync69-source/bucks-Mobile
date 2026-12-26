@@ -182,7 +182,7 @@ fun ListingProfileScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onO
                 }),
                 extra = {
                     val docCount by rememberShowcaseCount(id)
-                    docCount?.takeIf { it > 0 }?.let { n -> Chip(pluralStringResource(R.plurals.g3_lp_documents, n, n), icon = Icons.Rounded.Description) { tab = ProfileTab.MEDIA } }
+                    docCount?.takeIf { it > 0 }?.let { n -> Chip(pluralStringResource(R.plurals.g3_lp_documents, n, n), icon = Icons.Rounded.Description) { tab = ProfileTab.FILES } }
                     if (!p.mine && l.kind == "BUSINESS") Muted(if (synced) stringResource(R.string.g3_lp_synced_note, l.title) else stringResource(R.string.g3_lp_sync_note, l.title))
                     if (p.mine) Notice(stringResource(R.string.g3_lp_mine_note))
                     if (asCustomer) Notice(stringResource(R.string.gl_lp_customer_view))
@@ -201,11 +201,21 @@ fun ListingProfileScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onO
             when (tabKey) {
                 ProfileTab.FEED -> FeedTab(vm, p)
                 ProfileTab.ABOUT -> { LaunchedEffect(p.listing.id) { vm.services.loadBadges(p.listing.id) }; AboutTab(p, type, vk, distance, onOpenListing, vm.services.badges[p.listing.id].orEmpty())
-                    if (l.kind == "BUSINESS" && (p.members >= 2 || p.mine) && type?.tabs?.contains("team") != false) { SectionTitle(stringResource(R.string.g3_lp_stat_team), Modifier.padding(start = Gutter, end = Gutter, top = 8.dp)); TeamTab(vm, p) }
-                    // A skill profile has no Media tab (QA BUG-060): its photos and files close About.
-                    if (l.kind == "SKILL") { SectionTitle(stringResource(R.string.gl_skill_photos_files), Modifier.padding(start = Gutter, end = Gutter, top = 8.dp)); GalleryTab(vm, l, p.mine); ShowcaseDocsSection(vm, id, p.mine, onManage = { onShowcaseDocs(id) }) } }
-                // Media = the gallery, then the showcase files (Files live inside Media).
-                ProfileTab.MEDIA -> { GalleryTab(vm, l, p.mine); ShowcaseDocsSection(vm, id, p.mine, onManage = { onShowcaseDocs(id) }) }
+                    if (l.kind == "BUSINESS" && (p.members >= 2 || p.mine) && type?.tabs?.contains("team") != false) { SectionTitle(stringResource(R.string.g3_lp_stat_team), Modifier.padding(start = Gutter, end = Gutter, top = 8.dp)); TeamTab(vm, p) } }
+                ProfileTab.MEDIA -> GalleryTab(vm, l, p.mine)
+                ProfileTab.FILES -> {
+                    ShowcaseDocsSection(vm, id, p.mine, onManage = { onShowcaseDocs(id) })
+                    val postFiles = p.posts.flatMap { it.media }.mapNotNull { m ->
+                        (m as? JsonObject)?.let { o ->
+                            val path = (o["path"] as? JsonPrimitive)?.content.orEmpty()
+                            val mime = (o["mime"] as? JsonPrimitive)?.content.orEmpty()
+                            val ext = path.substringAfterLast('.', "").lowercase()
+                            val visual = mime.startsWith("image/", true) || mime.startsWith("video/", true) || (mime.isBlank() && ext in setOf("jpg", "jpeg", "png", "webp", "heic", "gif", "mp4", "mov"))
+                            if (path.isNotBlank() && !visual) path to mime else null
+                        }
+                    }
+                    com.bucks.app.ui.screens.PostFilesList(vm, postFiles)
+                }
                 ProfileTab.PRODUCTS -> StoreProducts(vm, p, onMessage = { message() }, onCart = onCart)
                 ProfileTab.SERVICES -> ServicesTab(vm, p, type, onOpenChat)
                 ProfileTab.JOBS -> if (l.kind == "SKILL") SkillJobsTab(vm, p, onEnquire = { d.startListingChat(id, onOpenChat, Str.get(R.string.g3_lp_msg_know_more, l.title, l.category.ifBlank { l.title })) })

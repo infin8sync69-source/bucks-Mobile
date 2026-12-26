@@ -64,20 +64,27 @@ struct SignedImage: View {
     let path: String
     @State private var url: URL?
     var body: some View {
-        ZStack {
-            BucksColor.surfaceContainer
-            if let url {
-                CachedImage(url: url) { phase in
-                    switch phase {
-                    case .success(let image): image.resizable().scaledToFill()
-                    case .failure: Image(systemName: "photo").foregroundStyle(BucksColor.onSurfaceVariant)
-                    default: ProgressView().controlSize(.small)
+        Color.clear
+            .background(BucksColor.surfaceContainer)
+            .overlay {
+                if let url {
+                    CachedImage(url: url) { phase in
+                        switch phase {
+                        case .success(let image):
+                            image.resizable().scaledToFill()
+                        case .failure:
+                            Image(systemName: "photo").foregroundStyle(BucksColor.onSurfaceVariant)
+                        default:
+                            ProgressView().controlSize(.small)
+                        }
                     }
+                } else {
+                    ProgressView().controlSize(.small)
                 }
-            } else { ProgressView().controlSize(.small) }
-        }
-        .clipped()
-        .task(id: path) { url = try? await Backend.shared.signedURL(bucket: bucket, path: path) }
+            }
+            .clipped()
+            .contentShape(Rectangle())
+            .task(id: path) { url = try? await Backend.shared.signedURL(bucket: bucket, path: path) }
     }
 }
 

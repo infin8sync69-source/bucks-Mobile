@@ -75,7 +75,11 @@ struct MomentViewerScreen: View {
         } else {
             CachedImage(url: s.url) { phase in
                 if let image = phase.image { image.resizable().scaledToFit() } else if phase.error == nil { BucksLoader(color: .white) } else { Color.clear }
-            }.frame(maxWidth: .infinity, maxHeight: .infinity).ignoresSafeArea().accessibilityLabel(s.moment.caption)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
+            .accessibilityLabel(s.moment.caption)
         }
     }
 

@@ -215,14 +215,19 @@ struct HomeScreen: View {
         VStack(spacing: BucksSpace.s) {
             HStack(spacing: BucksSpace.s) {
                 Button { router.select(.account, accountTab: "hub") } label: {
-                    ZStack {
-                        Text(myInitials).font(.bucks(.labelLarge)).foregroundStyle(BucksColor.onSurface)
-                        if let urlStr = session.me?.photoUrl, let url = URL(string: urlStr) {
-                            RemotePhoto(url: url) { Color.clear }
+                    Color.clear
+                        .frame(width: 36, height: 36)
+                        .background(Circle().fill(BucksColor.surfaceVariant))
+                        .overlay { Text(myInitials).font(.bucks(.labelLarge)).foregroundStyle(BucksColor.onSurface) }
+                        .overlay {
+                            if let urlStr = session.me?.photoUrl, let url = URL(string: urlStr) {
+                                RemotePhoto(url: url) { Color.clear }
+                            }
                         }
-                    }
-                    .frame(width: 36, height: 36).background(Circle().fill(BucksColor.surfaceVariant)).clipShape(Circle())
-                    .frame(width: 48, height: 48).bucksGlass(.regular, in: Circle()).contentShape(Circle())
+                        .clipShape(Circle())
+                        .frame(width: 48, height: 48)
+                        .bucksGlass(.regular, in: Circle())
+                        .contentShape(Circle())
                 }
                 .buttonStyle(.plain).accessibilityLabel("You")
 

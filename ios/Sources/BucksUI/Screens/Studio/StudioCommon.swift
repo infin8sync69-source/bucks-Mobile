@@ -33,18 +33,21 @@ struct ListingThumb: View {
 struct StudioRemoteImage: View {
     let url: String
     var body: some View {
-        ZStack {
-            BucksColor.surfaceContainer
-            if let u = URL(string: url) {
-                CachedImage(url: u) { phase in
-                    switch phase {
-                    case .success(let image): image.resizable().scaledToFill()
-                    case .failure: Image(systemName: "photo").foregroundStyle(BucksColor.onSurfaceVariant)
-                    default: ProgressView().controlSize(.small)
+        Color.clear
+            .background(BucksColor.surfaceContainer)
+            .overlay {
+                if let u = URL(string: url) {
+                    CachedImage(url: u) { phase in
+                        switch phase {
+                        case .success(let image): image.resizable().scaledToFill()
+                        case .failure: Image(systemName: "photo").foregroundStyle(BucksColor.onSurfaceVariant)
+                        default: ProgressView().controlSize(.small)
+                        }
                     }
                 }
             }
-        }.clipped()
+            .clipped()
+            .contentShape(Rectangle())
     }
 }
 
@@ -52,10 +55,13 @@ struct StudioRemoteImage: View {
 struct StudioPickedImage: View {
     let picked: Picked
     var body: some View {
-        ZStack {
-            BucksColor.surfaceContainer
-            if let img = StudioPhoto.image(picked) { img.resizable().scaledToFill() } else { Image(systemName: "photo").foregroundStyle(BucksColor.onSurfaceVariant) }
-        }.clipped()
+        Color.clear
+            .background(BucksColor.surfaceContainer)
+            .overlay {
+                if let img = StudioPhoto.image(picked) { img.resizable().scaledToFill() } else { Image(systemName: "photo").foregroundStyle(BucksColor.onSurfaceVariant) }
+            }
+            .clipped()
+            .contentShape(Rectangle())
     }
 }
 

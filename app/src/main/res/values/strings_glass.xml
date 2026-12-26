@@ -151,6 +151,8 @@
     <string name="gl_tab_feed">Feed</string>
     <string name="gl_tab_about">About</string>
     <string name="gl_tab_media">Media</string>
+    <string name="gl_tab_files">Files</string>
+    <string name="gl_files_empty">No files added yet.</string>
     <string name="gl_tab_products">Products</string>
     <string name="gl_tab_services">Services</string>
     <string name="gl_tab_jobs">Jobs</string>

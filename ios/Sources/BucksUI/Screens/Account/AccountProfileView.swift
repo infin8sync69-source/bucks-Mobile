@@ -107,7 +107,9 @@ struct AccountProfileView: View {
                 switch key {
                 case "about": ProAboutTab(profileId: session.me?.id, name: name, area: area, bio: bio, code: session.me?.shortCode, mine: true)
                 case "media":
-                    AccountMediaTab(posts: posts, failed: failed, emptyText: "Photos, videos and files you add to posts collect here.", part: .all)
+                    AccountMediaTab(posts: posts, failed: failed, emptyText: "Photos and videos you add to posts collect here.", part: .visual)
+                case "files":
+                    AccountMediaTab(posts: posts, failed: failed, emptyText: "Documents and files you attach to posts collect here.", part: .files)
                 case "recommendations": AccountRecommendationsTab()
                 default: feedTab
                 }

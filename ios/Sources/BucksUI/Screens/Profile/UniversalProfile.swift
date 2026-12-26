@@ -93,10 +93,13 @@ struct UniversalProfile<BottomEnd: View, Extra: View, Content: View>: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    cover(top: topInset)
-                    header
-                    ProfileTabStrip(tabs: tabs, current: current) { tab = $0 }.padding(.top, BucksSpace.m)
-                    content(current)
+                    cover(top: topInset).zIndex(0)
+                    header.zIndex(1)
+                    ProfileTabStrip(tabs: tabs, current: current) { tab = $0 }
+                        .padding(.top, BucksSpace.m)
+                        .background(BucksColor.surfaceVariant)
+                        .zIndex(2)
+                    content(current).zIndex(0)
                     Spacer(minLength: 24)
                 }
             }
@@ -116,6 +119,7 @@ struct UniversalProfile<BottomEnd: View, Extra: View, Content: View>: View {
         return ZStack(alignment: .bottomLeading) {
             ZStack(alignment: .top) {
                 coverBackground(top: top, headerTitle: headerTitle)
+                    .zIndex(0)
 
                 HStack(spacing: BucksSpace.s) {
                     if let onBack { GlassIconButton("arrow.left", label: "Back", action: onBack) }
@@ -123,6 +127,7 @@ struct UniversalProfile<BottomEnd: View, Extra: View, Content: View>: View {
                     ForEach(Array(coverButtons.enumerated()), id: \.offset) { _, b in GlassIconButton(b.systemImage, label: b.label, action: b.action) }
                 }
                 .padding(.horizontal, Gutter).padding(.top, top + BucksSpace.s)
+                .zIndex(2)
             }
             .frame(maxWidth: .infinity, alignment: .top)
             .overlay(alignment: .bottomTrailing) {
@@ -131,15 +136,27 @@ struct UniversalProfile<BottomEnd: View, Extra: View, Content: View>: View {
                         .padding(.trailing, Gutter - 7).padding(.bottom, 3)
                 }
             }
-            .frame(maxHeight: .infinity, alignment: .top)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
 
             HStack(alignment: .bottom, spacing: 12) {
                 ZStack(alignment: .bottomTrailing) {
                     Group {
                         if let photo {
                             Button { openMedia?(.remote(url: photo, title: headerTitle)) } label: {
-                                avatarFace.overlay { RemotePhoto(url: photo) { face }.frame(width: 84, height: 84).clipShape(shape) }
-                            }.buttonStyle(.plain)
+                                avatarFace
+                                    .overlay {
+                                        Color.clear.frame(width: 84, height: 84)
+                                            .overlay { RemotePhoto(url: photo) { face } }
+                                            .clipped()
+                                    }
+                                    .frame(width: 84, height: 84)
+                                    .clipShape(shape)
+                                    .contentShape(shape)
+                            }
+                            .buttonStyle(.plain)
+                            .frame(width: 84, height: 84)
+                            .contentShape(shape)
+                            .accessibilityLabel("View profile photo")
                         } else {
                             avatarFace
                         }
@@ -158,28 +175,43 @@ struct UniversalProfile<BottomEnd: View, Extra: View, Content: View>: View {
                 bottomEnd.padding(.bottom, 4)
             }
             .padding(.horizontal, Gutter)
+            .zIndex(3)
         }
+        .frame(maxWidth: .infinity)
         .frame(height: 176 + top)
+        .clipped()
     }
 
     @ViewBuilder
     private func coverBackground(top: CGFloat, headerTitle: String?) -> some View {
-        let banner = ZStack {
-            BucksColor.glassWash
-            if let coverPhoto {
-                RemotePhoto(url: coverPhoto) { Color.clear }
-                LinearGradient(colors: [.black.opacity(0.4), .clear], startPoint: .top, endPoint: .center)
+        // Use Color.clear as the layout anchor so aspectFill cover photos NEVER expand hit-testing past 140 + top!
+        let banner = Color.clear
+            .frame(maxWidth: .infinity)
+            .frame(height: 140 + top)
+            .background(BucksColor.glassWash)
+            .overlay {
+                if let coverPhoto {
+                    RemotePhoto(url: coverPhoto) { Color.clear }
+                }
             }
-        }
-        .frame(height: 140 + top)
-        .frame(maxWidth: .infinity)
-        .clipped()
+            .overlay(alignment: .top) {
+                if coverPhoto != nil {
+                    LinearGradient(colors: [.black.opacity(0.4), .clear], startPoint: .top, endPoint: .center)
+                        .frame(height: 90 + top)
+                        .allowsHitTesting(false)
+                }
+            }
+            .clipped()
 
         if let coverPhoto {
             Button { openMedia?(.remote(url: coverPhoto, title: headerTitle)) } label: {
-                banner.contentShape(Rectangle())
+                banner
             }
             .buttonStyle(.plain)
+            .frame(maxWidth: .infinity)
+            .frame(height: 140 + top)
+            .clipped()
+            .contentShape(Rectangle())
             .accessibilityLabel("View cover photo")
         } else {
             banner.accessibilityHidden(true)

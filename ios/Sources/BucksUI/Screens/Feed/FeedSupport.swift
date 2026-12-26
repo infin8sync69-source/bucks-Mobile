@@ -26,7 +26,10 @@ struct PostMediaView: View {
                             }
                         } else {
                             Button { openMedia?(.post(items: refs, start: idx)) } label: {
-                                SignedImage(bucket: "posts", path: item.path).contentShape(Rectangle())
+                                Color.clear
+                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                    .overlay { SignedImage(bucket: "posts", path: item.path) }
+                                    .clipped()
                             }
                             .buttonStyle(.plain).accessibilityLabel("Photo").accessibilityHint("Opens full screen")
                         }
@@ -34,6 +37,7 @@ struct PostMediaView: View {
                     .frame(width: items.count == 1 ? nil : 280, height: 260)
                     .frame(maxWidth: items.count == 1 ? .infinity : nil)
                     .clipShape(RoundedRectangle(cornerRadius: BucksRadius.medium, style: .continuous))
+                    .contentShape(RoundedRectangle(cornerRadius: BucksRadius.medium, style: .continuous))
                 }
             }
             Group {
@@ -63,7 +67,7 @@ struct PostVideo: View {
                 if !posterPath.isEmpty {
                     SignedImage(bucket: "posts", path: posterPath)
                 } else if let poster {
-                    Image(decorative: poster, scale: 1).resizable().scaledToFill()
+                    Color.clear.overlay { Image(decorative: poster, scale: 1).resizable().scaledToFill() }.clipped()
                 }
                 Button(action: start) {
                     ZStack {

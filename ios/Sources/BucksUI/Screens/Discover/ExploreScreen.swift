@@ -408,13 +408,18 @@ private struct PlaceRow: View {
 private struct PlacePicture: View {
     let item: ForYouItem
     var body: some View {
-        ZStack {
-            BucksColor.primaryContainer
-            Image(systemName: item.kind == "PRODUCT" ? "bag" : "storefront").font(.system(size: 30)).foregroundStyle(BucksColor.onPrimaryContainer)
-            if let s = item.photoUrl, !s.isEmpty, let u = URL(string: s) {
-                CachedImage(url: u) { img in img.resizable().scaledToFill() } placeholder: { Color.clear }
+        Color.clear
+            .background(BucksColor.primaryContainer)
+            .overlay {
+                Image(systemName: item.kind == "PRODUCT" ? "bag" : "storefront").font(.system(size: 30)).foregroundStyle(BucksColor.onPrimaryContainer)
             }
-        }
+            .overlay {
+                if let s = item.photoUrl, !s.isEmpty, let u = URL(string: s) {
+                    CachedImage(url: u) { img in Color.clear.overlay { img.resizable().scaledToFill() }.clipped() } placeholder: { Color.clear }
+                }
+            }
+            .clipped()
+            .contentShape(Rectangle())
     }
 }
 
