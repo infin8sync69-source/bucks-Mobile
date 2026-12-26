@@ -19,6 +19,8 @@ struct CloudCartScreen: View {
     @State private var seeded = false
     @State private var addressId: String?
     @State private var addressSheet = false
+    @State private var modeSheetFor: CommerceStore.StoreCart?
+    @State private var paySheetFor: CommerceStore.StoreCart?
 
     private var commerce: CommerceStore { session.commerce }
     private var stores: [CommerceStore.StoreCart] { commerce.stores }
@@ -78,6 +80,34 @@ struct CloudCartScreen: View {
                 addressId = picked.id
                 dropLabel = String(picked.oneLine.prefix(250))
             }, onDismiss: { addressSheet = false })
+        }
+        .sheet(item: $modeSheetFor) { st in
+            let shop = st.listing, mode = modeOf(st), freeDelivery = shop.details.flag("free_delivery")
+            VStack(alignment: .leading, spacing: 10) {
+                Text("How do you want it?").bucks(.titleLarge).foregroundStyle(BucksColor.onSurface).padding(.bottom, 4)
+                if ships(st) { cartOptionRow("truck.box.fill", "Ship to my address", shipFee(st) == 0 ? "Free shipping" : "Shipping \(rupees(shipFee(st)))", selected: mode == "SHIP") { modes[shop.id] = "SHIP"; modeSheetFor = nil } }
+                if near(st) {
+                    cartOptionRow("bicycle", "Delivery by a Bucks driver", freeDelivery ? "Free delivery" : "₹20 + ₹8/km · paid at door", selected: mode == "MARKETPLACE") { modes[shop.id] = "MARKETPLACE"; modeSheetFor = nil }
+                    if hasRiders[shop.id] == true { cartOptionRow("storefront.fill", "Store's own driver", freeDelivery ? "Free delivery" : "₹20 + ₹8/km · with order", selected: mode == "STORE_RIDER") { modes[shop.id] = "STORE_RIDER"; modeSheetFor = nil } }
+                    cartOptionRow("figure.walk", "I'll pick up", "No delivery fee · collect when ready", selected: mode == "PICKUP") { modes[shop.id] = "PICKUP"; modeSheetFor = nil }
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(Gutter).padding(.top, 16)
+            .background(BucksColor.surface.ignoresSafeArea())
+            .presentationDetents([.medium])
+        }
+        .sheet(item: $paySheetFor) { st in
+            let shop = st.listing, payment = paymentOf(st)
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Pay \(shop.title) with").bucks(.titleLarge).foregroundStyle(BucksColor.onSurface).padding(.bottom, 4)
+                cartOptionRow("qrcode", "Pay online (UPI)", "GPay, PhonePe, Paytm or BHIM · 0% fee", selected: payment == "UPI") { payments[shop.id] = "UPI"; paySheetFor = nil }
+                cartOptionRow("banknote", "Cash on delivery", "Pay cash when your order arrives", selected: payment == "COD") { payments[shop.id] = "COD"; paySheetFor = nil }
+                Spacer(minLength: 0)
+            }
+            .padding(Gutter).padding(.top, 16)
+            .background(BucksColor.surface.ignoresSafeArea())
+            .presentationDetents([.medium])
         }
     }
 
@@ -220,37 +250,42 @@ struct CloudCartScreen: View {
                 }.padding(.top, 8)
             }.padding(.top, 6)
 
-            FieldLabel("How do you want it?").padding(.top, 16)
-            if blocked(st) { Notice("\(shop.title) is too far for local delivery and doesn't ship. Remove it from the cart, or ask them to switch on shipping.").padding(.bottom, 8) }
-            FlowLayout(spacing: 8) {
-                if ships(st) { BucksChip("Ship to my address", selected: mode == "SHIP", systemImage: "truck.box.fill") { modes[shop.id] = "SHIP" } }
-                if near(st) {
-                    BucksChip("Delivery by a Bucks driver", selected: mode == "MARKETPLACE", systemImage: "bicycle") { modes[shop.id] = "MARKETPLACE" }
-                    if hasRiders[shop.id] == true { BucksChip("Store's own driver", selected: mode == "STORE_RIDER", systemImage: "storefront.fill") { modes[shop.id] = "STORE_RIDER" } }
-                    BucksChip("I'll pick up", selected: mode == "PICKUP", systemImage: "figure.walk") { modes[shop.id] = "PICKUP" }
-                }
+            if blocked(st) { Notice("\(shop.title) is too far for local delivery and doesn't ship. Remove it from the cart, or ask them to switch on shipping.").padding(.top, 10) }
+            let modeTitle = mode == "SHIP" ? "Ship to my address" : mode == "STORE_RIDER" ? "Store's own driver" : mode == "PICKUP" ? "I'll pick up" : "Delivery by a Bucks driver"
+            let modeSub = mode == "SHIP" ? (shipFee(st) == 0 ? "Free shipping" : "Shipping \(rupees(shipFee(st)))") : mode == "PICKUP" ? (shop.area.isEmpty ? "No delivery fee" : shop.area) : (freeDelivery ? "Free delivery" : "₹20 + ₹8/km · paid at door")
+            let modeIcon = mode == "SHIP" ? "truck.box.fill" : mode == "STORE_RIDER" ? "storefront.fill" : mode == "PICKUP" ? "figure.walk" : "bicycle"
+            VStack(spacing: 0) {
+                Button { modeSheetFor = st } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: modeIcon).font(.system(size: 18)).foregroundStyle(BucksColor.primary).frame(width: 24)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(modeTitle).bucks(.titleSmall).foregroundStyle(BucksColor.onSurface)
+                            Muted(modeSub, maxLines: 1)
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                        Text("Change").bucks(.labelLarge).foregroundStyle(BucksColor.primary)
+                    }.padding(.horizontal, 14).frame(minHeight: 56).contentShape(Rectangle())
+                }.buttonStyle(.plain)
+                BucksDivider()
+                Button { if codAllowed { paySheetFor = st } } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: payment == "COD" ? "banknote" : "qrcode").font(.system(size: 18)).foregroundStyle(BucksColor.primary).frame(width: 24)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(payment == "COD" ? "Cash on delivery" : "Pay online (UPI)").bucks(.titleSmall).foregroundStyle(BucksColor.onSurface)
+                            Muted(payment == "COD" ? "Pay cash on arrival" : "GPay, PhonePe, Paytm · 0% fee", maxLines: 1)
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                        if codAllowed { Text("Change").bucks(.labelLarge).foregroundStyle(BucksColor.primary) }
+                    }.padding(.horizontal, 14).frame(minHeight: 56).contentShape(Rectangle())
+                }.buttonStyle(.plain).disabled(!codAllowed)
             }
-            Notice(modeNotice(st, mode: mode, freeDelivery: freeDelivery)).padding(.top, 12).padding(.bottom, 12)
-            // The shop's own delivery-time promise, for the local delivery modes (shipping has its own "ships in").
-            if ["MARKETPLACE", "STORE_RIDER"].contains(mode), let t = DeliveryTime.summary(shop.details) { Muted("\(shop.title) usually delivers: \(t).").padding(.bottom, 10) }
-            // Nobody online to carry it right now: say so before the order is placed, offer what works, and let them invite an agent.
+            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(BucksColor.surface))
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(BucksColor.outlineVariant, lineWidth: 1))
+            .padding(.top, 12)
+            // Keep only actionable warnings visible by default.
             if let w = noRiderWarning(shop.title, mode: mode, near: near(st), riderIds: riderIds[shop.id], agents: agents[shop.id]) {
-                Notice(w).padding(.bottom, 8)
+                Notice(w).padding(.top, 10).padding(.bottom, 4)
                 ShareSmallButton(title: "Invite a delivery agent", text: Invite.shareText(Invite.deliveryAgent(near: shop.area.isEmpty ? shop.title : shop.area)), tonal: true)
-                    .fixedSize().padding(.bottom, 12)
+                    .fixedSize().padding(.bottom, 6)
             }
-            if mode == "SHIP" {
-                HStack {
-                    Muted("Items \(rupees(st.amount)) + shipping \(shipFee(st) == 0 ? "free" : rupees(shipFee(st)))")
-                    Text(rupees(st.amount + shipFee(st))).bucks(.titleSmall).foregroundStyle(BucksColor.onSurface)
-                }.padding(.top, 8)
-            }
-            FieldLabel("Pay \(shop.title) with").padding(.top, 8)
-            HStack(spacing: 8) {
-                BucksChip("Pay by UPI", selected: payment == "UPI", systemImage: "qrcode") { payments[shop.id] = "UPI" }
-                if codAllowed { BucksChip("Cash on delivery", selected: payment == "COD", systemImage: "banknote") { payments[shop.id] = "COD" } }
-            }
-            Muted(payNote(mode: mode, payment: payment, freeDelivery: freeDelivery)).padding(.top, 8)
             // Each shop is its own cart (QA BUG-062/063): with more than one, any shop can be checked out on its own; the rest stay here.
             if stores.count > 1 {
                 GhostButton(commerce.placing ? "Placing…" : "Check out \(shop.title) only · \(rupees(st.amount + (mode == "SHIP" ? shipFee(st) : 0)))", enabled: canPlace(st)) { place(only: st) }
@@ -292,6 +327,22 @@ struct CloudCartScreen: View {
         if payment == "COD" { return mode == "SHIP" ? "Pay the courier in cash when it arrives." : "Pay the store's driver in cash when it arrives." }
         if mode == "MARKETPLACE" && !freeDelivery { return "You pay the shop for the items through your UPI app from the order page; the shop's QR is filled in for you. The driver's fee is paid to the driver." }
         return "You pay the shop through your UPI app from the order page; the shop's QR is filled in for you."
+    }
+
+    private func cartOptionRow(_ icon: String, _ title: String, _ subtitle: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Image(systemName: icon).font(.system(size: 18)).foregroundStyle(BucksColor.primary).frame(width: 24)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title).bucks(.titleSmall).foregroundStyle(BucksColor.onSurface)
+                    Muted(subtitle)
+                }.frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: selected ? "largecircle.fill.circle" : "circle").foregroundStyle(selected ? BucksColor.primary : BucksColor.outline)
+            }
+            .padding(.horizontal, 14).padding(.vertical, 12).frame(minHeight: 52)
+            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(selected ? BucksColor.primary.opacity(0.08) : BucksColor.surface))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(selected ? BucksColor.primary : BucksColor.outlineVariant, lineWidth: selected ? 1.5 : 1))
+        }.buttonStyle(.plain)
     }
 
     private var footNote: String {

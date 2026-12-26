@@ -25,6 +25,7 @@ struct CloudOrderScreen: View {
     @State private var showAssign = false
     @State private var showUnavailable = false
     @State private var showPinEntry = false
+    @State private var showMore = false
     @State private var supply: DeliverySupply?
     @State private var admins: [TeamAdmin] = []
     @State private var resBusy = false
@@ -120,6 +121,21 @@ struct CloudOrderScreen: View {
                     catch { session.toast(friendlyError(error)) }
                 }
             }
+        }
+        .confirmationDialog(shopSide ? "Order options" : "Need help?", isPresented: $showMore, titleVisibility: .visible) {
+            if let o {
+                if shopSide && ["PLACED", "FINDING_RIDER", "ACCEPTED"].contains(o.status) && !admins.isEmpty {
+                    Button("Assign admin") { showAssign = true }
+                }
+                if shopSide && ["PLACED", "FINDING_RIDER", "ACCEPTED"].contains(o.status) {
+                    Button("Item out of stock?") { showUnavailable = true }
+                }
+                Button("Report an issue") { showIssue = true }
+                if (!shopSide && o.status == "PLACED") || (shopSide && ["ACCEPTED", "READY"].contains(o.status)) {
+                    Button("Cancel order", role: .destructive) { confirmCancel = true }
+                }
+            }
+            Button("Close", role: .cancel) {}
         }
     }
 
@@ -248,13 +264,9 @@ struct CloudOrderScreen: View {
                 if !vendor { buyerActions(o, title) } else { vendorActions(o, acting) }
                 if vendor && o.status == "DELIVERED" && Features.shared.isOn(.personTrust) { BuyerVoteCard(orderId: o.id).padding(.top, 14) }
                 if hasContact(o) { callButton(vendor: vendor, title: title, customer: customer) }
-                Button { showIssue = true } label: {
-                    Text("Need help? Report an issue").bucks(.labelLarge).foregroundStyle(BucksColor.primary).frame(maxWidth: .infinity, minHeight: 48)
+                Button { showMore = true } label: {
+                    Text(vendor ? "More order options" : "Need help?").bucks(.labelLarge).foregroundStyle(BucksColor.primary).frame(maxWidth: .infinity, minHeight: 48)
                 }.buttonStyle(.plain).padding(.top, 6)
-                // Buyer: only before the shop answers. Shop: an accepted order no rider has taken (the server refuses once one has).
-                if (!vendor && o.status == "PLACED") || (vendor && ["ACCEPTED", "READY"].contains(o.status)) {
-                    BadButton(acting ? "Working…" : "Cancel order", enabled: !acting) { confirmCancel = true }.padding(.top, 10)
-                }
                 Spacer().frame(height: 24)
             }.padding(Gutter)
         }
@@ -331,19 +343,9 @@ struct CloudOrderScreen: View {
                     }.frame(maxWidth: .infinity)
                     SmallButton("Reject", tonal: true, enabled: !acting && !resBusy) { confirmReject = true }.frame(maxWidth: .infinity)
                 }
-                HStack(spacing: 12) {
-                    if !admins.isEmpty { Button { showAssign = true } label: { Text("Assign admin").bucks(.labelLarge).foregroundStyle(BucksColor.primary).frame(minHeight: 44) }.buttonStyle(.plain) }
-                    Button { showUnavailable = true } label: { Text("Item out of stock?").bucks(.labelLarge).foregroundStyle(BucksColor.primary).frame(minHeight: 44) }.buttonStyle(.plain)
-                }
             }.padding(.top, 18)
         case "FINDING_RIDER":
-            VStack(alignment: .leading, spacing: 8) {
-                Notice("Finding a delivery rider first. We'll ring you as soon as one confirms.")
-                HStack(spacing: 12) {
-                    if !admins.isEmpty { Button { showAssign = true } label: { Text("Assign admin").bucks(.labelLarge).foregroundStyle(BucksColor.primary).frame(minHeight: 44) }.buttonStyle(.plain) }
-                    Button { showUnavailable = true } label: { Text("Item out of stock?").bucks(.labelLarge).foregroundStyle(BucksColor.primary).frame(minHeight: 44) }.buttonStyle(.plain)
-                }
-            }.padding(.top, 18)
+            Notice("Finding a delivery rider first. We'll ring you as soon as one confirms.").padding(.top, 18)
         case "ACCEPTED":
             VStack(alignment: .leading, spacing: 8) {
                 if o.shipped {
@@ -352,10 +354,6 @@ struct CloudOrderScreen: View {
                     PrimaryButton(resBusy ? "Working…" : "Enter customer PIN to finish", enabled: !resBusy) { showPinEntry = true }
                 } else {
                     PrimaryButton(acting ? "Working…" : (o.deliveryMode == "PICKUP" ? "Ready to collect" : "Packed"), enabled: !acting) { commerce.updateOrderStatus(o.id, status: "READY") }
-                }
-                HStack(spacing: 12) {
-                    if !admins.isEmpty { Button { showAssign = true } label: { Text("Assign admin").bucks(.labelLarge).foregroundStyle(BucksColor.primary).frame(minHeight: 44) }.buttonStyle(.plain) }
-                    Button { showUnavailable = true } label: { Text("Item out of stock?").bucks(.labelLarge).foregroundStyle(BucksColor.primary).frame(minHeight: 44) }.buttonStyle(.plain)
                 }
             }.padding(.top, 18)
         case "SHIPPED":

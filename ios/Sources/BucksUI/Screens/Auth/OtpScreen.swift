@@ -9,6 +9,7 @@ struct OtpScreen: View {
     @State private var busy = false
     @State private var wrong = 0
     @State private var sent = false
+    @State private var resendIn = 30
     @FocusState private var focused: Bool
     private let length = 6
 
@@ -22,9 +23,13 @@ struct OtpScreen: View {
                         Muted("We sent a \(length)-digit code to +91 \(session.tempPhone).").padding(.top, 8).padding(.bottom, 28)
                         codeField.shake(on: wrong)
                         PrimaryButton(busy ? "Checking…" : "Verify", enabled: !busy && code.count == length) { verify() }.padding(.top, 20)
-                        Button(session.sendingOtp ? "Sending code…" : "Resend code") { Task { await session.sendOtp(resend: true) } }
-                            .disabled(session.sendingOtp)
-                            .buttonStyle(.plain).font(.bucks(.labelLarge)).foregroundStyle(BucksColor.primary)
+                        Button(session.sendingOtp ? "Sending code…" : resendIn > 0 ? "Resend code in \(resendIn)s" : "Resend code") {
+                            resendIn = 30
+                            Task { await session.sendOtp(resend: true) }
+                        }
+                            .disabled(session.sendingOtp || resendIn > 0)
+                            .buttonStyle(.plain).font(.bucks(.labelLarge))
+                            .foregroundStyle((session.sendingOtp || resendIn > 0) ? BucksColor.onSurfaceVariant : BucksColor.primary)
                             .frame(maxWidth: .infinity, minHeight: 44).padding(.top, 8)
                         if !session.otpStatus.isEmpty {
                             Muted(session.otpStatus, align: .center).padding(.top, 12)
@@ -42,6 +47,12 @@ struct OtpScreen: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .bucksBackground().bucksHideNavigationBar()
         .task { if !sent { sent = true; await session.sendOtp() } }
+        .task(id: resendIn > 0) {
+            while resendIn > 0 && !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                if !Task.isCancelled && resendIn > 0 { resendIn -= 1 }
+            }
+        }
         .onChange(of: code) { _, v in
             let f = String(v.filter(\.isNumber).prefix(length)); if f != v { code = f }
         }

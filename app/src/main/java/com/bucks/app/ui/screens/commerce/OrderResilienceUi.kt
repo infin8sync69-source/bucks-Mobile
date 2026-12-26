@@ -147,18 +147,36 @@ fun SelfDeliveryPinCard(pin: String, modifier: Modifier = Modifier) {
     }
 }
 
-/** Big accessible Smart Accept sheet for shops (two-phase food, self-delivery, ask pickup, reject). */
+/** Context-smart Accept sheet: shows the 2 most relevant options first, tucking rare choices behind "More options". */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SmartAcceptSheet(supply: DeliverySupply?, busy: Boolean, onDismiss: () -> Unit, onChoice: (String) -> Unit, onReject: () -> Unit) {
+    val noRiders = supply != null && supply.total == 0
+    var showMore by remember(noRiders) { mutableStateOf(false) }
     ModalBottomSheet(onDismissRequest = onDismiss, dragHandle = { SheetCloseHandle(onDismiss) }) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = Gutter).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("How do you want to deliver?", style = MaterialTheme.typography.titleLarge)
             DeliverySupplyBanner(supply)
-            BigChoiceRow(Icons.Rounded.HourglassTop, "Find a rider first (Best for food)", "We ring riders before you start cooking. Once one accepts, your phone rings.", recommended = true, enabled = !busy) { onChoice("FIND_RIDER_FIRST") }
-            BigChoiceRow(Icons.Rounded.TwoWheeler, "Accept & find rider now", "Accept immediately and start preparing while riders are rung.", enabled = !busy) { onChoice("AUTO_DELIVERY") }
-            BigChoiceRow(Icons.Rounded.DeliveryDining, "I'll deliver myself", "No fleet bike needed. Ask the customer for their 4-digit PIN at the door.", enabled = !busy) { onChoice("SELF_DELIVERY") }
-            BigChoiceRow(Icons.Rounded.Storefront, "Ask customer to pick up (₹0 fee)", "Customer can switch to Self-pickup free or cancel with no penalty.", enabled = !busy) { onChoice("OFFER_PICKUP") }
+            if (noRiders) {
+                BigChoiceRow(Icons.Rounded.DeliveryDining, "I'll deliver myself", "No riders nearby right now. Ask customer for their 4-digit PIN at handover.", recommended = true, enabled = !busy) { onChoice("SELF_DELIVERY") }
+                BigChoiceRow(Icons.Rounded.Storefront, "Ask customer to pick up (₹0 fee)", "Customer can switch to Self-pickup free or cancel with no penalty.", enabled = !busy) { onChoice("OFFER_PICKUP") }
+            } else {
+                BigChoiceRow(Icons.Rounded.HourglassTop, "Find a rider first (Best for food)", "We ring riders before you start cooking. Once one accepts, your phone rings.", recommended = true, enabled = !busy) { onChoice("FIND_RIDER_FIRST") }
+                BigChoiceRow(Icons.Rounded.DeliveryDining, "I'll deliver myself", "No fleet bike needed. Ask the customer for their 4-digit PIN at the door.", enabled = !busy) { onChoice("SELF_DELIVERY") }
+            }
+            TextButton({ showMore = !showMore }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                Text(if (showMore) "Hide extra options" else "More delivery options")
+                Icon(if (showMore) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null)
+            }
+            if (showMore) {
+                if (noRiders) {
+                    BigChoiceRow(Icons.Rounded.HourglassTop, "Wait & find a rider first", "Hold cooking until a rider comes online and accepts.", enabled = !busy) { onChoice("FIND_RIDER_FIRST") }
+                    BigChoiceRow(Icons.Rounded.TwoWheeler, "Accept & keep ringing riders", "Start preparing now while we keep ringing nearby riders.", enabled = !busy) { onChoice("AUTO_DELIVERY") }
+                } else {
+                    BigChoiceRow(Icons.Rounded.TwoWheeler, "Accept & find rider now", "Start preparing immediately while riders are rung.", enabled = !busy) { onChoice("AUTO_DELIVERY") }
+                    BigChoiceRow(Icons.Rounded.Storefront, "Ask customer to pick up (₹0 fee)", "Customer can switch to Self-pickup free or cancel with no penalty.", enabled = !busy) { onChoice("OFFER_PICKUP") }
+                }
+            }
             TextButton(onReject, Modifier.fillMaxWidth().heightIn(min = 52.dp), enabled = !busy) {
                 Icon(Icons.Rounded.Close, null, tint = MaterialTheme.colorScheme.error)
                 Text("  Reject order", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.titleSmall)

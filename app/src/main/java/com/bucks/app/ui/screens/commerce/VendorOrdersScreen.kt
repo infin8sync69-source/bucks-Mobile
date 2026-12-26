@@ -42,6 +42,7 @@ import kotlinx.coroutines.launch
  * The shop's order inbox: live list of orders for one listing. New orders show a 5-minute countdown with Accept / Reject;
  * accepted ones show their status, "Call customer" and, for pick-up orders, Ready / Collected. Rings when a new order lands.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun VendorOrdersScreen(vm: BucksViewModel, listingId: String, onBack: () -> Unit, onOpen: (String) -> Unit) {
     val commerce = vm.commerce; val social = vm.social; val ctx = LocalContext.current; val scope = rememberCoroutineScope()
@@ -52,6 +53,7 @@ fun VendorOrdersScreen(vm: BucksViewModel, listingId: String, onBack: () -> Unit
     var assignFor by remember { mutableStateOf<CloudOrderRow?>(null) }
     var unavailableFor by remember { mutableStateOf<CloudOrderRow?>(null) }
     var pinFor by remember { mutableStateOf<CloudOrderRow?>(null) }
+    var menuFor by remember { mutableStateOf<CloudOrderRow?>(null) }
     var supply by remember { mutableStateOf<DeliverySupply?>(null) }
     var admins by remember { mutableStateOf<List<TeamAdmin>>(emptyList()) }
     var resBusy by remember { mutableStateOf(false) }
@@ -111,6 +113,7 @@ fun VendorOrdersScreen(vm: BucksViewModel, listingId: String, onBack: () -> Unit
                         onChooseRider = { choosing = Choosing(o, accept = true) },
                         onAssign = { assignFor = o },
                         onItemUnavailable = { unavailableFor = o },
+                        onMore = { menuFor = o },
                         onCompleteSelfDelivery = { pinFor = o },
                         onRingAgain = { commerce.reassignDelivery(o.id, null) }, onSendRider = { choosing = Choosing(o, accept = false) },
                         onCallRider = { p -> dial(ctx, p) }, onReject = { rejectFor = o },
@@ -174,6 +177,29 @@ fun VendorOrdersScreen(vm: BucksViewModel, listingId: String, onBack: () -> Unit
             }
         }
     }
+    menuFor?.let { o ->
+        val d = commerce.deliveries[o.id]
+        val hasRiders = commerce.riders[listingId].orEmpty().isNotEmpty()
+        val byRider = o.deliveryMode !in setOf("PICKUP", "SHIP")
+        val assignedName = admins.firstOrNull { it.profileId == o.assignedTo }?.name
+        ModalBottomSheet(onDismissRequest = { menuFor = null }, dragHandle = { SheetCloseHandle { menuFor = null } }) {
+            Column(Modifier.padding(bottom = 24.dp)) {
+                Text("Order ${shortOrderId(o.id)} options", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = Gutter, vertical = 8.dp))
+                @Composable fun opt(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) =
+                    ListItem(headlineContent = { Text(label) }, leadingContent = { Icon(icon, null) }, modifier = Modifier.clickable { menuFor = null; onClick() })
+                if (o.status == "PLACED" && byRider && hasRiders) opt(Icons.Rounded.TwoWheeler, stringResource(R.string.g3_vo_accept_choose)) { choosing = Choosing(o, accept = true) }
+                if (o.status in setOf("PLACED", "FINDING_RIDER", "ACCEPTED") && admins.isNotEmpty()) opt(Icons.Rounded.PersonAddAlt, assignedName?.let { "Assigned: $it (change)" } ?: "Assign to team member") { assignFor = o }
+                if (o.status in setOf("PLACED", "FINDING_RIDER", "ACCEPTED")) opt(Icons.Rounded.Inventory2, "Item out of stock?") { unavailableFor = o }
+                if (d != null && d.waiting) opt(Icons.Rounded.NotificationsActive, stringResource(R.string.g3_vo_ring_again)) { commerce.reassignDelivery(o.id, null) }
+                if (d != null && d.waiting && hasRiders) opt(Icons.Rounded.TwoWheeler, stringResource(R.string.g3_vo_send_my_rider)) { choosing = Choosing(o, accept = false) }
+                d?.riderPhone?.takeIf { !d.waiting }?.let { p ->
+                    val rName = d.riderName?.substringBefore(' ') ?: stringResource(R.string.g3_vo_the_rider)
+                    opt(Icons.Rounded.Call, stringResource(R.string.g3_vo_call_rider, rName)) { dial(ctx, p) }
+                }
+                opt(Icons.Rounded.OpenInNew, "Open order details") { onOpen(o.id) }
+            }
+        }
+    }
     rejectFor?.let { o ->
         var busy by remember { mutableStateOf(false) }
         CancelSheet(
@@ -186,7 +212,7 @@ fun VendorOrdersScreen(vm: BucksViewModel, listingId: String, onBack: () -> Unit
 
 @Composable
 private fun VendorOrderCard(o: CloudOrderRow, buyer: String, assignedName: String?, now: Long, busy: Boolean, onOpen: () -> Unit, delivery: OrderDelivery?, hasRiders: Boolean, hasAdmins: Boolean,
-                            onAccept: () -> Unit, onChooseRider: () -> Unit, onAssign: () -> Unit, onItemUnavailable: () -> Unit, onCompleteSelfDelivery: () -> Unit,
+                            onAccept: () -> Unit, onChooseRider: () -> Unit, onAssign: () -> Unit, onItemUnavailable: () -> Unit, onMore: () -> Unit, onCompleteSelfDelivery: () -> Unit,
                             onRingAgain: () -> Unit, onSendRider: () -> Unit, onCallRider: (String) -> Unit, onReject: () -> Unit, onReady: () -> Unit, onCollected: () -> Unit, onShip: () -> Unit, onDelivered: () -> Unit, onCall: () -> Unit) {
     val st = MaterialTheme.status
     BucksCard(onClick = onOpen) {
@@ -217,48 +243,47 @@ private fun VendorOrderCard(o: CloudOrderRow, buyer: String, assignedName: Strin
         if (o.shipped && o.status == "ACCEPTED" && !o.acceptedAt.isNullOrBlank() && (now - epochMillis(o.acceptedAt)) > 48L * 3_600_000L) {
             Notice("Shipping overdue (> 48h). Add tracking or call the customer.", Modifier.padding(top = 8.dp))
         }
+        if (!assignedName.isNullOrBlank()) Muted("Assigned to $assignedName", Modifier.padding(top = 4.dp), maxLines = 1)
         when (o.status) {
-            "PLACED" -> Column(Modifier.padding(top = 12.dp)) {
+            "PLACED" -> Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 val byRider = o.deliveryMode !in setOf("PICKUP", "SHIP")
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    // One tap opens smart options for delivery orders (find rider first / self-delivery / offer pickup).
-                    SmallButton(if (busy) stringResource(R.string.g3_working) else if (byRider) "Accept / Deliver" else stringResource(R.string.g3_vo_accept), Modifier.weight(1.4f), enabled = !busy, onClick = onAccept)
-                    SmallButton(stringResource(R.string.g3_vo_reject), Modifier.weight(1f), tonal = true, enabled = !busy, onClick = onReject)
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (byRider && hasRiders) TextButton(onChooseRider, enabled = !busy) { Icon(Icons.Rounded.TwoWheeler, null, Modifier.size(18.dp)); Text("  " + stringResource(R.string.g3_vo_accept_choose)) }
-                    if (hasAdmins) TextButton(onAssign, enabled = !busy) { Icon(Icons.Rounded.PersonAddAlt, null, Modifier.size(18.dp)); Text(assignedName?.let { "  $it" } ?: "  Assign") }
-                    TextButton(onItemUnavailable, enabled = !busy) { Text("Out of stock") }
-                }
+                SmallButton(if (busy) stringResource(R.string.g3_working) else if (byRider) "Accept / Deliver" else stringResource(R.string.g3_vo_accept), Modifier.weight(1.4f), enabled = !busy, onClick = onAccept)
+                SmallButton(stringResource(R.string.g3_vo_reject), Modifier.weight(1f), tonal = true, enabled = !busy, onClick = onReject)
+                IconButton(onMore, Modifier.size(48.dp), enabled = !busy) { Icon(Icons.Rounded.MoreVert, "More order actions") }
             }
-            "FINDING_RIDER", "ACCEPTED", "READY", "PICKED_UP", "SHIPPED" -> Column(Modifier.padding(top = 12.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SmallButton(stringResource(R.string.g3_vo_call_customer), Modifier.weight(1f), tonal = true, onClick = onCall)
-                    if (o.shipped) { if (o.status == "ACCEPTED") SmallButton(if (busy) stringResource(R.string.g3_working) else stringResource(R.string.g3_vo_mark_shipped), Modifier.weight(1f), enabled = !busy, onClick = onShip) else if (o.status == "SHIPPED") SmallButton(if (busy) stringResource(R.string.g3_working) else stringResource(R.string.g3_vo_mark_delivered), Modifier.weight(1f), enabled = !busy, onClick = onDelivered) }
-                    else if (o.deliveryMode == "SELF_DELIVERY" && o.status in setOf("ACCEPTED", "READY")) SmallButton(if (busy) stringResource(R.string.g3_working) else "Enter PIN", Modifier.weight(1f), enabled = !busy, onClick = onCompleteSelfDelivery)
-                    else if (o.status == "ACCEPTED") SmallButton(if (busy) stringResource(R.string.g3_working) else if (o.deliveryMode == "PICKUP") stringResource(R.string.g3_vo_ready_collect) else stringResource(R.string.g3_vo_packed), Modifier.weight(1f), enabled = !busy, onClick = onReady)
-                    else if (o.status == "READY" && o.deliveryMode == "PICKUP") SmallButton(if (busy) stringResource(R.string.g3_working) else stringResource(R.string.g3_vo_collected), Modifier.weight(1f), enabled = !busy, onClick = onCollected)
+            "FINDING_RIDER", "ACCEPTED", "READY", "PICKED_UP", "SHIPPED" -> Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                SmallButton(stringResource(R.string.g3_vo_call_customer), Modifier.weight(1f), tonal = true, onClick = onCall)
+                when {
+                    delivery?.status == "NO_DRIVER" && o.deliveryMode !in setOf("PICKUP", "SHIP", "SELF_DELIVERY") ->
+                        SmallButton(if (busy) stringResource(R.string.g3_working) else stringResource(R.string.g3_vo_ring_again), Modifier.weight(1.2f), enabled = !busy, onClick = onRingAgain)
+                    o.shipped && o.status == "ACCEPTED" ->
+                        SmallButton(if (busy) stringResource(R.string.g3_working) else stringResource(R.string.g3_vo_mark_shipped), Modifier.weight(1.2f), enabled = !busy, onClick = onShip)
+                    o.shipped && o.status == "SHIPPED" ->
+                        SmallButton(if (busy) stringResource(R.string.g3_working) else stringResource(R.string.g3_vo_mark_delivered), Modifier.weight(1.2f), enabled = !busy, onClick = onDelivered)
+                    o.deliveryMode == "SELF_DELIVERY" && o.status in setOf("ACCEPTED", "READY") ->
+                        SmallButton(if (busy) stringResource(R.string.g3_working) else "Enter PIN", Modifier.weight(1.2f), enabled = !busy, onClick = onCompleteSelfDelivery)
+                    o.status == "ACCEPTED" ->
+                        SmallButton(if (busy) stringResource(R.string.g3_working) else if (o.deliveryMode == "PICKUP") stringResource(R.string.g3_vo_ready_collect) else stringResource(R.string.g3_vo_packed), Modifier.weight(1.2f), enabled = !busy, onClick = onReady)
+                    o.status == "READY" && o.deliveryMode == "PICKUP" ->
+                        SmallButton(if (busy) stringResource(R.string.g3_working) else stringResource(R.string.g3_vo_collected), Modifier.weight(1.2f), enabled = !busy, onClick = onCollected)
                 }
-                if (o.status in setOf("FINDING_RIDER", "ACCEPTED")) Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (hasAdmins) TextButton(onAssign, enabled = !busy) { Icon(Icons.Rounded.PersonAddAlt, null, Modifier.size(16.dp)); Text(assignedName?.let { "  $it" } ?: "  Assign") }
-                    TextButton(onItemUnavailable, enabled = !busy) { Text("Item out of stock?") }
-                }
+                IconButton(onMore, Modifier.size(48.dp), enabled = !busy) { Icon(Icons.Rounded.MoreVert, "More order actions") }
             }
             else -> {}
         }
         val payRider = if (o.deliveryMode == "MARKETPLACE" && o.feePaidBy == "VENDOR") " " + stringResource(R.string.g3_vo_pay_rider, rupees(o.deliveryFee)) else ""
         if (o.shipped && o.status == "ACCEPTED") Muted(stringResource(R.string.g3_vo_pack_hint), Modifier.padding(top = 8.dp))
         if (o.status in setOf("FINDING_RIDER", "ACCEPTED", "READY", "PICKED_UP") && o.deliveryMode !in setOf("PICKUP", "SHIP", "SELF_DELIVERY"))
-            DeliveryLine(delivery, busy, hasRiders, onRingAgain, onSendRider, onCallRider, Modifier.padding(top = 10.dp))
+            DeliveryLine(delivery, Modifier.padding(top = 10.dp))
         if (o.status in setOf("ACCEPTED", "READY") && payRider.isNotBlank()) Muted(payRider.trim(), Modifier.padding(top = 6.dp))
     }
 }
 
 internal data class Choosing(val order: CloudOrderRow, val accept: Boolean)
 
-/** Where the delivery stands, with what the shop can do about it: ring again or send its rider while nobody has it, call its rider. */
+/** Compact delivery status line (actions live on the card primary button or inside the ••• sheet). */
 @Composable
-private fun DeliveryLine(d: OrderDelivery?, busy: Boolean, hasRiders: Boolean, onRingAgain: () -> Unit, onSendRider: () -> Unit, onCallRider: (String) -> Unit, modifier: Modifier) {
+private fun DeliveryLine(d: OrderDelivery?, modifier: Modifier) {
     val rider = d?.riderName?.substringBefore(' ') ?: stringResource(R.string.g3_vo_the_rider)
     val (icon, text) = when (d?.status) {
         null -> Icons.Rounded.HourglassTop to stringResource(R.string.g3_vo_finding_rider)
@@ -277,11 +302,6 @@ private fun DeliveryLine(d: OrderDelivery?, busy: Boolean, hasRiders: Boolean, o
         }
         // The pickup PIN goes with the parcel: the rider enters it when they collect.
         if (d != null && d.status in setOf("MATCHED", "ARRIVED") && !d.pin.isNullOrBlank()) Muted(stringResource(R.string.g3_vo_handover_pin, d.pin.orEmpty()), Modifier.padding(top = 4.dp))
-        if (d != null && (d.waiting || d.riderPhone != null)) Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (d.waiting) SmallButton(if (busy) stringResource(R.string.g3_working) else stringResource(R.string.g3_vo_ring_again), Modifier.weight(1f), tonal = true, enabled = !busy, onClick = onRingAgain)
-            if (d.waiting && hasRiders) SmallButton(stringResource(R.string.g3_vo_send_my_rider), Modifier.weight(1f), enabled = !busy, onClick = onSendRider)
-            d.riderPhone?.takeIf { !d.waiting }?.let { p -> SmallButton(stringResource(R.string.g3_vo_call_rider, rider), Modifier.weight(1f), tonal = true) { onCallRider(p) } }
-        }
     }
 }
 

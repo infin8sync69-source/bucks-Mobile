@@ -44,9 +44,8 @@ import com.bucks.app.ui.nav.Routes
  *   Header: cover + photo (ProfileMediaHeader; round for people and skills, rounded square for businesses), name + one line, the
  *           "% recommend" line with ↑ n / ↓ n (pages only; no person % until person trust exists), stats (synced · posts · one type stat),
  *           actions (Sync · Message · Share + one type action), and for a person the "My pages" row.
- *   Tabs:   always Feed · About · Media first and Recommendations last; the middle is the type's: business Products · Services · Jobs,
- *           person none. A type tab with nothing in it is hidden. Files live inside Media. A skill profile is fixed at Feed · About ·
- *           Services · Jobs · Recommendations, with its photos and files at the end of About.
+ *   Tabs:   always Feed · About · Media · Files first and Recommendations last; the middle is the type's: business Products · Services · Jobs,
+ *           skill Services · Jobs, person none. A type tab with nothing in it is hidden.
  *   Recommendations: on a person, what they recommended; on a page, what others say about it (↑ / ↓ with comments).
  */
 

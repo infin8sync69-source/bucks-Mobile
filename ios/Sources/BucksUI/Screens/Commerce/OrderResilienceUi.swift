@@ -143,21 +143,45 @@ struct SelfDeliveryPinCard: View {
     }
 }
 
-/// Big accessible Smart Accept sheet for shops.
+/// Context-smart Accept sheet: shows the 2 most relevant options first, tucking rare choices behind "More options".
 struct SmartAcceptSheet: View {
     let supply: DeliverySupply?
     let busy: Bool
     let onChoice: (String) -> Void
     let onReject: () -> Void
+    @State private var showMore = false
+
+    private var noRiders: Bool { (supply?.total ?? 1) == 0 }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
                 Text("How do you want to deliver?").bucks(.titleLarge).foregroundStyle(BucksColor.onSurface)
                 DeliverySupplyBanner(supply: supply)
-                choice("hourglass", "Find a rider first (Best for food)", "We ring riders before you start cooking. Once one accepts, your phone rings.", recommended: true) { onChoice("FIND_RIDER_FIRST") }
-                choice("bicycle", "Accept & find rider now", "Accept immediately and start preparing while riders are rung.") { onChoice("AUTO_DELIVERY") }
-                choice("shippingbox.fill", "I'll deliver myself", "No fleet bike needed. Ask the customer for their 4-digit PIN at the door.") { onChoice("SELF_DELIVERY") }
-                choice("storefront.fill", "Ask customer to pick up (₹0 fee)", "Customer can switch to Self-pickup free or cancel with no penalty.") { onChoice("OFFER_PICKUP") }
+                if noRiders {
+                    choice("shippingbox.fill", "I'll deliver myself", "No riders nearby right now. Ask customer for their 4-digit PIN at handover.", recommended: true) { onChoice("SELF_DELIVERY") }
+                    choice("storefront.fill", "Ask customer to pick up (₹0 fee)", "Customer can switch to Self-pickup free or cancel with no penalty.") { onChoice("OFFER_PICKUP") }
+                } else {
+                    choice("hourglass", "Find a rider first (Best for food)", "We ring riders before you start cooking. Once one accepts, your phone rings.", recommended: true) { onChoice("FIND_RIDER_FIRST") }
+                    choice("shippingbox.fill", "I'll deliver myself", "No fleet bike needed. Ask the customer for their 4-digit PIN at the door.") { onChoice("SELF_DELIVERY") }
+                }
+                Button { withAnimation(.easeOut(duration: 0.2)) { showMore.toggle() } } label: {
+                    HStack(spacing: 6) {
+                        Text(showMore ? "Hide extra options" : "More delivery options").bucks(.labelLarge)
+                        Image(systemName: showMore ? "chevron.up" : "chevron.down").font(.system(size: 12, weight: .semibold))
+                    }
+                    .foregroundStyle(BucksColor.primary)
+                    .frame(maxWidth: .infinity, minHeight: 48)
+                }.buttonStyle(.plain)
+                if showMore {
+                    if noRiders {
+                        choice("hourglass", "Wait & find a rider first", "Hold cooking until a rider comes online and accepts.") { onChoice("FIND_RIDER_FIRST") }
+                        choice("bicycle", "Accept & keep ringing riders", "Start preparing now while we keep ringing nearby riders.") { onChoice("AUTO_DELIVERY") }
+                    } else {
+                        choice("bicycle", "Accept & find rider now", "Start preparing immediately while riders are rung.") { onChoice("AUTO_DELIVERY") }
+                        choice("storefront.fill", "Ask customer to pick up (₹0 fee)", "Customer can switch to Self-pickup free or cancel with no penalty.") { onChoice("OFFER_PICKUP") }
+                    }
+                }
                 Button(action: onReject) {
                     HStack { Image(systemName: "xmark"); Text("Reject order") }
                         .font(.bucks(.titleSmall)).foregroundStyle(BucksColor.error)

@@ -3,6 +3,7 @@ package com.bucks.app.ui.screens.commerce
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import com.bucks.app.R
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
@@ -146,61 +147,62 @@ fun CloudCartScreen(vm: BucksViewModel, onBack: () -> Unit, onPlaced: (List<Stri
                         Divider()
                         Row(Modifier.padding(top = 8.dp)) { Text(stringResource(R.string.g7_cart_items_from, shop.title), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f)); Text(rupees(st.amount), style = MaterialTheme.typography.titleLarge) }
                     }
-                    Label(stringResource(R.string.g7_cart_how))
-                    if (blocked(st)) Notice(stringResource(R.string.g7_cart_too_far, shop.title), Modifier.padding(bottom = 8.dp))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (ships(st)) Chip(stringResource(R.string.g7_cart_mode_ship), selected = mode == "SHIP", icon = Icons.Rounded.LocalShipping) { modes[shop.id] = "SHIP" }
-                        if (near(st)) {
-                            Chip(stringResource(R.string.g7_cart_mode_marketplace), selected = mode == "MARKETPLACE", icon = Icons.Rounded.TwoWheeler) { modes[shop.id] = "MARKETPLACE" }
-                            if (hasRiders[shop.id] == true) Chip(stringResource(R.string.g7_cart_mode_store_rider), selected = mode == "STORE_RIDER", icon = Icons.Rounded.Storefront) { modes[shop.id] = "STORE_RIDER" }
-                            Chip(stringResource(R.string.g7_cart_mode_pickup), selected = mode == "PICKUP", icon = Icons.Rounded.DirectionsWalk) { modes[shop.id] = "PICKUP" }
-                        }
+                    if (blocked(st)) Notice(stringResource(R.string.g7_cart_too_far, shop.title), Modifier.padding(top = 10.dp))
+                    val modeTitle = when (mode) {
+                        "SHIP" -> stringResource(R.string.g7_cart_mode_ship)
+                        "STORE_RIDER" -> stringResource(R.string.g7_cart_mode_store_rider)
+                        "PICKUP" -> stringResource(R.string.g7_cart_mode_pickup)
+                        else -> stringResource(R.string.g7_cart_mode_marketplace)
                     }
-                    Notice(when {
-                        mode == "SHIP" -> listOfNotNull(
-                            if (shipFee(st) == 0) stringResource(R.string.g7_cart_ship_free) else if (num(st, "free_ship_above") > 0) stringResource(R.string.g7_cart_ship_fee_free_above, rupees(shipFee(st)), rupees(num(st, "free_ship_above"))) else stringResource(R.string.g7_cart_ship_fee, rupees(shipFee(st))),
-                            (shop.details["dispatch_days"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.takeIf { it.isNotBlank() }?.let { stringResource(R.string.g7_cart_ships_in_days, it) },
-                            stringResource(R.string.g7_cart_ship_accept, shop.title)).joinToString(" ")
-                        mode == "PICKUP" -> if (shop.area.isBlank()) stringResource(R.string.g7_cart_pickup_note, shop.title) else stringResource(R.string.g7_cart_pickup_note_area, shop.title, shop.area)
-                        freeDelivery -> stringResource(R.string.g7_cart_free_delivery, shop.title)
-                        mode == "STORE_RIDER" -> localFee(st)?.let { stringResource(R.string.g7_cart_store_rider_fee, rupees(it), shop.title) } ?: stringResource(R.string.g7_cart_store_rider_nofee, shop.title)
-                        else -> localFee(st)?.let { stringResource(R.string.g7_cart_rider_fee, rupees(it)) } ?: stringResource(R.string.g7_cart_rider_nofee)
-                    }, Modifier.padding(top = 12.dp, bottom = 12.dp))
-                    // The shop's own delivery-time promise, for the local delivery modes (shipping has its own "ships in").
-                    if (mode in setOf("MARKETPLACE", "STORE_RIDER")) com.bucks.app.ui.DeliveryTimes.summary(shop.details)?.let { Muted(stringResource(R.string.g7_dtime_cart, shop.title, it), Modifier.padding(bottom = 10.dp)) }
-                    // Nobody online to carry it right now: say so before the order is placed and offer what works. Inviting delivery
-                    // agents is the shop's job, so the buyer isn't offered it here (QA BUG-027).
-                    noRiderWarning(shop.title, mode, near(st), riderIds[shop.id], agents[shop.id], commerce.deliveryRadiusLabel)?.let { w ->
-                        Notice(w, Modifier.padding(bottom = 12.dp))
+                    val modeSub = when {
+                        mode == "SHIP" -> if (shipFee(st) == 0) stringResource(R.string.g7_cart_ship_free) else stringResource(R.string.g7_cart_ship_fee, rupees(shipFee(st)))
+                        mode == "PICKUP" -> shop.area.ifBlank { "No delivery fee" }
+                        freeDelivery -> "Free delivery"
+                        else -> localFee(st)?.let { "${rupees(it)} delivery" } ?: "Fee calculated at checkout"
                     }
-                    localFee(st)?.takeIf { it > 0 }?.let { f -> Row(Modifier.padding(top = 8.dp)) { Muted(stringResource(R.string.g7_cart_items_plus_delivery, rupees(st.amount), rupees(f)), Modifier.weight(1f)); Text(rupees(st.amount + f), style = MaterialTheme.typography.titleSmall) } }
-                    if (mode == "SHIP") Row(Modifier.padding(top = 8.dp)) { Muted(if (shipFee(st) == 0) stringResource(R.string.g7_cart_items_free_shipping, rupees(st.amount)) else stringResource(R.string.g7_cart_items_plus_shipping, rupees(st.amount), rupees(shipFee(st))), Modifier.weight(1f)); Text(rupees(st.amount + shipFee(st)), style = MaterialTheme.typography.titleSmall) }
-                    Label(stringResource(R.string.g7_cart_pay_with, shop.title))
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        V1PayMethodCard(
-                            title = "Pay online (UPI)",
-                            subtitle = "GPay, PhonePe, Paytm or BHIM · 0% fee",
-                            icon = Icons.Rounded.QrCode2,
-                            selected = payment == "UPI",
-                            onClick = { payments[shop.id] = "UPI" }
-                        )
-                        if (codAllowed) {
-                            V1PayMethodCard(
-                                title = "Cash on delivery (COD)",
-                                subtitle = "Pay cash when your order arrives",
-                                icon = Icons.Rounded.Payments,
-                                selected = payment == "COD",
-                                onClick = { payments[shop.id] = "COD" }
+                    val modeIcon = when (mode) { "SHIP" -> Icons.Rounded.LocalShipping; "PICKUP" -> Icons.Rounded.DirectionsWalk; "STORE_RIDER" -> Icons.Rounded.Storefront; else -> Icons.Rounded.TwoWheeler }
+                    var showModeSheet by remember { mutableStateOf(false) }
+                    var showPaySheet by remember { mutableStateOf(false) }
+                    Surface(
+                        Modifier.fillMaxWidth().padding(top = 12.dp),
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    ) {
+                        Column {
+                            ListItem(
+                                headlineContent = { Text(modeTitle, style = MaterialTheme.typography.titleSmall) },
+                                supportingContent = { Text(modeSub, style = MaterialTheme.typography.bodySmall) },
+                                leadingContent = { Icon(modeIcon, null, tint = MaterialTheme.colorScheme.primary) },
+                                trailingContent = { Text("Change", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge) },
+                                modifier = Modifier.clickable { showModeSheet = true }
                             )
-                        } else if (shop.details.flag("cod") && mode == "MARKETPLACE") {
-                            Muted("COD is available only for store delivery or shipping from this shop.")
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            ListItem(
+                                headlineContent = { Text(if (payment == "COD") "Cash on delivery" else "Pay online (UPI)", style = MaterialTheme.typography.titleSmall) },
+                                supportingContent = { Text(if (payment == "COD") "Pay cash on arrival" else "GPay, PhonePe, Paytm · 0% fee", style = MaterialTheme.typography.bodySmall) },
+                                leadingContent = { Icon(if (payment == "COD") Icons.Rounded.Payments else Icons.Rounded.QrCode2, null, tint = MaterialTheme.colorScheme.primary) },
+                                trailingContent = { if (codAllowed) Text("Change", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge) else null },
+                                modifier = Modifier.then(if (codAllowed) Modifier.clickable { showPaySheet = true } else Modifier)
+                            )
                         }
                     }
-                    Muted(when {
-                        payment == "COD" -> if (mode == "SHIP") stringResource(R.string.g7_cart_cod_courier) else stringResource(R.string.g7_cart_cod_rider)
-                        mode == "MARKETPLACE" && !freeDelivery -> stringResource(R.string.g7_cart_upi_note_rider)
-                        else -> stringResource(R.string.g7_cart_upi_note)
-                    }, Modifier.padding(top = 8.dp))
+                    if (showModeSheet) CartOptionSheet("How do you want it?", { showModeSheet = false }) {
+                        if (ships(st)) CartChoiceRow(Icons.Rounded.LocalShipping, stringResource(R.string.g7_cart_mode_ship), if (shipFee(st) == 0) stringResource(R.string.g7_cart_ship_free) else stringResource(R.string.g7_cart_ship_fee, rupees(shipFee(st))), mode == "SHIP") { modes[shop.id] = "SHIP"; showModeSheet = false }
+                        if (near(st)) {
+                            CartChoiceRow(Icons.Rounded.TwoWheeler, stringResource(R.string.g7_cart_mode_marketplace), if (freeDelivery) "Free delivery" else localFee(st)?.let { "${rupees(it)} · paid to rider at door" } ?: "Fee calculated from drop pin", mode == "MARKETPLACE") { modes[shop.id] = "MARKETPLACE"; showModeSheet = false }
+                            if (hasRiders[shop.id] == true) CartChoiceRow(Icons.Rounded.Storefront, stringResource(R.string.g7_cart_mode_store_rider), if (freeDelivery) "Free delivery" else localFee(st)?.let { "${rupees(it)} · with order" } ?: "Shop's own rider", mode == "STORE_RIDER") { modes[shop.id] = "STORE_RIDER"; showModeSheet = false }
+                            CartChoiceRow(Icons.Rounded.DirectionsWalk, stringResource(R.string.g7_cart_mode_pickup), "No delivery fee · collect when ready", mode == "PICKUP") { modes[shop.id] = "PICKUP"; showModeSheet = false }
+                        }
+                    }
+                    if (showPaySheet && codAllowed) CartOptionSheet("Pay ${shop.title} with", { showPaySheet = false }) {
+                        CartChoiceRow(Icons.Rounded.QrCode2, "Pay online (UPI)", "GPay, PhonePe, Paytm or BHIM · 0% fee", payment == "UPI") { payments[shop.id] = "UPI"; showPaySheet = false }
+                        CartChoiceRow(Icons.Rounded.Payments, "Cash on delivery (COD)", "Pay cash when your order arrives", payment == "COD") { payments[shop.id] = "COD"; showPaySheet = false }
+                    }
+                    // Keep only actionable warnings visible by default.
+                    noRiderWarning(shop.title, mode, near(st), riderIds[shop.id], agents[shop.id], commerce.deliveryRadiusLabel)?.let { w ->
+                        Notice(w, Modifier.padding(top = 10.dp))
+                    }
                     // Each shop is its own cart (QA BUG-062/063): with more than one, any shop can be checked out on its own; the rest stay here.
                     if (stores.size > 1) {
                         val oneTotal = st.amount + if (mode == "SHIP") shipFee(st) else (localFee(st) ?: 0)
@@ -327,6 +329,37 @@ private fun V1PayMethodCard(
     ) {
         Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(icon, null, tint = if (selected) MaterialTheme.accent.colour else MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                Text(title, style = MaterialTheme.typography.titleSmall)
+                Muted(subtitle)
+            }
+            RadioButton(selected = selected, onClick = null)
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CartOptionSheet(title: String, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    ModalBottomSheet(onDismissRequest = onDismiss, dragHandle = { SheetCloseHandle(onDismiss) }) {
+        Column(Modifier.padding(horizontal = Gutter).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(bottom = 4.dp))
+            content()
+        }
+    }
+}
+
+@Composable
+private fun CartChoiceRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, subtitle: String, selected: Boolean, onClick: () -> Unit) {
+    Surface(
+        Modifier.fillMaxWidth(),
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
+        color = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f) else MaterialTheme.colorScheme.surface,
+        border = androidx.compose.foundation.BorderStroke(if (selected) 1.5.dp else 1.dp, if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
+        onClick = onClick
+    ) {
+        Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, null, tint = MaterialTheme.colorScheme.primary)
             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                 Text(title, style = MaterialTheme.typography.titleSmall)
                 Muted(subtitle)

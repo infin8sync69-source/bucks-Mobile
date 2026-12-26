@@ -43,6 +43,7 @@ import androidx.compose.ui.res.stringResource
  * the same order in the shop's words, with accept / reject / packed / collected, "Call <customer>" and cancel for an accepted
  * order no rider has taken. Follows the row live and also polls every 10 seconds; a failed load keeps retrying.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CloudOrderScreen(vm: BucksViewModel, orderId: String, onBack: () -> Unit, onTrack: (String) -> Unit, onOpenListing: (String) -> Unit) {
     val commerce = vm.commerce; val social = vm.social; val ctx = LocalContext.current; val scope = rememberCoroutineScope()
@@ -63,6 +64,7 @@ fun CloudOrderScreen(vm: BucksViewModel, orderId: String, onBack: () -> Unit, on
     var showAssign by remember { mutableStateOf(false) }
     var showUnavailable by remember { mutableStateOf(false) }
     var showPinEntry by remember { mutableStateOf(false) }
+    var showMore by remember { mutableStateOf(false) }
     var supply by remember { mutableStateOf<DeliverySupply?>(null) }
     var admins by remember { mutableStateOf<List<TeamAdmin>>(emptyList()) }
     var resBusy by remember { mutableStateOf(false) }
@@ -208,26 +210,12 @@ fun CloudOrderScreen(vm: BucksViewModel, orderId: String, onBack: () -> Unit, on
                             }
                             SmallButton(stringResource(R.string.g6_order_reject), Modifier.weight(1f), tonal = true, enabled = !acting && !resBusy) { confirmReject = true }
                         }
-                        Row {
-                            if (admins.isNotEmpty()) TextButton({ showAssign = true }) { Text("Assign admin") }
-                            TextButton({ showUnavailable = true }) { Text("Item out of stock?") }
-                        }
                     }
-                    "FINDING_RIDER" -> Column(Modifier.padding(top = 18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Notice("Finding a delivery rider first. We'll ring you as soon as one confirms.")
-                        Row {
-                            if (admins.isNotEmpty()) TextButton({ showAssign = true }) { Text("Assign admin") }
-                            TextButton({ showUnavailable = true }) { Text("Item out of stock?") }
-                        }
-                    }
+                    "FINDING_RIDER" -> Notice("Finding a delivery rider first. We'll ring you as soon as one confirms.", Modifier.padding(top = 18.dp))
                     "ACCEPTED" -> Column(Modifier.padding(top = 18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (o.shipped) PrimaryButton(if (acting) stringResource(R.string.g6_order_working) else stringResource(R.string.g6_order_mark_shipped), enabled = !acting) { showShip = true }
                         else if (o.deliveryMode == "SELF_DELIVERY") PrimaryButton(if (resBusy) stringResource(R.string.g6_order_working) else "Enter customer PIN to finish", enabled = !resBusy) { showPinEntry = true }
                         else PrimaryButton(if (acting) stringResource(R.string.g6_order_working) else if (o.deliveryMode == "PICKUP") stringResource(R.string.g6_order_btn_ready) else stringResource(R.string.g6_order_btn_packed), enabled = !acting) { commerce.updateOrderStatus(o.id, "READY") }
-                        Row {
-                            if (admins.isNotEmpty()) TextButton({ showAssign = true }) { Text("Assign admin") }
-                            TextButton({ showUnavailable = true }) { Text("Item out of stock?") }
-                        }
                     }
                     "SHIPPED" -> if (o.shipped) PrimaryButton(if (acting) stringResource(R.string.g6_order_working) else stringResource(R.string.g6_order_mark_delivered), Modifier.padding(top = 18.dp), enabled = !acting) { commerce.markDelivered(o.id) }
                     "READY" -> if (o.deliveryMode == "PICKUP") PrimaryButton(if (acting) stringResource(R.string.g6_order_working) else stringResource(R.string.g6_order_btn_collected), Modifier.padding(top = 18.dp), enabled = !acting) { commerce.updateOrderStatus(o.id, "DELIVERED") }
@@ -239,9 +227,10 @@ fun CloudOrderScreen(vm: BucksViewModel, orderId: String, onBack: () -> Unit, on
                     val who = if (vendor) (if (phone != null && customer != null) customer else null) else (if (phone != null) title else null)
                     GhostButton(if (who != null) stringResource(R.string.g6_order_call_name, who) else stringResource(if (vendor) R.string.g6_order_call_customer else R.string.g6_order_call_shop), Modifier.padding(top = 10.dp), enabled = phone != null) { phone?.let { dial(ctx, it) } }
                 }
-                TextButton({ showIssue = true }, Modifier.fillMaxWidth().padding(top = 6.dp).heightIn(min = 48.dp)) { Text("Need help? Report an issue") }
-                // Buyer: only before the shop answers. Shop: an accepted order no rider has taken (the server refuses once one has).
-                if ((!vendor && o.status == "PLACED") || (vendor && o.status in setOf("ACCEPTED", "READY"))) BadButton(if (acting) stringResource(R.string.g6_order_working) else stringResource(R.string.g6_order_cancel), Modifier.padding(top = 10.dp), enabled = !acting) { confirmCancel = true }
+                // Secondary, rare & destructive actions live under one calm sheet so the main CTA always stands out.
+                TextButton({ showMore = true }, Modifier.fillMaxWidth().padding(top = 6.dp).heightIn(min = 48.dp)) {
+                    Text(if (vendor) "More order options" else "Need help?")
+                }
                 Spacer(Modifier.height(24.dp))
             }
         }
@@ -286,6 +275,23 @@ fun CloudOrderScreen(vm: BucksViewModel, orderId: String, onBack: () -> Unit, on
     }
     if (showPinEntry) SelfDeliveryPinDialog(busy = resBusy, onDismiss = { showPinEntry = false }) { pin ->
         resBusy = true; scope.launch { runCatching { ResilienceBackend.completeSelfDelivery(orderId, pin) }.onSuccess { showPinEntry = false; reload(); vm.toast("Delivery completed!") }.onFailure { vm.toast(resilienceErr(it, "Wrong PIN.")) }; resBusy = false }
+    }
+    if (showMore && o != null) {
+        val isVendor = o.buyerId != social.me?.id
+        val canCancel = (!isVendor && o.status == "PLACED") || (isVendor && o.status in setOf("ACCEPTED", "READY"))
+        ModalBottomSheet(onDismissRequest = { showMore = false }, dragHandle = { SheetCloseHandle { showMore = false } }) {
+            Column(Modifier.padding(bottom = 24.dp)) {
+                Text(if (isVendor) "Order options" else "Need help?", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = Gutter, vertical = 8.dp))
+                @Composable fun opt(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, danger: Boolean = false, onClick: () -> Unit) =
+                    ListItem(headlineContent = { Text(label, color = if (danger) MaterialTheme.colorScheme.error else androidx.compose.ui.graphics.Color.Unspecified) },
+                        leadingContent = { Icon(icon, null, tint = if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant) },
+                        modifier = Modifier.clickable { showMore = false; onClick() })
+                if (isVendor && o.status in setOf("PLACED", "FINDING_RIDER", "ACCEPTED") && admins.isNotEmpty()) opt(Icons.Rounded.PersonAddAlt, "Assign admin") { showAssign = true }
+                if (isVendor && o.status in setOf("PLACED", "FINDING_RIDER", "ACCEPTED")) opt(Icons.Rounded.Inventory2, "Item out of stock?") { showUnavailable = true }
+                opt(Icons.Rounded.ReportProblem, "Report an issue") { showIssue = true }
+                if (canCancel) opt(Icons.Rounded.Cancel, stringResource(R.string.g6_order_cancel), danger = true) { confirmCancel = true }
+            }
+        }
     }
 }
 

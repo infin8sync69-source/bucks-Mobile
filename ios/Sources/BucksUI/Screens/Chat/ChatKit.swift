@@ -319,6 +319,7 @@ struct CallCardBubble: View {
                             .foregroundStyle(BucksColor.primary)
                             .frame(width: 36, height: 36)
                             .background(Circle().fill(BucksColor.primary.opacity(0.14)))
+                            .frame(width: 44, height: 44).contentShape(Circle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Call back")

@@ -20,6 +20,7 @@ private struct TripBody: View {
     @State private var cancel = false
     @State private var endAsk = false
     @State private var failedAsk = false
+    @State private var showProblem = false
     @State private var meta: TaskResilienceMeta?
     @State private var road = DriverRoadRoute()
 
@@ -58,6 +59,19 @@ private struct TripBody: View {
                       confirmTitle: "Yes, mark failed", cancelTitle: "Cancel", destructive: true) { Task { await d.markDeliveryFailed() } }
         .task(id: "\(dr.id)-\(dr.status)") {
             if d.enabled { meta = await Backend.shared.taskMeta(taskId: dr.id) }
+        }
+        .confirmationDialog("Having a problem?", isPresented: $showProblem, titleVisibility: .visible) {
+            if dr.status == .arrived {
+                if d.enabled {
+                    Button(delivery ? "Shop not ready (10+ min · no penalty)" : "Customer not here (5+ min · no penalty)") {
+                        Task { if delivery { await d.shopDelayRelease() } else { await d.riderNoShow() } }
+                    }
+                }
+                Button(delivery ? "Can't collect it? Hand back" : "Customer not here? Hand back", role: .destructive) { cancel = true }
+            } else if d.enabled && delivery {
+                Button("Customer unreachable · mark failed", role: .destructive) { failedAsk = true }
+            }
+            Button("Close", role: .cancel) {}
         }
         // Handing back needs a reason (release_task): the customer or shop hears why, and it counts against the driver's record.
         .confirmationDialog(cancelTitle, isPresented: $cancel, titleVisibility: .visible) {
@@ -179,13 +193,7 @@ private struct TripBody: View {
             Muted(delivery ? "Call the customer for their 4-digit PIN before you leave the shop; it confirms you have their order." : "Ask the customer to read out the 4-digit PIN on their screen.", align: .center).padding(.bottom, 14)
             messageBar()
             DarkButton(d.busy ? "Checking…" : "Confirm PIN", enabled: pin.count == 4 && !working && !dr.pinLocked) { d.driverNext(pin: pin) }.padding(.top, 14)
-            if d.enabled {
-                GhostButton(delivery ? "Shop not ready (10+ min · no penalty)" : "Customer not here (5+ min · no penalty)", enabled: !working) {
-                    Task { if delivery { await d.shopDelayRelease() } else { await d.riderNoShow() } }
-                }.frame(minHeight: 48).padding(.top, 8)
-            }
-            // The server lets a trip go back to other riders until the PIN is in.
-            textButton(delivery ? "Can't collect it? Hand back" : "Customer not here? Hand back", tint: BucksColor.error, enabled: !working) { cancel = true }.padding(.top, 4)
+            textButton("Having a problem?", tint: BucksColor.onSurfaceVariant, enabled: !working) { showProblem = true }.padding(.top, 6)
         }
     }
 
@@ -198,7 +206,7 @@ private struct TripBody: View {
             messageBar().padding(.bottom, 14)
             DarkButton(working ? "Working…" : (delivery ? "Delivered · end trip" : "End ride"), enabled: !working) { endAsk = true }
             if d.enabled && delivery {
-                textButton("Customer unreachable · mark failed", tint: BucksColor.error, enabled: !working) { failedAsk = true }.padding(.top, 4)
+                textButton("Having a problem?", tint: BucksColor.onSurfaceVariant, enabled: !working) { showProblem = true }.padding(.top, 6)
             }
         }
     }

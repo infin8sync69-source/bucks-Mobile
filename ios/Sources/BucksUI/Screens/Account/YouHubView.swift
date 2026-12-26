@@ -168,6 +168,8 @@ struct YouHubView: View {
             .onTapGesture { router.push(.bucksId) }
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Bucks Pro ID card for \(name)")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityHint("Opens your Bucks ID and QR")
     }
 
     private var quickTiles: some View {
@@ -179,16 +181,19 @@ struct YouHubView: View {
             }
             HStack(spacing: 10) {
                 quickTile("bag", openCount > 0 ? "Activity (\(openCount))" : "Activity", action: onActivity)
-                quickTile("qrcode", "Payment QR") { router.push(.paymentQr) }
+                quickTile("qrcode", "Payment QR", subtitle: "Receive UPI") { router.push(.paymentQr) }
             }
         }
     }
 
-    private func quickTile(_ icon: String, _ title: String, action: @escaping () -> Void) -> some View {
+    private func quickTile(_ icon: String, _ title: String, subtitle: String? = nil, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: subtitle == nil ? 10 : 4) {
                 Image(systemName: icon).font(.system(size: 18, weight: .semibold)).foregroundStyle(BucksColor.onSurface)
                 Text(title).font(.bucks(.labelLarge)).fontWeight(.semibold).foregroundStyle(BucksColor.onSurface).lineLimit(1)
+                if let subtitle {
+                    Text(subtitle).font(.bucks(.labelSmall)).foregroundStyle(BucksColor.onSurfaceVariant).lineLimit(1)
+                }
             }
             .padding(14)
             .frame(maxWidth: .infinity, minHeight: 78, alignment: .leading)
@@ -249,11 +254,13 @@ struct YouHubView: View {
 
     private var menuList: some View {
         VStack(spacing: 0) {
-            hubRow("Create a business", badge: "Products & Services") { router.push(.proOnboard) }
-            BucksDivider()
+            if onboarded {
+                hubRow("Create a business", badge: "Products & Services") { router.push(.proOnboard) }
+                BucksDivider()
+            }
             hubRow("Attach vehicle", badge: "Delivery · Rides") { router.push(.vehicleEdit(nil)) }
             BucksDivider()
-            hubRow("Pro License & status", badge: primaryLicence?.planLabel, badgeGood: true) { router.push(.bucksId) }
+            hubRow("Pro licence & status", badge: primaryLicence?.planLabel, badgeGood: true) { router.push(.bucksId) }
             BucksDivider()
             hubRow("Jobs and applications") { router.push(.myApplications) }
             BucksDivider()

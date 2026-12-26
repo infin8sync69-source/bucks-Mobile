@@ -10,7 +10,6 @@ private enum HomeMapFilter: String, CaseIterable {
     case shops = "Shops"
     case services = "Services"
     case vehicles = "Vehicles"
-    case fullMap = "Full map"
 }
 
 private let homeShopColor = Color(red: 0.086, green: 0.639, blue: 0.290)      // emerald #16A34A
@@ -165,10 +164,12 @@ struct HomeScreen: View {
                 Spacer(minLength: 0)
             }
 
-            // My location & zoom controls
+            // My location, full map & zoom controls
             BucksGlassGroup {
                 VStack(spacing: 0) {
                     mapControl("location", "My location", busy: locating) { locate() }
+                    Rectangle().fill(BucksColor.onSurface.opacity(0.12)).frame(width: 24, height: 1)
+                    mapControl("arrow.up.left.and.arrow.down.right", "Full map") { router.push(.maps) }
                     Rectangle().fill(BucksColor.onSurface.opacity(0.12)).frame(width: 24, height: 1)
                     mapControl("plus", "Zoom in") { cmds.zoomIn() }
                     mapControl("minus", "Zoom out") { cmds.zoomOut() }
@@ -233,9 +234,17 @@ struct HomeScreen: View {
 
                 if let loc = session.hereLabel ?? session.me?.area, !loc.isEmpty {
                     let badge = session.herePincode.map { "\(loc) · \($0)" } ?? loc
-                    Text(badge).bucks(.labelLarge).foregroundStyle(BucksColor.onSurface).lineLimit(1)
-                        .padding(.horizontal, 12).frame(minHeight: 38)
+                    Button { locate() } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "location.fill").font(.system(size: 11)).foregroundStyle(BucksColor.primary)
+                            Text(badge).bucks(.labelLarge).foregroundStyle(BucksColor.onSurface).lineLimit(1)
+                        }
+                        .padding(.horizontal, 12).frame(minHeight: 44)
                         .bucksGlass(.regular, in: Capsule(style: .continuous))
+                        .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Current area: \(badge). Tap to refresh location.")
                 }
 
                 Spacer(minLength: 0)
@@ -276,7 +285,6 @@ struct HomeScreen: View {
                 ForEach(HomeMapFilter.allCases, id: \.self) { f in
                     let on = filter == f
                     Button {
-                        if f == .fullMap { router.push(.maps); return }
                         filter = f
                         selectedHit = nil; selectedDriver = nil
                     } label: {
@@ -285,14 +293,14 @@ struct HomeScreen: View {
                             else if f == .shops { Circle().fill(homeShopColor).frame(width: 7, height: 7) }
                             else if f == .services { Circle().fill(homeServiceColor).frame(width: 7, height: 7) }
                             else if f == .vehicles { Circle().fill(homeVehicleColor).frame(width: 7, height: 7) }
-                            else if f == .fullMap { Image(systemName: "arrow.up.left.and.arrow.down.right").font(.system(size: 10, weight: .bold)) }
                             Text(f.rawValue).bucks(.labelLarge).fontWeight(.semibold)
                         }
                         .foregroundStyle(on ? BucksColor.onSecondary : BucksColor.onSurface)
                         .padding(.horizontal, 12).frame(height: 36)
                         .background(Capsule().fill(on ? BucksColor.secondary : BucksColor.surface.opacity(0.95)))
                         .shadow(color: .black.opacity(0.1), radius: 3, y: 1)
-                    }.buttonStyle(.plain)
+                        .frame(minHeight: 44).contentShape(Rectangle())
+                    }.buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
                 }
             }
             .padding(.horizontal, BucksSpace.edge)
@@ -328,8 +336,9 @@ struct HomeScreen: View {
                             Text("Book ride").bucks(.labelMedium).fontWeight(.bold)
                         }
                         .foregroundStyle(BucksColor.onSurface)
-                        .padding(.horizontal, 12).frame(minHeight: 32)
+                        .padding(.horizontal, 12).frame(minHeight: 36)
                         .background(Capsule().fill(BucksColor.glassWash))
+                        .frame(minHeight: 44).contentShape(Rectangle())
                     }.buttonStyle(.plain)
                 }
             }.padding(.horizontal, 6)
@@ -366,6 +375,7 @@ struct HomeScreen: View {
                 } label: {
                     Image(systemName: "xmark").font(.system(size: 12, weight: .bold)).foregroundStyle(BucksColor.onSurface)
                         .frame(width: 30, height: 30).background(Circle().fill(BucksColor.glassWash))
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain).accessibilityLabel("Clear search")
 
@@ -514,8 +524,8 @@ struct HomeScreen: View {
                     Muted([h.category, h.online ? "Online now" : "", formatDistance(h.distanceM)].filter { !$0.isEmpty }.joined(separator: " · "), maxLines: 1)
                 }.frame(maxWidth: .infinity, alignment: .leading)
                 Button { selectedHit = nil } label: {
-                    Image(systemName: "xmark").font(.system(size: 13, weight: .semibold)).foregroundStyle(BucksColor.onSurfaceVariant).frame(width: 32, height: 32)
-                }.buttonStyle(.plain)
+                    Image(systemName: "xmark").font(.system(size: 13, weight: .semibold)).foregroundStyle(BucksColor.onSurfaceVariant).frame(width: 44, height: 44).contentShape(Rectangle())
+                }.buttonStyle(.plain).accessibilityLabel("Close preview")
             }
             HStack(spacing: 8) {
                 SmallButton("Open") { router.push(.listing(h.id)) }
@@ -535,8 +545,8 @@ struct HomeScreen: View {
                     if let at = drv.at { Muted(String(format: "%.1f km away · Ready for rides", Geo.distanceKm(session.mePos, at))) }
                 }.frame(maxWidth: .infinity, alignment: .leading)
                 Button { selectedDriver = nil } label: {
-                    Image(systemName: "xmark").font(.system(size: 13, weight: .semibold)).foregroundStyle(BucksColor.onSurfaceVariant).frame(width: 32, height: 32)
-                }.buttonStyle(.plain)
+                    Image(systemName: "xmark").font(.system(size: 13, weight: .semibold)).foregroundStyle(BucksColor.onSurfaceVariant).frame(width: 44, height: 44).contentShape(Rectangle())
+                }.buttonStyle(.plain).accessibilityLabel("Close preview")
             }
             HStack(spacing: 8) {
                 SmallButton("Book \(drv.vehicle.label.lowercased())") {

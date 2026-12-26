@@ -187,13 +187,14 @@ private fun qr(text: String, size: Int = 512): Bitmap { val m = QRCodeWriter().e
     return Bitmap.createBitmap(px, size, size, Bitmap.Config.RGB_565) }
 
 /** Driver's active trip: to pick-up → PIN → drop → payment → rate customer. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DriverTripScreen(vm: BucksViewModel, onChatWith: (String, String) -> Unit, onCall: (String, String) -> Unit) {
     if (!GlassUi.on) { DriverTripScreenLegacy(vm = vm, onChatWith = onChatWith, onCall = onCall); return }
     val s by vm.state.collectAsState(); val dr = s.driverRide ?: return
     val ctx = LocalContext.current; val cloud = vm.dispatch.enabled
     var pin by remember(dr.id) { mutableStateOf("") }; var cash by remember(dr.id) { mutableStateOf(false) }; var stars by remember(dr.id) { mutableIntStateOf(0) }; var rateNote by remember(dr.id) { mutableStateOf("") }; var rateReason by remember(dr.id) { mutableStateOf<String?>(null) }
-    var cancel by remember { mutableStateOf(false) }; var endAsk by remember { mutableStateOf(false) }; var failedAsk by remember { mutableStateOf(false) }
+    var cancel by remember { mutableStateOf(false) }; var endAsk by remember { mutableStateOf(false) }; var failedAsk by remember { mutableStateOf(false) }; var showProblem by remember { mutableStateOf(false) }
     var meta by remember(dr.id) { mutableStateOf<com.bucks.app.data.TaskResilienceMeta?>(null) }
     LaunchedEffect(dr.id, dr.status) { if (cloud) meta = com.bucks.app.data.ResilienceBackend.taskMeta(dr.id) }
     // With cloud dispatch the server checks the PIN; the field clears once the trip has really started, so a wrong PIN stays for a retry.
@@ -263,11 +264,9 @@ fun DriverTripScreen(vm: BucksViewModel, onChatWith: (String, String) -> Unit, o
                                      cloud -> stringResource(R.string.g7_drv_pin_hint_cloud); vm.demoTools -> "Demo build: the customer's PIN is ${dr.pin}"; else -> stringResource(R.string.g7_drv_pin_hint) }, Modifier.padding(bottom = 14.dp))
                         if (cloud) MessageBar(stringResource(R.string.g7_drv_message_customer), onCall = { if (dr.customerPhone.isBlank()) noPhone() else dial(ctx, dr.customerPhone) }) { if (dr.customerPhone.isBlank()) noPhone() else sms(ctx, dr.customerPhone) }
                         DarkButton(if (vm.dispatch.busy) stringResource(R.string.g7_drv_checking) else stringResource(R.string.g7_drv_confirm_pin), Modifier.padding(top = if (cloud) 14.dp else 0.dp), enabled = pin.length == 4 && !working && !dr.pinLocked) { if (vm.driverNext(pin) && !cloud) pin = "" }
-                        // The server lets a trip go back to other riders until the PIN is in.
-                        if (cloud) OutlinedButton({ if (delivery) vm.dispatch.shopDelayRelease() else vm.dispatch.riderNoShow() }, Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(min = 48.dp), enabled = !working) {
-                            Text(if (delivery) "Shop not ready (10+ min wait · no penalty)" else "Customer not here (5+ min wait · no penalty)")
+                        TextButton({ showProblem = true }, Modifier.padding(top = 6.dp).heightIn(min = 48.dp), enabled = !working) {
+                            Text("Having a problem?", color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        TextButton({ cancel = true }, Modifier.padding(top = 4.dp), enabled = !working) { Text(if (delivery) stringResource(R.string.g7_drv_cant_collect) else stringResource(R.string.g7_drv_customer_absent), color = MaterialTheme.colorScheme.error) }
                     }
                     DriverRideStatus.IN_RIDE -> {
                         Text(dr.customer, style = MaterialTheme.typography.titleMedium)
@@ -276,7 +275,7 @@ fun DriverTripScreen(vm: BucksViewModel, onChatWith: (String, String) -> Unit, o
                         Muted(if (dr.progress >= 1f) stringResource(R.string.g7_drv_dropping_off) else stringResource(R.string.g7_drv_km_left, "%.1f".format((1 - dr.progress) * dr.km)), Modifier.padding(bottom = 14.dp))
                         if (cloud) Box(Modifier.padding(bottom = 14.dp)) { MessageBar(stringResource(R.string.g7_drv_message_customer), onCall = { if (dr.customerPhone.isBlank()) noPhone() else dial(ctx, dr.customerPhone) }) { if (dr.customerPhone.isBlank()) noPhone() else sms(ctx, dr.customerPhone) } }
                         DarkButton(if (working) stringResource(R.string.g7_drv_working) else if (delivery) stringResource(R.string.g7_drv_delivered_end) else stringResource(R.string.g7_drv_end_ride), enabled = !working) { endAsk = true }
-                        if (cloud && delivery) TextButton({ failedAsk = true }, Modifier.padding(top = 4.dp).heightIn(min = 48.dp), enabled = !working) { Text("Customer unreachable · mark failed", color = MaterialTheme.colorScheme.error) }
+                        if (cloud && delivery) TextButton({ showProblem = true }, Modifier.padding(top = 6.dp).heightIn(min = 48.dp), enabled = !working) { Text("Having a problem?", color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     }
                     DriverRideStatus.DONE -> PaymentPanel(vm, dr, cash) { cash = it }
                     DriverRideStatus.RATE -> {
@@ -305,6 +304,29 @@ fun DriverTripScreen(vm: BucksViewModel, onChatWith: (String, String) -> Unit, o
         confirmButton = { TextButton({ failedAsk = false; vm.dispatch.markDeliveryFailed("Customer unreachable") }) { Text("Yes, mark failed", color = MaterialTheme.colorScheme.error) } },
         dismissButton = { TextButton({ failedAsk = false }) { Text("Cancel") } })
     if (cancel) DriverCancelSheet(vm, delivery, atPickup = dr.status == DriverRideStatus.ARRIVED) { cancel = false }
+    if (showProblem) ModalBottomSheet(onDismissRequest = { showProblem = false }, dragHandle = { SheetCloseHandle { showProblem = false } }) {
+        Column(Modifier.padding(bottom = 24.dp)) {
+            Text("Having a problem?", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = Gutter, vertical = 8.dp))
+            if (dr.status == DriverRideStatus.ARRIVED) {
+                if (cloud) ListItem(
+                    headlineContent = { Text(if (delivery) "Shop not ready (10+ min wait · no penalty)" else "Customer not here (5+ min wait · no penalty)") },
+                    leadingContent = { Icon(Icons.Rounded.HourglassTop, null) },
+                    modifier = Modifier.clickable { showProblem = false; if (delivery) vm.dispatch.shopDelayRelease() else vm.dispatch.riderNoShow() }
+                )
+                ListItem(
+                    headlineContent = { Text(if (delivery) stringResource(R.string.g7_drv_cant_collect) else stringResource(R.string.g7_drv_customer_absent), color = MaterialTheme.colorScheme.error) },
+                    leadingContent = { Icon(Icons.Rounded.Cancel, null, tint = MaterialTheme.colorScheme.error) },
+                    modifier = Modifier.clickable { showProblem = false; cancel = true }
+                )
+            } else if (cloud && delivery) {
+                ListItem(
+                    headlineContent = { Text("Customer unreachable · mark failed", color = MaterialTheme.colorScheme.error) },
+                    leadingContent = { Icon(Icons.Rounded.ReportProblem, null, tint = MaterialTheme.colorScheme.error) },
+                    modifier = Modifier.clickable { showProblem = false; failedAsk = true }
+                )
+            }
+        }
+    }
 }
 
 /** Handing a ride or delivery back: a reason is required so the customer or shop hears why, and it counts against the driver's record. */
