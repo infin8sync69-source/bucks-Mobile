@@ -26,6 +26,7 @@ struct BucksApp: App {
         Legal.supportEmail = (info["SupportEmail"] as? String ?? "").trimmingCharacters(in: .whitespaces)
         Legal.grievanceOfficer = (info["GrievanceOfficer"] as? String ?? "").trimmingCharacters(in: .whitespaces)
         session.configure(config, auth: firebaseReady ? FirebasePhoneAuth() : nil)
+        CallCenter.shared.available = true
     }
 
     var body: some Scene {
@@ -41,15 +42,32 @@ struct BucksApp: App {
 /// The answer is fixed for this launch; the check after sign-in only takes effect the next time the app starts.
 private struct AppRoot: View {
     let session: AppSession
+    @Bindable private var callCenter = CallCenter.shared
     var body: some View {
         Group {
             if GlassSwitch.isOn { BucksUI.RootView(session: session) } else { BucksUILegacy.RootView(session: session) }
+        }
+        .fullScreenCover(item: $callCenter.active) { call in
+            LiveKitCallScreen(call: call) { callCenter.clear() }
         }
         .task(id: session.me?.id) {
             guard let id = session.me?.id else { return }
             await GlassSwitch.refresh(userId: id)
             // Phase 1b / 2 / global calls: each behind its own server switch, off until the backend is live (Features).
             await Features.shared.refresh()
+        }
+        .task(id: session.me?.id) {
+            guard let id = session.me?.id else { callCenter.clear(); return }
+            if let pending = await Backend.shared.pendingIncomingCall(myId: id) {
+                await session.social.namesFor([pending.callerId])
+                callCenter.handleIncoming(pending, peerName: session.social.nameOf(pending.callerId))
+            }
+            for await incoming in Backend.shared.liveIncomingCalls(myId: id) {
+                if incoming.status == "RINGING" && callCenter.active == nil {
+                    await session.social.namesFor([incoming.callerId])
+                    callCenter.handleIncoming(incoming, peerName: session.social.nameOf(incoming.callerId))
+                }
+            }
         }
     }
 }

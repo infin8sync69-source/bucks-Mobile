@@ -14,6 +14,9 @@ packages:
   Firebase:
     url: https://github.com/firebase/firebase-ios-sdk
     from: 11.0.0
+  LiveKit:
+    url: https://github.com/livekit/client-sdk-swift.git
+    from: 2.5.0
 targets:
   Bucks:
     type: application
@@ -40,6 +43,8 @@ targets:
         product: FirebaseAppCheck
       - package: Firebase
         product: FirebaseCrashlytics
+      - package: LiveKit
+        product: LiveKit
     # Crashlytics needs each release's dSYM to turn crash addresses into file and line. Only Release builds with GoogleService-Info.plist
     # upload (the release workflow); other builds skip it. Firebase's script reads files outside the declared inputs, hence no sandbox.
     postBuildScripts:

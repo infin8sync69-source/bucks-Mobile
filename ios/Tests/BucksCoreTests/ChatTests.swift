@@ -317,4 +317,43 @@ extension DispatchTests {
         s.chat.markNoteRead("n1")
         #expect(s.chat.notesUnread == 0)
     }
+
+    @Test func startCallAndTokenDecodingWork() async throws {
+        boot { path, _, _ -> (Int, Any) in
+            switch path {
+            case "/rest/v1/rpc/start_call":
+                return (200, [
+                    "id": "call-1",
+                    "conversation_id": "conv-1",
+                    "caller_id": "u1",
+                    "callee_id": "u2",
+                    "kind": "VIDEO",
+                    "room_name": "bucks-call1",
+                    "status": "RINGING",
+                    "created_at": "2026-12-26T08:00:00+00:00"
+                ])
+            case "/functions/v1/call-token":
+                return (200, [
+                    "url": "wss://example.livekit.cloud",
+                    "token": "jwt-123",
+                    "room": "bucks-call1",
+                    "kind": "VIDEO"
+                ])
+            default:
+                return (404, ["message": "no stub for \(path)"])
+            }
+        }
+        let row = try await Backend.shared.startCall(conversationId: "conv-1", kind: "VIDEO")
+        #expect(row.id == "call-1")
+        #expect(row.conversationId == "conv-1")
+        #expect(row.kind == "VIDEO")
+        #expect(row.roomName == "bucks-call1")
+        #expect(calls("/rest/v1/rpc/start_call").first?.body["p_conversation"] as? String == "conv-1")
+        #expect(calls("/rest/v1/rpc/start_call").first?.body["p_kind"] as? String == "VIDEO")
+
+        let tok = try await Backend.shared.fetchCallToken(callId: "call-1")
+        #expect(tok.url == "wss://example.livekit.cloud")
+        #expect(tok.token == "jwt-123")
+        #expect(tok.kind == "VIDEO")
+    }
 }
