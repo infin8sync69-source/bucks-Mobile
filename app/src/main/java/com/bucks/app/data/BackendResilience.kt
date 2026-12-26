@@ -82,7 +82,7 @@ object ResilienceBackend {
 
     suspend fun myDeliveryPin(orderId: String): String? =
         runCatching {
-            db.rpc("my_delivery_pin", buildJsonObject { put("p_order", orderId) }).decodeAs<String?>()
+            db.rpc("my_delivery_pin", buildJsonObject { put("p_order", orderId) }).decodeAs<String>()
         }.getOrNull()?.takeIf { it.length == 4 }
 
     suspend fun completeSelfDelivery(orderId: String, pin: String) {

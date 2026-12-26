@@ -684,7 +684,7 @@ begin
   for o in
     select * from public.orders
      where status = 'PLACED' and delivery_mode = 'SHIP' and remind_sent_at is null
-       and created_at < now() - make_interval(hours => ship_h::double precision)
+       and created_at < now() - make_interval(hours => ship_h)
        and accept_by > now()
      for update skip locked
   loop

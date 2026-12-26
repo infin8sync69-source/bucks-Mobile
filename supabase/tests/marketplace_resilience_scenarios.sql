@@ -88,7 +88,8 @@ select set_config('t.o3', place_order(pg_temp.shop(), jsonb_build_array(
 select pg_temp.as_user('mr_o');
 select pg_temp.check('OFFER_PICKUP keeps PLACED with flag', (accept_order_smart(current_setting('t.o3')::uuid, 'OFFER_PICKUP', null)->>'pickup_offered') = 'true');
 select pg_temp.as_user('mr_b');
-select pg_temp.check('buyer accepts pickup (fee becomes 0)', respond_pickup_offer(current_setting('t.o3')::uuid, true) = 'PICKUP' and (select delivery_mode = 'PICKUP' and delivery_fee = 0 from orders where id = current_setting('t.o3')::uuid));
+select pg_temp.check('respond_pickup_offer returns PICKUP', respond_pickup_offer(current_setting('t.o3')::uuid, true) = 'PICKUP');
+select pg_temp.check('order switched to PICKUP with zero fee', (select delivery_mode = 'PICKUP' and delivery_fee = 0 from orders where id = current_setting('t.o3')::uuid));
 select pg_temp.as_user('mr_o');
 select pg_temp.check('shop proposes unavailable Vada', (propose_order_item_change(current_setting('t.o3')::uuid, array[(select id from items where name = 'Vada')], 'Finished just now')->>'new_subtotal')::int = 50);
 select pg_temp.as_user('mr_b');
@@ -144,7 +145,7 @@ set role authenticated;
 select pg_temp.as_user('mr_d2');
 select mark_delivery_failed(current_setting('t.d1')::uuid, 'Phone switched off');
 reset role;
-select pg_temp.check('mark_delivery_failed sets order DELIVERY_FAILED', (select status = 'DELIVERY_FAILED' and issue_flag = 'DELIVERY_FAILED' from orders where id = current_setting('t.o1')::uuid));
+select pg_temp.check('mark_delivery_failed updates order status', (select status = 'DELIVERY_FAILED' and issue_flag = 'DELIVERY_FAILED' from orders where id = current_setting('t.o1')::uuid));
 
 \echo '== 7. escalate_pending_orders (T+90s + 2-miss ghost-shop pause + overdue SHIP) + watch_dispatch_resilience + demand_pings'
 select pg_temp.check('escalate_pending_orders runs cleanly', escalate_pending_orders() >= 0);
@@ -154,14 +155,17 @@ select set_config('t.s1', place_order_ship(pg_temp.shop(), jsonb_build_array(jso
   jsonb_build_object('name', 'Balu', 'phone', '9845012345', 'line1', '12 Main Rd', 'line2', '', 'city', 'Mysuru', 'state', 'Karnataka', 'pincode', '570001'), 'UPI')::text, false) is not null;
 reset role;
 update orders set status = 'ACCEPTED', accepted_at = now() - interval '50 hours' where id = current_setting('t.s1')::uuid;
-select pg_temp.check('overdue SHIP flagged LATE_SHIPMENT', escalate_pending_orders() >= 1 and (select issue_flag = 'LATE_SHIPMENT' from orders where id = current_setting('t.s1')::uuid));
+select pg_temp.check('escalate flags overdue ship order', escalate_pending_orders() >= 1);
+select pg_temp.check('overdue ship order flagged late', (select issue_flag = 'LATE_SHIPMENT' from orders where id = current_setting('t.s1')::uuid));
 
 insert into tasks (type, requester_id, vehicle_kind, pickup, pickup_label, drop_at, drop_label, km, fare, status, driver_id, vehicle_id, matched_at, matched_dist_m, driver_location, status_at)
   values ('RIDE', pg_temp.pid('mr_b'), 'AUTO', geo(12.9716, 77.5946), 'Metro', geo(12.9900, 77.6100), 'HSR', 3.0, 55, 'MATCHED', pg_temp.pid('mr_d2'), (select id from vehicles where plate = 'KA01MR2222'), now() - interval '3 minutes', 3000, geo(12.9980, 77.5946), now() - interval '3 minutes');
 select set_config('t.w1', (select id::text from tasks where type = 'RIDE' and status = 'MATCHED' order by created_at desc limit 1), false) is not null;
-select pg_temp.check('idle driver gets nudged at 2 min', watch_dispatch_resilience() >= 1 and (select idle_nudged_at is not null from tasks where id = current_setting('t.w1')::uuid));
+select pg_temp.check('watch nudges idle driver at 2 min', watch_dispatch_resilience() >= 1);
+select pg_temp.check('idle_nudged_at stamped', (select idle_nudged_at is not null from tasks where id = current_setting('t.w1')::uuid));
 update tasks set matched_at = now() - interval '5 minutes' where id = current_setting('t.w1')::uuid;
-select pg_temp.check('idle driver auto-released at 4 min & excluded', watch_dispatch_resilience() >= 1 and (select status = 'SEARCHING' and pg_temp.pid('mr_d2') = any(excluded_drivers) from tasks where id = current_setting('t.w1')::uuid));
+select pg_temp.check('watch releases idle driver at 4 min', watch_dispatch_resilience() >= 1);
+select pg_temp.check('idle driver cleared and excluded', (select status = 'SEARCHING' and pg_temp.pid('mr_d2') = any(excluded_drivers) from tasks where id = current_setting('t.w1')::uuid));
 update tasks set status = 'NO_DRIVER' where id = current_setting('t.w1')::uuid;
 select pg_temp.check('NO_DRIVER logged demand_pings row', (select count(*) from demand_pings) >= 1);
 
