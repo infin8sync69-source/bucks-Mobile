@@ -141,6 +141,13 @@ private func parseCallISO(_ iso: String) -> Date? {
     return f.date(from: iso)
 }
 
+/// Real calling error message so `friendlyError` doesn't hide server / LiveKit errors as connection failures.
+public struct CallError: LocalizedError, Sendable {
+    public let message: String
+    public init(_ message: String) { self.message = message }
+    public var errorDescription: String? { message }
+}
+
 public extension Backend {
     func startCall(conversationId: String, kind: String) async throws -> CallRow {
         try await rpc("start_call", ["p_conversation": conversationId, "p_kind": kind])
@@ -162,10 +169,14 @@ public extension Backend {
         } catch let BackendError.http(status, body) {
             if let json = try? JSONSerialization.jsonObject(with: Data(body.utf8)) as? [String: Any],
                let msg = json["error"] as? String, !msg.isEmpty {
-                throw BackendError.transport(msg)
+                throw CallError(msg)
             }
-            throw BackendError.transport("Could not connect to calling server (\(status)).")
+            throw CallError("Could not connect to calling server (\(status)).")
         }
+    }
+
+    func fetchCall(id: String) async -> CallRow? {
+        try? await selectOne("calls", columns: "*", filters: [.eq("id", id)])
     }
 
     /// Checks once for any active incoming ringing call (covers calls arriving while Realtime was reconnecting).

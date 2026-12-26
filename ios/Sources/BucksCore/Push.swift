@@ -22,12 +22,12 @@ public extension Backend {
 
 /// What kind of notification a push is. iOS has no channels: the kind becomes the thread (grouping), the category and the interruption level.
 public enum PushKind: String, CaseIterable, Sendable {
-    /// `tasks`: updates on my own trips and deliveries; `ride`: a new request ringing this driver (the Bucks ride-request tune).
-    case messages, orders, tasks, ride, social
+    /// `tasks`: updates on my own trips and deliveries; `ride`: a new request ringing this driver; `call`: incoming voice/video call.
+    case messages, orders, tasks, ride, call, social
     public init(type: String?) { self = PushKind(rawValue: type ?? "") ?? .social }
     /// Android's channel ids, kept as category identifiers so settings and logs read the same on both phones.
     public var categoryId: String {
-        switch self { case .messages: "bucks_messages"; case .orders: "bucks_orders"; case .tasks: "bucks_trips"; case .ride: "bucks_ride_request"; case .social: "bucks_social" }
+        switch self { case .messages: "bucks_messages"; case .orders: "bucks_orders"; case .tasks: "bucks_trips"; case .ride: "bucks_ride_request"; case .call: "bucks_calls"; case .social: "bucks_social" }
     }
     public static let quietCategoryId = "bucks_quiet"
 }
@@ -57,11 +57,11 @@ public struct PushPayload: Equatable, Sendable {
     /// How to present it while Bucks is open: quiet hours land silently in the notification list, a ride request is not shown at all (the
     /// request card rings inside the app, as on Android), everything else banners with sound.
     public var foreground: Presentation {
-        if kind == .ride { return Presentation(banner: false, list: false, sound: false) }
+        if kind == .ride || kind == .call { return Presentation(banner: false, list: false, sound: false) }
         return quiet ? Presentation(banner: false, list: true, sound: false) : Presentation(banner: true, list: true, sound: true)
     }
-    /// `time-sensitive` for rides and deliveries (the one you must not miss), `passive` in quiet hours.
-    public var interruptionLevel: String { quiet ? "passive" : ((kind == .tasks || kind == .ride) ? "timeSensitive" : "active") }
+    /// `time-sensitive` for rides, calls and deliveries (the ones you must not miss), `passive` in quiet hours.
+    public var interruptionLevel: String { quiet ? "passive" : ((kind == .tasks || kind == .ride || kind == .call) ? "timeSensitive" : "active") }
 
     public struct Presentation: Equatable, Sendable { public var banner: Bool; public var list: Bool; public var sound: Bool }
 }
@@ -117,7 +117,7 @@ public final class Push {
         return routePrefixes.contains { r.hasPrefix($0) && r.count > $0.count } ? r : nil
     }
     public nonisolated static let exactRoutes: Set<String> = ["home", "feed", "sync", "messages", "invites", "my/orders", "my/applications", "my/listings", "jobs-near", "bucks-id"]
-    public nonisolated static let routePrefixes = ["chat/", "cloud-order/", "orders-for/", "delivery/", "moments/", "l/", "listing/", "job/", "jobs-of/", "members/", "studio/", "listing-docs/", "post/", "page_sync/", "booking/"]
+    public nonisolated static let routePrefixes = ["call/", "chat/", "cloud-order/", "orders-for/", "delivery/", "moments/", "l/", "listing/", "job/", "jobs-of/", "members/", "studio/", "listing-docs/", "post/", "page_sync/", "booking/"]
 }
 
 /// A tapped notification's route, waiting for the person to be signed in. The app delegate fills it; the shell opens it once and clears it.

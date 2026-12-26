@@ -173,6 +173,21 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, onStartRouteHandl
             else -> nav.navigate(route) } } }
         // A tapped notification asked for a screen: open it once the person is signed in, then forget it (Push.safeRoute already vetted it).
         LaunchedEffect(startRoute, s.user != null) { val r = startRoute ?: return@LaunchedEffect; if (s.user == null) return@LaunchedEffect
+            if (r.startsWith("call/")) {
+                val cid = r.removePrefix("call/").trim()
+                val row = com.bucks.app.data.Backend.fetchCall(cid)
+                if (row != null) {
+                    if (row.status == "RINGING" && row.calleeId == vm.social.me?.id && com.bucks.app.ui.calls.CallController.active == null) {
+                        vm.social.namesFor(listOf(row.callerId))
+                        com.bucks.app.ui.calls.CallController.active =
+                            com.bucks.app.ui.calls.ActiveCall(row, peerName = vm.social.nameOf(row.callerId), incoming = true)
+                    } else {
+                        runCatching { nav.navigate("chat/${row.conversationId}") { launchSingleTop = true } }
+                    }
+                }
+                onStartRouteHandled()
+                return@LaunchedEffect
+            }
             val target = resolveSafeRoute(r)
             runCatching { nav.navigate(target) { launchSingleTop = true; if (target == Routes.HOME) popUpTo(Routes.HOME) } }; onStartRouteHandled() }
         val backEntry by nav.currentBackStackEntryAsState(); val current = backEntry?.destination?.route ?: Routes.SPLASH
@@ -191,7 +206,17 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, onStartRouteHandl
         LaunchedEffect(vm.social.me?.id) { if (vm.social.me != null) safety.refresh() }
         // The glass UI switch (settings.glass_ui_android); what it says now applies at the next start.
         LaunchedEffect(vm.social.me?.id) { GlassUi.refresh(vm.social.me?.id) }
-        // Global Realtime listener for incoming 1:1 LiveKit voice/video calls.
+        // Global Realtime listener for incoming 1:1 LiveKit voice/video calls (+ catch-up check on launch/resume).
+        LaunchedEffect(vm.social.me?.id, com.bucks.app.data.AppLife.foreground.collectAsState().value) {
+            val myId = vm.social.me?.id ?: return@LaunchedEffect
+            if (com.bucks.app.ui.calls.CallController.active != null) return@LaunchedEffect
+            val pending = com.bucks.app.data.Backend.pendingIncomingCall(myId) ?: return@LaunchedEffect
+            if (pending.status == "RINGING" && com.bucks.app.ui.calls.CallController.active == null) {
+                vm.social.namesFor(listOf(pending.callerId))
+                com.bucks.app.ui.calls.CallController.active =
+                    com.bucks.app.ui.calls.ActiveCall(pending, peerName = vm.social.nameOf(pending.callerId), incoming = true)
+            }
+        }
         DisposableEffect(vm.social.me?.id) {
             val myId = vm.social.me?.id
             if (myId == null) { onDispose {} } else {

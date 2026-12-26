@@ -98,6 +98,26 @@ suspend fun Backend.fetchCallToken(callId: String): CallToken = withContext(Disp
     }
 }
 
+suspend fun Backend.fetchCall(callId: String): CallRow? =
+    runCatching {
+        client.postgrest.from("calls").select {
+            filter { eq("id", callId) }
+            limit(1)
+        }.decodeSingleOrNull<CallRow>()
+    }.getOrNull()
+
+suspend fun Backend.pendingIncomingCall(myId: String): CallRow? =
+    runCatching {
+        client.postgrest.from("calls").select {
+            filter {
+                eq("callee_id", myId)
+                eq("status", "RINGING")
+            }
+            order("created_at", io.github.jan.supabase.postgrest.query.Order.DESCENDING)
+            limit(1)
+        }.decodeSingleOrNull<CallRow>()
+    }.getOrNull()
+
 /** Realtime stream of incoming RINGING calls addressed to [myId]. */
 fun Backend.liveIncomingCalls(myId: String): Pair<RealtimeChannel, Flow<CallRow>> {
     val ch = client.channel("calls-in-$myId-${System.nanoTime()}")

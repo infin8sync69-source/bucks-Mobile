@@ -262,3 +262,68 @@ func bubbleShape(mine: Bool, first: Bool, last: Bool) -> UnevenRoundedRectangle 
     return UnevenRoundedRectangle(topLeadingRadius: !mine && !first ? small : big, bottomLeadingRadius: !mine && !last ? small : big,
                                   bottomTrailingRadius: mine && !last ? small : big, topTrailingRadius: mine && !first ? small : big, style: .continuous)
 }
+
+/// Compact Call Card rendered inside the chat timeline for completed, missed, declined, or busy calls.
+struct CallCardBubble: View {
+    let att: ChatAttachment
+    let mine: Bool
+    let createdAt: String
+    let canCallBack: Bool
+    let onCallBack: () -> Void
+
+    var body: some View {
+        let video = att.callKind == "VIDEO"
+        let missed = att.callStatus == "MISSED" || att.callStatus == "BUSY"
+        let label: String = {
+            switch att.callStatus {
+            case "ENDED":
+                let base = video ? "Video call" : "Voice call"
+                return att.durationSec > 0 ? "\(base) · \(att.durationSec / 60):\(String(format: "%02d", att.durationSec % 60))" : base
+            case "MISSED":
+                return mine ? (video ? "No answer · video" : "No answer") : (video ? "Missed video call" : "Missed voice call")
+            case "DECLINED":
+                return mine ? "Call declined" : "Declined"
+            case "BUSY":
+                return "Line busy"
+            default:
+                return video ? "Video call" : "Voice call"
+            }
+        }()
+        let symbol: String = {
+            if missed && !mine { return "phone.down.fill" }
+            if video { return "video.fill" }
+            return mine ? "phone.arrow.up.right" : "phone.arrow.down.left"
+        }()
+        let isIncomingMissed = missed && !mine
+        HStack(spacing: 0) {
+            if mine { Spacer(minLength: 40) }
+            HStack(spacing: 10) {
+                Image(systemName: symbol)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(isIncomingMissed ? BucksColor.bad : BucksColor.primary)
+                    .frame(width: 40, height: 40)
+                    .background(Circle().fill(isIncomingMissed ? BucksColor.bad.opacity(0.14) : BucksColor.primary.opacity(0.14)))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(label).bucks(.titleSmall).foregroundStyle(isIncomingMissed ? BucksColor.bad : BucksColor.onSurface).lineLimit(1)
+                    Text(chatClock(createdAt)).bucks(.labelSmall).foregroundStyle(BucksColor.onSurfaceVariant)
+                }
+                Spacer(minLength: 6)
+                if canCallBack {
+                    Button(action: onCallBack) {
+                        Image(systemName: video ? "video.fill" : "phone.fill")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(BucksColor.primary)
+                            .frame(width: 36, height: 36)
+                            .background(Circle().fill(BucksColor.primary.opacity(0.14)))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Call back")
+                }
+            }
+            .padding(.horizontal, 12).padding(.vertical, 10)
+            .frame(minWidth: 216, maxWidth: 300)
+            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(BucksColor.surfaceContainerHigh))
+            if !mine { Spacer(minLength: 40) }
+        }
+    }
+}

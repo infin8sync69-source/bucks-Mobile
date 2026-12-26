@@ -1,3 +1,4 @@
+import AudioToolbox
 import AVFoundation
 import SwiftUI
 import UIKit
@@ -230,6 +231,8 @@ private final class LiveKitCallModel: ObservableObject {
     private var connectTask: Task<Void, Never>?
     private var timerTask: Task<Void, Never>?
     private var timeoutTask: Task<Void, Never>?
+    private var ringPlayer: AVAudioPlayer?
+    private var ringBuzzTask: Task<Void, Never>?
     private var started = false
     private var finished = false
 
@@ -262,13 +265,43 @@ private final class LiveKitCallModel: ObservableObject {
         scheduleTimeout()
         if acceptedLocally {
             beginConnect()
+        } else {
+            startRinging()
         }
     }
 
     func accept() {
         guard !acceptedLocally else { return }
+        stopRinging()
         acceptedLocally = true
         beginConnect()
+    }
+
+    private func startRinging() {
+        guard ringPlayer == nil else { return }
+        if let url = Bundle.main.url(forResource: "call_ring", withExtension: "wav") {
+            let player = try? AVAudioPlayer(contentsOf: url)
+            player?.numberOfLoops = -1
+            player?.volume = 1.0
+            player?.prepareToPlay()
+            player?.play()
+            ringPlayer = player
+        }
+        ringBuzzTask?.cancel()
+        ringBuzzTask = Task { [weak self] in
+            while !Task.isCancelled {
+                AudioServicesPlaySystemSound(kSystemSoundID_Vibrate)
+                try? await Task.sleep(for: .seconds(2.2))
+                guard let self, !self.finished, !self.acceptedLocally else { return }
+            }
+        }
+    }
+
+    private func stopRinging() {
+        ringPlayer?.stop()
+        ringPlayer = nil
+        ringBuzzTask?.cancel()
+        ringBuzzTask = nil
     }
 
     func retry() {
@@ -323,6 +356,7 @@ private final class LiveKitCallModel: ObservableObject {
     }
 
     func cleanupLocalOnly() {
+        stopRinging()
         updatesTask?.cancel(); updatesTask = nil
         connectTask?.cancel(); connectTask = nil
         timerTask?.cancel(); timerTask = nil
@@ -411,9 +445,16 @@ private final class LiveKitCallModel: ObservableObject {
                 }
             } catch is CancellationError {
                 return
+            } catch let ce as CallError {
+                guard !self.finished else { return }
+                self.errorMsg = ce.message
+            } catch let be as BackendError {
+                guard !self.finished else { return }
+                self.errorMsg = friendlyError(be)
             } catch {
                 guard !self.finished else { return }
-                self.errorMsg = friendlyError(error)
+                let msg = error.localizedDescription.trimmingCharacters(in: .whitespacesAndNewlines)
+                self.errorMsg = msg.isEmpty ? "Could not connect the call." : msg
             }
         }
     }

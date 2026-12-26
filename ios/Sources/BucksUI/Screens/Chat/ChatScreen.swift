@@ -202,14 +202,20 @@ struct ChatScreen: View {
                             case .unread: UnreadDivider()
                             case .msg(let m, let first, let last):
                                 let mine = m.senderId == meId
-                                let original = m.replyTo.flatMap { byId[$0] }
-                                MessageBubble(m: m, mine: mine, first: first, last: last, showSender: kind != "DIRECT" && first, sender: session.social.nameOf(m.senderId),
-                                              tick: mine ? tickFor(m.createdAt, receipts) : nil, group: kind != "DIRECT",
-                                              quote: m.replyTo.map { _ in ReplyPreview(sender: original.map(senderLabel) ?? "", text: original.map(messageSummary) ?? "Original message not loaded", thumb: original.flatMap(replyThumb)) },
-                                              onQuote: original.map { o in { jump(to: o.id, proxy) } }, highlighted: flash == m.id,
-                                              onSender: { openPerson?(m.senderId) }, onLongPress: { if m.deletedAt == nil { actionsFor = m } },
-                                              onReply: m.deletedAt == nil ? { startReply(m) } : nil, onOpen: open)
-                                    .id(m.id).padding(.top, first ? 6 : 2)
+                                let att = m.deletedAt == nil ? ChatAttachment(m.attachment) : nil
+                                if let att, att.isCall {
+                                    CallCardBubble(att: att, mine: mine, createdAt: m.createdAt, canCallBack: CallCenter.shared.available && (kind == "DIRECT" || kind == "LISTING"), onCallBack: { placeCall(att.callKind) })
+                                        .id(m.id).padding(.top, first ? 6 : 2)
+                                } else {
+                                    let original = m.replyTo.flatMap { byId[$0] }
+                                    MessageBubble(m: m, mine: mine, first: first, last: last, showSender: kind != "DIRECT" && first, sender: session.social.nameOf(m.senderId),
+                                                  tick: mine ? tickFor(m.createdAt, receipts) : nil, group: kind != "DIRECT",
+                                                  quote: m.replyTo.map { _ in ReplyPreview(sender: original.map(senderLabel) ?? "", text: original.map(messageSummary) ?? "Original message not loaded", thumb: original.flatMap(replyThumb)) },
+                                                  onQuote: original.map { o in { jump(to: o.id, proxy) } }, highlighted: flash == m.id,
+                                                  onSender: { openPerson?(m.senderId) }, onLongPress: { if m.deletedAt == nil { actionsFor = m } },
+                                                  onReply: m.deletedAt == nil ? { startReply(m) } : nil, onOpen: open)
+                                        .id(m.id).padding(.top, first ? 6 : 2)
+                                }
                             }
                         }
                         // Seen while the newest message is on screen: new ones then scroll into view on their own.

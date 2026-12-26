@@ -66,6 +66,8 @@ object Push {
     private const val CH_TASKS_OLD = "bucks_tasks"
     /** Updates on my own trips and orders (rider found, rider here): the normal notification sound. */
     const val CH_TRIPS = "bucks_trips"
+    /** Incoming 1:1 voice and video calls: distinct ringtone on the ringer volume, high priority. */
+    const val CH_CALLS = "bucks_calls"
     /** A new request for the driver: the Bucks ride-request tune, looped by the vibration, on the ringer volume. */
     const val CH_RIDE = "bucks_ride_request"
     const val CH_SOCIAL = "bucks_social"
@@ -86,6 +88,13 @@ object Push {
     fun ensureChannels(ctx: Context) {
         val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
         nm.deleteNotificationChannel(CH_TASKS_OLD)
+        val calls = NotificationChannel(CH_CALLS, Str.get(com.bucks.app.R.string.g8_ch_calls), NotificationManager.IMPORTANCE_HIGH).apply {
+            description = Str.get(com.bucks.app.R.string.g8_ch_calls_desc)
+            setSound(android.net.Uri.parse("android.resource://${ctx.packageName}/${com.bucks.app.R.raw.call_ring}"),
+                AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
+            enableVibration(true); vibrationPattern = longArrayOf(0, 500, 300, 500, 1200)
+            enableLights(true); lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
+        }
         val ring = NotificationChannel(CH_RIDE, Str.get(com.bucks.app.R.string.g8_ch_ride), NotificationManager.IMPORTANCE_HIGH).apply {
             description = Str.get(com.bucks.app.R.string.g8_ch_ride_desc)
             setSound(android.net.Uri.parse("android.resource://${ctx.packageName}/${com.bucks.app.R.raw.ride_request}"),
@@ -101,7 +110,7 @@ object Push {
         val messages = NotificationChannel(CH_MESSAGES, Str.get(com.bucks.app.R.string.g8_ch_messages), NotificationManager.IMPORTANCE_HIGH).apply { description = Str.get(com.bucks.app.R.string.g8_ch_messages_desc); enableVibration(true) }
         val social = NotificationChannel(CH_SOCIAL, Str.get(com.bucks.app.R.string.g8_ch_social), NotificationManager.IMPORTANCE_DEFAULT).apply { description = Str.get(com.bucks.app.R.string.g8_ch_social_desc) }
         val quiet = NotificationChannel(CH_QUIET, Str.get(com.bucks.app.R.string.g8_ch_quiet), NotificationManager.IMPORTANCE_LOW).apply { description = Str.get(com.bucks.app.R.string.g8_ch_quiet_desc); setSound(null, null); enableVibration(false) }
-        nm.createNotificationChannels(listOf(ring, trips, orders, messages, social, quiet))
+        nm.createNotificationChannels(listOf(calls, ring, trips, orders, messages, social, quiet))
     }
 
     /** After sign-in: fetch this phone's FCM token and store it against my profile. Does nothing in the demo build or when signed out. */
@@ -139,7 +148,7 @@ object Push {
     fun safeRoute(route: String?): String? {
         val r = route?.trim()?.takeIf { it.isNotBlank() && it.length <= 200 && !it.contains('\n') } ?: return null
         val exact = setOf("home", "feed", "sync", "messages", "invites", "my/orders", "my/applications", "my/listings", "jobs-near", "bucks-id")
-        val prefixes = listOf("chat/", "cloud-order/", "orders-for/", "delivery/", "moments/", "l/", "listing/", "job/", "jobs-of/", "members/", "studio/", "listing-docs/", "doc-requests/", "post/", "page_sync/", "booking/")
+        val prefixes = listOf("call/", "chat/", "cloud-order/", "orders-for/", "delivery/", "moments/", "l/", "listing/", "job/", "jobs-of/", "members/", "studio/", "listing-docs/", "doc-requests/", "post/", "page_sync/", "booking/")
         return if (r in exact || prefixes.any { r.startsWith(it) && r.length > it.length }) r else null
     }
 
@@ -149,14 +158,19 @@ object Push {
     /** The route from a launch intent, if a notification started or re-opened the app. */
     fun routeFrom(intent: Intent?): String? = safeRoute(intent?.getStringExtra(EXTRA_ROUTE))
 
+    /** Dismisses an active incoming call notification once answered, declined, or ended. */
+    fun cancelCall(ctx: Context, callId: String) {
+        NotificationManagerCompat.from(ctx).cancel(("call:call/$callId").hashCode())
+    }
+
     /** Draws one notification. Same type and route replace each other (a chat shows only its latest message). */
     @SuppressLint("MissingPermission")
     fun show(ctx: Context, type: String, title: String, body: String, route: String?, quiet: Boolean) {
-        if (type == "ride" && appVisible) return
+        if ((type == "ride" || type == "call") && appVisible) return
         ensureChannels(ctx)
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         if (!NotificationManagerCompat.from(ctx).areNotificationsEnabled()) return
-        val channel = when { quiet -> CH_QUIET; type == "messages" -> CH_MESSAGES; type == "orders" -> CH_ORDERS; type == "ride" -> CH_RIDE; type == "tasks" -> CH_TRIPS; else -> CH_SOCIAL }
+        val channel = when { quiet -> CH_QUIET; type == "call" -> CH_CALLS; type == "messages" -> CH_MESSAGES; type == "orders" -> CH_ORDERS; type == "ride" -> CH_RIDE; type == "tasks" -> CH_TRIPS; else -> CH_SOCIAL }
         val icon = com.bucks.app.R.drawable.ic_stat_bucks   // the "b" of the wordmark; the channel already says what kind it is
         val id = (type + ":" + (route ?: "")).hashCode()
         val open = Intent(ctx, MainActivity::class.java).apply {
@@ -168,10 +182,14 @@ object Push {
         val n = NotificationCompat.Builder(ctx, channel)
             .setSmallIcon(icon).setColor(0xFF811FF0.toInt()).setContentTitle(title).setContentText(body).setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setContentIntent(tap).setAutoCancel(true).setShowWhen(true).setGroup(type)
-            .setPriority(when { quiet -> NotificationCompat.PRIORITY_LOW; type == "tasks" || type == "ride" -> NotificationCompat.PRIORITY_MAX; else -> NotificationCompat.PRIORITY_HIGH })
-            .setCategory(when (type) { "ride" -> NotificationCompat.CATEGORY_CALL; "messages" -> NotificationCompat.CATEGORY_MESSAGE; "tasks" -> NotificationCompat.CATEGORY_STATUS; else -> NotificationCompat.CATEGORY_SOCIAL })
+            .setPriority(when { quiet -> NotificationCompat.PRIORITY_LOW; type == "tasks" || type == "ride" || type == "call" -> NotificationCompat.PRIORITY_MAX; else -> NotificationCompat.PRIORITY_HIGH })
+            .setCategory(when (type) { "ride", "call" -> NotificationCompat.CATEGORY_CALL; "messages" -> NotificationCompat.CATEGORY_MESSAGE; "tasks" -> NotificationCompat.CATEGORY_STATUS; else -> NotificationCompat.CATEGORY_SOCIAL })
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-            .apply { if (!quiet) setDefaults(if (type == "tasks" || type == "ride") NotificationCompat.DEFAULT_LIGHTS else NotificationCompat.DEFAULT_ALL); if (type == "ride") setTimeoutAfter(120_000L) }
+            .apply {
+                if (!quiet) setDefaults(if (type == "tasks" || type == "ride" || type == "call") NotificationCompat.DEFAULT_LIGHTS else NotificationCompat.DEFAULT_ALL)
+                if (type == "ride") setTimeoutAfter(120_000L)
+                if (type == "call") setTimeoutAfter(45_000L)
+            }
             .build()
         NotificationManagerCompat.from(ctx).notify(id, n)
     }

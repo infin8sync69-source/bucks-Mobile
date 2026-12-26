@@ -130,9 +130,15 @@ struct ChatScreen: View {
             ScrollView {
                 LazyVStack(spacing: 0) {
                     ForEach(msgs) { m in
-                        MessageBubble(m: m, mine: m.senderId == meId, showSender: kind != "DIRECT", sender: session.social.nameOf(m.senderId), onSender: { openPerson?(m.senderId) },
-                                      onLongPress: { if m.deletedAt == nil { menuFor = m } }, onOpen: open)
-                            .id(m.id).padding(.bottom, 8)
+                        let att = m.deletedAt == nil ? ChatAttachment(m.attachment) : nil
+                        if let att, att.isCall {
+                            LegacyCallCard(att: att, mine: m.senderId == meId, createdAt: m.createdAt, canCallBack: CallCenter.shared.available && (kind == "DIRECT" || kind == "LISTING")) { placeCall(att.callKind) }
+                                .id(m.id).padding(.bottom, 8)
+                        } else {
+                            MessageBubble(m: m, mine: m.senderId == meId, showSender: kind != "DIRECT", sender: session.social.nameOf(m.senderId), onSender: { openPerson?(m.senderId) },
+                                          onLongPress: { if m.deletedAt == nil { menuFor = m } }, onOpen: open)
+                                .id(m.id).padding(.bottom, 8)
+                        }
                     }
                     if let lastMine = msgs.last(where: { $0.senderId == meId }), let seen, seen >= lastMine.createdAt {
                         Text("Seen").bucks(.labelSmall).foregroundStyle(BucksColor.onSurfaceVariant).frame(maxWidth: .infinity, alignment: .trailing).id("seen")
@@ -345,6 +351,63 @@ private struct MessageBubble: View {
                 }
                 .padding(12).background(RoundedRectangle(cornerRadius: BucksRadius.medium, style: .continuous).fill(fg.opacity(0.12)))
             }.buttonStyle(.plain)
+        }
+    }
+}
+
+private struct LegacyCallCard: View {
+    let att: ChatAttachment
+    let mine: Bool
+    let createdAt: String
+    let canCallBack: Bool
+    let onCallBack: () -> Void
+
+    var body: some View {
+        let video = att.callKind == "VIDEO"
+        let missed = att.callStatus == "MISSED" || att.callStatus == "BUSY"
+        let label: String = {
+            switch att.callStatus {
+            case "ENDED":
+                let base = video ? "Video call" : "Voice call"
+                return att.durationSec > 0 ? "\(base) · \(att.durationSec / 60):\(String(format: "%02d", att.durationSec % 60))" : base
+            case "MISSED":
+                return mine ? (video ? "No answer · video" : "No answer") : (video ? "Missed video call" : "Missed voice call")
+            case "DECLINED":
+                return mine ? "Call declined" : "Declined"
+            case "BUSY":
+                return "Line busy"
+            default:
+                return video ? "Video call" : "Voice call"
+            }
+        }()
+        let isIncomingMissed = missed && !mine
+        HStack(spacing: 0) {
+            if mine { Spacer(minLength: 40) }
+            HStack(spacing: 10) {
+                Image(systemName: isIncomingMissed ? "phone.down.fill" : (video ? "video.fill" : (mine ? "phone.arrow.up.right" : "phone.arrow.down.left")))
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(isIncomingMissed ? BucksColor.bad : BucksColor.primary)
+                    .frame(width: 38, height: 38)
+                    .background(Circle().fill((isIncomingMissed ? BucksColor.bad : BucksColor.primary).opacity(0.14)))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(label).bucks(.titleSmall).foregroundStyle(isIncomingMissed ? BucksColor.bad : BucksColor.onSurface).lineLimit(1)
+                    Text(feedAgo(createdAt)).bucks(.labelSmall).foregroundStyle(BucksColor.onSurfaceVariant)
+                }
+                Spacer(minLength: 6)
+                if canCallBack {
+                    Button(action: onCallBack) {
+                        Image(systemName: video ? "video.fill" : "phone.fill")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(BucksColor.primary)
+                            .frame(width: 34, height: 34)
+                            .background(Circle().fill(BucksColor.primary.opacity(0.14)))
+                    }.buttonStyle(.plain).accessibilityLabel("Call back")
+                }
+            }
+            .padding(.horizontal, 12).padding(.vertical, 10)
+            .frame(minWidth: 216, maxWidth: 300)
+            .background(RoundedRectangle(cornerRadius: BucksRadius.large, style: .continuous).fill(BucksColor.surfaceContainer))
+            if !mine { Spacer(minLength: 40) }
         }
     }
 }

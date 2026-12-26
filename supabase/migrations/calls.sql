@@ -1,4 +1,5 @@
 -- In-app 1:1 audio & video calling signaling for Bucks Mobile (LiveKit rooms).
+-- Includes push_calls alert trigger, busy check, missed-call notifications, and chat Call Card messages.
 -- Safe to run more than once. Apply after delivery_2wheeler_pricing.sql (supabase/apply_all.sh does).
 set search_path = public, extensions;
 
@@ -38,6 +39,58 @@ do $$ begin
   end if;
 end $$;
 
+-- Record a finished call as a structured Call Card message in its conversation (once per call).
+create or replace function public.log_call_message(p_call public.calls, p_status text, p_ended timestamptz)
+returns void
+language plpgsql security definer set search_path = public, extensions as $$
+declare
+  is_video boolean := p_call.kind = 'VIDEO';
+  kind_lbl text := case when is_video then 'Video call' else 'Voice call' end;
+  kind_low text := case when is_video then 'video call' else 'voice call' end;
+  dur int := case when p_status = 'ENDED' and p_call.answered_at is not null
+                  then greatest(0, extract(epoch from (p_ended - p_call.answered_at))::int)
+                  else 0 end;
+  summary text;
+  caller_name text;
+begin
+  summary := case p_status
+    when 'ENDED' then kind_lbl || ' · ' || (dur / 60)::text || ':' || lpad((dur % 60)::text, 2, '0')
+    when 'MISSED' then 'Missed ' || kind_low
+    when 'DECLINED' then 'Declined ' || kind_low
+    when 'BUSY' then 'Line busy · ' || kind_low
+    else kind_lbl
+  end;
+
+  insert into public.messages (conversation_id, sender_id, body, attachment)
+  values (
+    p_call.conversation_id,
+    p_call.caller_id,
+    summary,
+    jsonb_build_object(
+      'type', 'call',
+      'call_id', p_call.id,
+      'kind', p_call.kind,
+      'status', p_status,
+      'duration_sec', dur,
+      'caller_id', p_call.caller_id
+    )
+  );
+
+  if p_status = 'MISSED' then
+    select coalesce(nullif(btrim(name), ''), 'Someone') into caller_name
+      from public.profiles where id = p_call.caller_id;
+    insert into public.notifications (profile_id, kind, title, body, route)
+    values (
+      p_call.callee_id,
+      'CALL',
+      'Missed ' || kind_low,
+      'From ' || coalesce(caller_name, 'Someone') || '. Tap to call back.',
+      'chat/' || p_call.conversation_id
+    );
+  end if;
+end $$;
+revoke execute on function public.log_call_message(public.calls, text, timestamptz) from public, anon, authenticated;
+
 -- Start a 1:1 call inside an existing conversation (DIRECT synced chat or active LISTING chat).
 create or replace function public.start_call(p_conversation uuid, p_kind text default 'AUDIO')
 returns public.calls
@@ -46,7 +99,9 @@ declare
   my uuid := public.me();
   k text := upper(coalesce(p_kind, 'AUDIO'));
   other uuid;
+  stale public.calls;
   c public.calls;
+  now_ts timestamptz := now();
 begin
   if my is null then raise exception 'not signed in'; end if;
   if k not in ('AUDIO', 'VIDEO') then raise exception 'invalid call kind'; end if;
@@ -63,9 +118,26 @@ begin
     raise exception 'you cannot call this person';
   end if;
 
-  -- Close stale ringing attempts from this caller older than 60s.
-  update calls set status = 'MISSED', ended_at = now()
-   where caller_id = my and status = 'RINGING' and created_at < now() - interval '60 seconds';
+  -- Close stale ringing attempts involving either participant older than 60s (emitting MISSED call cards).
+  for stale in
+    update calls
+       set status = 'MISSED', ended_at = now_ts
+     where status = 'RINGING'
+       and created_at < now_ts - interval '60 seconds'
+       and (caller_id in (my, other) or callee_id in (my, other))
+     returning *
+  loop
+    perform public.log_call_message(stale, 'MISSED', now_ts);
+  end loop;
+
+  -- Busy guard: don't ring someone who is already on another active call.
+  if exists (
+    select 1 from calls
+     where (caller_id = other or callee_id = other)
+       and (status = 'ANSWERED' or (status = 'RINGING' and created_at >= now_ts - interval '60 seconds'))
+  ) then
+    raise exception 'This person is busy on another call.';
+  end if;
 
   insert into calls (conversation_id, caller_id, callee_id, kind, room_name, status)
   values (p_conversation, my, other, k, 'bucks-' || replace(public.uuid_v7()::text, '-', ''), 'RINGING')
@@ -95,15 +167,28 @@ declare
   my uuid := public.me();
   st text := upper(coalesce(p_status, 'ENDED'));
   c public.calls;
+  end_ts timestamptz := now();
 begin
   if my is null then raise exception 'not signed in'; end if;
   if st not in ('DECLINED', 'MISSED', 'ENDED', 'BUSY') then st := 'ENDED'; end if;
   select * into c from calls where id = p_call for update;
   if not found or (c.caller_id <> my and c.callee_id <> my) then raise exception 'call not found'; end if;
   if c.status in ('DECLINED', 'MISSED', 'ENDED', 'BUSY') then return c; end if;
-  update calls set status = st, ended_at = now() where id = p_call returning * into c;
+
+  -- Unanswered hang-ups count as MISSED (never a 0:00 answered call).
+  if c.answered_at is null and st = 'ENDED' then
+    st := 'MISSED';
+  end if;
+
+  update calls set status = st, ended_at = end_ts where id = p_call returning * into c;
+  perform public.log_call_message(c, st, end_ts);
   return c;
 end $$;
+
+-- Push notification trigger for incoming ringing & missed calls (supabase/functions/notify).
+drop trigger if exists push_calls on public.calls;
+create trigger push_calls after insert or update of status on public.calls
+  for each row execute function public.push_notify();
 
 revoke execute on function public.start_call(uuid, text), public.answer_call(uuid), public.end_call(uuid, text) from public, anon;
 grant execute on function public.start_call(uuid, text), public.answer_call(uuid), public.end_call(uuid, text) to authenticated;

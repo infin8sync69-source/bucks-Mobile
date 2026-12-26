@@ -3,7 +3,16 @@ package com.bucks.app.ui.calls
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
+import android.media.AudioAttributes
 import android.media.AudioManager
+import android.media.MediaPlayer
+import android.os.Build
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -94,6 +103,7 @@ fun LiveKitCallScreen(
     val room: Room = remember(call.row.id) { LiveKit.create(ctx.applicationContext) }
 
     fun finish(endStatus: String = "ENDED") {
+        com.bucks.app.data.Push.cancelCall(ctx, call.row.id)
         scope.launch {
             runCatching { Backend.endCall(call.row.id, endStatus) }
             runCatching { room.disconnect() }
@@ -104,6 +114,36 @@ fun LiveKitCallScreen(
             }
             onClose()
         }
+    }
+
+    // Loop distinct gentle phone ringtone + vibration while an incoming call is ringing on screen.
+    val owner = LocalLifecycleOwner.current
+    var visible by remember { mutableStateOf(owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) }
+    DisposableEffect(owner) {
+        val obs = LifecycleEventObserver { _, _ -> visible = owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) }
+        owner.lifecycle.addObserver(obs); onDispose { owner.lifecycle.removeObserver(obs) }
+    }
+    val ringingNow = call.incoming && !acceptedLocally && !connected && status == "RINGING" && visible
+    DisposableEffect(ringingNow) {
+        var player: MediaPlayer? = null
+        var buzz: Vibrator? = null
+        if (ringingNow) {
+            player = runCatching {
+                MediaPlayer().apply {
+                    setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
+                    ctx.resources.openRawResourceFd(com.bucks.app.R.raw.call_ring).use { setDataSource(it.fileDescriptor, it.startOffset, it.length) }
+                    isLooping = true; prepare(); start()
+                }
+            }.getOrNull()
+            buzz = runCatching {
+                val v = if (Build.VERSION.SDK_INT >= 31) (ctx.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager).defaultVibrator
+                else @Suppress("DEPRECATION") (ctx.getSystemService(Context.VIBRATOR_SERVICE) as Vibrator)
+                val wave = longArrayOf(0, 500, 300, 500, 1200)
+                if (Build.VERSION.SDK_INT >= 26) v.vibrate(VibrationEffect.createWaveform(wave, 0)) else @Suppress("DEPRECATION") v.vibrate(wave, 0)
+                v
+            }.getOrNull()
+        }
+        onDispose { runCatching { player?.stop() }; runCatching { player?.release() }; runCatching { buzz?.cancel() } }
     }
 
     // Intercept hardware Back so users don't navigate behind the full-screen call overlay.
@@ -330,7 +370,10 @@ fun LiveKitCallScreen(
                             container = Color(0xFF16A34A),
                             content = Color.White,
                             big = true
-                        ) { acceptedLocally = true }
+                        ) {
+                            com.bucks.app.data.Push.cancelCall(ctx, call.row.id)
+                            acceptedLocally = true
+                        }
                     }
                 } else {
                     Row(horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) {

@@ -910,7 +910,55 @@ fun CloudChatScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onOpenLi
                         val accent = if (mine) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary
                         val lit by androidx.compose.animation.animateColorAsState(if (flash == m.id) MaterialTheme.colorScheme.primary.copy(alpha = .16f) else Color.Transparent, label = "flash")
                         val replyLabel = stringResource(R.string.chat_reply)
-                        SwipeToReply(enabled = m.deletedAt == null, onReply = { startReply(m) }) {
+                        val isCallCard = m.deletedAt == null && m.attachment?.s("type") == "call"
+                        if (isCallCard) {
+                            val att = m.attachment!!
+                            val cKind = att.s("kind").ifBlank { "AUDIO" }
+                            val cStatus = att.s("status").ifBlank { "ENDED" }
+                            val cDur = att.s("duration_sec").toIntOrNull() ?: 0
+                            val callerId = att.s("caller_id").ifBlank { m.senderId }
+                            val iCalled = callerId == meId
+                            val missed = cStatus == "MISSED" || cStatus == "BUSY"
+                            val video = cKind == "VIDEO"
+                            val label = when (cStatus) {
+                                "ENDED" -> (if (video) "Video call" else "Voice call") + if (cDur > 0) " · %d:%02d".format(cDur / 60, cDur % 60) else ""
+                                "MISSED" -> if (iCalled) (if (video) "No answer · video" else "No answer") else (if (video) "Missed video call" else "Missed voice call")
+                                "DECLINED" -> if (iCalled) "Call declined" else "Declined"
+                                "BUSY" -> "Line busy"
+                                else -> if (video) "Video call" else "Voice call"
+                            }
+                            val tint = if (missed && !iCalled) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+                            val iconBg = if (missed && !iCalled) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.primaryContainer
+                            val iconVec = when {
+                                missed && !iCalled -> Icons.Rounded.PhoneMissed
+                                video -> Icons.Rounded.Videocam
+                                iCalled -> Icons.Rounded.CallMade
+                                else -> Icons.Rounded.CallReceived
+                            }
+                            Row(Modifier.fillMaxWidth().padding(top = if (e.first) 6.dp else 2.dp), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
+                                Surface(
+                                    shape = RoundedCornerShape(18.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    tonalElevation = 1.dp,
+                                    modifier = Modifier.widthIn(min = 216.dp, max = 300.dp)
+                                ) {
+                                    Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Box(Modifier.size(40.dp).clip(CircleShape).background(iconBg), contentAlignment = Alignment.Center) {
+                                            Icon(iconVec, null, tint = if (missed && !iCalled) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(20.dp))
+                                        }
+                                        Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+                                            Text(label, style = MaterialTheme.typography.titleSmall, color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(chatClock(ctx, m.createdAt), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                        if (kind == "DIRECT" || kind == "LISTING") {
+                                            FilledTonalIconButton(onClick = { placeCall(cKind) }, enabled = !startingCall, modifier = Modifier.size(38.dp)) {
+                                                Icon(if (video) Icons.Rounded.Videocam else Icons.Rounded.Call, "Call back", modifier = Modifier.size(18.dp))
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        } else SwipeToReply(enabled = m.deletedAt == null, onReply = { startReply(m) }) {
                         Row(Modifier.fillMaxWidth().padding(top = if (e.first) 6.dp else 2.dp).clip(RoundedCornerShape(14.dp)).background(lit), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
                             Column(Modifier.widthIn(max = 300.dp).clip(bubbleShape(mine, e.first, e.last)).background(bubbleColor)
                                 .semantics { if (m.deletedAt == null) customActions = listOf(androidx.compose.ui.semantics.CustomAccessibilityAction(replyLabel) { startReply(m); true }) }

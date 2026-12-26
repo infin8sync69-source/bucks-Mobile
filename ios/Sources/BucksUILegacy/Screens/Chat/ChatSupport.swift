@@ -7,12 +7,23 @@ struct ChatAttachment: Hashable {
     var name: String
     var mime: String
     var size: Int
+    var type: String = ""
+    var callKind: String = "AUDIO"
+    var callStatus: String = "ENDED"
+    var durationSec: Int = 0
+    var callerId: String = ""
 
     init?(_ json: JSONValue?) {
         guard let o = json?.object else { return nil }
         func s(_ k: String) -> String { o[k]?.string ?? o[k]?.number.map { String(Int($0)) } ?? "" }
+        type = s("type")
         path = s("path"); name = s("name"); mime = s("mime"); size = Int(s("size")) ?? 0
+        callKind = s("kind").isEmpty ? "AUDIO" : s("kind")
+        callStatus = s("status").isEmpty ? "ENDED" : s("status")
+        durationSec = Int(s("duration_sec")) ?? 0
+        callerId = s("caller_id")
     }
+    var isCall: Bool { type == "call" }
     var isImage: Bool { mime.hasPrefix("image/") }
     var isVideo: Bool { mime.hasPrefix("video/") }
 }

@@ -12,7 +12,7 @@
 
 type Row = Record<string, any>;
 type Op = "INSERT" | "UPDATE" | "DELETE";
-type Kind = "messages" | "orders" | "tasks" | "ride" | "social";
+type Kind = "messages" | "orders" | "tasks" | "ride" | "call" | "social";
 // orders / tasks: my businesses' new orders and the trips I drive; my_orders / my_trips: orders I place and rides or
 // deliveries I book. Same keys and labels as NOTIFY_KEYS in the app (ui/screens/SettingsScreens.kt).
 type NotifyKey = "messages" | "sync_requests" | "moments" | "comments" | "orders" | "tasks" | "my_orders" | "my_trips" | "offers" | "safety";
@@ -70,6 +70,7 @@ async function plan(ev: DbEvent): Promise<Note[]> {
   const r = ev.record;
   switch (ev.table) {
     case "messages": return ev.type === "INSERT" ? await forMessage(r) : [];
+    case "calls": return await forCall(r, ev.old_record ?? null);
     case "orders": return ev.type === "INSERT" ? await forNewOrder(r) : ev.type === "UPDATE" ? await forOrderStatus(r) : [];
     case "tasks": return ev.type === "UPDATE" ? await forTaskStatus(r, ev.old_record ?? null) : ev.type === "INSERT" ? await ringDrivers(r, []) : [];
     case "syncs": return ev.type === "INSERT" ? await forSyncRequest(r) : ev.type === "UPDATE" ? await forSyncAccepted(r, ev.old_record ?? null) : [];
@@ -115,8 +116,29 @@ function attachmentText(a: Row | null | undefined): string {
   return a.name ? `Sent a file: ${a.name}` : "Sent a file";
 }
 
+async function forCall(c: Row, old: Row | null): Promise<Note[]> {
+  if (c.caller_id === c.callee_id || !c.callee_id) return [];
+  const caller = nameOf(await names([c.caller_id]), c.caller_id);
+  const kindLow = c.kind === "VIDEO" ? "video call" : "voice call";
+  if (!old && c.status === "RINGING") {
+    return [{
+      to: c.callee_id, key: "messages", type: "call", urgent: true, tag: `call-${c.id}`,
+      title: caller, body: `Incoming ${kindLow}`, route: `call/${c.id}`,
+    }];
+  }
+  if (old?.status === "RINGING" && c.status === "MISSED") {
+    return [{
+      to: c.callee_id, key: "messages", type: "messages", tag: `call-${c.id}`,
+      title: `Missed ${kindLow}`, body: `From ${caller}. Tap to call back.`, route: `chat/${c.conversation_id}`,
+    }];
+  }
+  return [];
+}
+
 async function forMessage(m: Row): Promise<Note[]> {
   if (m.deleted_at) return [];
+  // Call cards written by end_call() are alerted via push_calls (forCall) instead of chat message pushes.
+  if (m.attachment && String((m.attachment as Row).type ?? "") === "call") return [];
   const conv = await one("conversations", `id=eq.${m.conversation_id}&select=id,kind,title`);
   if (!conv) return [];
   const members = await select<{ profile_id: string; muted_until: string | null }>("conversation_members", `conversation_id=eq.${m.conversation_id}&select=profile_id,muted_until`);
@@ -415,15 +437,16 @@ async function accessToken(sa: ServiceAccount): Promise<string> {
 type SendResult = "sent" | "gone" | "failed" | "apns_key";
 
 // The category ids the iOS app registers (ios/Sources/BucksCore/Push.swift PushKind.categoryId), by note type.
-const APNS_CATEGORY: Record<string, string> = { messages: "bucks_messages", orders: "bucks_orders", tasks: "bucks_trips", ride: "bucks_ride_request", social: "bucks_social" };
+const APNS_CATEGORY: Record<string, string> = { messages: "bucks_messages", orders: "bucks_orders", tasks: "bucks_trips", ride: "bucks_ride_request", call: "bucks_calls", social: "bucks_social" };
 const APNS_COLLAPSE_MAX = 64;   // bytes; APNs rejects a longer apns-collapse-id with 400 BadCollapseId
 
 // iPhones: a data-only message does not show in the background there, so they also get an alert. The app reads the same data keys on tap.
 // Needs the APNs auth key (.p8) uploaded in the Firebase console (Project settings > Cloud Messaging), or FCM answers 401 for iOS tokens.
 function apnsFor(n: Note, quiet: boolean) {
-  // "ride": a new request ringing a driver: it lapses with the ring window and rings with the Bucks tune (ios/App/ride_request.wav).
-  const ttl = n.type === "ride" ? 120 : n.type === "tasks" ? 900 : 86400;
+  // "ride": a new request ringing a driver; "call": an incoming voice/video call (ios/App/call_ring.wav, 45 s TTL).
+  const ttl = n.type === "call" ? 45 : n.type === "ride" ? 120 : n.type === "tasks" ? 900 : 86400;
   const collapse = n.tag && new TextEncoder().encode(n.tag).length <= APNS_COLLAPSE_MAX ? { "apns-collapse-id": n.tag } : {};
+  const sound = n.type === "call" ? "call_ring.wav" : n.type === "ride" ? "ride_request.wav" : "default";
   return {
     headers: { "apns-push-type": "alert", "apns-priority": quiet ? "5" : "10", "apns-expiration": String(Math.floor(Date.now() / 1000) + ttl), ...collapse },
     payload: {
@@ -431,8 +454,8 @@ function apnsFor(n: Note, quiet: boolean) {
         alert: { title: n.title, body: n.body },
         "thread-id": n.type,
         category: quiet ? "bucks_quiet" : APNS_CATEGORY[n.type] ?? "bucks_social",
-        "interruption-level": quiet ? "passive" : n.type === "tasks" || n.type === "ride" ? "time-sensitive" : "active",
-        ...(quiet ? {} : { sound: n.type === "ride" ? "ride_request.wav" : "default" }),
+        "interruption-level": quiet ? "passive" : n.type === "tasks" || n.type === "ride" || n.type === "call" ? "time-sensitive" : "active",
+        ...(quiet ? {} : { sound }),
       },
     },
   };
@@ -442,7 +465,7 @@ async function sendOne(sa: ServiceAccount, bearer: string, token: string, platfo
   const message = {
     token,
     ...(platform === "ios" ? { apns: apnsFor(n, quiet) } : {}),
-    android: { priority: quiet ? "normal" : "high", ttl: n.type === "ride" ? "120s" : n.type === "tasks" ? "900s" : "86400s", ...(n.tag ? { collapse_key: n.tag } : {}) },
+    android: { priority: quiet ? "normal" : "high", ttl: n.type === "call" ? "45s" : n.type === "ride" ? "120s" : n.type === "tasks" ? "900s" : "86400s", ...(n.tag ? { collapse_key: n.tag } : {}) },
     data: { type: n.type, title: n.title, body: n.body, route: n.route, quiet: quiet ? "true" : "false" },
   };
   const r = await fetch(`https://fcm.googleapis.com/v1/projects/${sa.project_id}/messages:send`, {
