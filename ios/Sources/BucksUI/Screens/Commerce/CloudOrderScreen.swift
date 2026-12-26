@@ -332,16 +332,16 @@ struct CloudOrderScreen: View {
                     SmallButton("Reject", tonal: true, enabled: !acting && !resBusy) { confirmReject = true }.frame(maxWidth: .infinity)
                 }
                 HStack(spacing: 12) {
-                    if !admins.isEmpty { Button("Assign admin") { showAssign = true }.bucks(.labelLarge).foregroundStyle(BucksColor.primary).frame(minHeight: 44) }
-                    Button("Item out of stock?") { showUnavailable = true }.bucks(.labelLarge).foregroundStyle(BucksColor.primary).frame(minHeight: 44)
+                    if !admins.isEmpty { Button { showAssign = true } label: { Text("Assign admin").bucks(.labelLarge).foregroundStyle(BucksColor.primary).frame(minHeight: 44) }.buttonStyle(.plain) }
+                    Button { showUnavailable = true } label: { Text("Item out of stock?").bucks(.labelLarge).foregroundStyle(BucksColor.primary).frame(minHeight: 44) }.buttonStyle(.plain)
                 }
             }.padding(.top, 18)
         case "FINDING_RIDER":
             VStack(alignment: .leading, spacing: 8) {
                 Notice("Finding a delivery rider first. We'll ring you as soon as one confirms.")
                 HStack(spacing: 12) {
-                    if !admins.isEmpty { Button("Assign admin") { showAssign = true }.bucks(.labelLarge).foregroundStyle(BucksColor.primary).frame(minHeight: 44) }
-                    Button("Item out of stock?") { showUnavailable = true }.bucks(.labelLarge).foregroundStyle(BucksColor.primary).frame(minHeight: 44)
+                    if !admins.isEmpty { Button { showAssign = true } label: { Text("Assign admin").bucks(.labelLarge).foregroundStyle(BucksColor.primary).frame(minHeight: 44) }.buttonStyle(.plain) }
+                    Button { showUnavailable = true } label: { Text("Item out of stock?").bucks(.labelLarge).foregroundStyle(BucksColor.primary).frame(minHeight: 44) }.buttonStyle(.plain)
                 }
             }.padding(.top, 18)
         case "ACCEPTED":
@@ -354,8 +354,8 @@ struct CloudOrderScreen: View {
                     PrimaryButton(acting ? "Working…" : (o.deliveryMode == "PICKUP" ? "Ready to collect" : "Packed"), enabled: !acting) { commerce.updateOrderStatus(o.id, status: "READY") }
                 }
                 HStack(spacing: 12) {
-                    if !admins.isEmpty { Button("Assign admin") { showAssign = true }.bucks(.labelLarge).foregroundStyle(BucksColor.primary).frame(minHeight: 44) }
-                    Button("Item out of stock?") { showUnavailable = true }.bucks(.labelLarge).foregroundStyle(BucksColor.primary).frame(minHeight: 44)
+                    if !admins.isEmpty { Button { showAssign = true } label: { Text("Assign admin").bucks(.labelLarge).foregroundStyle(BucksColor.primary).frame(minHeight: 44) }.buttonStyle(.plain) }
+                    Button { showUnavailable = true } label: { Text("Item out of stock?").bucks(.labelLarge).foregroundStyle(BucksColor.primary).frame(minHeight: 44) }.buttonStyle(.plain)
                 }
             }.padding(.top, 18)
         case "SHIPPED":

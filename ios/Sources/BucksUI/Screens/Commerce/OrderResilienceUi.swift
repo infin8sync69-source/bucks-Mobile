@@ -90,8 +90,9 @@ struct LocationNoteCard: View {
                         .foregroundStyle(note.isEmpty ? BucksColor.onSurfaceVariant : BucksColor.onSurface)
                 }.frame(maxWidth: .infinity, alignment: .leading)
                 if canEdit {
-                    Button(note.isEmpty ? "Add" : "Edit", action: onEdit)
-                        .bucks(.labelLarge).foregroundStyle(BucksColor.primary).frame(minHeight: 48)
+                    Button(action: onEdit) {
+                        Text(note.isEmpty ? "Add" : "Edit").bucks(.labelLarge).foregroundStyle(BucksColor.primary).frame(minHeight: 48)
+                    }.buttonStyle(.plain)
                 }
             }
         }
@@ -159,7 +160,7 @@ struct SmartAcceptSheet: View {
                 choice("storefront.fill", "Ask customer to pick up (₹0 fee)", "Customer can switch to Self-pickup free or cancel with no penalty.") { onChoice("OFFER_PICKUP") }
                 Button(action: onReject) {
                     HStack { Image(systemName: "xmark"); Text("Reject order") }
-                        .bucks(.titleSmall).foregroundStyle(BucksColor.error)
+                        .font(.bucks(.titleSmall)).foregroundStyle(BucksColor.error)
                         .frame(maxWidth: .infinity, minHeight: 52)
                 }.buttonStyle(.plain).disabled(busy)
             }.padding(Gutter).padding(.top, 12).padding(.bottom, 28)
@@ -264,7 +265,7 @@ struct SelfDeliveryPinSheet: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Enter customer PIN").bucks(.titleLarge).foregroundStyle(BucksColor.onSurface)
             Muted("Ask the customer for the 4-digit code on their order screen.")
-            BucksField(Binding(get: { pin }, set: { v in pin = String(v.filter(\.isNumber).prefix(4)) }), label: "4-digit PIN", placeholder: "1234", keyboard: .numberPad)
+            BucksField(Binding(get: { pin }, set: { v in pin = String(v.filter(\.isNumber).prefix(4)) }), label: "4-digit PIN", placeholder: "1234", keyboard: .number)
             PrimaryButton(busy ? "Checking…" : "Complete delivery", enabled: pin.count == 4 && !busy) { onSubmit(pin) }
                 .frame(minHeight: 52)
             Spacer(minLength: 0)

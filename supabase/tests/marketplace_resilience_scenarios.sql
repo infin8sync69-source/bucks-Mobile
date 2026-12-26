@@ -154,7 +154,8 @@ select pg_temp.as_user('mr_b');
 select set_config('t.s1', place_order_ship(pg_temp.shop(), jsonb_build_array(jsonb_build_object('item_id', (select id from items where name = 'Idli'), 'qty', 1)),
   jsonb_build_object('name', 'Balu', 'phone', '9845012345', 'line1', '12 Main Rd', 'line2', '', 'city', 'Mysuru', 'state', 'Karnataka', 'pincode', '570001'), 'UPI')::text, false) is not null;
 reset role;
-update orders set status = 'ACCEPTED', accepted_at = now() - interval '50 hours' where id = current_setting('t.s1')::uuid;
+update orders set status = 'ACCEPTED' where id = current_setting('t.s1')::uuid;
+update orders set accepted_at = now() - interval '50 hours' where id = current_setting('t.s1')::uuid;
 select pg_temp.check('escalate flags overdue ship order', escalate_pending_orders() >= 1);
 select pg_temp.check('overdue ship order flagged late', (select issue_flag = 'LATE_SHIPMENT' from orders where id = current_setting('t.s1')::uuid));
 
