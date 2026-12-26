@@ -10,8 +10,8 @@ public enum GlassSwitch {
     static let cacheKey = "glass_ui_on"
     public static let settingKey = "glass_ui_ios"
 
-    /// This launch's answer: the cached value from the last check, off when there is none.
-    public static let isOn: Bool = UserDefaults.standard.bool(forKey: cacheKey)
+    /// V1 fresh design: always enabled so every install launches straight into the modern Glass UI (matching Android GlassUi.on).
+    public static let isOn: Bool = true
 
     /// 0–99 for an account id, the same on every phone and every launch (FNV-1a; Swift's own hash changes per launch).
     public static func bucket(_ id: String) -> Int {
