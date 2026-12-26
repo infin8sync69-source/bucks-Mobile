@@ -308,7 +308,7 @@ private final class LiveKitCallModel: ObservableObject {
 
     func flipCamera() {
         guard let capturer = localVideo?.capturer as? CameraCapturer else { return }
-        Task { _ = try? await capturer.switchCamera() }
+        Task { _ = try? await capturer.switchCameraPosition() }
     }
 
     func finish(_ endStatus: String = "ENDED") {
