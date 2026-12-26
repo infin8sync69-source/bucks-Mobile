@@ -536,10 +536,23 @@ fun SearchingScreen(vm: BucksViewModel, onChangeType: () -> Unit, onBack: () -> 
         Sheet {
             if (r.status == RideStatus.SEARCHING) {
                 Row(verticalAlignment = Alignment.CenterVertically) { PulseRings(Modifier.size(56.dp)) { VehicleArtwork(r.kind.name, Modifier.breathe(amount = 0.08f), width = 44.dp, height = 32.dp, framed = false) }; Column(Modifier.padding(start = 12.dp)) { Text(stringResource(R.string.g4_ride_looking, r.kind.label.lowercase()), style = MaterialTheme.typography.titleLarge); Muted(if (r.picked > 0) stringResource(R.string.gr_looking_sub_picked, r.kind.label) else stringResource(R.string.g4_ride_looking_sub, r.kind.label)) } }
+                if (vm.cloud) {
+                    Muted("Want a faster pickup? Add an optional tip (fare now ${Money.format(r.fare)}).", Modifier.padding(top = 10.dp))
+                    Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(10, 20, 30).forEach { amt ->
+                            FilledTonalButton({ vm.dispatch.boostRide(amt) }, Modifier.weight(1f).heightIn(min = 48.dp), enabled = !vm.dispatch.widening) { Text("+₹$amt") }
+                        }
+                    }
+                }
                 RingEveryone(vm, r)
                 BadButton(if (cancelling) stringResource(R.string.g4_ride_cancelling) else stringResource(R.string.g4_ride_cancel_request), Modifier.padding(top = if (r.picked > 0) 10.dp else 14.dp), enabled = !cancelling) { cancel = true }
             } else {
                 Text(stringResource(R.string.g4_ride_no_rider_accepted), style = MaterialTheme.typography.titleLarge); Muted(if (n > 0) stringResource(R.string.g4_ride_all_busy) else stringResource(R.string.g4_ride_nobody_online))
+                if (vm.cloud) Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(10, 20, 30).forEach { amt ->
+                        FilledTonalButton({ vm.dispatch.boostRide(amt) }, Modifier.weight(1f).heightIn(min = 48.dp), enabled = !vm.dispatch.widening) { Text("+₹$amt & retry") }
+                    }
+                }
                 PrimaryButton(stringResource(R.string.g4_ride_ring_again), Modifier.padding(top = 14.dp)) { vm.requestRide() }; GhostButton(stringResource(R.string.g4_ride_change_type), Modifier.padding(top = 10.dp), onClick = onChangeType)
             }
         }

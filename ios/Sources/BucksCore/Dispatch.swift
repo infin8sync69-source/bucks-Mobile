@@ -138,6 +138,19 @@ public final class Dispatch {
         }
     }
 
+    /// Voluntary customer tip while searching or after no driver accepted: increases fare and restarts ringing.
+    public func boostRide(add: Int) {
+        guard let r = ride, (r.status == .searching || r.status == .noDriver), !widening else { return }
+        go { [self] in
+            widening = true; defer { widening = false }
+            let t = try await backend.boostRide(taskId: r.id, add: add)
+            if var cur = ride, cur.id == r.id { cur.fare = t.fare; cur.status = .searching; cur.picked = 0; ride = cur }
+            startNoDriverTimer(r.id, ageS: 0)
+            await refreshRide(r.id)
+            toast("Added +₹\(add) — ringing drivers nearby again.")
+        }
+    }
+
     /// Books an auto or cab: creates the task, then follows it. Bikes carry goods only. The fare and distance shown afterwards are the server's (contract C3).
     /// [picks] are the drivers the rider chose (`RideOption.pick`); empty rings everyone nearby.
     public func requestRide(kind: VehicleKind, from: LatLng, fromLabel: String, dest: Place, fare: Int, picks: [String] = []) {
@@ -573,6 +586,45 @@ public final class Dispatch {
     }
     /// Trip closed on this phone (after rating the customer); ring the next request.
     public func closeTrip() { stopDriverTask(); setDriverRide(nil); nudged = true }
+    /// Penalty-free driver exit after waiting 5 min at pickup on a ride (logged as MISSED, not CANCELLED cap).
+    @discardableResult
+    public func riderNoShow() async -> Bool {
+        guard let d = driverRide, !handingBack, !busy else { return false }
+        driverGen += 1; handingBack = true; defer { handingBack = false }
+        do {
+            _ = try await backend.riderNoShowCancel(taskId: d.id)
+            stopDriverTask(); passed.insert(d.id); setDriverRide(nil); nudged = true
+            toast("Cancelled as customer no-show.")
+            return true
+        } catch is CancellationError { return false }
+        catch { toast(friendlyError(error)); return false }
+    }
+    /// Penalty-free delivery release after waiting 10 min at the shop (re-queues to other riders).
+    @discardableResult
+    public func shopDelayRelease() async -> Bool {
+        guard let d = driverRide, !handingBack, !busy else { return false }
+        driverGen += 1; handingBack = true; defer { handingBack = false }
+        do {
+            _ = try await backend.shopDelayRelease(taskId: d.id)
+            stopDriverTask(); passed.insert(d.id); setDriverRide(nil); nudged = true
+            toast("Released due to shop delay.")
+            return true
+        } catch is CancellationError { return false }
+        catch { toast(friendlyError(error)); return false }
+    }
+    /// Mark an in-progress delivery failed when customer cannot be reached at drop.
+    @discardableResult
+    public func markDeliveryFailed(reason: String = "Customer unreachable") async -> Bool {
+        guard let d = driverRide, !handingBack, !busy else { return false }
+        driverGen += 1; handingBack = true; defer { handingBack = false }
+        do {
+            try await backend.markDeliveryFailed(taskId: d.id, reason: reason)
+            stopDriverTask(); passed.insert(d.id); setDriverRide(nil); nudged = true
+            toast("Marked failed — shop alerted to arrange return.")
+            return true
+        } catch is CancellationError { return false }
+        catch { toast(friendlyError(error)); return false }
+    }
     /// Hands the request back so it rings other drivers. Allowed from the way to the pick-up and at the pick-up, not once the PIN is in.
     /// [reason] is a `CancelReasons.driver` code (the server requires one; a ringing request is simply declined). Returns whether it happened.
     @discardableResult

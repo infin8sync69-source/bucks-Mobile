@@ -41,6 +41,15 @@ public struct CloudOrderRow: Codable, Hashable, Sendable, Identifiable {
     public var trackingUrl: String
     public var shippedAt: String?
     public var deliveredAt: String?
+    public var acceptedAt: String?
+    public var assignedTo: String?
+    public var boostFee: Int
+    public var pickupOfferedAt: String?
+    public var itemChange: JSONValue?
+    public var issueFlag: String?
+    public var issueNote: String
+    public var locationNote: String
+    public var resolutionActor: String?
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: K.self)
         id = try c.decode(String.self, forKey: .id); listingId = try c.decode(String.self, forKey: .listingId); buyerId = try c.decode(String.self, forKey: .buyerId)
@@ -56,10 +65,20 @@ public struct CloudOrderRow: Codable, Hashable, Sendable, Identifiable {
         trackingUrl = (try? c.decodeIfPresent(String.self, forKey: .trackingUrl)) ?? ""
         shippedAt = (try? c.decodeIfPresent(String.self, forKey: .shippedAt)) ?? nil
         deliveredAt = (try? c.decodeIfPresent(String.self, forKey: .deliveredAt)) ?? nil
+        acceptedAt = (try? c.decodeIfPresent(String.self, forKey: .acceptedAt)) ?? nil
+        assignedTo = (try? c.decodeIfPresent(String.self, forKey: .assignedTo)) ?? nil
+        boostFee = (try? c.decodeIfPresent(Int.self, forKey: .boostFee)) ?? 0
+        pickupOfferedAt = (try? c.decodeIfPresent(String.self, forKey: .pickupOfferedAt)) ?? nil
+        itemChange = (try? c.decodeIfPresent(JSONValue.self, forKey: .itemChange)) ?? nil
+        issueFlag = (try? c.decodeIfPresent(String.self, forKey: .issueFlag)) ?? nil
+        issueNote = (try? c.decodeIfPresent(String.self, forKey: .issueNote)) ?? ""
+        locationNote = (try? c.decodeIfPresent(String.self, forKey: .locationNote)) ?? ""
+        resolutionActor = (try? c.decodeIfPresent(String.self, forKey: .resolutionActor)) ?? nil
     }
     private enum K: String, CodingKey {
         case id, listingId, buyerId, lines, subtotal, deliveryFee, feePaidBy, deliveryMode, payment, dropLabel, status, acceptBy, createdAt, cancelledBy
         case shipTo, carrier, trackingNo, trackingUrl, shippedAt, deliveredAt
+        case acceptedAt, assignedTo, boostFee, pickupOfferedAt, itemChange, issueFlag, issueNote, locationNote, resolutionActor
     }
 
     public var shipped: Bool { deliveryMode == "SHIP" }

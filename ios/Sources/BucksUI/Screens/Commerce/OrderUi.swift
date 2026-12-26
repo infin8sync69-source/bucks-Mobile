@@ -16,7 +16,13 @@ func rupees(_ n: Int) -> String {
 func shortOrderId(_ id: String) -> String { String(id.replacingOccurrences(of: "-", with: "").suffix(6)).uppercased() }
 
 func deliveryModeLabel(_ mode: String) -> String {
-    switch mode { case "STORE_RIDER": "Store's own driver"; case "PICKUP": "Pick up from the shop"; case "SHIP": "Shipped to an address"; default: "Delivery by a Bucks driver" }
+    switch mode {
+    case "STORE_RIDER": "Store's own driver"
+    case "SELF_DELIVERY": "Shop delivering"
+    case "PICKUP": "Pick up from the shop"
+    case "SHIP": "Shipped to an address"
+    default: "Delivery by a Bucks driver"
+    }
 }
 func paymentLabel(_ payment: String) -> String { payment == "COD" ? "Cash on delivery" : "UPI" }
 
@@ -24,24 +30,26 @@ func paymentLabel(_ payment: String) -> String { payment == "COD" ? "Cash on del
 func orderStatusLabel(_ status: String, _ mode: String = "MARKETPLACE") -> String {
     switch status {
     case "PLACED": "Waiting for the shop"
+    case "FINDING_RIDER": "Finding rider"
     case "ACCEPTED": "Accepted"
     case "READY": mode == "PICKUP" ? "Ready to collect" : "Packed"
     case "PICKED_UP": "On the way"
     case "SHIPPED": "Shipped"
     case "DELIVERED": mode == "PICKUP" ? "Collected" : "Delivered"
+    case "DELIVERY_FAILED": "Delivery failed"
     case "REJECTED": "Not accepted"
     case "CANCELLED": "Cancelled"
     default: status.lowercased().prefix(1).uppercased() + status.lowercased().dropFirst()
     }
 }
-func orderDone(_ status: String) -> Bool { ["DELIVERED", "REJECTED", "CANCELLED"].contains(status) }
-func orderLive(_ status: String) -> Bool { ["PLACED", "ACCEPTED", "READY", "PICKED_UP", "SHIPPED"].contains(status) }
+func orderDone(_ status: String) -> Bool { ["DELIVERED", "REJECTED", "CANCELLED", "DELIVERY_FAILED"].contains(status) }
+func orderLive(_ status: String) -> Bool { ["PLACED", "FINDING_RIDER", "ACCEPTED", "READY", "PICKED_UP", "SHIPPED"].contains(status) }
 
 @ViewBuilder func OrderStatusPill(_ status: String, _ mode: String = "MARKETPLACE") -> some View {
     switch status {
     case "DELIVERED": PillGood(orderStatusLabel(status, mode))
-    case "REJECTED", "CANCELLED": PillBad(orderStatusLabel(status, mode))
-    case "PLACED": PillWarn(orderStatusLabel(status, mode))
+    case "REJECTED", "CANCELLED", "DELIVERY_FAILED": PillBad(orderStatusLabel(status, mode))
+    case "PLACED", "FINDING_RIDER": PillWarn(orderStatusLabel(status, mode))
     default: PillPurple(orderStatusLabel(status, mode))
     }
 }
@@ -163,14 +171,17 @@ struct OrderTimeline: View {
     var ringWindowS = 180
 
     var body: some View {
-        if status == "REJECTED" || status == "CANCELLED" { terminal } else { steps }
+        if status == "REJECTED" || status == "CANCELLED" || status == "DELIVERY_FAILED" { terminal } else { steps }
     }
 
     private var terminal: some View {
         let byShop = cancelledBy == "SHOP"
         let head: String
         let detail: String
-        if status == "REJECTED" {
+        if status == "DELIVERY_FAILED" {
+            head = forShop ? "Delivery failed — parcel returning" : "Delivery attempt failed"
+            detail = forShop ? "The rider could not reach the customer. Call the customer to arrange redelivery or pickup." : "The rider could not reach you. Call the shop to arrange redelivery or pickup."
+        } else if status == "REJECTED" {
             head = forShop ? "This order wasn't taken" : "The shop didn't take this order"
             detail = forShop ? "It was rejected or not accepted in time. The customer wasn't charged." : "Either they were too busy or they didn't respond in time. Nothing has been charged. Try another shop."
         } else if byShop {
@@ -196,9 +207,9 @@ struct OrderTimeline: View {
             : pickup
             ? [("PLACED", "Order placed"), ("ACCEPTED", "Shop accepted"), ("READY", "Ready to collect"), ("DELIVERED", "Collected")]
             : [("PLACED", "Order placed"), ("ACCEPTED", "Shop accepted"), ("PICKED_UP", "Driver picked it up"), ("DELIVERED", "Delivered")]
-        let order = ["PLACED", "ACCEPTED", "READY", "PICKED_UP", "SHIPPED", "DELIVERED"]
+        let order = ["PLACED", "FINDING_RIDER", "ACCEPTED", "READY", "PICKED_UP", "SHIPPED", "DELIVERED"]
         let at = max(order.firstIndex(of: status) ?? 0, 0)
-        let cur = (!pickup && status == "READY") ? "ACCEPTED" : status
+        let cur = status == "FINDING_RIDER" ? "PLACED" : (!pickup && status == "READY") ? "ACCEPTED" : status
         return VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(list.enumerated()), id: \.offset) { i, step in
                 let idx = order.firstIndex(of: step.0) ?? 0

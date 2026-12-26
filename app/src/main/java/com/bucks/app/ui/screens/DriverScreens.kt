@@ -193,7 +193,9 @@ fun DriverTripScreen(vm: BucksViewModel, onChatWith: (String, String) -> Unit, o
     val s by vm.state.collectAsState(); val dr = s.driverRide ?: return
     val ctx = LocalContext.current; val cloud = vm.dispatch.enabled
     var pin by remember(dr.id) { mutableStateOf("") }; var cash by remember(dr.id) { mutableStateOf(false) }; var stars by remember(dr.id) { mutableIntStateOf(0) }; var rateNote by remember(dr.id) { mutableStateOf("") }; var rateReason by remember(dr.id) { mutableStateOf<String?>(null) }
-    var cancel by remember { mutableStateOf(false) }; var endAsk by remember { mutableStateOf(false) }
+    var cancel by remember { mutableStateOf(false) }; var endAsk by remember { mutableStateOf(false) }; var failedAsk by remember { mutableStateOf(false) }
+    var meta by remember(dr.id) { mutableStateOf<com.bucks.app.data.TaskResilienceMeta?>(null) }
+    LaunchedEffect(dr.id, dr.status) { if (cloud) meta = com.bucks.app.data.ResilienceBackend.taskMeta(dr.id) }
     // With cloud dispatch the server checks the PIN; the field clears once the trip has really started, so a wrong PIN stays for a retry.
     LaunchedEffect(dr.status) { if (dr.status == DriverRideStatus.IN_RIDE) pin = "" }
     val delivery = dr.kind == VehicleKind.BIKE
@@ -246,6 +248,7 @@ fun DriverTripScreen(vm: BucksViewModel, onChatWith: (String, String) -> Unit, o
                         Text(if (delivery) stringResource(R.string.g7_drv_delivery_for, dr.pickupAt.substringBefore(" · ")) else dr.customer, style = MaterialTheme.typography.titleMedium)
                         if (delivery) Muted(dr.pickupAt.substringAfter(" · ", "").let { if (it.isBlank()) stringResource(R.string.g7_drv_order_for, dr.customer) else stringResource(R.string.g7_drv_order_for_detail, dr.customer, it) }, Modifier.padding(top = 2.dp))
                         Row(Modifier.padding(top = 4.dp, bottom = 14.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) { Muted(stringResource(R.string.g7_drv_minutes, maxOf(1, ((1 - dr.progress) * dr.pickupKm * 4).toInt()))); Muted(if (delivery) stringResource(R.string.g7_drv_shop_dist, metres(dr.pickupKm * (1 - dr.progress))) else stringResource(R.string.g7_drv_pickup_dist, metres(dr.pickupKm * (1 - dr.progress)))) }
+                        meta?.locationNote?.takeIf { it.isNotBlank() }?.let { note -> Notice("Landmark: $note", Modifier.padding(bottom = 10.dp)) }
                         MessageBar(stringResource(R.string.g7_drv_message_customer), onCall = { if (cloud) { if (dr.customerPhone.isBlank()) noPhone() else dial(ctx, dr.customerPhone) } else onCall(dr.customer, "+91 98450 00000") }) { if (cloud) { if (dr.customerPhone.isBlank()) noPhone() else sms(ctx, dr.customerPhone) } else onChatWith(dr.customer, "Customer") }
                         Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) { TextButton({ cancel = true }, enabled = !working) { Text(if (delivery) stringResource(R.string.g7_drv_cancel_delivery) else stringResource(R.string.g7_drv_cancel_ride), color = MaterialTheme.colorScheme.error) }; TextButton({ vm.driverNext() }, enabled = !working) { Text(if (working) stringResource(R.string.g7_drv_working) else if (delivery) stringResource(R.string.g7_drv_at_shop) else stringResource(R.string.g7_drv_arrived)) } }
                     }
@@ -261,14 +264,19 @@ fun DriverTripScreen(vm: BucksViewModel, onChatWith: (String, String) -> Unit, o
                         if (cloud) MessageBar(stringResource(R.string.g7_drv_message_customer), onCall = { if (dr.customerPhone.isBlank()) noPhone() else dial(ctx, dr.customerPhone) }) { if (dr.customerPhone.isBlank()) noPhone() else sms(ctx, dr.customerPhone) }
                         DarkButton(if (vm.dispatch.busy) stringResource(R.string.g7_drv_checking) else stringResource(R.string.g7_drv_confirm_pin), Modifier.padding(top = if (cloud) 14.dp else 0.dp), enabled = pin.length == 4 && !working && !dr.pinLocked) { if (vm.driverNext(pin) && !cloud) pin = "" }
                         // The server lets a trip go back to other riders until the PIN is in.
+                        if (cloud) OutlinedButton({ if (delivery) vm.dispatch.shopDelayRelease() else vm.dispatch.riderNoShow() }, Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(min = 48.dp), enabled = !working) {
+                            Text(if (delivery) "Shop not ready (10+ min wait · no penalty)" else "Customer not here (5+ min wait · no penalty)")
+                        }
                         TextButton({ cancel = true }, Modifier.padding(top = 4.dp), enabled = !working) { Text(if (delivery) stringResource(R.string.g7_drv_cant_collect) else stringResource(R.string.g7_drv_customer_absent), color = MaterialTheme.colorScheme.error) }
                     }
                     DriverRideStatus.IN_RIDE -> {
                         Text(dr.customer, style = MaterialTheme.typography.titleMedium)
                         Muted(if (dr.progress >= 1f) stringResource(R.string.g7_drv_at_destination) else stringResource(R.string.g7_drv_on_way_to, dr.dropAt), Modifier.padding(top = 4.dp))
+                        meta?.locationNote?.takeIf { it.isNotBlank() }?.let { note -> Notice("Landmark: $note", Modifier.padding(top = 6.dp)) }
                         Muted(if (dr.progress >= 1f) stringResource(R.string.g7_drv_dropping_off) else stringResource(R.string.g7_drv_km_left, "%.1f".format((1 - dr.progress) * dr.km)), Modifier.padding(bottom = 14.dp))
                         if (cloud) Box(Modifier.padding(bottom = 14.dp)) { MessageBar(stringResource(R.string.g7_drv_message_customer), onCall = { if (dr.customerPhone.isBlank()) noPhone() else dial(ctx, dr.customerPhone) }) { if (dr.customerPhone.isBlank()) noPhone() else sms(ctx, dr.customerPhone) } }
                         DarkButton(if (working) stringResource(R.string.g7_drv_working) else if (delivery) stringResource(R.string.g7_drv_delivered_end) else stringResource(R.string.g7_drv_end_ride), enabled = !working) { endAsk = true }
+                        if (cloud && delivery) TextButton({ failedAsk = true }, Modifier.padding(top = 4.dp).heightIn(min = 48.dp), enabled = !working) { Text("Customer unreachable · mark failed", color = MaterialTheme.colorScheme.error) }
                     }
                     DriverRideStatus.DONE -> PaymentPanel(vm, dr, cash) { cash = it }
                     DriverRideStatus.RATE -> {
@@ -292,6 +300,10 @@ fun DriverTripScreen(vm: BucksViewModel, onChatWith: (String, String) -> Unit, o
     if (endAsk) AlertDialog(onDismissRequest = { endAsk = false }, title = { Text(if (delivery) stringResource(R.string.g7_drv_end_title_delivery) else stringResource(R.string.g7_drv_end_title_ride)) },
         text = { Text(if (delivery) stringResource(R.string.g7_drv_end_body_delivery) else stringResource(R.string.g7_drv_end_body_ride, Money.format(dr.fare))) },
         confirmButton = { TextButton({ endAsk = false; vm.driverNext() }) { Text(if (delivery) stringResource(R.string.g7_drv_yes_delivered) else stringResource(R.string.g7_drv_end_ride)) } }, dismissButton = { TextButton({ endAsk = false }) { Text(stringResource(R.string.g7_drv_not_yet)) } })
+    if (failedAsk) AlertDialog(onDismissRequest = { failedAsk = false }, title = { Text("Mark delivery failed?") },
+        text = { Text("The shop and customer will be alerted right away. Return the parcel to the shop.") },
+        confirmButton = { TextButton({ failedAsk = false; vm.dispatch.markDeliveryFailed("Customer unreachable") }) { Text("Yes, mark failed", color = MaterialTheme.colorScheme.error) } },
+        dismissButton = { TextButton({ failedAsk = false }) { Text("Cancel") } })
     if (cancel) DriverCancelSheet(vm, delivery, atPickup = dr.status == DriverRideStatus.ARRIVED) { cancel = false }
 }
 

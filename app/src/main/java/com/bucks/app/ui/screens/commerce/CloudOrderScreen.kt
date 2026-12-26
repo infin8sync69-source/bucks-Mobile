@@ -14,7 +14,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.bucks.app.data.Backend
+import com.bucks.app.data.DeliverySupply
+import com.bucks.app.data.ResilienceBackend
+import com.bucks.app.data.TeamAdmin
+import com.bucks.app.data.asItemChangeOffer
 import com.bucks.app.data.myOrderReview
+import com.bucks.app.data.resilienceErr
 import com.bucks.app.ui.theme.status
 import com.bucks.app.data.CloudOrderRow
 import com.bucks.app.data.OrderContactRow
@@ -51,6 +56,17 @@ fun CloudOrderScreen(vm: BucksViewModel, orderId: String, onBack: () -> Unit, on
     var confirmCancel by remember { mutableStateOf(false) }
     var confirmReject by remember { mutableStateOf(false) }
     var showShip by remember { mutableStateOf(false) }
+    var selfPin by remember { mutableStateOf<String?>(null) }
+    var showNoteEdit by remember { mutableStateOf(false) }
+    var showIssue by remember { mutableStateOf(false) }
+    var showSmartAccept by remember { mutableStateOf(false) }
+    var showAssign by remember { mutableStateOf(false) }
+    var showUnavailable by remember { mutableStateOf(false) }
+    var showPinEntry by remember { mutableStateOf(false) }
+    var supply by remember { mutableStateOf<DeliverySupply?>(null) }
+    var admins by remember { mutableStateOf<List<TeamAdmin>>(emptyList()) }
+    var resBusy by remember { mutableStateOf(false) }
+    val reload: () -> Unit = { scope.launch { runCatching { commerce.order(orderId) } } }
     // First load, then a 10-second poll: status, the delivery task once accepted, and contact details while live.
     LaunchedEffect(orderId, attempt) {
         while (true) {
@@ -63,7 +79,10 @@ fun CloudOrderScreen(vm: BucksViewModel, orderId: String, onBack: () -> Unit, on
             val cur = row ?: commerce.orders[orderId]
             if (cur != null) {
                 val mine = cur.buyerId == social.me?.id
-                if (mine && cur.deliveryMode !in setOf("PICKUP", "SHIP") && cur.status in setOf("ACCEPTED", "READY", "PICKED_UP", "DELIVERED") && task?.status != "COMPLETED") task = runCatching { commerce.taskForOrder(orderId) }.getOrNull() ?: task
+                if (mine && cur.deliveryMode !in setOf("PICKUP", "SHIP", "SELF_DELIVERY") && cur.status in setOf("FINDING_RIDER", "ACCEPTED", "READY", "PICKED_UP", "DELIVERED") && task?.status != "COMPLETED") task = runCatching { commerce.taskForOrder(orderId) }.getOrNull() ?: task
+                if (mine && cur.deliveryMode == "SELF_DELIVERY" && cur.status in setOf("ACCEPTED", "READY", "PICKED_UP") && selfPin == null) selfPin = ResilienceBackend.myDeliveryPin(orderId)
+                if (!mine && cur.status == "PLACED" && supply == null) supply = runCatching { ResilienceBackend.nearbyDeliverySupply(cur.listingId) }.getOrNull()
+                if (!mine && admins.isEmpty()) admins = runCatching { ResilienceBackend.teamAdmins(cur.listingId) }.getOrDefault(emptyList())
                 if (hasContact(cur)) contact = runCatching { commerce.contactFor(orderId) }.getOrNull() ?: contact
                 if (orderDone(cur.status) && (!hasContact(cur) || contact != null)) break
             }
@@ -100,6 +119,50 @@ fun CloudOrderScreen(vm: BucksViewModel, orderId: String, onBack: () -> Unit, on
                     Icon(Icons.Rounded.Person, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant); Text(" " + (if (customer != null) stringResource(R.string.g6_order_for_name, customer) else stringResource(R.string.g6_order_for_customer)), style = MaterialTheme.typography.titleSmall)
                 }
                 Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) { OrderStatusPill(o.status, o.deliveryMode); Spacer(Modifier.width(8.dp)); PillGrey(paymentLabel(o.payment)) }
+                OrderStepStrip(o.status, o.deliveryMode, Modifier.padding(top = 12.dp))
+                if (!o.issueFlag.isNullOrBlank()) IssueFlagBanner(o.issueFlag, o.issueNote, Modifier.padding(top = 10.dp))
+
+                // Buyer-only private PIN for shop self-delivery handover.
+                if (!vendor && o.deliveryMode == "SELF_DELIVERY" && o.status in setOf("ACCEPTED", "READY", "PICKED_UP") && !selfPin.isNullOrBlank()) {
+                    SelfDeliveryPinCard(selfPin.orEmpty(), Modifier.padding(top = 10.dp))
+                }
+                // Buyer-only action banners: Pickup Offer or Unavailable Items proposal.
+                if (!vendor && o.pickupOfferedAt != null && o.status in setOf("PLACED", "FINDING_RIDER", "ACCEPTED")) {
+                    PickupOfferBanner(busy = resBusy, onAccept = {
+                        resBusy = true; scope.launch { runCatching { ResilienceBackend.respondPickupOffer(o.id, true) }.onSuccess { reload(); vm.toast("Switched to Pickup (₹0 fee).") }.onFailure { vm.toast(resilienceErr(it)) }; resBusy = false }
+                    }, onDecline = {
+                        resBusy = true; scope.launch { runCatching { ResilienceBackend.respondPickupOffer(o.id, false) }.onSuccess { reload(); vm.toast("Order cancelled free.") }.onFailure { vm.toast(resilienceErr(it)) }; resBusy = false }
+                    }, modifier = Modifier.padding(top = 10.dp))
+                }
+                val itemOffer = o.itemChange?.asItemChangeOffer()
+                if (!vendor && itemOffer != null) {
+                    ItemChangeBanner(itemOffer, busy = resBusy, onAccept = {
+                        resBusy = true; scope.launch { runCatching { ResilienceBackend.approveOrderItemChange(o.id, true) }.onSuccess { reload(); vm.toast("Updated order confirmed.") }.onFailure { vm.toast(resilienceErr(it)) }; resBusy = false }
+                    }, onCancel = {
+                        resBusy = true; scope.launch { runCatching { ResilienceBackend.approveOrderItemChange(o.id, false) }.onSuccess { reload(); vm.toast("Order cancelled free.") }.onFailure { vm.toast(resilienceErr(it)) }; resBusy = false }
+                    }, modifier = Modifier.padding(top = 10.dp))
+                }
+
+                // Buyer Escape Panel: never leave the customer stuck on slow shop, FINDING_RIDER, NO_DRIVER, or overdue SHIP.
+                val curTask = task
+                val taskWaitS = curTask?.let { secondsSince(it.statusAt.ifBlank { it.createdAt }) } ?: 0L
+                val placedAgeS = secondsSince(o.createdAt) ?: 0L
+                val shipAgeS = o.acceptedAt?.let { secondsSince(it) } ?: 0L
+                val canEscape = !vendor && (
+                    (o.status == "PLACED" && placedAgeS >= 180L) ||
+                    o.status == "FINDING_RIDER" ||
+                    (o.status in setOf("ACCEPTED", "READY") && curTask != null && curTask.status in setOf("NO_DRIVER", "SEARCHING") && taskWaitS >= 90L) ||
+                    (o.deliveryMode == "SHIP" && o.status == "ACCEPTED" && shipAgeS >= 48L * 3600L)
+                )
+                if (canEscape) {
+                    val canBoost = curTask != null && curTask.status in setOf("SEARCHING", "NO_DRIVER")
+                    val canPickup = o.deliveryMode in setOf("MARKETPLACE", "STORE_RIDER", "SELF_DELIVERY")
+                    BuyerEscapePanel(canBoost = canBoost, canPickup = canPickup, boostTotal = o.boostFee, busy = resBusy,
+                        onBoost = { amt -> resBusy = true; scope.launch { runCatching { ResilienceBackend.buyerEscapeOrder(o.id, "BOOST", amt) }.onSuccess { reload(); task = runCatching { commerce.taskForOrder(orderId) }.getOrNull(); vm.toast("Added +₹$amt — ringing riders again!") }.onFailure { vm.toast(resilienceErr(it)) }; resBusy = false } },
+                        onPickup = { resBusy = true; scope.launch { runCatching { ResilienceBackend.buyerEscapeOrder(o.id, "PICKUP", 0) }.onSuccess { reload(); vm.toast("Switched to Pickup (₹0 fee).") }.onFailure { vm.toast(resilienceErr(it)) }; resBusy = false } },
+                        onCancel = { resBusy = true; scope.launch { runCatching { ResilienceBackend.buyerEscapeOrder(o.id, "CANCEL", 0) }.onSuccess { reload(); vm.toast("Order cancelled free.") }.onFailure { vm.toast(resilienceErr(it)) }; resBusy = false } },
+                        modifier = Modifier.padding(top = 10.dp))
+                }
 
                 BucksCard(Modifier.padding(top = 14.dp)) {
                     o.lines.forEach { OrderLineRow(it) }
@@ -107,6 +170,7 @@ fun CloudOrderScreen(vm: BucksViewModel, orderId: String, onBack: () -> Unit, on
                     if (o.deliveryMode !in setOf("PICKUP", "SHIP") && o.dropLabel.isNotBlank()) Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Rounded.Place, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant); Muted(" ${o.dropLabel}") }
                 }
 
+                if (o.deliveryMode != "PICKUP") LocationNoteCard(o.locationNote, canEdit = orderLive(o.status), onEdit = { showNoteEdit = true }, modifier = Modifier.padding(top = 12.dp))
                 ShipToCard(o, Modifier.padding(top = 12.dp))
                 ShipmentCard(o, Modifier.padding(top = 12.dp))
                 SectionTitle(stringResource(R.string.g6_order_progress), Modifier.padding(top = 22.dp, bottom = 10.dp))
@@ -136,14 +200,38 @@ fun CloudOrderScreen(vm: BucksViewModel, orderId: String, onBack: () -> Unit, on
                     val t = task
                     if (t != null && t.status != "COMPLETED" && t.status != "PAID" && t.status != "CANCELLED") TintButton(stringResource(R.string.g6_order_track), Modifier.padding(top = 10.dp)) { onTrack(t.id) }
                 } else when (o.status) {
-                    "PLACED" -> Row(Modifier.padding(top = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SmallButton(if (acting) stringResource(R.string.g6_order_working) else stringResource(R.string.g6_accept), Modifier.weight(1f), enabled = !acting) { commerce.respondOrder(o.id, true) }
-                        SmallButton(stringResource(R.string.g6_order_reject), Modifier.weight(1f), tonal = true, enabled = !acting) { confirmReject = true }
+                    "PLACED" -> Column(Modifier.padding(top = 18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (o.deliveryMode in setOf("MARKETPLACE", "STORE_RIDER")) DeliverySupplyBanner(supply)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SmallButton(if (acting || resBusy) stringResource(R.string.g6_order_working) else if (o.deliveryMode in setOf("MARKETPLACE", "STORE_RIDER")) "Accept / Deliver" else stringResource(R.string.g6_accept), Modifier.weight(1f), enabled = !acting && !resBusy) {
+                                if (o.deliveryMode in setOf("MARKETPLACE", "STORE_RIDER")) showSmartAccept = true else commerce.respondOrder(o.id, true)
+                            }
+                            SmallButton(stringResource(R.string.g6_order_reject), Modifier.weight(1f), tonal = true, enabled = !acting && !resBusy) { confirmReject = true }
+                        }
+                        Row {
+                            if (admins.isNotEmpty()) TextButton({ showAssign = true }) { Text("Assign admin") }
+                            TextButton({ showUnavailable = true }) { Text("Item out of stock?") }
+                        }
                     }
-                    "ACCEPTED" -> if (o.shipped) PrimaryButton(if (acting) stringResource(R.string.g6_order_working) else stringResource(R.string.g6_order_mark_shipped), Modifier.padding(top = 18.dp), enabled = !acting) { showShip = true }
-                                  else PrimaryButton(if (acting) stringResource(R.string.g6_order_working) else if (o.deliveryMode == "PICKUP") stringResource(R.string.g6_order_btn_ready) else stringResource(R.string.g6_order_btn_packed), Modifier.padding(top = 18.dp), enabled = !acting) { commerce.updateOrderStatus(o.id, "READY") }
+                    "FINDING_RIDER" -> Column(Modifier.padding(top = 18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Notice("Finding a delivery rider first. We'll ring you as soon as one confirms.")
+                        Row {
+                            if (admins.isNotEmpty()) TextButton({ showAssign = true }) { Text("Assign admin") }
+                            TextButton({ showUnavailable = true }) { Text("Item out of stock?") }
+                        }
+                    }
+                    "ACCEPTED" -> Column(Modifier.padding(top = 18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (o.shipped) PrimaryButton(if (acting) stringResource(R.string.g6_order_working) else stringResource(R.string.g6_order_mark_shipped), enabled = !acting) { showShip = true }
+                        else if (o.deliveryMode == "SELF_DELIVERY") PrimaryButton(if (resBusy) stringResource(R.string.g6_order_working) else "Enter customer PIN to finish", enabled = !resBusy) { showPinEntry = true }
+                        else PrimaryButton(if (acting) stringResource(R.string.g6_order_working) else if (o.deliveryMode == "PICKUP") stringResource(R.string.g6_order_btn_ready) else stringResource(R.string.g6_order_btn_packed), enabled = !acting) { commerce.updateOrderStatus(o.id, "READY") }
+                        Row {
+                            if (admins.isNotEmpty()) TextButton({ showAssign = true }) { Text("Assign admin") }
+                            TextButton({ showUnavailable = true }) { Text("Item out of stock?") }
+                        }
+                    }
                     "SHIPPED" -> if (o.shipped) PrimaryButton(if (acting) stringResource(R.string.g6_order_working) else stringResource(R.string.g6_order_mark_delivered), Modifier.padding(top = 18.dp), enabled = !acting) { commerce.markDelivered(o.id) }
                     "READY" -> if (o.deliveryMode == "PICKUP") PrimaryButton(if (acting) stringResource(R.string.g6_order_working) else stringResource(R.string.g6_order_btn_collected), Modifier.padding(top = 18.dp), enabled = !acting) { commerce.updateOrderStatus(o.id, "DELIVERED") }
+                               else if (o.deliveryMode == "SELF_DELIVERY") PrimaryButton(if (resBusy) stringResource(R.string.g6_order_working) else "Enter customer PIN to finish", Modifier.padding(top = 18.dp), enabled = !resBusy) { showPinEntry = true }
                     else -> {}
                 }
                 if (hasContact(o)) {
@@ -151,6 +239,7 @@ fun CloudOrderScreen(vm: BucksViewModel, orderId: String, onBack: () -> Unit, on
                     val who = if (vendor) (if (phone != null && customer != null) customer else null) else (if (phone != null) title else null)
                     GhostButton(if (who != null) stringResource(R.string.g6_order_call_name, who) else stringResource(if (vendor) R.string.g6_order_call_customer else R.string.g6_order_call_shop), Modifier.padding(top = 10.dp), enabled = phone != null) { phone?.let { dial(ctx, it) } }
                 }
+                TextButton({ showIssue = true }, Modifier.fillMaxWidth().padding(top = 6.dp).heightIn(min = 48.dp)) { Text("Need help? Report an issue") }
                 // Buyer: only before the shop answers. Shop: an accepted order no rider has taken (the server refuses once one has).
                 if ((!vendor && o.status == "PLACED") || (vendor && o.status in setOf("ACCEPTED", "READY"))) BadButton(if (acting) stringResource(R.string.g6_order_working) else stringResource(R.string.g6_order_cancel), Modifier.padding(top = 10.dp), enabled = !acting) { confirmCancel = true }
                 Spacer(Modifier.height(24.dp))
@@ -180,6 +269,24 @@ fun CloudOrderScreen(vm: BucksViewModel, orderId: String, onBack: () -> Unit, on
         reasons = CancelReasons.shopReject, requireReason = true, confirmLabel = stringResource(R.string.g6_order_reject_btn), reasonTitle = stringResource(R.string.g6_order_reject_reason), busy = busy,
         onConfirm = { code, _ -> busy = true; commerce.respondOrder(orderId, false, code) { ok -> busy = false; if (ok) confirmReject = false } },
         onDismiss = { confirmReject = false })
+    if (showNoteEdit && o != null) LocationNoteSheet(o.locationNote, busy = resBusy, onDismiss = { showNoteEdit = false }) { note ->
+        resBusy = true; scope.launch { runCatching { ResilienceBackend.confirmLocationNote("ORDER", orderId, note) }.onSuccess { showNoteEdit = false; reload(); vm.toast("Directions saved.") }.onFailure { vm.toast(resilienceErr(it)) }; resBusy = false }
+    }
+    if (showIssue) ReportIssueSheet(busy = resBusy, onDismiss = { showIssue = false }) { issue, note ->
+        resBusy = true; scope.launch { runCatching { ResilienceBackend.reportOrderIssue(orderId, issue, note) }.onSuccess { showIssue = false; reload(); vm.toast("Issue reported — the other side was alerted.") }.onFailure { vm.toast(resilienceErr(it)) }; resBusy = false }
+    }
+    if (showSmartAccept && o != null) SmartAcceptSheet(supply, busy = resBusy, onDismiss = { showSmartAccept = false }, onChoice = { mode ->
+        resBusy = true; scope.launch { runCatching { ResilienceBackend.acceptOrderSmart(orderId, mode, null) }.onSuccess { showSmartAccept = false; reload(); vm.toast("Order updated.") }.onFailure { vm.toast(resilienceErr(it)) }; resBusy = false }
+    }, onReject = { showSmartAccept = false; confirmReject = true })
+    if (showAssign && o != null) AssignAdminSheet(admins, o.assignedTo, busy = resBusy, onDismiss = { showAssign = false }) { a ->
+        resBusy = true; scope.launch { runCatching { ResilienceBackend.assignOrderHandler(orderId, a.profileId) }.onSuccess { showAssign = false; reload(); vm.toast("Assigned to ${a.name}.") }.onFailure { vm.toast(resilienceErr(it)) }; resBusy = false }
+    }
+    if (showUnavailable && o != null) UnavailableItemsSheet(o, busy = resBusy, onDismiss = { showUnavailable = false }) { ids, note ->
+        resBusy = true; scope.launch { runCatching { ResilienceBackend.proposeOrderItemChange(orderId, ids, note) }.onSuccess { showUnavailable = false; reload(); vm.toast("Sent stock update to customer.") }.onFailure { vm.toast(resilienceErr(it)) }; resBusy = false }
+    }
+    if (showPinEntry) SelfDeliveryPinDialog(busy = resBusy, onDismiss = { showPinEntry = false }) { pin ->
+        resBusy = true; scope.launch { runCatching { ResilienceBackend.completeSelfDelivery(orderId, pin) }.onSuccess { showPinEntry = false; reload(); vm.toast("Delivery completed!") }.onFailure { vm.toast(resilienceErr(it, "Wrong PIN.")) }; resBusy = false }
+    }
 }
 
 /** Contact details are shared while the order is live or delivered, and after the shop cancelled an accepted one (for a refund). */
@@ -192,14 +299,16 @@ private fun hasContact(o: CloudOrderRow) = orderLive(o.status) || o.status == "D
  */
 @Composable
 fun OrderTimeline(status: String, mode: String, task: TaskRow?, forShop: Boolean = false, cancelledBy: String? = null, carrier: String = "", ringWindowS: Long = 180) {
-    if (status == "REJECTED" || status == "CANCELLED") {
+    if (status == "REJECTED" || status == "CANCELLED" || status == "DELIVERY_FAILED") {
         val byShop = cancelledBy == "SHOP"
         val head = when {
+            status == "DELIVERY_FAILED" -> if (forShop) "Delivery failed — parcel returning" else "Delivery attempt failed"
             status == "REJECTED" -> if (forShop) stringResource(R.string.g6_tl_rejected_shop) else stringResource(R.string.g6_tl_rejected_buyer)
             byShop -> if (forShop) stringResource(R.string.g6_tl_you_cancelled) else stringResource(R.string.g6_tl_shop_cancelled)
             else -> if (forShop) stringResource(R.string.g6_tl_customer_cancelled) else stringResource(R.string.g6_tl_you_cancelled)
         }
         val detail = when {
+            status == "DELIVERY_FAILED" -> if (forShop) "The rider could not reach the customer. Call the customer to arrange redelivery or pickup." else "The rider could not reach you. Call the shop to arrange redelivery or pickup."
             status == "REJECTED" -> if (forShop) stringResource(R.string.g6_tl_rejected_shop_detail) else stringResource(R.string.g6_tl_rejected_buyer_detail)
             byShop -> if (forShop) stringResource(R.string.g6_tl_shop_cancelled_shop_detail) else stringResource(R.string.g6_tl_shop_cancelled_buyer_detail)
             else -> if (forShop) stringResource(R.string.g6_tl_customer_cancelled_detail) else stringResource(R.string.g6_tl_nothing_charged)
@@ -216,9 +325,9 @@ fun OrderTimeline(status: String, mode: String, task: TaskRow?, forShop: Boolean
     val steps = if (ship) listOf("PLACED" to sPlaced, "ACCEPTED" to sAccepted, "SHIPPED" to stringResource(R.string.g6_order_st_shipped), "DELIVERED" to sDelivered)
                 else if (pickup) listOf("PLACED" to sPlaced, "ACCEPTED" to sAccepted, "READY" to stringResource(R.string.g6_order_st_ready_pickup), "DELIVERED" to stringResource(R.string.g6_order_st_collected))
                 else listOf("PLACED" to sPlaced, "ACCEPTED" to sAccepted, "PICKED_UP" to stringResource(R.string.g6_tl_step_picked_up), "DELIVERED" to sDelivered)
-    val order = listOf("PLACED", "ACCEPTED", "READY", "PICKED_UP", "SHIPPED", "DELIVERED")
+    val order = listOf("PLACED", "FINDING_RIDER", "ACCEPTED", "READY", "PICKED_UP", "SHIPPED", "DELIVERED")
     val at = order.indexOf(status).coerceAtLeast(0)
-    val cur = if (!pickup && status == "READY") "ACCEPTED" else status
+    val cur = if (status == "FINDING_RIDER") "PLACED" else if (!pickup && status == "READY") "ACCEPTED" else status
     // The rider asks for the PIN at the shop (ARRIVED -> IN_PROGRESS), so it is shown until then and not after.
     val pin = task?.takeIf { it.status in setOf("SEARCHING", "MATCHED", "ARRIVED") }?.pin?.takeIf { it.isNotBlank() }
     Column {

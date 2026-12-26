@@ -92,6 +92,7 @@ files=(
   migrations/pro_razorpay.sql
   migrations/business_alerts.sql
   migrations/pro_single_plan.sql
+  migrations/marketplace_resilience.sql
 )
 
 case "${1:-}" in

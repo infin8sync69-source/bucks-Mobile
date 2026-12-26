@@ -19,6 +19,8 @@ private struct TripBody: View {
     @State private var verdict = 0
     @State private var cancel = false
     @State private var endAsk = false
+    @State private var failedAsk = false
+    @State private var meta: TaskResilienceMeta?
     @State private var road = DriverRoadRoute()
 
     private var d: Dispatch { session.dispatch }
@@ -51,6 +53,12 @@ private struct TripBody: View {
         .bucksConfirm(isPresented: $endAsk, title: delivery ? "Hand over the order here?" : "End the ride here?",
                       message: delivery ? "Only end the trip once the customer has their order. Then you collect any payment due." : "The customer is asked to pay ₹\(dr.fare) once you end the ride. Only end it at the drop point.",
                       confirmTitle: delivery ? "Yes, delivered" : "End ride", cancelTitle: "Not yet") { d.driverNext() }
+        .bucksConfirm(isPresented: $failedAsk, title: "Mark delivery failed?",
+                      message: "The shop and customer will be alerted right away. Return the parcel to the shop.",
+                      confirmTitle: "Yes, mark failed", cancelTitle: "Cancel", destructive: true) { Task { await d.markDeliveryFailed() } }
+        .task(id: "\(dr.id)-\(dr.status)") {
+            if d.enabled { meta = await Backend.shared.taskMeta(taskId: dr.id) }
+        }
         // Handing back needs a reason (release_task): the customer or shop hears why, and it counts against the driver's record.
         .confirmationDialog(cancelTitle, isPresented: $cancel, titleVisibility: .visible) {
             ForEach(CancelReasons.driver) { why in
@@ -144,7 +152,8 @@ private struct TripBody: View {
                 let rest = driverAfterDot(dr.pickupAt)
                 Muted("Order for \(dr.customer)\(rest.trimmingCharacters(in: .whitespaces).isEmpty ? "" : " · \(rest)")").padding(.top, 2)
             }
-            HStack(spacing: 20) { Muted("\(mins) min"); Muted("\(delivery ? "Shop" : "Pickup"): \(km)") }.padding(.top, 4).padding(.bottom, 14)
+            HStack(spacing: 20) { Muted("\(mins) min"); Muted("\(delivery ? "Shop" : "Pickup"): \(km)") }.padding(.top, 4).padding(.bottom, 10)
+            if let note = meta?.locationNote, !note.isEmpty { Notice("Landmark: \(note)").padding(.bottom, 10) }
             messageBar()
             HStack {
                 textButton(delivery ? "Cancel delivery" : "Cancel ride", tint: BucksColor.error, enabled: !working) { cancel = true }
@@ -170,6 +179,11 @@ private struct TripBody: View {
             Muted(delivery ? "Call the customer for their 4-digit PIN before you leave the shop; it confirms you have their order." : "Ask the customer to read out the 4-digit PIN on their screen.", align: .center).padding(.bottom, 14)
             messageBar()
             DarkButton(d.busy ? "Checking…" : "Confirm PIN", enabled: pin.count == 4 && !working && !dr.pinLocked) { d.driverNext(pin: pin) }.padding(.top, 14)
+            if d.enabled {
+                GhostButton(delivery ? "Shop not ready (10+ min · no penalty)" : "Customer not here (5+ min · no penalty)", enabled: !working) {
+                    Task { if delivery { await d.shopDelayRelease() } else { await d.riderNoShow() } }
+                }.frame(minHeight: 48).padding(.top, 8)
+            }
             // The server lets a trip go back to other riders until the PIN is in.
             textButton(delivery ? "Can't collect it? Hand back" : "Customer not here? Hand back", tint: BucksColor.error, enabled: !working) { cancel = true }.padding(.top, 4)
         }
@@ -179,9 +193,13 @@ private struct TripBody: View {
         VStack(spacing: 0) {
             Text(dr.customer).bucks(.titleMedium).foregroundStyle(BucksColor.onSurface)
             Muted(dr.progress >= 1 ? "Arrived at destination" : "On the way to \(dr.dropAt)").padding(.top, 4)
+            if let note = meta?.locationNote, !note.isEmpty { Notice("Landmark: \(note)").padding(.top, 6) }
             Muted(dr.progress >= 1 ? "Dropping off" : "\(String(format: "%.1f", (1 - dr.progress) * dr.km)) km left").padding(.bottom, 14)
             messageBar().padding(.bottom, 14)
             DarkButton(working ? "Working…" : (delivery ? "Delivered · end trip" : "End ride"), enabled: !working) { endAsk = true }
+            if d.enabled && delivery {
+                textButton("Customer unreachable · mark failed", tint: BucksColor.error, enabled: !working) { failedAsk = true }.padding(.top, 4)
+            }
         }
     }
 

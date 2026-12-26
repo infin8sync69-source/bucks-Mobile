@@ -123,6 +123,23 @@ class Dispatch(private val scope: CoroutineScope, private val social: Social, pr
             } finally { widening = false } }
     }
 
+    /** Voluntary customer tip while searching or after no driver accepted: increases fare and restarts ringing. */
+    fun boostRide(add: Int) {
+        val r = _ride.value ?: return
+        if (r.status != RideStatus.SEARCHING && r.status != RideStatus.NO_DRIVER) return
+        if (widening) return
+        go {
+            widening = true
+            try {
+                val t = ResilienceBackend.boostRide(r.id, add)
+                _ride.value?.takeIf { it.id == r.id }?.let { _ride.value = it.copy(fare = t.fare, status = RideStatus.SEARCHING, picked = 0) }
+                startNoDriverTimer(r.id, 0); refreshRide(r.id)
+                toast("Added +₹$add — ringing drivers nearby again.")
+            } catch (e: Exception) { toast(resilienceErr(e, "Could not add boost.")) }
+            finally { widening = false }
+        }
+    }
+
     /** Books an auto or cab: creates the task, then follows it. Bikes carry goods only. The fare and distance shown afterwards are the server's (contract C3).
      *  [picks] are the drivers the rider chose ([RideOption.pick]); empty rings everyone nearby. */
     /** Why the last booking didn't go through; shown on the pick-up screen with the button to try again, until the next try. */
@@ -455,6 +472,45 @@ class Dispatch(private val scope: CoroutineScope, private val social: Social, pr
     fun rateRider(vote: Int, comment: String, reason: String?) { val id = _driverRide.value?.id ?: return
         go { Backend.rateRider(id, vote, comment, if (vote < 0) reason else null) } }
     fun closeTrip() { stopDriverTask(); _driverRide.value = null; nudges.trySend(Unit) }
+    /** Penalty-free driver exit after waiting 5 min at pickup on a ride (logged as MISSED, not CANCELLED cap). */
+    fun riderNoShow(done: (Boolean) -> Unit = {}) {
+        val d = _driverRide.value ?: run { done(false); return }
+        if (handingBack || busy) return
+        driverGen++
+        scope.launch {
+            handingBack = true
+            try { ResilienceBackend.riderNoShowCancel(d.id); stopDriverTask(); passed += d.id; _driverRide.value = null; nudges.trySend(Unit); toast("Cancelled as customer no-show."); done(true) }
+            catch (e: CancellationException) { throw e }
+            catch (e: Exception) { toast(resilienceErr(e, "Wait 5 minutes at pickup first.")); done(false) }
+            finally { handingBack = false }
+        }
+    }
+    /** Penalty-free delivery release after waiting 10 min at the shop (re-queues to other riders). */
+    fun shopDelayRelease(done: (Boolean) -> Unit = {}) {
+        val d = _driverRide.value ?: run { done(false); return }
+        if (handingBack || busy) return
+        driverGen++
+        scope.launch {
+            handingBack = true
+            try { ResilienceBackend.shopDelayRelease(d.id); stopDriverTask(); passed += d.id; _driverRide.value = null; nudges.trySend(Unit); toast("Released due to shop delay."); done(true) }
+            catch (e: CancellationException) { throw e }
+            catch (e: Exception) { toast(resilienceErr(e, "Wait 10 minutes at the shop first.")); done(false) }
+            finally { handingBack = false }
+        }
+    }
+    /** Mark an in-progress delivery failed when customer cannot be reached at drop. */
+    fun markDeliveryFailed(reason: String = "Customer unreachable", done: (Boolean) -> Unit = {}) {
+        val d = _driverRide.value ?: run { done(false); return }
+        if (handingBack || busy) return
+        driverGen++
+        scope.launch {
+            handingBack = true
+            try { ResilienceBackend.markDeliveryFailed(d.id, reason); stopDriverTask(); passed += d.id; _driverRide.value = null; nudges.trySend(Unit); toast("Marked failed — shop alerted to arrange return."); done(true) }
+            catch (e: CancellationException) { throw e }
+            catch (e: Exception) { toast(resilienceErr(e, "Could not mark delivery failed.")); done(false) }
+            finally { handingBack = false }
+        }
+    }
     /** Hands the request back so it rings other drivers. Allowed from the way to the pick-up and at the pick-up, not once the PIN is in. [reason] is a CancelReasons.driver code; [done] says whether it happened. */
     fun driverCancel(reason: String?, note: String = "", done: (Boolean) -> Unit = {}) { val d = _driverRide.value ?: run { done(true); return }
         if (d.status == DriverRideStatus.RINGING) { driverDecline(); done(true); return }

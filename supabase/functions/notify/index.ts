@@ -184,11 +184,13 @@ async function forOrderStatus(o: Row): Promise<Note[]> {
   const shop = listing?.title ?? "The shop";
   const drop = o.drop_label ? ` to ${o.drop_label}` : "";
   const text: Record<string, [string, string]> = {
-    ACCEPTED: [`${shop} accepted your order`, o.delivery_mode === "PICKUP" ? "It is being prepared. Collect it from the shop when it is ready." : `It is being prepared. A rider will bring it${drop}.`],
+    FINDING_RIDER: [`${shop} is finding a rider`, `They'll start preparing your order once a delivery rider confirms.`],
+    ACCEPTED: [`${shop} accepted your order`, o.delivery_mode === "PICKUP" ? "It is being prepared. Collect it from the shop when it is ready." : o.delivery_mode === "SELF_DELIVERY" ? "The shop will deliver it directly. Share your 4-digit PIN when they arrive." : `It is being prepared. A rider will bring it${drop}.`],
     REJECTED: ["Order not accepted", `${shop} could not take your order this time. You have not been charged.`],
     READY: ["Your order is ready", o.delivery_mode === "PICKUP" ? `Collect it from ${shop}.` : `${shop} has packed it. A rider will pick it up.`],
     PICKED_UP: ["On the way", `The rider has picked up your order from ${shop}.`],
     DELIVERED: ["Delivered", `Your order from ${shop} has arrived. Tell others how it went.`],
+    DELIVERY_FAILED: ["Delivery attempt failed", `The rider could not reach you for your order from ${shop}. Tap to call the shop.`],
     CANCELLED: ["Order cancelled", `Your order from ${shop} was cancelled.`],
   };
   const t = text[String(o.status)];
@@ -355,6 +357,11 @@ const NOTE_META: Record<string, { key: NotifyKey; type: Kind; urgent?: boolean }
   BOOKING_CONFIRMED: { key: "my_trips", type: "tasks", urgent: true },
   BOOKING_COMPLETED: { key: "my_trips", type: "tasks", urgent: true },
   BOOKING_CANCELLED: { key: "tasks", type: "tasks", urgent: true },
+  ORDER_REMIND: { key: "orders", type: "ride", urgent: true },
+  ORDER_RESILIENCE: { key: "my_orders", type: "orders", urgent: true },
+  LISTING_PAUSED: { key: "orders", type: "orders", urgent: true },
+  RIDE_WAVE: { key: "tasks", type: "ride", urgent: true },
+  TASK_NUDGE: { key: "tasks", type: "ride", urgent: true },
 };
 
 /** Phase 1b / Phase 2 notices stored directly in `notifications` (page sync requests, booking offers/updates). */

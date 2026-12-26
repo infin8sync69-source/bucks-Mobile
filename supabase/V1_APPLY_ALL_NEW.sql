@@ -164,6 +164,15 @@ grant execute on function public.start_call(uuid, text), public.answer_call(uuid
 -- Safe to run more than once. Registered in supabase/apply_all.sh after calls.sql.
 set search_path = public, extensions;
 
+-- ---------- prerequisites from billing.sql (safe if billing.sql is not applied on live yet) ----------
+create table if not exists public.billing_config (key text primary key, value text not null);
+alter table public.billing_config enable row level security;
+revoke all on public.billing_config from public, anon, authenticated;
+create or replace function public.billing_ist_day(t timestamptz) returns text
+language sql stable set search_path = public, extensions as $$
+  select to_char(t at time zone 'Asia/Kolkata', 'FMDD Mon YYYY')
+$$;
+
 -- ---------- configurable toggle & free quota ----------
 insert into public.billing_config (key, value) values
   ('enforce_pro_gate', 'off'),   -- 'off': no upfront block or payment nag; notify automatically after 100 orders

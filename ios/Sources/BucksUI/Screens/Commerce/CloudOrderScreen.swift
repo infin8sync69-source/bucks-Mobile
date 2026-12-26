@@ -18,6 +18,16 @@ struct CloudOrderScreen: View {
     @State private var confirmCancel = false
     @State private var confirmReject = false
     @State private var showShip = false
+    @State private var selfPin: String?
+    @State private var showNoteEdit = false
+    @State private var showIssue = false
+    @State private var showSmartAccept = false
+    @State private var showAssign = false
+    @State private var showUnavailable = false
+    @State private var showPinEntry = false
+    @State private var supply: DeliverySupply?
+    @State private var admins: [TeamAdmin] = []
+    @State private var resBusy = false
 
     init(id: String) { self.id = id }
 
@@ -49,6 +59,68 @@ struct CloudOrderScreen: View {
         .bucksConfirm(isPresented: $confirmReject, title: "Reject this order?", message: "The customer will be told the shop couldn't take it. Rejecting often lowers how high the shop shows in search.",
                       confirmTitle: "Reject", cancelTitle: "Keep it", destructive: true) { commerce.respondOrder(id, accept: false) }
         .sheet(isPresented: $showShip) { ShipSheet { c, t, u in showShip = false; commerce.shipOrder(id, carrier: c, tracking: t, url: u) } }
+        .sheet(isPresented: $showNoteEdit) {
+            LocationNoteSheet(initial: o?.locationNote ?? "", busy: resBusy) { note in
+                resBusy = true
+                Task {
+                    defer { resBusy = false }
+                    do { try await Backend.shared.confirmLocationNote(targetType: "ORDER", targetId: id, note: note); showNoteEdit = false; _ = try? await commerce.order(id); session.toast("Directions saved.") }
+                    catch { session.toast(friendlyError(error)) }
+                }
+            }
+        }
+        .sheet(isPresented: $showIssue) {
+            ReportIssueSheet(busy: resBusy) { issue, note in
+                resBusy = true
+                Task {
+                    defer { resBusy = false }
+                    do { try await Backend.shared.reportOrderIssue(orderId: id, issue: issue, note: note); showIssue = false; _ = try? await commerce.order(id); session.toast("Issue reported — the other side was alerted.") }
+                    catch { session.toast(friendlyError(error)) }
+                }
+            }
+        }
+        .sheet(isPresented: $showSmartAccept) {
+            SmartAcceptSheet(supply: supply, busy: resBusy, onChoice: { mode in
+                resBusy = true
+                Task {
+                    defer { resBusy = false }
+                    do { try await Backend.shared.acceptOrderSmart(orderId: id, mode: mode, riderId: nil); showSmartAccept = false; _ = try? await commerce.order(id); session.toast("Order updated.") }
+                    catch { session.toast(friendlyError(error)) }
+                }
+            }, onReject: { showSmartAccept = false; confirmReject = true })
+        }
+        .sheet(isPresented: $showAssign) {
+            AssignAdminSheet(admins: admins, currentId: o?.assignedTo, busy: resBusy) { a in
+                resBusy = true
+                Task {
+                    defer { resBusy = false }
+                    do { try await Backend.shared.assignOrderHandler(orderId: id, memberId: a.profileId); showAssign = false; _ = try? await commerce.order(id); session.toast("Assigned to \(a.name).") }
+                    catch { session.toast(friendlyError(error)) }
+                }
+            }
+        }
+        .sheet(isPresented: $showUnavailable) {
+            if let o {
+                UnavailableItemsSheet(order: o, busy: resBusy) { ids, note in
+                    resBusy = true
+                    Task {
+                        defer { resBusy = false }
+                        do { try await Backend.shared.proposeOrderItemChange(orderId: id, unavailableIds: ids, note: note); showUnavailable = false; _ = try? await commerce.order(id); session.toast("Sent stock update to customer.") }
+                        catch { session.toast(friendlyError(error)) }
+                    }
+                }
+            }
+        }
+        .sheet(isPresented: $showPinEntry) {
+            SelfDeliveryPinSheet(busy: resBusy) { pin in
+                resBusy = true
+                Task {
+                    defer { resBusy = false }
+                    do { try await Backend.shared.completeSelfDelivery(orderId: id, pin: pin); showPinEntry = false; _ = try? await commerce.order(id); session.toast("Delivery completed!") }
+                    catch { session.toast(friendlyError(error)) }
+                }
+            }
+        }
     }
 
     // MARK: loading
@@ -64,8 +136,17 @@ struct CloudOrderScreen: View {
             loadFailed = failed && commerce.orders[id] == nil
             if let cur = row ?? commerce.orders[id] {
                 let mine = cur.buyerId == session.me?.id
-                if mine && !["PICKUP", "SHIP"].contains(cur.deliveryMode) && ["ACCEPTED", "READY", "PICKED_UP", "DELIVERED"].contains(cur.status) && task?.status != "COMPLETED" {
+                if mine && !["PICKUP", "SHIP", "SELF_DELIVERY"].contains(cur.deliveryMode) && ["FINDING_RIDER", "ACCEPTED", "READY", "PICKED_UP", "DELIVERED"].contains(cur.status) && task?.status != "COMPLETED" {
                     if let t = try? await commerce.taskForOrder(id) { task = t }
+                }
+                if mine && cur.deliveryMode == "SELF_DELIVERY" && ["ACCEPTED", "READY", "PICKED_UP"].contains(cur.status) && selfPin == nil {
+                    selfPin = await Backend.shared.myDeliveryPin(orderId: id)
+                }
+                if !mine && cur.status == "PLACED" && supply == nil {
+                    supply = (try? await Backend.shared.nearbyDeliverySupply(listingId: cur.listingId)) ?? nil
+                }
+                if !mine && admins.isEmpty {
+                    admins = (try? await Backend.shared.teamAdmins(listingId: cur.listingId)) ?? []
                 }
                 if hasContact(cur), let c = try? await commerce.contactFor(id) { contact = c }
                 if orderDone(cur.status) && (!hasContact(cur) || contact != nil) { return }
@@ -124,6 +205,26 @@ struct CloudOrderScreen: View {
                     }.padding(.top, 12)
                 }
                 HStack(spacing: 8) { OrderStatusPill(o.status, o.deliveryMode); PillGrey(paymentLabel(o.payment)) }.padding(.top, 12)
+                OrderStepStrip(status: o.status, mode: o.deliveryMode).padding(.top, 12)
+                if let flag = o.issueFlag, !flag.isEmpty { IssueFlagBanner(issueFlag: flag, issueNote: o.issueNote).padding(.top, 10) }
+                if !vendor && o.deliveryMode == "SELF_DELIVERY" && ["ACCEPTED", "READY", "PICKED_UP"].contains(o.status), let pin = selfPin, !pin.isEmpty {
+                    SelfDeliveryPinCard(pin: pin).padding(.top, 10)
+                }
+                if !vendor && o.pickupOfferedAt != nil && ["PLACED", "FINDING_RIDER", "ACCEPTED"].contains(o.status) {
+                    PickupOfferBanner(busy: resBusy, onAccept: {
+                        resBusy = true; Task { defer { resBusy = false }; do { _ = try await Backend.shared.respondPickupOffer(orderId: o.id, accept: true); _ = try? await commerce.order(id); session.toast("Switched to Pickup (₹0 fee).") } catch { session.toast(friendlyError(error)) } }
+                    }, onDecline: {
+                        resBusy = true; Task { defer { resBusy = false }; do { _ = try await Backend.shared.respondPickupOffer(orderId: o.id, accept: false); _ = try? await commerce.order(id); session.toast("Order cancelled free.") } catch { session.toast(friendlyError(error)) } }
+                    }).padding(.top, 10)
+                }
+                if !vendor, let offer = o.itemChange?.asItemChangeOffer() {
+                    ItemChangeBanner(offer: offer, busy: resBusy, onAccept: {
+                        resBusy = true; Task { defer { resBusy = false }; do { _ = try await Backend.shared.approveOrderItemChange(orderId: o.id, accept: true); _ = try? await commerce.order(id); session.toast("Updated order confirmed.") } catch { session.toast(friendlyError(error)) } }
+                    }, onCancel: {
+                        resBusy = true; Task { defer { resBusy = false }; do { _ = try await Backend.shared.approveOrderItemChange(orderId: o.id, accept: false); _ = try? await commerce.order(id); session.toast("Order cancelled free.") } catch { session.toast(friendlyError(error)) } }
+                    }).padding(.top, 10)
+                }
+                buyerEscapeSection(o, vendor: vendor)
 
                 BucksCard {
                     ForEach(Array(o.lines.enumerated()), id: \.offset) { _, l in OrderLineRow(line: l) }
@@ -135,6 +236,9 @@ struct CloudOrderScreen: View {
                         }.padding(.top, 10)
                     }
                 }.padding(.top, 14)
+                if o.deliveryMode != "PICKUP" {
+                    LocationNoteCard(note: o.locationNote, canEdit: orderLive(o.status)) { showNoteEdit = true }.padding(.top, 12)
+                }
                 ShipToCard(o: o).padding(.top, 12)
                 ShipmentCard(o: o).padding(.top, 12)
 
@@ -144,6 +248,9 @@ struct CloudOrderScreen: View {
                 if !vendor { buyerActions(o, title) } else { vendorActions(o, acting) }
                 if vendor && o.status == "DELIVERED" && Features.shared.isOn(.personTrust) { BuyerVoteCard(orderId: o.id).padding(.top, 14) }
                 if hasContact(o) { callButton(vendor: vendor, title: title, customer: customer) }
+                Button { showIssue = true } label: {
+                    Text("Need help? Report an issue").bucks(.labelLarge).foregroundStyle(BucksColor.primary).frame(maxWidth: .infinity, minHeight: 48)
+                }.buttonStyle(.plain).padding(.top, 6)
                 // Buyer: only before the shop answers. Shop: an accepted order no rider has taken (the server refuses once one has).
                 if (!vendor && o.status == "PLACED") || (vendor && ["ACCEPTED", "READY"].contains(o.status)) {
                     BadButton(acting ? "Working…" : "Cancel order", enabled: !acting) { confirmCancel = true }.padding(.top, 10)
@@ -180,24 +287,84 @@ struct CloudOrderScreen: View {
         }
     }
 
+    @ViewBuilder private func buyerEscapeSection(_ o: CloudOrderRow, vendor: Bool) -> some View {
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        let placedAgeS = (nowMs - epochMillis(o.createdAt)) / 1000
+        let taskWaitS = task.map { (nowMs - epochMillis($0.statusAt.isEmpty ? $0.createdAt : $0.statusAt)) / 1000 } ?? 0
+        let shipAgeS = o.acceptedAt.map { (nowMs - epochMillis($0)) / 1000 } ?? 0
+        let canEscape = !vendor && (
+            (o.status == "PLACED" && placedAgeS >= 180) ||
+            o.status == "FINDING_RIDER" ||
+            (["ACCEPTED", "READY"].contains(o.status) && task.map { ["NO_DRIVER", "SEARCHING"].contains($0.status) } == true && taskWaitS >= 90) ||
+            (o.deliveryMode == "SHIP" && o.status == "ACCEPTED" && shipAgeS >= 48 * 3600)
+        )
+        if canEscape {
+            let canBoost = task.map { ["SEARCHING", "NO_DRIVER"].contains($0.status) } == true
+            let canPickup = ["MARKETPLACE", "STORE_RIDER", "SELF_DELIVERY"].contains(o.deliveryMode)
+            BuyerEscapePanel(
+                canBoost: canBoost, canPickup: canPickup, boostTotal: o.boostFee, busy: resBusy,
+                onBoost: { amt in
+                    resBusy = true
+                    Task { defer { resBusy = false }; do { _ = try await Backend.shared.buyerEscapeOrder(orderId: o.id, action: "BOOST", boost: amt); _ = try? await commerce.order(id); if let t = try? await commerce.taskForOrder(id) { task = t }; session.toast("Added +₹\(amt) — ringing riders again!") } catch { session.toast(friendlyError(error)) } }
+                },
+                onPickup: {
+                    resBusy = true
+                    Task { defer { resBusy = false }; do { _ = try await Backend.shared.buyerEscapeOrder(orderId: o.id, action: "PICKUP", boost: 0); _ = try? await commerce.order(id); session.toast("Switched to Pickup (₹0 fee).") } catch { session.toast(friendlyError(error)) } }
+                },
+                onCancel: {
+                    resBusy = true
+                    Task { defer { resBusy = false }; do { _ = try await Backend.shared.buyerEscapeOrder(orderId: o.id, action: "CANCEL", boost: 0); _ = try? await commerce.order(id); session.toast("Order cancelled free.") } catch { session.toast(friendlyError(error)) } }
+                }
+            ).padding(.top, 10)
+        }
+    }
+
     @ViewBuilder private func vendorActions(_ o: CloudOrderRow, _ acting: Bool) -> some View {
         switch o.status {
         case "PLACED":
-            HStack(spacing: 8) {
-                SmallButton(acting ? "Working…" : "Accept", enabled: !acting) { commerce.respondOrder(o.id, accept: true) }.frame(maxWidth: .infinity)
-                SmallButton("Reject", tonal: true, enabled: !acting) { confirmReject = true }.frame(maxWidth: .infinity)
+            let byRider = ["MARKETPLACE", "STORE_RIDER"].contains(o.deliveryMode)
+            VStack(alignment: .leading, spacing: 8) {
+                if byRider { DeliverySupplyBanner(supply: supply) }
+                HStack(spacing: 8) {
+                    SmallButton(acting || resBusy ? "Working…" : (byRider ? "Accept / Deliver" : "Accept"), enabled: !acting && !resBusy) {
+                        if byRider { showSmartAccept = true } else { commerce.respondOrder(o.id, accept: true) }
+                    }.frame(maxWidth: .infinity)
+                    SmallButton("Reject", tonal: true, enabled: !acting && !resBusy) { confirmReject = true }.frame(maxWidth: .infinity)
+                }
+                HStack(spacing: 12) {
+                    if !admins.isEmpty { Button("Assign admin") { showAssign = true }.bucks(.labelLarge).foregroundStyle(BucksColor.primary).frame(minHeight: 44) }
+                    Button("Item out of stock?") { showUnavailable = true }.bucks(.labelLarge).foregroundStyle(BucksColor.primary).frame(minHeight: 44)
+                }
+            }.padding(.top, 18)
+        case "FINDING_RIDER":
+            VStack(alignment: .leading, spacing: 8) {
+                Notice("Finding a delivery rider first. We'll ring you as soon as one confirms.")
+                HStack(spacing: 12) {
+                    if !admins.isEmpty { Button("Assign admin") { showAssign = true }.bucks(.labelLarge).foregroundStyle(BucksColor.primary).frame(minHeight: 44) }
+                    Button("Item out of stock?") { showUnavailable = true }.bucks(.labelLarge).foregroundStyle(BucksColor.primary).frame(minHeight: 44)
+                }
             }.padding(.top, 18)
         case "ACCEPTED":
-            if o.shipped {
-                PrimaryButton(acting ? "Working…" : "Mark shipped", enabled: !acting) { showShip = true }.padding(.top, 18)
-            } else {
-                PrimaryButton(acting ? "Working…" : (o.deliveryMode == "PICKUP" ? "Ready to collect" : "Packed"), enabled: !acting) { commerce.updateOrderStatus(o.id, status: "READY") }.padding(.top, 18)
-            }
+            VStack(alignment: .leading, spacing: 8) {
+                if o.shipped {
+                    PrimaryButton(acting ? "Working…" : "Mark shipped", enabled: !acting) { showShip = true }
+                } else if o.deliveryMode == "SELF_DELIVERY" {
+                    PrimaryButton(resBusy ? "Working…" : "Enter customer PIN to finish", enabled: !resBusy) { showPinEntry = true }
+                } else {
+                    PrimaryButton(acting ? "Working…" : (o.deliveryMode == "PICKUP" ? "Ready to collect" : "Packed"), enabled: !acting) { commerce.updateOrderStatus(o.id, status: "READY") }
+                }
+                HStack(spacing: 12) {
+                    if !admins.isEmpty { Button("Assign admin") { showAssign = true }.bucks(.labelLarge).foregroundStyle(BucksColor.primary).frame(minHeight: 44) }
+                    Button("Item out of stock?") { showUnavailable = true }.bucks(.labelLarge).foregroundStyle(BucksColor.primary).frame(minHeight: 44)
+                }
+            }.padding(.top, 18)
         case "SHIPPED":
             if o.shipped { PrimaryButton(acting ? "Working…" : "Mark delivered", enabled: !acting) { commerce.markDelivered(o.id) }.padding(.top, 18) }
         case "READY":
             if o.deliveryMode == "PICKUP" {
                 PrimaryButton(acting ? "Working…" : "Collected", enabled: !acting) { commerce.updateOrderStatus(o.id, status: "DELIVERED") }.padding(.top, 18)
+            } else if o.deliveryMode == "SELF_DELIVERY" {
+                PrimaryButton(resBusy ? "Working…" : "Enter customer PIN to finish", enabled: !resBusy) { showPinEntry = true }.padding(.top, 18)
             }
         default: EmptyView()
         }

@@ -36,29 +36,31 @@ fun rupees(n: Int): String = com.bucks.app.data.Money.format(n)
 /** Short order id for receipts and UPI notes: the last 6 characters, upper case. */
 fun shortOrderId(id: String) = id.replace("-", "").takeLast(6).uppercase()
 
-fun deliveryModeLabel(mode: String) = when (mode) { "STORE_RIDER" -> Str.get(R.string.g6_order_mode_store_rider); "PICKUP" -> Str.get(R.string.g6_order_mode_pickup); "SHIP" -> Str.get(R.string.g6_order_mode_ship); else -> Str.get(R.string.g6_order_mode_bucks_rider) }
+fun deliveryModeLabel(mode: String) = when (mode) { "STORE_RIDER" -> Str.get(R.string.g6_order_mode_store_rider); "SELF_DELIVERY" -> "Shop delivering"; "PICKUP" -> Str.get(R.string.g6_order_mode_pickup); "SHIP" -> Str.get(R.string.g6_order_mode_ship); else -> Str.get(R.string.g6_order_mode_bucks_rider) }
 fun paymentLabel(payment: String) = if (payment == "COD") Str.get(R.string.g6_order_pay_cod) else Str.get(R.string.g6_order_pay_upi)
 
 /** Buyer-facing status, in plain words. */
 fun orderStatusLabel(status: String, mode: String = "MARKETPLACE") = when (status) {
     "PLACED" -> Str.get(R.string.g6_order_st_placed)
+    "FINDING_RIDER" -> "Finding rider"
     "ACCEPTED" -> Str.get(R.string.g6_order_st_accepted)
     "READY" -> if (mode == "PICKUP") Str.get(R.string.g6_order_st_ready_pickup) else Str.get(R.string.g6_order_st_packed)
     "PICKED_UP" -> Str.get(R.string.g6_order_st_on_way)
     "SHIPPED" -> Str.get(R.string.g6_order_st_shipped)
     "DELIVERED" -> if (mode == "PICKUP") Str.get(R.string.g6_order_st_collected) else Str.get(R.string.g6_order_st_delivered)
+    "DELIVERY_FAILED" -> "Delivery failed"
     "REJECTED" -> Str.get(R.string.g6_order_st_rejected)
     "CANCELLED" -> Str.get(R.string.g6_order_st_cancelled)
     else -> status.lowercase().replaceFirstChar { it.uppercase() }
 }
-fun orderDone(status: String) = status in setOf("DELIVERED", "REJECTED", "CANCELLED")
-fun orderLive(status: String) = status in setOf("PLACED", "ACCEPTED", "READY", "PICKED_UP", "SHIPPED")
+fun orderDone(status: String) = status in setOf("DELIVERED", "REJECTED", "CANCELLED", "DELIVERY_FAILED")
+fun orderLive(status: String) = status in setOf("PLACED", "FINDING_RIDER", "ACCEPTED", "READY", "PICKED_UP", "SHIPPED")
 
 @Composable
 fun OrderStatusPill(status: String, mode: String = "MARKETPLACE") = when (status) {
     "DELIVERED" -> PillGood(orderStatusLabel(status, mode))
-    "REJECTED", "CANCELLED" -> PillBad(orderStatusLabel(status, mode))
-    "PLACED" -> PillWarn(orderStatusLabel(status, mode))
+    "REJECTED", "CANCELLED", "DELIVERY_FAILED" -> PillBad(orderStatusLabel(status, mode))
+    "PLACED", "FINDING_RIDER" -> PillWarn(orderStatusLabel(status, mode))
     else -> PillPurple(orderStatusLabel(status, mode))
 }
 

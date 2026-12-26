@@ -1,0 +1,156 @@
+package com.bucks.app.data
+
+import io.github.jan.supabase.postgrest.from
+import io.github.jan.supabase.postgrest.postgrest
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+
+/** Live nearby delivery supply returned by nearby_delivery_supply(). */
+@Serializable data class DeliverySupply(
+    @SerialName("online_bikes") val onlineBikes: Int = 0,
+    @SerialName("online_autos") val onlineAutos: Int = 0,
+    @SerialName("nearest_km") val nearestKm: Double? = null
+) {
+    val total: Int get() = onlineBikes + onlineAutos
+}
+
+/** An owner or admin eligible to be assigned an order (team_admins()). */
+@Serializable data class TeamAdmin(
+    @SerialName("profile_id") val profileId: String,
+    val name: String = "Team member",
+    val role: String = "ADMIN"
+)
+
+/** Resilience columns on tasks granted for direct select to authenticated. */
+@Serializable data class TaskResilienceMeta(
+    val id: String = "",
+    @SerialName("matched_at") val matchedAt: String? = null,
+    @SerialName("arrived_at") val arrivedAt: String? = null,
+    @SerialName("boost_fee") val boostFee: Int = 0,
+    @SerialName("location_note") val locationNote: String = ""
+)
+
+/** Parsed orders.item_change payload when a shop flags items unavailable. */
+data class ItemChangeOffer(
+    val removedNames: List<String>,
+    val newSubtotal: Int,
+    val keptCount: Int,
+    val note: String
+)
+
+fun JsonObject.asItemChangeOffer(): ItemChangeOffer? {
+    val names = (this["removed_names"] as? JsonArray)?.mapNotNull { it.jsonPrimitive.contentOrNull }.orEmpty()
+    val newSub = (this["new_subtotal"] as? JsonPrimitive)?.intOrNull ?: return null
+    val kept = (this["kept_count"] as? JsonPrimitive)?.intOrNull ?: 0
+    val note = (this["note"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+    return ItemChangeOffer(names, newSub, kept, note)
+}
+
+/** Clean Supabase error text for snackbars/toasts. */
+fun resilienceErr(e: Throwable, fallback: String = "Could not update right now. Try again."): String {
+    val m = e.message.orEmpty()
+    return Regex("\"message\"\\s*:\\s*\"([^\"]+)\"").find(m)?.groupValues?.get(1)
+        ?: m.lineSequence().firstOrNull()?.take(140)?.takeIf { it.isNotBlank() && !it.startsWith("{") }
+        ?: fallback
+}
+
+/** RPC wrappers for supabase/migrations/marketplace_resilience.sql (keep in parity with BackendResilience.swift). */
+object ResilienceBackend {
+    private val db get() = Backend.client.postgrest
+
+    suspend fun nearbyDeliverySupply(listingId: String): DeliverySupply? =
+        db.rpc("nearby_delivery_supply", buildJsonObject { put("p_listing", listingId) })
+            .decodeList<DeliverySupply>().firstOrNull()
+
+    suspend fun acceptOrderSmart(orderId: String, mode: String, riderId: String? = null): JsonObject =
+        db.rpc("accept_order_smart", buildJsonObject {
+            put("p_order", orderId)
+            put("p_mode", mode)
+            if (riderId != null) put("p_rider", riderId)
+        }).decodeAs()
+
+    suspend fun myDeliveryPin(orderId: String): String? =
+        runCatching {
+            db.rpc("my_delivery_pin", buildJsonObject { put("p_order", orderId) }).decodeAs<String?>()
+        }.getOrNull()?.takeIf { it.length == 4 }
+
+    suspend fun completeSelfDelivery(orderId: String, pin: String) {
+        db.rpc("complete_self_delivery", buildJsonObject { put("p_order", orderId); put("p_pin", pin.trim()) })
+    }
+
+    suspend fun respondPickupOffer(orderId: String, accept: Boolean): String =
+        db.rpc("respond_pickup_offer", buildJsonObject { put("p_order", orderId); put("p_accept", accept) }).decodeAs()
+
+    suspend fun teamAdmins(listingId: String): List<TeamAdmin> =
+        db.rpc("team_admins", buildJsonObject { put("p_listing", listingId) }).decodeList()
+
+    suspend fun assignOrderHandler(orderId: String, memberId: String) {
+        db.rpc("assign_order_handler", buildJsonObject { put("p_order", orderId); put("p_member", memberId) })
+    }
+
+    suspend fun proposeOrderItemChange(orderId: String, unavailableIds: List<String>, note: String = "") {
+        db.rpc("propose_order_item_change", buildJsonObject {
+            put("p_order", orderId)
+            put("p_unavailable_ids", buildJsonArray { unavailableIds.forEach { add(it) } })
+            put("p_note", note.trim())
+        })
+    }
+
+    suspend fun approveOrderItemChange(orderId: String, accept: Boolean): String =
+        db.rpc("approve_order_item_change", buildJsonObject { put("p_order", orderId); put("p_accept", accept) }).decodeAs()
+
+    suspend fun buyerEscapeOrder(orderId: String, action: String, boost: Int = 0): String =
+        db.rpc("buyer_escape_order", buildJsonObject {
+            put("p_order", orderId)
+            put("p_action", action)
+            put("p_boost", boost)
+        }).decodeAs()
+
+    suspend fun boostRide(taskId: String, add: Int): TaskRow =
+        db.rpc("boost_ride", buildJsonObject { put("p_task", taskId); put("p_add", add) }).decodeAs()
+
+    suspend fun reportOrderIssue(orderId: String, issue: String, note: String = "") {
+        db.rpc("report_order_issue", buildJsonObject {
+            put("p_order", orderId)
+            put("p_issue", issue)
+            put("p_note", note.trim())
+        })
+    }
+
+    suspend fun riderNoShowCancel(taskId: String): TaskRow =
+        db.rpc("rider_no_show_cancel", buildJsonObject { put("p_task", taskId) }).decodeAs()
+
+    suspend fun shopDelayRelease(taskId: String): TaskRow =
+        db.rpc("shop_delay_release", buildJsonObject { put("p_task", taskId) }).decodeAs()
+
+    suspend fun markDeliveryFailed(taskId: String, reason: String = "Customer unreachable") {
+        db.rpc("mark_delivery_failed", buildJsonObject { put("p_task", taskId); put("p_reason", reason.trim()) })
+    }
+
+    suspend fun confirmLocationNote(targetType: String, targetId: String, note: String) {
+        db.rpc("confirm_location_note", buildJsonObject {
+            put("p_target_type", targetType)
+            put("p_target_id", targetId)
+            put("p_note", note.trim())
+        })
+    }
+
+    suspend fun taskMeta(taskId: String): TaskResilienceMeta? =
+        runCatching {
+            Backend.client.postgrest.from("tasks").select(io.github.jan.supabase.postgrest.query.Columns.list("id", "matched_at", "arrived_at", "boost_fee", "location_note")) {
+                filter { eq("id", taskId) }
+                limit(1)
+            }.decodeList<TaskResilienceMeta>().firstOrNull()
+        }.getOrNull()
+}
