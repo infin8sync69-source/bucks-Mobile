@@ -130,11 +130,30 @@ begin
     perform public.log_call_message(stale, 'MISSED', now_ts);
   end loop;
 
-  -- Busy guard: don't ring someone who is already on another active call.
+  -- Close abandoned ANSWERED calls (> 2h) involving either participant, or an older answered call between these same two people (> 15s),
+  -- so a crashed/swiped-away app can never deadlock future calls with "busy on another call".
+  for stale in
+    update calls
+       set status = 'ENDED', ended_at = now_ts
+     where status = 'ANSWERED'
+       and (
+         ((caller_id in (my, other) or callee_id in (my, other)) and coalesce(answered_at, created_at) < now_ts - interval '2 hours')
+         or (((caller_id = my and callee_id = other) or (caller_id = other and callee_id = my)) and coalesce(answered_at, created_at) < now_ts - interval '15 seconds')
+       )
+     returning *
+  loop
+    perform public.log_call_message(stale, 'ENDED', now_ts);
+  end loop;
+
+  -- Busy guard: don't ring someone who is already on another live call (excluding any call with the caller).
   if exists (
     select 1 from calls
      where (caller_id = other or callee_id = other)
-       and (status = 'ANSWERED' or (status = 'RINGING' and created_at >= now_ts - interval '60 seconds'))
+       and caller_id <> my and callee_id <> my
+       and (
+         (status = 'ANSWERED' and coalesce(answered_at, created_at) >= now_ts - interval '2 hours')
+         or (status = 'RINGING' and created_at >= now_ts - interval '60 seconds')
+       )
   ) then
     raise exception 'This person is busy on another call.';
   end if;
@@ -155,6 +174,7 @@ begin
   if my is null then raise exception 'not signed in'; end if;
   select * into c from calls where id = p_call for update;
   if not found or c.callee_id <> my then raise exception 'call not found'; end if;
+  if c.status = 'ANSWERED' then return c; end if;
   if c.status <> 'RINGING' then raise exception 'call is already %', lower(c.status); end if;
   update calls set status = 'ANSWERED', answered_at = now() where id = p_call returning * into c;
   return c;

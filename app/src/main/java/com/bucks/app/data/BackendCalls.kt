@@ -68,34 +68,45 @@ suspend fun Backend.endCall(callId: String, status: String = "ENDED"): CallRow =
         }
     ).decodeAs()
 
-/** Calls the Supabase Edge Function `call-token` to mint a short-lived LiveKit JWT. */
+/** Calls the Supabase Edge Function `call-token` to mint a short-lived LiveKit JWT (retries once on 401 with a refreshed token). */
 suspend fun Backend.fetchCallToken(callId: String): CallToken = withContext(Dispatchers.IO) {
-    val fb = FirebaseAuth.getInstance().currentUser?.getIdToken(false)?.await()?.token
+    val user = FirebaseAuth.getInstance().currentUser
         ?: error("Please sign in again to place a call.")
-    val conn = URL("${BuildConfig.SUPABASE_URL.trimEnd('/')}/functions/v1/call-token").openConnection() as HttpURLConnection
-    try {
-        conn.requestMethod = "POST"
-        conn.doOutput = true
-        conn.connectTimeout = 10_000
-        conn.readTimeout = 15_000
-        conn.setRequestProperty("apikey", BuildConfig.SUPABASE_ANON_KEY)
-        conn.setRequestProperty("Authorization", "Bearer $fb")
-        conn.setRequestProperty("Content-Type", "application/json")
-        val payload = """{"call_id":"$callId"}"""
-        conn.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
-        val code = conn.responseCode
-        val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-        val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
-        if (code !in 200..299) {
-            val msg = runCatching {
-                Regex(""""error"\s*:\s*"([^"]+)"""").find(body)?.groupValues?.get(1)
-            }.getOrNull()
-            error(msg ?: "Could not connect to calling server ($code).")
+    suspend fun request(forceRefresh: Boolean): Pair<Int, String> {
+        val fb = user.getIdToken(forceRefresh).await()?.token
+            ?: error("Please sign in again to place a call.")
+        val conn = URL("${BuildConfig.SUPABASE_URL.trimEnd('/')}/functions/v1/call-token").openConnection() as HttpURLConnection
+        return try {
+            conn.requestMethod = "POST"
+            conn.doOutput = true
+            conn.connectTimeout = 10_000
+            conn.readTimeout = 15_000
+            conn.setRequestProperty("apikey", BuildConfig.SUPABASE_ANON_KEY)
+            conn.setRequestProperty("Authorization", "Bearer $fb")
+            conn.setRequestProperty("Content-Type", "application/json")
+            val payload = """{"call_id":"$callId"}"""
+            conn.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+            code to body
+        } finally {
+            conn.disconnect()
         }
-        callJson.decodeFromString(CallToken.serializer(), body)
-    } finally {
-        conn.disconnect()
     }
+    var (code, body) = request(false)
+    if (code == 401) {
+        val retry = request(true)
+        code = retry.first
+        body = retry.second
+    }
+    if (code !in 200..299) {
+        val msg = runCatching {
+            Regex(""""error"\s*:\s*"([^"]+)"""").find(body)?.groupValues?.get(1)
+        }.getOrNull()
+        error(msg ?: "Could not connect to calling server ($code).")
+    }
+    callJson.decodeFromString(CallToken.serializer(), body)
 }
 
 suspend fun Backend.fetchCall(callId: String): CallRow? =
@@ -108,14 +119,18 @@ suspend fun Backend.fetchCall(callId: String): CallRow? =
 
 suspend fun Backend.pendingIncomingCall(myId: String): CallRow? =
     runCatching {
-        client.postgrest.from("calls").select {
+        val row = client.postgrest.from("calls").select {
             filter {
                 eq("callee_id", myId)
                 eq("status", "RINGING")
             }
             order("created_at", io.github.jan.supabase.postgrest.query.Order.DESCENDING)
             limit(1)
-        }.decodeSingleOrNull<CallRow>()
+        }.decodeSingleOrNull<CallRow>() ?: return@runCatching null
+        val ageSec = runCatching {
+            java.time.Duration.between(java.time.OffsetDateTime.parse(row.createdAt).toInstant(), java.time.Instant.now()).seconds
+        }.getOrNull()
+        if (ageSec != null && ageSec > 65) null else row
     }.getOrNull()
 
 /** Realtime stream of incoming RINGING calls addressed to [myId]. */

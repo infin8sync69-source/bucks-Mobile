@@ -41,6 +41,7 @@ import com.bucks.app.data.Backend
 import com.bucks.app.data.CallRow
 import com.bucks.app.data.answerCall
 import com.bucks.app.data.endCall
+import com.bucks.app.data.fetchCall
 import com.bucks.app.data.fetchCallToken
 import com.bucks.app.data.liveCallUpdates
 import com.bucks.app.ui.BucksViewModel
@@ -54,6 +55,8 @@ import io.livekit.android.room.Room
 import io.livekit.android.room.track.LocalVideoTrack
 import io.livekit.android.room.track.Track
 import io.livekit.android.room.track.VideoTrack
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -89,6 +92,9 @@ fun LiveKitCallScreen(
 
     var status by remember(call.row.id) { mutableStateOf(call.row.status) }
     var acceptedLocally by remember(call.row.id) { mutableStateOf(!call.incoming) }
+    var answeredOnServer by remember(call.row.id) { mutableStateOf(call.row.status == "ANSWERED") }
+    var finished by remember(call.row.id) { mutableStateOf(false) }
+    var released by remember(call.row.id) { mutableStateOf(false) }
     var errorMsg by remember(call.row.id) { mutableStateOf<String?>(null) }
     var connected by remember(call.row.id) { mutableStateOf(false) }
     var muted by remember(call.row.id) { mutableStateOf(false) }
@@ -102,17 +108,37 @@ fun LiveKitCallScreen(
 
     val room: Room = remember(call.row.id) { LiveKit.create(ctx.applicationContext) }
 
-    fun finish(endStatus: String = "ENDED") {
-        com.bucks.app.data.Push.cancelCall(ctx, call.row.id)
-        scope.launch {
-            runCatching { Backend.endCall(call.row.id, endStatus) }
-            runCatching { room.disconnect() }
-            runCatching { room.release() }
-            runCatching {
-                audioMgr.isSpeakerphoneOn = false
-                audioMgr.mode = AudioManager.MODE_NORMAL
-            }
+    fun releaseLocal() {
+        if (released) return
+        released = true
+        runCatching { room.disconnect() }
+        runCatching { room.release() }
+        runCatching {
+            audioMgr.isSpeakerphoneOn = false
+            audioMgr.mode = AudioManager.MODE_NORMAL
+        }
+    }
+
+    fun applyRemoteStatus(next: String) {
+        if (finished) return
+        status = next
+        if (next in setOf("DECLINED", "MISSED", "ENDED", "BUSY")) {
+            finished = true
+            com.bucks.app.data.Push.cancelCall(ctx, call.row.id)
+            releaseLocal()
             onClose()
+        }
+    }
+
+    fun finish(endStatus: String = "ENDED") {
+        if (finished) return
+        finished = true
+        com.bucks.app.data.Push.cancelCall(ctx, call.row.id)
+        releaseLocal()
+        onClose()
+        val callId = call.row.id
+        CoroutineScope(Dispatchers.IO).launch {
+            runCatching { Backend.endCall(callId, endStatus) }
         }
     }
 
@@ -155,30 +181,25 @@ fun LiveKitCallScreen(
         }
     }
 
-    // Track remote updates for this call (hangup, decline, answer).
+    // Track remote updates for this call (hangup, decline, answer) + fallback poll if Realtime drops.
+    LaunchedEffect(call.row.id) {
+        while (!finished) {
+            delay(2_500)
+            if (finished) break
+            Backend.fetchCall(call.row.id)?.let { applyRemoteStatus(it.status) }
+        }
+    }
     DisposableEffect(call.row.id) {
         val (ch, flow) = Backend.liveCallUpdates(call.row.id)
         val job = scope.launch {
             runCatching {
-                flow.collect { upd ->
-                    status = upd.status
-                    if (upd.status in setOf("DECLINED", "MISSED", "ENDED", "BUSY")) {
-                        runCatching { room.disconnect() }
-                        runCatching { room.release() }
-                        onClose()
-                    }
-                }
+                flow.collect { upd -> applyRemoteStatus(upd.status) }
             }
         }
         onDispose {
             job.cancel()
             Backend.releaseChannel(ch)
-            runCatching { room.disconnect() }
-            runCatching { room.release() }
-            runCatching {
-                audioMgr.isSpeakerphoneOn = false
-                audioMgr.mode = AudioManager.MODE_NORMAL
-            }
+            releaseLocal()
         }
     }
 
@@ -224,7 +245,11 @@ fun LiveKitCallScreen(
             }
         }
         runCatching {
-            if (call.incoming) Backend.answerCall(call.row.id)
+            if (retryTick > 0 && !connected) runCatching { room.disconnect() }
+            if (call.incoming && !answeredOnServer) {
+                Backend.answerCall(call.row.id)
+                answeredOnServer = true
+            }
             val tok = Backend.fetchCallToken(call.row.id)
             audioMgr.mode = AudioManager.MODE_IN_COMMUNICATION
             audioMgr.isSpeakerphoneOn = speaker
@@ -237,6 +262,10 @@ fun LiveKitCallScreen(
                 localVideo = pub?.track as? LocalVideoTrack
             }
         }.onFailure { e ->
+            runCatching {
+                audioMgr.isSpeakerphoneOn = false
+                audioMgr.mode = AudioManager.MODE_NORMAL
+            }
             errorMsg = e.message ?: "Could not connect the call."
         }
     }

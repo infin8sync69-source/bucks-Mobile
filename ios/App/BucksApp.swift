@@ -72,6 +72,18 @@ private struct AppRoot: View {
                 await session.social.namesFor([pending.callerId])
                 callCenter.handleIncoming(pending, peerName: session.social.nameOf(pending.callerId))
             }
+            let poller = Task {
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(5))
+                    guard !Task.isCancelled else { return }
+                    guard UIApplication.shared.applicationState == .active, callCenter.active == nil else { continue }
+                    if let pending = await Backend.shared.pendingIncomingCall(myId: id), callCenter.active == nil {
+                        await session.social.namesFor([pending.callerId])
+                        callCenter.handleIncoming(pending, peerName: session.social.nameOf(pending.callerId))
+                    }
+                }
+            }
+            defer { poller.cancel() }
             for await incoming in Backend.shared.liveIncomingCalls(myId: id) {
                 if incoming.status == "RINGING" && callCenter.active == nil {
                     await session.social.namesFor([incoming.callerId])

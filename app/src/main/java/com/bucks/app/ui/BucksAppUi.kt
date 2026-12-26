@@ -208,15 +208,20 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, onStartRouteHandl
         LaunchedEffect(vm.social.me?.id) { if (vm.social.me != null) safety.refresh() }
         // The glass UI switch (settings.glass_ui_android); what it says now applies at the next start.
         LaunchedEffect(vm.social.me?.id) { GlassUi.refresh(vm.social.me?.id) }
-        // Global Realtime listener for incoming 1:1 LiveKit voice/video calls (+ catch-up check on launch/resume).
-        LaunchedEffect(vm.social.me?.id, com.bucks.app.data.AppLife.foreground.collectAsState().value) {
+        // Global Realtime listener for incoming 1:1 LiveKit voice/video calls (+ foreground poll fallback if Realtime drops).
+        val appFg = com.bucks.app.data.AppLife.foreground.collectAsState().value
+        LaunchedEffect(vm.social.me?.id, appFg) {
             val myId = vm.social.me?.id ?: return@LaunchedEffect
-            if (com.bucks.app.ui.calls.CallController.active != null) return@LaunchedEffect
-            val pending = com.bucks.app.data.Backend.pendingIncomingCall(myId) ?: return@LaunchedEffect
-            if (pending.status == "RINGING" && com.bucks.app.ui.calls.CallController.active == null) {
-                vm.social.namesFor(listOf(pending.callerId))
-                com.bucks.app.ui.calls.CallController.active =
-                    com.bucks.app.ui.calls.ActiveCall(pending, peerName = vm.social.nameOf(pending.callerId), incoming = true)
+            while (appFg) {
+                if (com.bucks.app.ui.calls.CallController.active == null) {
+                    val pending = com.bucks.app.data.Backend.pendingIncomingCall(myId)
+                    if (pending != null && pending.status == "RINGING" && com.bucks.app.ui.calls.CallController.active == null) {
+                        vm.social.namesFor(listOf(pending.callerId))
+                        com.bucks.app.ui.calls.CallController.active =
+                            com.bucks.app.ui.calls.ActiveCall(pending, peerName = vm.social.nameOf(pending.callerId), incoming = true)
+                    }
+                }
+                kotlinx.coroutines.delay(5_000L)
             }
         }
         DisposableEffect(vm.social.me?.id) {

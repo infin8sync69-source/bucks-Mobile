@@ -189,7 +189,9 @@ public extension Backend {
             ascending: false,
             limit: 1
         )) ?? []
-        return rows.first
+        guard let row = rows.first else { return nil }
+        if let created = parseCallISO(row.createdAt), Date().timeIntervalSince(created) > 65 { return nil }
+        return row
     }
 
     /// Realtime stream of incoming `RINGING` calls addressed to `myId`.

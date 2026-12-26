@@ -36,6 +36,7 @@ struct LiveKitCallScreen: View {
 
             if let remote = model.remoteVideo {
                 SwiftUIVideoView(remote, layoutMode: .fill)
+                    .allowsHitTesting(false)
                     .ignoresSafeArea()
             } else {
                 centerIdentity
@@ -228,6 +229,7 @@ private final class LiveKitCallModel: ObservableObject {
     private var room: Room?
     private var delegateProxy: RoomDelegateProxy?
     private var updatesTask: Task<Void, Never>?
+    private var pollTask: Task<Void, Never>?
     private var connectTask: Task<Void, Never>?
     private var timerTask: Task<Void, Never>?
     private var timeoutTask: Task<Void, Never>?
@@ -235,6 +237,7 @@ private final class LiveKitCallModel: ObservableObject {
     private var ringBuzzTask: Task<Void, Never>?
     private var started = false
     private var finished = false
+    private var answeredOnServer: Bool
 
     init(call: ActiveCall, onClose: @escaping () -> Void) {
         self.call = call
@@ -242,6 +245,7 @@ private final class LiveKitCallModel: ObservableObject {
         self.isVideo = call.row.kind == "VIDEO"
         self.status = call.row.status
         self.acceptedLocally = !call.incoming
+        self.answeredOnServer = call.row.status == "ANSWERED"
         self.speaker = call.row.kind == "VIDEO"
         self.camOn = call.row.kind == "VIDEO"
     }
@@ -280,6 +284,9 @@ private final class LiveKitCallModel: ObservableObject {
     private func startRinging() {
         guard ringPlayer == nil else { return }
         if let url = Bundle.main.url(forResource: "call_ring", withExtension: "wav") {
+            let av = AVAudioSession.sharedInstance()
+            try? av.setCategory(.playback, mode: .default, options: [.duckOthers])
+            try? av.setActive(true)
             let player = try? AVAudioPlayer(contentsOf: url)
             player?.numberOfLoops = -1
             player?.volume = 1.0
@@ -298,10 +305,14 @@ private final class LiveKitCallModel: ObservableObject {
     }
 
     private func stopRinging() {
+        let wasPlaying = ringPlayer != nil
         ringPlayer?.stop()
         ringPlayer = nil
         ringBuzzTask?.cancel()
         ringBuzzTask = nil
+        if wasPlaying {
+            try? AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
+        }
     }
 
     func retry() {
@@ -349,15 +360,16 @@ private final class LiveKitCallModel: ObservableObject {
         finished = true
         let callId = call.row.id
         cleanupLocalOnly()
-        Task {
+        onClose()
+        Task.detached {
             _ = try? await Backend.shared.endCall(callId: callId, status: endStatus)
-            onClose()
         }
     }
 
     func cleanupLocalOnly() {
         stopRinging()
         updatesTask?.cancel(); updatesTask = nil
+        pollTask?.cancel(); pollTask = nil
         connectTask?.cancel(); connectTask = nil
         timerTask?.cancel(); timerTask = nil
         timeoutTask?.cancel(); timeoutTask = nil
@@ -370,18 +382,35 @@ private final class LiveKitCallModel: ObservableObject {
         applySpeaker(false)
     }
 
+    private func applyRemoteStatus(_ next: String) {
+        guard !finished else { return }
+        status = next
+        if ["DECLINED", "MISSED", "ENDED", "BUSY"].contains(next) {
+            finished = true
+            cleanupLocalOnly()
+            onClose()
+        }
+    }
+
     private func listenForRemoteUpdates() {
         updatesTask?.cancel()
+        pollTask?.cancel()
         let callId = call.row.id
         updatesTask = Task { [weak self] in
             for await upd in Backend.shared.liveCallUpdates(callId: callId) {
                 guard let self, !self.finished else { return }
-                self.status = upd.status
-                if ["DECLINED", "MISSED", "ENDED", "BUSY"].contains(upd.status) {
-                    self.finished = true
-                    self.cleanupLocalOnly()
-                    self.onClose()
-                    return
+                self.applyRemoteStatus(upd.status)
+                if self.finished { return }
+            }
+        }
+        // Fallback poll in case Realtime disconnects or misses an event.
+        pollTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(2.5))
+                guard let self, !Task.isCancelled, !self.finished else { return }
+                if let row = await Backend.shared.fetchCall(id: callId) {
+                    self.applyRemoteStatus(row.status)
+                    if self.finished { return }
                 }
             }
         }
@@ -410,8 +439,14 @@ private final class LiveKitCallModel: ObservableObject {
                 return
             }
             do {
-                if self.call.incoming {
+                if let oldRoom = self.room {
+                    self.room = nil
+                    self.delegateProxy = nil
+                    await oldRoom.disconnect()
+                }
+                if self.call.incoming && !self.answeredOnServer {
                     _ = try await Backend.shared.answerCall(callId: self.call.row.id)
+                    self.answeredOnServer = true
                 }
                 let tok = try await Backend.shared.fetchCallToken(callId: self.call.row.id)
                 guard !Task.isCancelled, !self.finished else { return }
@@ -492,7 +527,9 @@ private final class LiveKitCallModel: ObservableObject {
     }
 
     private func applySpeaker(_ on: Bool) {
-        try? AVAudioSession.sharedInstance().overrideOutputAudioPort(on ? .speaker : .none)
+        let av = AVAudioSession.sharedInstance()
+        guard av.category == .playAndRecord else { return }
+        try? av.overrideOutputAudioPort(on ? .speaker : .none)
     }
 }
 

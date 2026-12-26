@@ -30,38 +30,44 @@ struct NewPostForm: View {
                     HStack(spacing: 8) {
                         ForEach(Array(photos.enumerated()), id: \.offset) { idx, p in
                             ZStack(alignment: .topTrailing) {
-                                Group {
-                                    if p.isVideo {
-                                        ZStack {
-                                            Color.black
-                                            Image(systemName: "play.fill").font(.system(size: 22)).foregroundStyle(.white)
-                                            VStack {
-                                                Spacer()
-                                                HStack {
-                                                    Text(humanFileSize(p.data.count))
-                                                        .bucks(.labelSmall).foregroundStyle(.white)
-                                                        .padding(.horizontal, 5).padding(.vertical, 2)
-                                                        .background(Capsule().fill(.black.opacity(0.6)))
+                                Color.clear
+                                    .frame(width: 84, height: 84)
+                                    .overlay {
+                                        if p.isVideo {
+                                            ZStack {
+                                                Color.black
+                                                Image(systemName: "play.fill").font(.system(size: 22)).foregroundStyle(.white)
+                                                VStack {
                                                     Spacer()
-                                                }.padding(4)
+                                                    HStack {
+                                                        Text(humanFileSize(p.data.count))
+                                                            .bucks(.labelSmall).foregroundStyle(.white)
+                                                            .padding(.horizontal, 5).padding(.vertical, 2)
+                                                            .background(Capsule().fill(.black.opacity(0.6)))
+                                                        Spacer()
+                                                    }.padding(4)
+                                                }
                                             }
+                                        } else if let img = Image(data: p.data) {
+                                            img.resizable().scaledToFill()
+                                        } else {
+                                            BucksColor.surfaceContainer
                                         }
-                                    } else if let img = Image(data: p.data) {
-                                        img.resizable().scaledToFill()
-                                    } else {
-                                        BucksColor.surfaceContainer
                                     }
-                                }
-                                .frame(width: 84, height: 84)
-                                .clipShape(RoundedRectangle(cornerRadius: BucksRadius.medium, style: .continuous))
+                                    .clipped()
+                                    .clipShape(RoundedRectangle(cornerRadius: BucksRadius.medium, style: .continuous))
+                                    .contentShape(RoundedRectangle(cornerRadius: BucksRadius.medium, style: .continuous))
                                 Button {
                                     photos.remove(at: idx)
                                 } label: {
                                     Image(systemName: "xmark").font(.system(size: 11, weight: .bold)).foregroundStyle(.white)
                                         .frame(width: 24, height: 24).background(Circle().fill(.black.opacity(0.65)))
+                                        .frame(width: 28, height: 28).contentShape(Circle())
                                 }
-                                .buttonStyle(.plain).padding(3).accessibilityLabel("Remove attachment")
+                                .buttonStyle(.plain).padding(1).zIndex(2).accessibilityLabel("Remove attachment")
                             }
+                            .frame(width: 84, height: 84)
+                            .clipped()
                         }
                     }
                 }

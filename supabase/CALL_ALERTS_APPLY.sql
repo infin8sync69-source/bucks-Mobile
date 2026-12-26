@@ -2,6 +2,13 @@
 -- Safe to run multiple times on live Supabase SQL Editor (project lboxctryrktwdsvywfqp).
 set search_path = public, extensions;
 
+do $$ begin
+  if exists (select 1 from pg_publication where pubname = 'supabase_realtime')
+     and not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'calls') then
+    alter publication supabase_realtime add table public.calls;
+  end if;
+end $$;
+
 create or replace function public.log_call_message(p_call public.calls, p_status text, p_ended timestamptz)
 returns void
 language plpgsql security definer set search_path = public, extensions as $$
@@ -90,10 +97,27 @@ begin
     perform public.log_call_message(stale, 'MISSED', now_ts);
   end loop;
 
+  for stale in
+    update calls
+       set status = 'ENDED', ended_at = now_ts
+     where status = 'ANSWERED'
+       and (
+         ((caller_id in (my, other) or callee_id in (my, other)) and coalesce(answered_at, created_at) < now_ts - interval '2 hours')
+         or (((caller_id = my and callee_id = other) or (caller_id = other and callee_id = my)) and coalesce(answered_at, created_at) < now_ts - interval '15 seconds')
+       )
+     returning *
+  loop
+    perform public.log_call_message(stale, 'ENDED', now_ts);
+  end loop;
+
   if exists (
     select 1 from calls
      where (caller_id = other or callee_id = other)
-       and (status = 'ANSWERED' or (status = 'RINGING' and created_at >= now_ts - interval '60 seconds'))
+       and caller_id <> my and callee_id <> my
+       and (
+         (status = 'ANSWERED' and coalesce(answered_at, created_at) >= now_ts - interval '2 hours')
+         or (status = 'RINGING' and created_at >= now_ts - interval '60 seconds')
+       )
   ) then
     raise exception 'This person is busy on another call.';
   end if;
@@ -101,6 +125,22 @@ begin
   insert into calls (conversation_id, caller_id, callee_id, kind, room_name, status)
   values (p_conversation, my, other, k, 'bucks-' || replace(public.uuid_v7()::text, '-', ''), 'RINGING')
   returning * into c;
+  return c;
+end $$;
+
+create or replace function public.answer_call(p_call uuid)
+returns public.calls
+language plpgsql security definer set search_path = public, extensions as $$
+declare
+  my uuid := public.me();
+  c public.calls;
+begin
+  if my is null then raise exception 'not signed in'; end if;
+  select * into c from calls where id = p_call for update;
+  if not found or c.callee_id <> my then raise exception 'call not found'; end if;
+  if c.status = 'ANSWERED' then return c; end if;
+  if c.status <> 'RINGING' then raise exception 'call is already %', lower(c.status); end if;
+  update calls set status = 'ANSWERED', answered_at = now() where id = p_call returning * into c;
   return c;
 end $$;
 
@@ -132,7 +172,7 @@ drop trigger if exists push_calls on public.calls;
 create trigger push_calls after insert or update of status on public.calls
   for each row execute function public.push_notify();
 
-revoke execute on function public.start_call(uuid, text), public.end_call(uuid, text) from public, anon;
-grant execute on function public.start_call(uuid, text), public.end_call(uuid, text) to authenticated;
+revoke execute on function public.start_call(uuid, text), public.answer_call(uuid), public.end_call(uuid, text) from public, anon;
+grant execute on function public.start_call(uuid, text), public.answer_call(uuid), public.end_call(uuid, text) to authenticated;
 
 notify pgrst, 'reload schema';
