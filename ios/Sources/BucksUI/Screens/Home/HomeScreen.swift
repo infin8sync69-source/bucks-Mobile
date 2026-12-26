@@ -635,7 +635,7 @@ struct HomeScreen: View {
             case .online: return h.online
             case .shops: return isShop
             case .services: return isSvc
-            case .vehicles, .fullMap: return false
+            case .vehicles: return false
             }
         }
         for h in show.sorted(by: { $0.online && !$1.online }).prefix(25) {
