@@ -72,6 +72,18 @@ fun CloudSearchScreen(vm: BucksViewModel, onBack: () -> Unit, onOpenListing: (St
     val wantsRide = d.kind == KindFilter.DRIVERS || RIDE_WORDS.containsMatchIn(d.query)
     // List or map (QA BUG-072): on the map every result is a dot, the nearest with a small label; a tap opens its card.
     var onMap by rememberSaveable { mutableStateOf(false) }
+    var compareSort by rememberSaveable { mutableStateOf("BEST") }
+    val displayResults = remember(d.results, compareSort) {
+        when (compareSort) {
+            "LOWEST" -> d.results.sortedWith(compareBy({ it.matchedPrice?.takeIf { p -> p > 0 } ?: it.minPrice?.takeIf { p -> p > 0 } ?: Int.MAX_VALUE }, { it.distanceM }))
+            "NEAREST" -> d.results.sortedBy { it.distanceM }
+            "RECOMMENDED" -> d.results.sortedWith(compareByDescending<com.bucks.app.data.SearchHit> { it.trustUp - it.trustDown }.thenBy { it.distanceM })
+            else -> d.results
+        }
+    }
+    val pricedMatches = remember(d.results) { d.results.filter { it.matchedItem != null && (it.matchedPrice ?: 0) > 0 } }
+    val lowestPrice = pricedMatches.minOfOrNull { it.matchedPrice!! }
+    val closestOpenId = remember(d.results) { d.results.filter { it.matchedItem != null && it.online }.minByOrNull { it.distanceM }?.id }
 
     ContentColumn(Modifier.fillMaxHeight()) {
         BucksTopBar(stringResource(R.string.g1_search_title), onBack = onBack)
@@ -123,7 +135,25 @@ fun CloudSearchScreen(vm: BucksViewModel, onBack: () -> Unit, onOpenListing: (St
                     if (d.results.isNotEmpty()) Muted(d.area?.let { pluralStringResource(R.plurals.g1_search_count_area, d.results.size, d.results.size, d.radiusKm, it.first) } ?: pluralStringResource(R.plurals.g1_search_count, d.results.size, d.results.size, d.radiusKm))
                 }
             }
-            items(d.results, key = { it.id }) { h -> Box(Modifier.padding(start = Gutter, end = Gutter, bottom = 12.dp)) { ListingCard(h) { onOpenListing(h.id) } } }
+            if (pricedMatches.size >= 2) item {
+                Column(Modifier.padding(horizontal = Gutter).padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        lowestPrice?.let { lp -> Chip("Lowest ₹$lp", selected = compareSort == "LOWEST") { compareSort = if (compareSort == "LOWEST") "BEST" else "LOWEST" } }
+                        Chip("Nearest", selected = compareSort == "NEAREST") { compareSort = if (compareSort == "NEAREST") "BEST" else "NEAREST" }
+                        Chip("Most recommended", selected = compareSort == "RECOMMENDED") { compareSort = if (compareSort == "RECOMMENDED") "BEST" else "RECOMMENDED" }
+                    }
+                    Muted("Compare prices across shops — each shop checks out separately.")
+                }
+            }
+            items(displayResults, key = { it.id }) { h ->
+                Box(Modifier.padding(start = Gutter, end = Gutter, bottom = 12.dp)) {
+                    ListingCard(
+                        h,
+                        isLowest = pricedMatches.size >= 2 && lowestPrice != null && h.matchedPrice == lowestPrice,
+                        isClosest = pricedMatches.size >= 2 && closestOpenId != null && h.id == closestOpenId,
+                    ) { onOpenListing(h.id) }
+                }
+            }
             if (d.searched && !d.searching && d.results.isEmpty()) item { EmptyResults(vm) }
             if (places.isNotEmpty()) {
                 item { Text(stringResource(R.string.g1_search_places), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = Gutter, vertical = 8.dp)) }
@@ -147,7 +177,7 @@ private fun NearbyVehiclesSearchCard(
     onRide: (VehicleKind) -> Unit,
 ) {
     var selectedKind by remember(initialKind) { mutableStateOf(initialKind) }
-    var sortCheapest by remember { mutableStateOf(false) }
+    var sortMode by remember { mutableStateOf("NEAREST") }
 
     LaunchedEffect(near.lat, near.lng) {
         while (true) {
@@ -157,15 +187,31 @@ private fun NearbyVehiclesSearchCard(
     }
 
     val all = vm.dispatch.rideOptions
-    val filtered = remember(all, selectedKind, sortCheapest) {
+    val filtered = remember(all, selectedKind, sortMode) {
         val f = if (selectedKind == null) all else all.filter { it.vehicle == selectedKind }
-        if (sortCheapest) f.sortedWith(compareBy({ it.base + it.perKm }, { it.distanceM })) else f.sortedBy { it.distanceM }
+        when (sortMode) {
+            "CHEAPEST" -> f.sortedWith(compareBy({ it.base + it.perKm * 3 }, { it.distanceM }))
+            "RECOMMENDED" -> f.sortedWith(compareByDescending<com.bucks.app.data.RideOption> { it.up - it.down }.thenBy { it.distanceM })
+            else -> f.sortedBy { it.distanceM }
+        }
     }
+    val picked = vm.dispatch.picks.intersect(filtered.map { it.pick }.toSet())
 
     Box(Modifier.padding(horizontal = Gutter, vertical = 6.dp)) {
         BucksCard(tint = true) {
-            Text(stringResource(R.string.ride_nearby_vehicles), style = MaterialTheme.typography.titleMedium)
-            Muted(stringResource(R.string.ride_commute_sub), Modifier.padding(top = 2.dp))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.ride_nearby_vehicles), style = MaterialTheme.typography.titleMedium)
+                    Muted(
+                        if (picked.isEmpty()) "Tick specific drivers to ring only them, or ring everyone at once."
+                        else "Ringing only the ${picked.size} selected driver${if (picked.size == 1) "" else "s"}.",
+                        Modifier.padding(top = 2.dp)
+                    )
+                }
+                if (picked.isNotEmpty()) {
+                    TextButton({ vm.dispatch.clearPicks() }) { Text("Clear") }
+                }
+            }
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Chip(stringResource(R.string.ride_all_kinds), selected = selectedKind == null) { selectedKind = null }
                 VehicleKind.PASSENGER.forEach { k ->
@@ -174,27 +220,30 @@ private fun NearbyVehiclesSearchCard(
                 }
             }
             if (filtered.isNotEmpty()) {
-                Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Chip(stringResource(R.string.ride_sort_nearest), selected = !sortCheapest) { sortCheapest = false }
-                    Chip(stringResource(R.string.ride_sort_cheapest), selected = sortCheapest) { sortCheapest = true }
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Chip(stringResource(R.string.ride_sort_nearest), selected = sortMode == "NEAREST") { sortMode = "NEAREST" }
+                    Chip(stringResource(R.string.ride_sort_cheapest), selected = sortMode == "CHEAPEST") { sortMode = "CHEAPEST" }
+                    Chip("Most recommended", selected = sortMode == "RECOMMENDED") { sortMode = "RECOMMENDED" }
                 }
                 Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    filtered.take(6).forEach { o ->
+                    filtered.take(8).forEach { o ->
+                        val isPicked = o.pick in picked
                         Row(
                             Modifier.fillMaxWidth()
                                 .clip(MaterialTheme.shapes.small)
                                 .background(MaterialTheme.colorScheme.surface)
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                                .padding(horizontal = 8.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Icon(o.vehicle.icon, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
+                            Checkbox(checked = isPicked, onCheckedChange = { vm.dispatch.togglePick(o.pick) })
+                            Icon(o.vehicle.icon, null, Modifier.size(20.dp), tint = com.bucks.app.ui.theme.VehicleLive)
                             Column(Modifier.weight(1f)) {
                                 Text("${o.model.ifBlank { o.vehicle.label }} · ${o.plate}", style = MaterialTheme.typography.titleSmall, maxLines = 1)
                                 Muted("${o.minutesAway} min · ${o.distanceText}" + if (o.up > 0) " · ${o.up} 👍" else "")
                                 Text(stringResource(R.string.ride_starting_from, o.base, o.perKm), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            SmallButton(stringResource(R.string.ride_book_this)) {
+                            SmallButton("Ring this") {
                                 vm.setRideKind(o.vehicle)
                                 vm.dispatch.selectOnly(o.pick)
                                 onRide(o.vehicle)
@@ -203,10 +252,16 @@ private fun NearbyVehiclesSearchCard(
                     }
                 }
                 val ringKind = selectedKind ?: filtered.first().vehicle
-                val ringCount = all.count { it.vehicle == ringKind }
-                PrimaryButton(stringResource(R.string.ride_ring_all_fmt, ringCount), Modifier.padding(top = 10.dp)) {
-                    vm.dispatch.clearPicks()
-                    onRide(ringKind)
+                val ringCount = filtered.count { it.vehicle == ringKind }
+                if (picked.isNotEmpty()) {
+                    PrimaryButton("Ring ${picked.size} selected ${if (picked.size == 1) ringKind.label.lowercase() else ringKind.label.lowercase() + "s"}", Modifier.padding(top = 10.dp)) {
+                        onRide(ringKind)
+                    }
+                } else {
+                    PrimaryButton(stringResource(R.string.ride_ring_all_fmt, ringCount), Modifier.padding(top = 10.dp)) {
+                        vm.dispatch.clearPicks()
+                        onRide(ringKind)
+                    }
                 }
             } else {
                 Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

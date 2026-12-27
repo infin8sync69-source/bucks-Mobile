@@ -12,7 +12,7 @@
 
 type Row = Record<string, any>;
 type Op = "INSERT" | "UPDATE" | "DELETE";
-type Kind = "messages" | "orders" | "tasks" | "ride" | "call" | "social";
+type Kind = "messages" | "orders" | "order_ring" | "tasks" | "ride" | "call" | "social";
 // orders / tasks: my businesses' new orders and the trips I drive; my_orders / my_trips: orders I place and rides or
 // deliveries I book. Same keys and labels as NOTIFY_KEYS in the app (ui/screens/SettingsScreens.kt).
 type NotifyKey = "messages" | "sync_requests" | "moments" | "comments" | "orders" | "tasks" | "my_orders" | "my_trips" | "offers" | "safety";
@@ -172,7 +172,7 @@ async function forNewOrder(o: Row): Promise<Note[]> {
   const mode = o.delivery_mode === "PICKUP" ? "customer will collect" : o.delivery_mode === "STORE_RIDER" ? "delivery by your rider" : "delivery by a Bucks rider";
   const pay = o.payment === "COD" ? ", cash on delivery" : "";
   return staff.map((s) => ({
-    to: s.profile_id, key: "orders", type: "orders", urgent: true, tag: `order-${o.id}`,
+    to: s.profile_id, key: "orders", type: "order_ring", urgent: true, tag: `order-ring-${o.id}`,
     title: `New order · ₹${o.subtotal} · ${listing?.title ?? "your shop"}`,
     body: `${buyer}: ${items || "order"} · ${mode}${pay}. Accept within 5 minutes.`,
     route: `orders-for/${o.listing_id}`,
@@ -357,7 +357,7 @@ const NOTE_META: Record<string, { key: NotifyKey; type: Kind; urgent?: boolean }
   BOOKING_CONFIRMED: { key: "my_trips", type: "tasks", urgent: true },
   BOOKING_COMPLETED: { key: "my_trips", type: "tasks", urgent: true },
   BOOKING_CANCELLED: { key: "tasks", type: "tasks", urgent: true },
-  ORDER_REMIND: { key: "orders", type: "ride", urgent: true },
+  ORDER_REMIND: { key: "orders", type: "order_ring", urgent: true },
   ORDER_RESILIENCE: { key: "my_orders", type: "orders", urgent: true },
   LISTING_PAUSED: { key: "orders", type: "orders", urgent: true },
   RIDE_WAVE: { key: "tasks", type: "ride", urgent: true },
@@ -444,16 +444,16 @@ async function accessToken(sa: ServiceAccount): Promise<string> {
 type SendResult = "sent" | "gone" | "failed" | "apns_key";
 
 // The category ids the iOS app registers (ios/Sources/BucksCore/Push.swift PushKind.categoryId), by note type.
-const APNS_CATEGORY: Record<string, string> = { messages: "bucks_messages", orders: "bucks_orders", tasks: "bucks_trips", ride: "bucks_ride_request", call: "bucks_calls", social: "bucks_social" };
+const APNS_CATEGORY: Record<string, string> = { messages: "bucks_messages", orders: "bucks_orders", order_ring: "bucks_order_ring", tasks: "bucks_trips", ride: "bucks_ride_request", call: "bucks_calls", social: "bucks_social" };
 const APNS_COLLAPSE_MAX = 64;   // bytes; APNs rejects a longer apns-collapse-id with 400 BadCollapseId
 
 // iPhones: a data-only message does not show in the background there, so they also get an alert. The app reads the same data keys on tap.
 // Needs the APNs auth key (.p8) uploaded in the Firebase console (Project settings > Cloud Messaging), or FCM answers 401 for iOS tokens.
 function apnsFor(n: Note, quiet: boolean) {
-  // "ride": a new request ringing a driver; "call": an incoming voice/video call (ios/App/call_ring.wav, 45 s TTL).
-  const ttl = n.type === "call" ? 45 : n.type === "ride" ? 120 : n.type === "tasks" ? 900 : 86400;
+  // "ride": a new request ringing a driver; "order_ring": a new/assigned/reminded shop order; "call": incoming voice/video call.
+  const ttl = n.type === "call" ? 45 : n.type === "ride" ? 120 : n.type === "order_ring" ? 300 : n.type === "tasks" ? 900 : 86400;
   const collapse = n.tag && new TextEncoder().encode(n.tag).length <= APNS_COLLAPSE_MAX ? { "apns-collapse-id": n.tag } : {};
-  const sound = n.type === "call" ? "call_ring.wav" : n.type === "ride" ? "ride_request.wav" : "default";
+  const sound = n.type === "call" ? "call_ring.wav" : (n.type === "ride" || n.type === "order_ring") ? "ride_request.wav" : "default";
   return {
     headers: { "apns-push-type": "alert", "apns-priority": quiet ? "5" : "10", "apns-expiration": String(Math.floor(Date.now() / 1000) + ttl), ...collapse },
     payload: {
@@ -461,7 +461,7 @@ function apnsFor(n: Note, quiet: boolean) {
         alert: { title: n.title, body: n.body },
         "thread-id": n.type,
         category: quiet ? "bucks_quiet" : APNS_CATEGORY[n.type] ?? "bucks_social",
-        "interruption-level": quiet ? "passive" : n.type === "tasks" || n.type === "ride" || n.type === "call" ? "time-sensitive" : "active",
+        "interruption-level": quiet ? "passive" : (n.type === "tasks" || n.type === "ride" || n.type === "order_ring" || n.type === "call") ? "time-sensitive" : "active",
         ...(quiet ? {} : { sound }),
       },
     },
@@ -472,7 +472,7 @@ async function sendOne(sa: ServiceAccount, bearer: string, token: string, platfo
   const message = {
     token,
     ...(platform === "ios" ? { apns: apnsFor(n, quiet) } : {}),
-    android: { priority: quiet ? "normal" : "high", ttl: n.type === "call" ? "45s" : n.type === "ride" ? "120s" : n.type === "tasks" ? "900s" : "86400s", ...(n.tag ? { collapse_key: n.tag } : {}) },
+    android: { priority: quiet ? "normal" : "high", ttl: n.type === "call" ? "45s" : n.type === "ride" ? "120s" : n.type === "order_ring" ? "300s" : n.type === "tasks" ? "900s" : "86400s", ...(n.tag ? { collapse_key: n.tag } : {}) },
     data: { type: n.type, title: n.title, body: n.body, route: n.route, quiet: quiet ? "true" : "false" },
   };
   const r = await fetch(`https://fcm.googleapis.com/v1/projects/${sa.project_id}/messages:send`, {

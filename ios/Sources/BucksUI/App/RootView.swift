@@ -99,6 +99,8 @@ struct MainStack: View {
     @State private var viewingMedia: MediaRequest?
     @State private var updateNeeded: String?
     @State private var updateDismissed = false
+    @State private var pendingShopOrders: [PendingShopOrder] = []
+    @State private var snoozedOrderUntil: [String: Date] = [:]
 
     private struct RideKey: Equatable { var id: String?; var status: RideStatus? }
 
@@ -146,6 +148,20 @@ struct MainStack: View {
                 RideRequestCard(dr: dr, busy: session.dispatch.busy, onAccept: { session.dispatch.driverAccept() }, onDecline: { session.dispatch.driverDecline() })
                     .transition(.scale(scale: 0.92).combined(with: .opacity))
             }
+            if let ringOrder = ringingShopOrder {
+                OrderRingBanner(
+                    order: ringOrder,
+                    extraCount: max(0, unSnoozedShopOrders.count - 1),
+                    onOpen: {
+                        snoozedOrderUntil[ringOrder.id] = Date().addingTimeInterval(30)
+                        router.push(.vendorOrders(ringOrder.listingId))
+                    },
+                    onSnooze: { snoozedOrderUntil[ringOrder.id] = Date().addingTimeInterval(30) }
+                )
+                .frame(maxHeight: .infinity, alignment: .top)
+                .padding(.top, 44)
+                .transition(.move(edge: .top).combined(with: .opacity))
+            }
             if showIntro { BrandIntro { showIntro = false; IntroState.pending = false }.transition(.opacity) }
         }
         .environment(\.openBucksMenu, { router.select(.account, accountTab: "hub") })
@@ -187,6 +203,16 @@ struct MainStack: View {
         .task(id: session.me?.id) {
             guard session.cloud, session.me != nil else { return }
             updateNeeded = await VersionGate.checkUpdateNeeded()
+        }
+        .task(id: "\(session.me?.id ?? "")|\(scenePhase == .active)") {
+            guard session.cloud, session.me != nil, scenePhase == .active else { pendingShopOrders = []; return }
+            while !Task.isCancelled {
+                if let list = try? await Backend.shared.pendingShopOrders() {
+                    pendingShopOrders = list
+                }
+                let interval = session.listings.listings.isEmpty ? 15 : 6
+                try? await Task.sleep(for: .seconds(interval))
+            }
         }
         // Play policy (and App Review): explain what location is used for before the system prompt appears. Prompts wait for the intro.
         .task(id: showIntro) {
@@ -231,6 +257,19 @@ struct MainStack: View {
             .padding(.horizontal, 12).padding(.vertical, 6)
         }
         .buttonStyle(.plain).accessibilityLabel("Trip in progress. Return to the trip")
+    }
+
+    private var unSnoozedShopOrders: [PendingShopOrder] {
+        let now = Date()
+        return pendingShopOrders.filter { o in
+            if let until = snoozedOrderUntil[o.id], until > now { return false }
+            if case .vendorOrders(let lid)? = router.path.last, lid == o.listingId { return false }
+            return true
+        }
+    }
+    private var ringingShopOrder: PendingShopOrder? {
+        guard session.dispatch.driverRide?.status != .ringing else { return nil }
+        return unSnoozedShopOrders.first
     }
 
     private func softUpdateBanner(_ version: String) -> some View {

@@ -20,6 +20,7 @@ import androidx.navigation.navArgument
 import com.bucks.app.data.fetchCall
 import com.bucks.app.data.liveIncomingCalls
 import com.bucks.app.data.pendingIncomingCall
+import com.bucks.app.data.pendingShopOrders
 import com.bucks.app.ui.components.*
 import com.bucks.app.ui.nav.Routes
 import com.bucks.app.ui.screens.*
@@ -213,6 +214,23 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, onStartRouteHandl
         LaunchedEffect(vm.social.me?.id) {
             if (com.bucks.app.data.Backend.enabled && vm.social.me != null) {
                 updateNeeded = com.bucks.app.data.VersionGate.checkUpdateNeeded()
+            }
+        }
+        var pendingShopOrders by remember { mutableStateOf<List<com.bucks.app.data.PendingShopOrder>>(emptyList()) }
+        val snoozedOrderUntil = remember { mutableStateMapOf<String, Long>() }
+        LaunchedEffect(vm.social.me?.id, appFg) {
+            if (!com.bucks.app.data.Backend.enabled || vm.social.me == null || !appFg) { pendingShopOrders = emptyList(); return@LaunchedEffect }
+            while (appFg) {
+                runCatching { com.bucks.app.data.Backend.pendingShopOrders() }.onSuccess { pendingShopOrders = it }
+                val intervalMs = if (vm.myListings.listings.isEmpty()) 15_000L else 6_000L
+                kotlinx.coroutines.delay(intervalMs)
+            }
+        }
+        LaunchedEffect(Unit) {
+            com.bucks.app.data.Push.arrivals.collect { type ->
+                if (type == "order_ring" || type == "orders") {
+                    runCatching { com.bucks.app.data.Backend.pendingShopOrders() }.onSuccess { pendingShopOrders = it }
+                }
             }
         }
         // Global Realtime listener for incoming 1:1 LiveKit voice/video calls (+ foreground poll fallback if Realtime drops).
@@ -552,6 +570,26 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, onStartRouteHandl
                                 contentAlignment = Alignment.Center
                             ) {
                                 RideRequestCard(dr, onAccept = { vm.driverAccept() }, onDecline = { vm.driverDecline() }, busy = vm.dispatch.busy)
+                            }
+                        }
+                        if (loggedIn && s.driverRide?.status != DriverRideStatus.RINGING) {
+                            val nowMs = System.currentTimeMillis()
+                            val activeListingOnScreen = if (current == Routes.VENDOR_ORDERS) backEntry?.arguments?.getString("id") else null
+                            val unSnoozed = pendingShopOrders.filter { o ->
+                                val until = snoozedOrderUntil[o.id] ?: 0L
+                                nowMs >= until && o.listingId != activeListingOnScreen
+                            }
+                            unSnoozed.firstOrNull()?.let { ringOrder ->
+                                OrderRingBanner(
+                                    order = ringOrder,
+                                    extraCount = (unSnoozed.size - 1).coerceAtLeast(0),
+                                    onOpen = {
+                                        snoozedOrderUntil[ringOrder.id] = nowMs + 30_000L
+                                        nav.navigate(Routes.vendorOrders(ringOrder.listingId)) { launchSingleTop = true }
+                                    },
+                                    onSnooze = { snoozedOrderUntil[ringOrder.id] = nowMs + 30_000L },
+                                    modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 8.dp),
+                                )
                             }
                         }
                         if (s.call != null) CallOverlay(vm)

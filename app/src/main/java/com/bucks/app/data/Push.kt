@@ -62,6 +62,8 @@ object Push {
     const val EXTRA_ROUTE = "route"
     const val CH_MESSAGES = "bucks_messages"
     const val CH_ORDERS = "bucks_orders"
+    /** Actionable new, assigned, or reminded shop orders: loud ringtone on ringer volume (delivery, pickup, ship). */
+    const val CH_ORDER_RING = "bucks_order_ring"
     /** The old channel for rides and deliveries: it carried the phone ringtone, which rang for the customer instead of the driver. Deleted on start. */
     private const val CH_TASKS_OLD = "bucks_tasks"
     /** Updates on my own trips and orders (rider found, rider here): the normal notification sound. */
@@ -107,10 +109,17 @@ object Push {
             enableVibration(true); enableLights(true); lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
         }
         val orders = NotificationChannel(CH_ORDERS, Str.get(com.bucks.app.R.string.g8_ch_orders), NotificationManager.IMPORTANCE_HIGH).apply { description = Str.get(com.bucks.app.R.string.g8_ch_orders_desc); enableVibration(true) }
+        val orderRing = NotificationChannel(CH_ORDER_RING, "Incoming shop orders", NotificationManager.IMPORTANCE_HIGH).apply {
+            description = "Loud ring alerts for new, reminded, and assigned delivery, pickup, and shipped orders."
+            setSound(android.net.Uri.parse("android.resource://${ctx.packageName}/${com.bucks.app.R.raw.ride_request}"),
+                AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
+            enableVibration(true); vibrationPattern = longArrayOf(0, 600, 250, 600, 250, 600, 250, 900)
+            enableLights(true); lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
+        }
         val messages = NotificationChannel(CH_MESSAGES, Str.get(com.bucks.app.R.string.g8_ch_messages), NotificationManager.IMPORTANCE_HIGH).apply { description = Str.get(com.bucks.app.R.string.g8_ch_messages_desc); enableVibration(true) }
         val social = NotificationChannel(CH_SOCIAL, Str.get(com.bucks.app.R.string.g8_ch_social), NotificationManager.IMPORTANCE_DEFAULT).apply { description = Str.get(com.bucks.app.R.string.g8_ch_social_desc) }
         val quiet = NotificationChannel(CH_QUIET, Str.get(com.bucks.app.R.string.g8_ch_quiet), NotificationManager.IMPORTANCE_LOW).apply { description = Str.get(com.bucks.app.R.string.g8_ch_quiet_desc); setSound(null, null); enableVibration(false) }
-        nm.createNotificationChannels(listOf(calls, ring, trips, orders, messages, social, quiet))
+        nm.createNotificationChannels(listOf(calls, ring, orderRing, trips, orders, messages, social, quiet))
     }
 
     /** After sign-in: fetch this phone's FCM token and store it against my profile. Does nothing in the demo build or when signed out. */
@@ -163,14 +172,18 @@ object Push {
         NotificationManagerCompat.from(ctx).cancel(("call:call/$callId").hashCode())
     }
 
+    /** True while the in-app order ring banner is actively ringing on screen (avoids duplicate notification sound). */
+    @Volatile var orderBannerActive = false
+
     /** Draws one notification. Same type and route replace each other (a chat shows only its latest message). */
     @SuppressLint("MissingPermission")
     fun show(ctx: Context, type: String, title: String, body: String, route: String?, quiet: Boolean) {
         if ((type == "ride" || type == "call") && appVisible) return
+        if (type == "order_ring" && appVisible && orderBannerActive) return
         ensureChannels(ctx)
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         if (!NotificationManagerCompat.from(ctx).areNotificationsEnabled()) return
-        val channel = when { quiet -> CH_QUIET; type == "call" -> CH_CALLS; type == "messages" -> CH_MESSAGES; type == "orders" -> CH_ORDERS; type == "ride" -> CH_RIDE; type == "tasks" -> CH_TRIPS; else -> CH_SOCIAL }
+        val channel = when { quiet -> CH_QUIET; type == "call" -> CH_CALLS; type == "messages" -> CH_MESSAGES; type == "order_ring" -> CH_ORDER_RING; type == "orders" -> CH_ORDERS; type == "ride" -> CH_RIDE; type == "tasks" -> CH_TRIPS; else -> CH_SOCIAL }
         val icon = com.bucks.app.R.drawable.ic_stat_bucks   // the "b" of the wordmark; the channel already says what kind it is
         val id = (type + ":" + (route ?: "")).hashCode()
         val open = Intent(ctx, MainActivity::class.java).apply {
@@ -182,12 +195,13 @@ object Push {
         val n = NotificationCompat.Builder(ctx, channel)
             .setSmallIcon(icon).setColor(0xFF811FF0.toInt()).setContentTitle(title).setContentText(body).setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setContentIntent(tap).setAutoCancel(true).setShowWhen(true).setGroup(type)
-            .setPriority(when { quiet -> NotificationCompat.PRIORITY_LOW; type == "tasks" || type == "ride" || type == "call" -> NotificationCompat.PRIORITY_MAX; else -> NotificationCompat.PRIORITY_HIGH })
-            .setCategory(when (type) { "ride", "call" -> NotificationCompat.CATEGORY_CALL; "messages" -> NotificationCompat.CATEGORY_MESSAGE; "tasks" -> NotificationCompat.CATEGORY_STATUS; else -> NotificationCompat.CATEGORY_SOCIAL })
+            .setPriority(when { quiet -> NotificationCompat.PRIORITY_LOW; type == "tasks" || type == "ride" || type == "order_ring" || type == "call" -> NotificationCompat.PRIORITY_MAX; else -> NotificationCompat.PRIORITY_HIGH })
+            .setCategory(when (type) { "ride", "order_ring", "call" -> NotificationCompat.CATEGORY_CALL; "messages" -> NotificationCompat.CATEGORY_MESSAGE; "tasks" -> NotificationCompat.CATEGORY_STATUS; else -> NotificationCompat.CATEGORY_SOCIAL })
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .apply {
-                if (!quiet) setDefaults(if (type == "tasks" || type == "ride" || type == "call") NotificationCompat.DEFAULT_LIGHTS else NotificationCompat.DEFAULT_ALL)
+                if (!quiet) setDefaults(if (type == "tasks" || type == "ride" || type == "order_ring" || type == "call") NotificationCompat.DEFAULT_LIGHTS else NotificationCompat.DEFAULT_ALL)
                 if (type == "ride") setTimeoutAfter(120_000L)
+                if (type == "order_ring") setTimeoutAfter(300_000L)
                 if (type == "call") setTimeoutAfter(45_000L)
             }
             .build()

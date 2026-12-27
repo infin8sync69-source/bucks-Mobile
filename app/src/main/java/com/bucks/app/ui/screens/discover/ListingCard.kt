@@ -40,10 +40,23 @@ import com.bucks.app.ui.theme.status
  * (the matched item and the starting price for a shop, bookings for a service, programs for an NGO, the rate for a pro, the vehicle and fare for a driver).
  */
 @Composable
-fun ListingCard(hit: SearchHit, onClick: () -> Unit) {
+fun ListingCard(
+    hit: SearchHit,
+    isLowest: Boolean = false,
+    isClosest: Boolean = false,
+    onClick: () -> Unit,
+) {
     // A store that ships shows "Ships across India" instead of a distance that means nothing to a buyer far away.
     val ships = hit.details.str("ships_india") == "true"
+    val freeDelivery = hit.details.str("free_delivery") == "true"
+    val matchedPrice = hit.matchedPrice?.takeIf { it > 0 }
     BucksCard(padding = 12, onClick = onClick) {
+        if (isLowest || isClosest) {
+            Row(Modifier.padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (isLowest) PillGood("Lowest nearby")
+                else if (isClosest) PillGrey("Closest open")
+            }
+        }
         Row(verticalAlignment = Alignment.Top) {
             ListingPhoto(Backend.listingPhoto(hit.photoUrl), hit.title, size = 56)
             Column(Modifier.weight(1f).padding(start = 12.dp)) {
@@ -52,8 +65,25 @@ fun ListingCard(hit: SearchHit, onClick: () -> Unit) {
                     Spacer(Modifier.width(8.dp)); KindBadge(PageTypes.badge(hit.kind, hit.typeKey, ships), PageTypes.badgeIcon(hit.kind, hit.typeKey, ships))
                 }
                 Muted(listOfNotNull(hit.category.ifBlank { null }, if (ships && hit.distanceM > 25_000) stringResource(R.string.g1_card_ships_india) else formatDistance(hit.distanceM), hit.area.ifBlank { null }).joinToString(" · "), maxLines = 1)
-                Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) { OnlineDot(hit.online); Spacer(Modifier.width(6.dp)); Muted(onlineText(hit.kind, hit.online), maxLines = 1) }
+                Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OnlineDot(hit.online); Spacer(Modifier.width(6.dp))
+                    Muted(onlineText(hit.kind, hit.online) + (if (freeDelivery && hit.kind == "BUSINESS") " · Free delivery" else ""), maxLines = 1)
+                }
                 hit.ownerName?.takeIf { it.isNotBlank() }?.let { Muted(stringResource(R.string.g1_card_by, it), Modifier.padding(top = 2.dp), maxLines = 1) }
+            }
+            if (matchedPrice != null) {
+                Surface(
+                    shape = CircleShape,
+                    color = if (isLowest) MaterialTheme.status.goodTint else MaterialTheme.colorScheme.secondaryContainer,
+                    modifier = Modifier.padding(start = 8.dp),
+                ) {
+                    Text(
+                        Money.format(matchedPrice),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = if (isLowest) MaterialTheme.status.good else MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    )
+                }
             }
         }
         Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {

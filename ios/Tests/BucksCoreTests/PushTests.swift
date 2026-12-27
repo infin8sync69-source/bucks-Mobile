@@ -38,7 +38,12 @@ import Testing
     }
     @Test func kindsMapToAndroidsChannelIds() {
         #expect(PushKind(type: "messages").categoryId == "bucks_messages"); #expect(PushKind(type: "orders").categoryId == "bucks_orders")
+        #expect(PushKind(type: "order_ring").categoryId == "bucks_order_ring"); #expect(PushKind(type: "order_ring") == .orderRing)
         #expect(PushKind(type: "tasks").categoryId == "bucks_trips"); #expect(PushKind(type: "ride").categoryId == "bucks_ride_request"); #expect(PushKind(type: "anything").categoryId == "bucks_social"); #expect(PushKind(type: nil) == .social)
+    }
+    @Test func orderRingIsTimeSensitive() throws {
+        let p = try #require(PushPayload(userInfo: ["type": "order_ring", "title": "New order · ₹240", "body": "Accept within 5 min", "route": "orders-for/L1"]))
+        #expect(p.kind == .orderRing); #expect(p.interruptionLevel == "timeSensitive")
     }
     @MainActor @Test func inboxKeepsOnlyASafeRouteAndHandsItOutOnce() {
         let inbox = PushInbox()

@@ -249,4 +249,24 @@ extension Backend {
     }
     /// The buyer received it, or the shop delivered it itself.
     public func markDelivered(_ orderId: String) async throws { try await rpcVoid("mark_delivered", ["p_order": orderId]) }
+    /// Live PLACED orders across all shops where the signed-in user is owner, admin, or assigned handler.
+    public func pendingShopOrders() async throws -> [PendingShopOrder] { try await rpcList("pending_shop_orders", [:]) }
+}
+
+/// Compact row returned by `pending_shop_orders()` for the global in-app order ring banner.
+public struct PendingShopOrder: Codable, Hashable, Sendable, Identifiable {
+    public var id: String
+    public var listingId: String
+    public var listingTitle: String
+    public var buyerId: String
+    public var buyerName: String
+    public var subtotal: Int
+    public var deliveryFee: Int
+    public var deliveryMode: String
+    public var payment: String
+    public var status: String
+    public var acceptBy: String?
+    public var createdAt: String
+    public var assignedTo: String?
+    public var linesSummary: String
 }

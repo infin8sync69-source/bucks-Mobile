@@ -73,6 +73,7 @@ public struct SearchHit: Codable, Hashable, Sendable, Identifiable {
     public var details: JSONValue
     public var distanceM: Double
     public var matchedItem: String?
+    public var matchedPrice: Int?
     public var minPrice: Int?
     /// search_v2 only (Phase 1b): LOCAL or SHIPS (local always first), people I sync with who recommend it, and why it's here
     /// (PRODUCT:<item>, NEAR:<km>, RECOMMENDED:<n>, SYNCED:<n>, OPEN_NOW, SHIPS).
@@ -87,10 +88,11 @@ public struct SearchHit: Codable, Hashable, Sendable, Identifiable {
         category = c.str(.category); description = c.str(.description); photoUrl = c.opt(.photoUrl); area = c.str(.area); online = c.bool(.online)
         trustUp = c.int(.trustUp); trustDown = c.int(.trustDown); details = c.json(.details); distanceM = c.dbl(.distanceM); matchedItem = c.opt(.matchedItem)
         minPrice = (try? c.decodeIfPresent(Int.self, forKey: .minPrice)) ?? nil
+        matchedPrice = (try? c.decodeIfPresent(Int.self, forKey: .matchedPrice)) ?? nil
         typeKey = c.opt(.typeKey); groupKey = c.opt(.groupKey)
         section = c.opt(.section); syncedRecommenders = c.int(.syncedRecommenders); why = (try? c.decodeIfPresent([String].self, forKey: .why)) ?? []
     }
-    private enum K: String, CodingKey { case id, kind, title, category, description, photoUrl, area, online, trustUp, trustDown, details, distanceM, matchedItem, minPrice, typeKey, groupKey, section, syncedRecommenders, why }
+    private enum K: String, CodingKey { case id, kind, title, category, description, photoUrl, area, online, trustUp, trustDown, details, distanceM, matchedItem, matchedPrice, minPrice, typeKey, groupKey, section, syncedRecommenders, why }
     public var trust: Trust { Trust(up: trustUp, down: trustDown) }
 }
 

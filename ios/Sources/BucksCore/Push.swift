@@ -22,12 +22,12 @@ public extension Backend {
 
 /// What kind of notification a push is. iOS has no channels: the kind becomes the thread (grouping), the category and the interruption level.
 public enum PushKind: String, CaseIterable, Sendable {
-    /// `tasks`: updates on my own trips and deliveries; `ride`: a new request ringing this driver; `call`: incoming voice/video call.
-    case messages, orders, tasks, ride, call, social
+    /// `tasks`: updates on my own trips and deliveries; `ride`: a new request ringing this driver; `orderRing`: new/assigned/reminded shop order; `call`: incoming voice/video call.
+    case messages, orders, orderRing = "order_ring", tasks, ride, call, social
     public init(type: String?) { self = PushKind(rawValue: type ?? "") ?? .social }
     /// Android's channel ids, kept as category identifiers so settings and logs read the same on both phones.
     public var categoryId: String {
-        switch self { case .messages: "bucks_messages"; case .orders: "bucks_orders"; case .tasks: "bucks_trips"; case .ride: "bucks_ride_request"; case .call: "bucks_calls"; case .social: "bucks_social" }
+        switch self { case .messages: "bucks_messages"; case .orders: "bucks_orders"; case .orderRing: "bucks_order_ring"; case .tasks: "bucks_trips"; case .ride: "bucks_ride_request"; case .call: "bucks_calls"; case .social: "bucks_social" }
     }
     public static let quietCategoryId = "bucks_quiet"
 }
@@ -60,8 +60,8 @@ public struct PushPayload: Equatable, Sendable {
         if kind == .ride || kind == .call { return Presentation(banner: false, list: false, sound: false) }
         return quiet ? Presentation(banner: false, list: true, sound: false) : Presentation(banner: true, list: true, sound: true)
     }
-    /// `time-sensitive` for rides, calls and deliveries (the ones you must not miss), `passive` in quiet hours.
-    public var interruptionLevel: String { quiet ? "passive" : ((kind == .tasks || kind == .ride || kind == .call) ? "timeSensitive" : "active") }
+    /// `time-sensitive` for rides, order rings, calls and deliveries (the ones you must not miss), `passive` in quiet hours.
+    public var interruptionLevel: String { quiet ? "passive" : ((kind == .tasks || kind == .ride || kind == .orderRing || kind == .call) ? "timeSensitive" : "active") }
 
     public struct Presentation: Equatable, Sendable { public var banner: Bool; public var list: Bool; public var sound: Bool }
 }
