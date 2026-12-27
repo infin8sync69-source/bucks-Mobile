@@ -91,6 +91,8 @@ language sql stable security definer set search_path = public, extensions as $$
   )
 $$;
 
+alter table public.tasks add column if not exists allow_auto boolean not null default false;
+alter table public.tasks add column if not exists wave_sent int not null default 1;
 create policy tasks_read on public.tasks for select to authenticated using (
   requester_id = public.me() or driver_id = public.me()
   or (status = 'SEARCHING' and public.can_claim(type, vehicle_kind, pickup, requester_id, only_riders, status_at, coalesce(allow_auto, false), coalesce(wave_sent, 1))));

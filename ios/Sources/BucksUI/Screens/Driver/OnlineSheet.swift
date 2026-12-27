@@ -197,10 +197,12 @@ private struct AvailableJobsSheet: View {
                 .padding(16)
             }
             .navigationTitle("Available requests")
+            #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
+            #endif
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) { Button("Refresh") { Task { await load() } } }
-                ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button("Refresh") { Task { await load() } } }
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
         }
         .task(id: online) { await load() }

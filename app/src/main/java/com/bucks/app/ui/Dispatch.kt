@@ -357,7 +357,7 @@ class Dispatch(private val scope: CoroutineScope, private val social: Social, pr
 
     /** Lists all live waiting tasks this driver can claim right now, ignoring the 30s local popup pass list. */
     suspend fun openJobs(): List<TaskRow> =
-        if (!enabled || !online || !hereKnown) emptyList()
+        if (!enabled || !online || !social.hereKnown) emptyList()
         else runCatching { Backend.openTasksNear(here) }.getOrDefault(emptyList())
 
     /** Claims a waiting delivery or ride directly from the Available Deliveries sheet. */
