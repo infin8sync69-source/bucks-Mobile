@@ -870,12 +870,30 @@ fun CloudChatScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onOpenLi
             if (startingCall || com.bucks.app.ui.calls.CallController.active != null) return
             startingCall = true
             scope.launch {
-                runCatching { Backend.startCall(id, callKind) }
-                    .onSuccess { row ->
-                        com.bucks.app.ui.calls.CallController.active =
-                            com.bucks.app.ui.calls.ActiveCall(row, peerName = title, incoming = false)
-                    }
-                    .onFailure { e -> vm.toast(e.message ?: "Could not start call.") }
+                if (kind == "GROUP") {
+                    runCatching { Backend.createCallRoom(conversationId = id, kind = callKind, mode = "GROUP", title = title) }
+                        .onSuccess { rm ->
+                            val synth = com.bucks.app.data.CallRow(
+                                id = rm.id,
+                                conversationId = id,
+                                callerId = rm.hostId,
+                                calleeId = rm.hostId,
+                                kind = rm.kind,
+                                roomName = rm.roomName,
+                                status = "ANSWERED"
+                            )
+                            com.bucks.app.ui.calls.CallController.active =
+                                com.bucks.app.ui.calls.ActiveCall(synth, peerName = title.ifBlank { "Group call" }, incoming = false, roomId = rm.id)
+                        }
+                        .onFailure { e -> vm.toast(e.message ?: "Could not start group call.") }
+                } else {
+                    runCatching { Backend.startCall(id, callKind) }
+                        .onSuccess { row ->
+                            com.bucks.app.ui.calls.CallController.active =
+                                com.bucks.app.ui.calls.ActiveCall(row, peerName = title, incoming = false)
+                        }
+                        .onFailure { e -> vm.toast(e.message ?: "Could not start call.") }
+                }
                 startingCall = false
             }
         }
@@ -894,7 +912,11 @@ fun CloudChatScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onOpenLi
                     IconButton({ showMembers = true }) { Icon(Icons.Rounded.Group, stringResource(R.string.g2_cd_people_in_chat)) }
                 })
             else -> ChatTopBar(title, if (members.isEmpty()) stringResource(R.string.g2_group) else pluralStringResource(R.plurals.g2_members_tap, members.size, members.size), onBack, onTitle = { showMembers = true },
-                actions = { IconButton({ showMembers = true }) { Icon(Icons.Rounded.Group, stringResource(R.string.g2_cd_members)) } })
+                actions = {
+                    IconButton({ placeCall("AUDIO") }, enabled = !startingCall) { Icon(Icons.Rounded.Call, "Group voice call") }
+                    IconButton({ placeCall("VIDEO") }, enabled = !startingCall) { Icon(Icons.Rounded.Videocam, "Group video call") }
+                    IconButton({ showMembers = true }) { Icon(Icons.Rounded.Group, stringResource(R.string.g2_cd_members)) }
+                })
         }
         Box(Modifier.weight(1f)) {
             if (loaded && msgs.isEmpty()) Muted(stringResource(when (kind) { "GROUP" -> R.string.g2_chat_empty_group; "LISTING" -> R.string.g2_chat_empty_listing; else -> R.string.g2_chat_empty }), Modifier.padding(Gutter).align(Alignment.Center), align = TextAlign.Center)

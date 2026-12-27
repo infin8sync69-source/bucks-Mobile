@@ -45,7 +45,11 @@ import kotlinx.serialization.json.put
     @SerialName("issue_flag") val issueFlag: String? = null,
     @SerialName("issue_note") val issueNote: String = "",
     @SerialName("location_note") val locationNote: String = "",
-    @SerialName("resolution_actor") val resolutionActor: String? = null) {
+    @SerialName("resolution_actor") val resolutionActor: String? = null,
+    @SerialName("handover_mode") val handoverMode: String = "HAND_TO_ME",
+    @SerialName("ring_bell") val ringBell: Boolean = true,
+    @SerialName("proof_photo_url") val proofPhotoUrl: String? = null,
+    @SerialName("return_status") val returnStatus: String? = null) {
     val shipped get() = deliveryMode == "SHIP"
     /** The address as the shop reads it on a label: name, phone, lines, city, state, pincode. */
     val shipToText: String get() = shipTo?.let { a ->

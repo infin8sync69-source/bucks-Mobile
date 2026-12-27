@@ -59,6 +59,8 @@ fun CloudOrderScreen(vm: BucksViewModel, orderId: String, onBack: () -> Unit, on
     var confirmReject by remember { mutableStateOf(false) }
     var showShip by remember { mutableStateOf(false) }
     var selfPin by remember { mutableStateOf<String?>(null) }
+    var returnPin by remember { mutableStateOf<String?>(null) }
+    var proofUrl by remember { mutableStateOf<String?>(null) }
     var showNoteEdit by remember { mutableStateOf(false) }
     var showIssue by remember { mutableStateOf(false) }
     var showSmartAccept by remember { mutableStateOf(false) }
@@ -84,6 +86,8 @@ fun CloudOrderScreen(vm: BucksViewModel, orderId: String, onBack: () -> Unit, on
                 val mine = cur.buyerId == social.me?.id
                 if (mine && cur.deliveryMode !in setOf("PICKUP", "SHIP", "SELF_DELIVERY") && cur.status in setOf("FINDING_RIDER", "ACCEPTED", "READY", "PICKED_UP", "DELIVERED") && task?.status != "COMPLETED") task = runCatching { commerce.taskForOrder(orderId) }.getOrNull() ?: task
                 if (mine && cur.deliveryMode == "SELF_DELIVERY" && cur.status in setOf("ACCEPTED", "READY", "PICKED_UP") && selfPin == null) selfPin = ResilienceBackend.myDeliveryPin(orderId)
+                if (!mine && cur.status == "DELIVERY_FAILED" && cur.returnStatus == "RETURNING" && returnPin == null) returnPin = ResilienceBackend.myOrderReturnPin(orderId)
+                if (!cur.proofPhotoUrl.isNullOrBlank() && proofUrl == null) proofUrl = runCatching { Backend.signedUrl("delivery-proofs", cur.proofPhotoUrl) }.getOrNull()
                 if (!mine && cur.status == "PLACED" && supply == null) supply = runCatching { ResilienceBackend.nearbyDeliverySupply(cur.listingId) }.getOrNull()
                 if (!mine && admins.isEmpty()) admins = runCatching { ResilienceBackend.teamAdmins(cur.listingId) }.getOrDefault(emptyList())
                 if (hasContact(cur)) contact = runCatching { commerce.contactFor(orderId) }.getOrNull() ?: contact
@@ -208,6 +212,76 @@ fun CloudOrderScreen(vm: BucksViewModel, orderId: String, onBack: () -> Unit, on
                 }
 
                 if (o.deliveryMode != "PICKUP") LocationNoteCard(o.locationNote, canEdit = orderLive(o.status), onEdit = { showNoteEdit = true }, modifier = Modifier.padding(top = 12.dp))
+                if (!vendor && o.deliveryMode !in setOf("PICKUP", "SHIP") && orderLive(o.status)) {
+                    BucksCard(Modifier.padding(top = 10.dp), padding = 14) {
+                        Text("Drop preferences", style = MaterialTheme.typography.titleSmall)
+                        Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf("HAND_TO_ME" to "Hand to me", "LEAVE_AT_DOOR" to "Doorstep", "SECURITY" to "Security").forEach { (code, label) ->
+                                FilterChip(
+                                    selected = o.handoverMode == code,
+                                    onClick = {
+                                        if (resBusy) return@FilterChip
+                                        resBusy = true
+                                        scope.launch {
+                                            runCatching { ResilienceBackend.setDropInstructions(o.id, code, o.ringBell) }
+                                                .onSuccess { reload(); vm.toast("Drop preference saved.") }
+                                                .onFailure { vm.toast(resilienceErr(it)) }
+                                            resBusy = false
+                                        }
+                                    },
+                                    label = { Text(label) }
+                                )
+                            }
+                        }
+                        Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("Ring doorbell", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                            Switch(checked = o.ringBell, enabled = !resBusy, onCheckedChange = { next ->
+                                resBusy = true
+                                scope.launch {
+                                    runCatching { ResilienceBackend.setDropInstructions(o.id, o.handoverMode, next) }
+                                        .onSuccess { reload() }
+                                        .onFailure { vm.toast(resilienceErr(it)) }
+                                    resBusy = false
+                                }
+                            })
+                        }
+                    }
+                }
+                if (vendor && o.status == "DELIVERY_FAILED" && o.returnStatus == "RETURNING") {
+                    BucksCard(Modifier.padding(top = 10.dp), padding = 14) {
+                        Text("Return to shop", style = MaterialTheme.typography.titleSmall)
+                        Muted(
+                            if (returnPin != null) "Share return PIN $returnPin with the rider, or tap below once you receive the parcel."
+                            else "Confirm below once the rider returns the parcel.",
+                            Modifier.padding(top = 4.dp)
+                        )
+                        SmallButton(if (resBusy) "Confirming…" else "Confirm parcel returned", Modifier.padding(top = 10.dp), enabled = !resBusy) {
+                            resBusy = true
+                            scope.launch {
+                                runCatching { ResilienceBackend.confirmDeliveryReturn(o.id) }
+                                    .onSuccess { reload(); returnPin = null; vm.toast("Parcel return confirmed.") }
+                                    .onFailure { vm.toast(resilienceErr(it)) }
+                                resBusy = false
+                            }
+                        }
+                    }
+                } else if (o.status == "DELIVERY_FAILED" && o.returnStatus == "RETURNED") {
+                    Notice("Parcel returned to shop and confirmed.", Modifier.padding(top = 10.dp))
+                }
+                if (!o.proofPhotoUrl.isNullOrBlank()) {
+                    val viewUrl = proofUrl
+                    val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
+                    BucksCard(Modifier.padding(top = 10.dp), padding = 14) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.PhotoCamera, null, tint = MaterialTheme.status.good)
+                            Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                                Text("Doorstep photo proof", style = MaterialTheme.typography.titleSmall)
+                                Muted("Uploaded by your delivery rider.")
+                            }
+                            if (viewUrl != null) SmallButton("View", tonal = true) { runCatching { uriHandler.openUri(viewUrl) } }
+                        }
+                    }
+                }
                 ShipToCard(o, Modifier.padding(top = 12.dp))
                 ShipmentCard(o, Modifier.padding(top = 12.dp))
                 SectionTitle(stringResource(R.string.g6_order_progress), Modifier.padding(top = 22.dp, bottom = 10.dp))

@@ -394,6 +394,7 @@ const NOTE_META: Record<string, { key: NotifyKey; type: Kind; urgent?: boolean }
   BOOKING_COMPLETED: { key: "my_trips", type: "tasks", urgent: true },
   BOOKING_CANCELLED: { key: "tasks", type: "tasks", urgent: true },
   ORDER_REMIND: { key: "orders", type: "order_ring", urgent: true },
+  ORDER_READY: { key: "tasks", type: "ride", urgent: true },
   ORDER_RESILIENCE: { key: "my_orders", type: "orders", urgent: true },
   LISTING_PAUSED: { key: "orders", type: "orders", urgent: true },
   RIDE_WAVE: { key: "tasks", type: "ride", urgent: true },

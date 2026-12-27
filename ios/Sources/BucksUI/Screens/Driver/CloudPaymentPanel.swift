@@ -14,13 +14,13 @@ struct CloudPaymentPanel: View {
     @State private var confirm = false
 
     private var d: Dispatch { session.dispatch }
-    private var delivery: Bool { dr.kind == .bike }
+    private var delivery: Bool { dr.isDelivery }
     private var link: String? { d.paymentLink }
     private var amount: Int { collect ?? dr.fare }
 
     init(dr: DriverRide, cash: Binding<Bool>) {
         self.dr = dr; self._cash = cash
-        self._collect = State(initialValue: dr.kind == .bike ? nil : dr.fare)
+        self._collect = State(initialValue: dr.isDelivery ? nil : dr.fare)
     }
 
     var body: some View {

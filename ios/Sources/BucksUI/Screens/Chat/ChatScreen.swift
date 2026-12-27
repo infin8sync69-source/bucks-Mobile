@@ -171,12 +171,20 @@ struct ChatScreen: View {
             }
         default:
             ChatTopBar(title: title, subtitle: members.isEmpty ? "Group" : "\(members.count) people · tap for details", onBack: { router.pop() }, onTitle: { showMembers = true }) {
+                if CallCenter.shared.available {
+                    barIcon("phone", "Voice call") { placeCall("AUDIO") }
+                    barIcon("video", "Video call") { placeCall("VIDEO") }
+                }
                 barIcon("person.2", "Members") { showMembers = true }
             }
         }
     }
     private func placeCall(_ callKind: String) {
-        Task { await CallCenter.shared.start(conversationId: id, peerName: title, kind: callKind) { session.toast($0) } }
+        if kind == "GROUP" {
+            Task { await CallCenter.shared.startGroup(conversationId: id, title: title, kind: callKind) { session.toast($0) } }
+        } else {
+            Task { await CallCenter.shared.start(conversationId: id, peerName: title, kind: callKind) { session.toast($0) } }
+        }
     }
     private func barIcon(_ symbol: String, _ label: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) { Image(systemName: symbol).font(.system(size: 20)).foregroundStyle(BucksColor.onSurface).frame(width: 44, height: 44).contentShape(Rectangle()) }

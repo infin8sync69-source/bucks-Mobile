@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.media.AudioAttributes
+import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.media.MediaPlayer
 import android.os.Build
@@ -63,6 +64,7 @@ import io.livekit.android.events.RoomEvent
 import io.livekit.android.events.collect
 import io.livekit.android.renderer.SurfaceViewRenderer
 import io.livekit.android.room.Room
+import io.livekit.android.room.participant.ConnectionQuality
 import io.livekit.android.room.track.LocalVideoTrack
 import io.livekit.android.room.track.Track
 import io.livekit.android.room.track.VideoTrack
@@ -125,6 +127,10 @@ fun LiveKitCallScreen(
     var confirmEnd by remember(call.row.id) { mutableStateOf(false) }
     var showChat by remember(call.row.id) { mutableStateOf(false) }
     var showAddPeer by remember(call.row.id) { mutableStateOf(false) }
+    var showAudioRoutes by remember(call.row.id) { mutableStateOf(false) }
+    var showQuickReply by remember(call.row.id) { mutableStateOf(false) }
+    var connQuality by remember(call.row.id) { mutableStateOf(ConnectionQuality.UNKNOWN) }
+    var audioRouteLabel by remember(call.row.id) { mutableStateOf(if (isVideo) "Speaker" else "Earpiece") }
     var hasUnreadChat by remember(call.row.id) { mutableStateOf(false) }
     val myId = if (call.incoming) call.row.calleeId else call.row.callerId
     val peerId = if (call.incoming) call.row.callerId else call.row.calleeId
@@ -139,6 +145,7 @@ fun LiveKitCallScreen(
         runCatching { room.disconnect() }
         runCatching { room.release() }
         runCatching {
+            if (Build.VERSION.SDK_INT >= 31) audioMgr.clearCommunicationDevice()
             audioMgr.isSpeakerphoneOn = false
             audioMgr.mode = AudioManager.MODE_NORMAL
         }
@@ -345,6 +352,9 @@ fun LiveKitCallScreen(
                         is RoomEvent.Connected -> { connected = true; reconnecting = false }
                         is RoomEvent.Reconnecting -> reconnecting = true
                         is RoomEvent.Reconnected -> reconnecting = false
+                        is RoomEvent.ConnectionQualityChanged -> {
+                            if (ev.participant == room.localParticipant) connQuality = ev.quality
+                        }
                         is RoomEvent.Disconnected -> {
                             reconnecting = false
                             if (connected) finish("ENDED")
@@ -480,6 +490,7 @@ fun LiveKitCallScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
+                            if (inTalk) SignalBars(connQuality)
                             Box(Modifier.size(8.dp).clip(CircleShape).background(dotColor))
                             Text(
                                 when {
@@ -527,15 +538,18 @@ fun LiveKitCallScreen(
                     Modifier.align(Alignment.TopStart).statusBarsPadding().padding(20.dp)
                 ) {
                     Text(call.peerName, style = MaterialTheme.typography.titleMedium, color = Color.White)
-                    Text(
-                        when {
-                            reconnecting -> "Reconnecting…"
-                            inTalk -> "Connected · %d:%02d".format(secs / 60, secs % 60)
-                            else -> "Ringing…"
-                        },
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (reconnecting) Color(0xFFFBBF24) else Color.White.copy(alpha = 0.8f)
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (inTalk) SignalBars(connQuality)
+                        Text(
+                            when {
+                                reconnecting -> "Reconnecting…"
+                                inTalk -> "Connected · %d:%02d".format(secs / 60, secs % 60)
+                                else -> "Ringing…"
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (reconnecting) Color(0xFFFBBF24) else Color.White.copy(alpha = 0.8f)
+                        )
+                    }
                 }
             }
 
@@ -577,7 +591,7 @@ fun LiveKitCallScreen(
                 verticalArrangement = Arrangement.spacedBy(22.dp)
             ) {
                 if (call.incoming && !acceptedLocally) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(48.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(26.dp), verticalAlignment = Alignment.CenterVertically) {
                         CallRoundAction(
                             icon = Icons.Rounded.CallEnd,
                             label = "Decline",
@@ -585,6 +599,12 @@ fun LiveKitCallScreen(
                             content = Color.White,
                             big = true
                         ) { finish("DECLINED") }
+                        CallRoundAction(
+                            icon = Icons.Rounded.ChatBubbleOutline,
+                            label = "Reply",
+                            container = Color.White.copy(alpha = 0.16f),
+                            content = Color.White
+                        ) { showQuickReply = true }
                         CallRoundAction(
                             icon = if (isVideo) Icons.Rounded.Videocam else Icons.Rounded.Call,
                             label = "Accept",
@@ -597,7 +617,7 @@ fun LiveKitCallScreen(
                         }
                     }
                 } else {
-                    Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                         CallRoundAction(
                             icon = if (muted) Icons.Rounded.MicOff else Icons.Rounded.Mic,
                             label = if (muted) "Unmute" else "Mute",
@@ -609,13 +629,22 @@ fun LiveKitCallScreen(
                             scope.launch { runCatching { room.localParticipant.setMicrophoneEnabled(!next) } }
                         }
                         CallRoundAction(
-                            icon = if (speaker) Icons.Rounded.VolumeUp else Icons.Rounded.Hearing,
-                            label = if (speaker) "Speaker" else "Earpiece",
-                            container = if (speaker) Color.White else Color.White.copy(alpha = 0.16f),
-                            content = if (speaker) Color.Black else Color.White
+                            icon = when {
+                                audioRouteLabel.contains("BT", true) || audioRouteLabel.contains("Head", true) -> Icons.Rounded.BluetoothAudio
+                                speaker -> Icons.Rounded.VolumeUp
+                                else -> Icons.Rounded.Hearing
+                            },
+                            label = audioRouteLabel,
+                            container = if (speaker || audioRouteLabel !in setOf("Earpiece")) Color.White else Color.White.copy(alpha = 0.16f),
+                            content = if (speaker || audioRouteLabel !in setOf("Earpiece")) Color.Black else Color.White
                         ) {
-                            speaker = !speaker
-                            audioMgr.isSpeakerphoneOn = speaker
+                            if (Build.VERSION.SDK_INT >= 31) {
+                                showAudioRoutes = true
+                            } else {
+                                speaker = !speaker
+                                audioRouteLabel = if (speaker) "Speaker" else "Earpiece"
+                                audioMgr.isSpeakerphoneOn = speaker
+                            }
                         }
                         CallRoundAction(
                             icon = if (camOn) Icons.Rounded.Videocam else Icons.Rounded.VideocamOff,
@@ -689,6 +718,29 @@ fun LiveKitCallScreen(
             },
             onError = { msg -> vm.toast(msg) },
             onDismiss = { showAddPeer = false }
+        )
+    }
+    if (showAudioRoutes && Build.VERSION.SDK_INT >= 31) {
+        AudioRouteSheet(
+            audioMgr = audioMgr,
+            onPicked = { label, isSpk ->
+                audioRouteLabel = label
+                speaker = isSpk
+                showAudioRoutes = false
+            },
+            onDismiss = { showAudioRoutes = false }
+        )
+    }
+    if (showQuickReply) {
+        QuickReplyDeclineSheet(
+            onSelect = { text ->
+                showQuickReply = false
+                CoroutineScope(Dispatchers.IO).launch {
+                    runCatching { Backend.send(call.row.conversationId, myId, text) }
+                }
+                finish("DECLINED")
+            },
+            onDismiss = { showQuickReply = false }
         )
     }
     if (showChat) {
@@ -867,6 +919,113 @@ private fun InCallChatSheet(
                     Icon(Icons.Rounded.Send, "Send")
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun SignalBars(quality: ConnectionQuality) {
+    val (lit, tint) = when (quality) {
+        ConnectionQuality.EXCELLENT, ConnectionQuality.GOOD -> 3 to Color(0xFF4ADE80)
+        ConnectionQuality.POOR -> 2 to Color(0xFFFBBF24)
+        ConnectionQuality.LOST -> 1 to Color(0xFFF87171)
+        ConnectionQuality.UNKNOWN -> 2 to Color.White.copy(alpha = 0.55f)
+    }
+    Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        listOf(5.dp, 8.dp, 11.dp).forEachIndexed { i, h ->
+            Box(
+                Modifier.width(3.dp).height(h).clip(RoundedCornerShape(1.dp))
+                    .background(if (i < lit) tint else Color.White.copy(alpha = 0.25f))
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AudioRouteSheet(
+    audioMgr: AudioManager,
+    onPicked: (String, Boolean) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val devices = remember {
+        if (Build.VERSION.SDK_INT >= 31) audioMgr.availableCommunicationDevices
+            .distinctBy { it.type to it.productName.toString() }
+        else emptyList()
+    }
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Audio output", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
+            if (Build.VERSION.SDK_INT >= 31) {
+                devices.forEach { d ->
+                    val label = when (d.type) {
+                        AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "Speaker"
+                        AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> "Earpiece"
+                        AudioDeviceInfo.TYPE_BLUETOOTH_SCO, AudioDeviceInfo.TYPE_BLE_HEADSET -> d.productName.toString().ifBlank { "Bluetooth" }
+                        AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_USB_HEADSET -> "Headset"
+                        else -> d.productName.toString().ifBlank { "Audio device" }
+                    }
+                    val shortLabel = when (d.type) {
+                        AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "Speaker"
+                        AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> "Earpiece"
+                        AudioDeviceInfo.TYPE_BLUETOOTH_SCO, AudioDeviceInfo.TYPE_BLE_HEADSET -> "BT"
+                        else -> "Headset"
+                    }
+                    val isSpk = d.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+                    val icon = when (d.type) {
+                        AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> Icons.Rounded.VolumeUp
+                        AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> Icons.Rounded.Hearing
+                        AudioDeviceInfo.TYPE_BLUETOOTH_SCO, AudioDeviceInfo.TYPE_BLE_HEADSET -> Icons.Rounded.BluetoothAudio
+                        else -> Icons.Rounded.Headset
+                    }
+                    Surface(
+                        onClick = {
+                            runCatching {
+                                audioMgr.setCommunicationDevice(d)
+                                audioMgr.isSpeakerphoneOn = isSpk
+                            }
+                            onPicked(shortLabel, isSpk)
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant
+                    ) {
+                        Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Icon(icon, label)
+                            Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                            if (audioMgr.communicationDevice?.id == d.id) Icon(Icons.Rounded.Check, "Active", tint = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun QuickReplyDeclineSheet(
+    onSelect: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val replies = listOf(
+        "Busy right now — I'll call back in 10 min",
+        "Please message me here",
+        "Driving right now — call later"
+    )
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Decline with quick reply", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
+            replies.forEach { r ->
+                Surface(
+                    onClick = { onSelect(r) },
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant
+                ) {
+                    Text(r, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.fillMaxWidth().padding(14.dp))
+                }
+            }
+            Spacer(Modifier.height(10.dp))
         }
     }
 }

@@ -123,6 +123,29 @@ public final class CallCenter {
         }
     }
 
+    public func startGroup(conversationId: String, title: String, kind: String, onError: (String) -> Void) async {
+        guard available, !starting, active == nil else { return }
+        starting = true
+        defer { starting = false }
+        do {
+            let room = try await Backend.shared.createCallRoom(conversationId: conversationId, kind: kind, mode: "GROUP", title: title)
+            let synth = CallRow(
+                id: room.id,
+                conversationId: conversationId,
+                callerId: room.hostId,
+                calleeId: room.hostId,
+                kind: room.kind,
+                roomName: room.roomName,
+                status: "ANSWERED"
+            )
+            active = ActiveCall(row: synth, peerName: title.isEmpty ? "Group call" : title, incoming: false, roomId: room.id)
+        } catch is CancellationError {
+            return
+        } catch {
+            onError(friendlyError(error))
+        }
+    }
+
     public func handleIncoming(_ row: CallRow, peerName: String) {
         guard available, active == nil, row.status == "RINGING" else { return }
         if let created = parseCallISO(row.createdAt), Date().timeIntervalSince(created) > 65 { return }

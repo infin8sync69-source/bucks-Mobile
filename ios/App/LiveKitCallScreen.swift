@@ -1,5 +1,6 @@
 import AudioToolbox
 import AVFoundation
+import AVKit
 import SwiftUI
 import UIKit
 import BucksCore
@@ -18,6 +19,7 @@ struct LiveKitCallScreen: View {
     @State private var confirmEnd = false
     @State private var showChat = false
     @State private var showAddPeer = false
+    @State private var showQuickReply = false
     @State private var addNotice: String?
 
     init(call: ActiveCall, onClose: @escaping () -> Void) {
@@ -50,9 +52,12 @@ struct LiveKitCallScreen: View {
                     Text(call.peerName)
                         .font(.headline.weight(.semibold))
                         .foregroundStyle(.white)
-                    Text(model.reconnecting ? "Reconnecting…" : (model.inTalk ? "Connected · \(model.durationText)" : model.statusText))
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(model.reconnecting ? Color(red: 0.984, green: 0.749, blue: 0.141) : .white.opacity(0.82))
+                    HStack(spacing: 6) {
+                        if model.inTalk { SignalBarsView(quality: model.connQuality) }
+                        Text(model.reconnecting ? "Reconnecting…" : (model.inTalk ? "Connected · \(model.durationText)" : model.statusText))
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(model.reconnecting ? Color(red: 0.984, green: 0.749, blue: 0.141) : .white.opacity(0.82))
+                    }
                 }
                 .padding(.horizontal, 20)
                 .padding(.top, 16)
@@ -120,6 +125,12 @@ struct LiveKitCallScreen: View {
             )
             .presentationDetents([.medium, .large])
         }
+        .confirmationDialog("Decline with quick reply", isPresented: $showQuickReply, titleVisibility: .visible) {
+            Button("Busy right now — I'll call back in 10 min") { model.declineWithReply("Busy right now — I'll call back in 10 min") }
+            Button("Please message me here") { model.declineWithReply("Please message me here") }
+            Button("Driving right now — call later") { model.declineWithReply("Driving right now — call later") }
+            Button("Cancel", role: .cancel) {}
+        }
         .sheet(isPresented: $showAddPeer) {
             AddParticipantSheet(
                 callId: call.row.id,
@@ -176,6 +187,7 @@ struct LiveKitCallScreen: View {
                 .multilineTextAlignment(.center)
 
             HStack(spacing: 8) {
+                if model.inTalk { SignalBarsView(quality: model.connQuality) }
                 Circle().fill(dotColor).frame(width: 8, height: 8)
                 Text(model.statusText)
                     .font(.body.weight(.semibold))
@@ -211,9 +223,12 @@ struct LiveKitCallScreen: View {
     @ViewBuilder
     private var controls: some View {
         if call.incoming && !model.acceptedLocally {
-            HStack(spacing: 52) {
+            HStack(spacing: 28) {
                 callButton(symbol: "phone.down.fill", label: "Decline", bg: Color(red: 0.863, green: 0.149, blue: 0.149), fg: .white, big: true) {
                     model.finish("DECLINED")
+                }
+                callButton(symbol: "bubble.left.fill", label: "Reply", bg: .white.opacity(0.16), fg: .white) {
+                    showQuickReply = true
                 }
                 callButton(symbol: isVideo ? "video.fill" : "phone.fill", label: "Accept", bg: Color(red: 0.086, green: 0.639, blue: 0.290), fg: .white, big: true) {
                     model.accept()
@@ -221,7 +236,7 @@ struct LiveKitCallScreen: View {
             }
         } else {
             VStack(spacing: 22) {
-                HStack(spacing: 14) {
+                HStack(spacing: 12) {
                     callButton(
                         symbol: model.muted ? "mic.slash.fill" : "mic.fill",
                         label: model.muted ? "Unmute" : "Mute",
@@ -235,6 +250,16 @@ struct LiveKitCallScreen: View {
                         bg: model.speaker ? .white : .white.opacity(0.16),
                         fg: model.speaker ? .black : .white
                     ) { model.toggleSpeaker() }
+
+                    VStack(spacing: 6) {
+                        ZStack {
+                            Circle().fill(.white.opacity(0.16)).frame(width: 56, height: 56)
+                            RoutePickerView().frame(width: 34, height: 34)
+                        }
+                        Text("Audio")
+                            .font(.caption2)
+                            .foregroundStyle(.white.opacity(0.82))
+                    }
 
                     callButton(
                         symbol: model.camOn ? "video.fill" : "video.slash.fill",
@@ -303,6 +328,7 @@ private final class LiveKitCallModel: ObservableObject {
     @Published var permsDenied = false
     @Published var connected = false
     @Published var reconnecting = false
+    @Published var connQuality: ConnectionQuality = .unknown
     @Published var muted = false
     @Published var speaker: Bool
     @Published var camOn: Bool
@@ -485,6 +511,15 @@ private final class LiveKitCallModel: ObservableObject {
         Task { _ = try? await capturer.switchCameraPosition() }
     }
 
+    func declineWithReply(_ text: String) {
+        let convId = call.row.conversationId
+        let sender = call.incoming ? call.row.calleeId : call.row.callerId
+        Task.detached {
+            _ = try? await Backend.shared.send(convId, me: sender, body: text)
+        }
+        finish("DECLINED")
+    }
+
     func finish(_ endStatus: String = "ENDED") {
         guard !finished else { return }
         finished = true
@@ -615,6 +650,7 @@ private final class LiveKitCallModel: ObservableObject {
                     },
                     onConnected: { [weak self] in self?.markConnected() },
                     onReconnecting: { [weak self] in self?.reconnecting = true },
+                    onQuality: { [weak self] q in self?.connQuality = q },
                     onDisconnected: { [weak self] in
                         guard let self, self.connected, !self.finished else { return }
                         self.reconnecting = false
@@ -706,6 +742,7 @@ private final class RoomDelegateProxy: RoomDelegate, @unchecked Sendable {
     let onVideoUnsubscribed: @MainActor (VideoTrack) -> Void
     let onConnected: @MainActor () -> Void
     let onReconnecting: @MainActor () -> Void
+    let onQuality: @MainActor (ConnectionQuality) -> Void
     let onDisconnected: @MainActor () -> Void
 
     init(
@@ -713,13 +750,20 @@ private final class RoomDelegateProxy: RoomDelegate, @unchecked Sendable {
         onVideoUnsubscribed: @escaping @MainActor (VideoTrack) -> Void,
         onConnected: @escaping @MainActor () -> Void,
         onReconnecting: @escaping @MainActor () -> Void,
+        onQuality: @escaping @MainActor (ConnectionQuality) -> Void,
         onDisconnected: @escaping @MainActor () -> Void
     ) {
         self.onVideoSubscribed = onVideoSubscribed
         self.onVideoUnsubscribed = onVideoUnsubscribed
         self.onConnected = onConnected
         self.onReconnecting = onReconnecting
+        self.onQuality = onQuality
         self.onDisconnected = onDisconnected
+    }
+
+    nonisolated func room(_ room: Room, participant: Participant, didUpdateConnectionQuality connectionQuality: ConnectionQuality) {
+        guard participant is LocalParticipant else { return }
+        Task { @MainActor in onQuality(connectionQuality) }
     }
 
     nonisolated func room(_ room: Room, participant: RemoteParticipant, didSubscribeTrack publication: RemoteTrackPublication) {
@@ -746,6 +790,41 @@ private final class RoomDelegateProxy: RoomDelegate, @unchecked Sendable {
             break
         }
     }
+}
+
+private struct SignalBarsView: View {
+    let quality: ConnectionQuality
+    private var spec: (lit: Int, color: Color) {
+        switch quality {
+        case .excellent, .good: (3, Color(red: 0.290, green: 0.871, blue: 0.502))
+        case .poor: (2, Color(red: 0.984, green: 0.749, blue: 0.141))
+        case .lost: (1, Color(red: 0.973, green: 0.443, blue: 0.443))
+        default: (2, .white.opacity(0.55))
+        }
+    }
+    var body: some View {
+        let s = spec
+        HStack(alignment: .bottom, spacing: 2) {
+            ForEach(0..<3, id: \.self) { i in
+                RoundedRectangle(cornerRadius: 1)
+                    .fill(i < s.lit ? s.color : .white.opacity(0.25))
+                    .frame(width: 3, height: CGFloat(5 + i * 3))
+            }
+        }
+        .accessibilityLabel("Call signal")
+    }
+}
+
+private struct RoutePickerView: UIViewRepresentable {
+    func makeUIView(context: Context) -> AVRoutePickerView {
+        let v = AVRoutePickerView()
+        v.backgroundColor = .clear
+        v.tintColor = .white
+        v.activeTintColor = UIColor(red: 0.290, green: 0.871, blue: 0.502, alpha: 1)
+        v.prioritizesVideoDevices = false
+        return v
+    }
+    func updateUIView(_ uiView: AVRoutePickerView, context: Context) {}
 }
 
 private struct AddParticipantSheet: View {

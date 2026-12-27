@@ -615,7 +615,7 @@ end $$;
 
 create or replace function public.mark_delivery_failed(p_task uuid, p_reason text default 'Customer unreachable') returns void
 language plpgsql security definer set search_path = public, extensions as $$
-declare t public.tasks; my uuid := public.me(); o public.orders;
+declare t public.tasks; my uuid := public.me(); o public.orders; rpin text;
 begin
   select * into t from public.tasks where id = p_task for update;
   if not found or t.driver_id is distinct from my or t.order_id is null then raise exception 'delivery not found'; end if;
@@ -624,8 +624,18 @@ begin
   insert into public.task_events (task_id, driver_id, vehicle_id, event, reason) values (t.id, my, t.vehicle_id, 'MISSED', 'CUSTOMER_UNREACHABLE');
   update public.tasks set status = 'CANCELLED', cancelled_by = 'DRIVER', cancel_reason = 'RIDER_UNREACHABLE', cancel_note = left(coalesce(p_reason, ''), 200) where id = t.id;
   if found then
-    update public.orders set status = 'DELIVERY_FAILED', issue_flag = 'DELIVERY_FAILED', issue_note = left(coalesce(p_reason, 'Customer unreachable'), 200), resolution_actor = 'DRIVER' where id = o.id;
-    perform public.push_note_team(o.listing_id, 'ORDER_RESILIENCE', 'Delivery failed — return parcel', 'Rider could not reach the customer. Please arrange return or call the customer.', 'orders-for/' || o.listing_id);
+    rpin := public.new_pin();
+    update public.orders
+       set status = 'DELIVERY_FAILED',
+           return_status = 'RETURNING',
+           issue_flag = 'DELIVERY_FAILED',
+           issue_note = left(coalesce(p_reason, 'Customer unreachable'), 200),
+           resolution_actor = 'DRIVER'
+     where id = o.id;
+    insert into public.order_return_pins (order_id, listing_id, driver_id, pin)
+    values (o.id, o.listing_id, my, rpin)
+    on conflict (order_id) do update set driver_id = excluded.driver_id, pin = excluded.pin, created_at = now();
+    perform public.push_note_team(o.listing_id, 'ORDER_RESILIENCE', 'Delivery failed — return parcel', 'Rider could not reach the customer. Return PIN: ' || rpin || '. Confirm handover when back.', 'orders-for/' || o.listing_id);
     perform public.push_note(o.buyer_id, 'ORDER_RESILIENCE', 'Delivery attempt failed', 'The rider could not reach you. Call the shop to arrange redelivery or pickup.', 'cloud-order/' || o.id);
   end if;
 end $$;

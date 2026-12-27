@@ -19,6 +19,8 @@ struct CloudOrderScreen: View {
     @State private var confirmReject = false
     @State private var showShip = false
     @State private var selfPin: String?
+    @State private var returnPin: String?
+    @State private var proofURL: URL?
     @State private var showNoteEdit = false
     @State private var showIssue = false
     @State private var showSmartAccept = false
@@ -168,6 +170,12 @@ struct CloudOrderScreen: View {
                 if mine && cur.deliveryMode == "SELF_DELIVERY" && ["ACCEPTED", "READY", "PICKED_UP"].contains(cur.status) && selfPin == nil {
                     selfPin = await Backend.shared.myDeliveryPin(orderId: id)
                 }
+                if !mine && cur.status == "DELIVERY_FAILED" && cur.returnStatus == "RETURNING" && returnPin == nil {
+                    returnPin = await Backend.shared.myOrderReturnPin(orderId: id)
+                }
+                if let path = cur.proofPhotoUrl, !path.isEmpty, proofURL == nil {
+                    proofURL = try? await Backend.shared.signedURL(bucket: "delivery-proofs", path: path)
+                }
                 if !mine && cur.status == "PLACED" && supply == nil {
                     supply = (try? await Backend.shared.nearbyDeliverySupply(listingId: cur.listingId)) ?? nil
                 }
@@ -264,6 +272,17 @@ struct CloudOrderScreen: View {
                 }.padding(.top, 14)
                 if o.deliveryMode != "PICKUP" {
                     LocationNoteCard(note: o.locationNote, canEdit: orderLive(o.status)) { showNoteEdit = true }.padding(.top, 12)
+                }
+                if !vendor && !["PICKUP", "SHIP"].contains(o.deliveryMode) && orderLive(o.status) {
+                    dropPreferencesCard(o).padding(.top, 10)
+                }
+                if vendor && o.status == "DELIVERY_FAILED" && o.returnStatus == "RETURNING" {
+                    returnToShopCard(o).padding(.top, 10)
+                } else if o.status == "DELIVERY_FAILED" && o.returnStatus == "RETURNED" {
+                    Notice("Parcel returned to shop and confirmed.").padding(.top, 10)
+                }
+                if !(o.proofPhotoUrl ?? "").isEmpty {
+                    doorstepProofCard.padding(.top, 10)
                 }
                 ShipToCard(o: o).padding(.top, 12)
                 ShipmentCard(o: o).padding(.top, 12)
@@ -400,6 +419,69 @@ struct CloudOrderScreen: View {
                 PrimaryButton(resBusy ? "Working…" : "Enter customer PIN to finish", enabled: !resBusy) { showPinEntry = true }.padding(.top, 18)
             }
         default: EmptyView()
+        }
+    }
+
+    private func dropPreferencesCard(_ o: CloudOrderRow) -> some View {
+        let choices: [(String, String)] = [("HAND_TO_ME", "Hand to me"), ("LEAVE_AT_DOOR", "Doorstep"), ("SECURITY", "Security")]
+        return BucksCard {
+            Text("Drop preferences").bucks(.titleSmall).foregroundStyle(BucksColor.onSurface)
+            HStack(spacing: 8) {
+                ForEach(choices, id: \.0) { code, label in
+                    BucksChip(label, selected: o.handoverMode == code) {
+                        guard !resBusy else { return }
+                        resBusy = true
+                        Task {
+                            defer { resBusy = false }
+                            do { try await Backend.shared.setDropInstructions(orderId: o.id, handover: code, ringBell: o.ringBell); _ = try? await commerce.order(id); session.toast("Drop preference saved.") }
+                            catch { session.toast(friendlyError(error)) }
+                        }
+                    }
+                }
+            }.padding(.top, 8)
+            Toggle(isOn: Binding(get: { o.ringBell }, set: { next in
+                guard !resBusy else { return }
+                resBusy = true
+                Task {
+                    defer { resBusy = false }
+                    do { try await Backend.shared.setDropInstructions(orderId: o.id, handover: o.handoverMode, ringBell: next); _ = try? await commerce.order(id) }
+                    catch { session.toast(friendlyError(error)) }
+                }
+            })) {
+                Text("Ring doorbell").bucks(.bodySmall).foregroundStyle(BucksColor.onSurface)
+            }.padding(.top, 6)
+        }
+    }
+
+    private func returnToShopCard(_ o: CloudOrderRow) -> some View {
+        BucksCard {
+            Text("Return to shop").bucks(.titleSmall).foregroundStyle(BucksColor.onSurface)
+            Muted(returnPin.map { "Share return PIN \($0) with the rider, or tap below once you receive the parcel." } ?? "Confirm below once the rider returns the parcel.")
+                .padding(.top, 4)
+            SmallButton(resBusy ? "Confirming…" : "Confirm parcel returned", enabled: !resBusy) {
+                resBusy = true
+                Task {
+                    defer { resBusy = false }
+                    do { try await Backend.shared.confirmDeliveryReturn(orderId: o.id); returnPin = nil; _ = try? await commerce.order(id); session.toast("Parcel return confirmed.") }
+                    catch { session.toast(friendlyError(error)) }
+                }
+            }.padding(.top, 10)
+        }
+    }
+
+    private var doorstepProofCard: some View {
+        BucksCard {
+            HStack {
+                Image(systemName: "camera.fill").foregroundStyle(BucksColor.good)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Doorstep photo proof").bucks(.titleSmall).foregroundStyle(BucksColor.onSurface)
+                    Muted("Uploaded by your delivery rider.")
+                }
+                Spacer()
+                if let proofURL {
+                    Link("View", destination: proofURL).bucks(.labelLarge).foregroundStyle(BucksColor.primary)
+                }
+            }
         }
     }
 
