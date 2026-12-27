@@ -26,10 +26,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import com.bucks.app.data.Prefs
 import com.bucks.app.ui.Invite
 import com.bucks.app.ui.findActivity
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
@@ -362,10 +365,6 @@ private fun ActiveRideCard(r: Ride, onReturn: () -> Unit) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
-private enum class HomeMapLayer { ALL, ONLINE, SHOPS, SERVICES, VEHICLES }
-
-private val HOME_QUICK_KEYWORDS = listOf("Biriyani", "Vegetables", "Grocery", "Food", "Auto", "Cab")
 private val HOME_VEHICLE_KW = Regex("\\b(auto|autos|rickshaw|cab|cabs|taxi|ride|bike|scooter|commute|vehicle|vehicles|tempo|van|parcel)\\b", RegexOption.IGNORE_CASE)
 private val HOME_NON_RIDE_KW = Regex("\\b(repair|service|mechanic|wash|parts|showroom|tyre|puncture|spare|accessories|helmet|rental|shop|store)\\b", RegexOption.IGNORE_CASE)
 
@@ -398,6 +397,7 @@ internal fun shouldShowSpacedBadge(
     return true
 }
 
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun HomeScreen(
     vm: BucksViewModel,
@@ -462,7 +462,6 @@ fun HomeScreen(
     var mapHits by remember { mutableStateOf<List<SearchHit>>(emptyList()) }
     var mapPoints by remember { mutableStateOf<Map<String, LatLng>>(emptyMap()) }
     var liveVehicles by remember { mutableStateOf<List<RideOption>>(emptyList()) }
-    var layer by rememberSaveable { mutableStateOf(HomeMapLayer.ALL) }
     var selectedListing by remember { mutableStateOf<SearchHit?>(null) }
     var selectedVehicle by remember { mutableStateOf<RideOption?>(null) }
     var showAddresses by remember { mutableStateOf(false) }
@@ -562,21 +561,11 @@ fun HomeScreen(
     val vehicleAmber = Color(0xFFD97706)
     val offlineSlate = Color(0xFF94A3B8)
 
-    val visibleHits = remember(mapHits, layer) {
-        when (layer) {
-            HomeMapLayer.ALL -> mapHits
-            HomeMapLayer.ONLINE -> mapHits.filter { it.online }
-            HomeMapLayer.SHOPS -> mapHits.filter { it.kind == "BUSINESS" }
-            HomeMapLayer.SERVICES -> mapHits.filter { it.kind == "SKILL" }
-            HomeMapLayer.VEHICLES -> emptyList()
-        }
-    }
-
     val mePt = s.me ?: vm.mePos
     val meColor = MeColor
     val pins = remember(
-        mePt, visibleHits, mapPoints, keywordActive, keywordHits, keywordPoints, isVehicleKw,
-        wantedVehicleKind, keywordVehicles, drivers, liveVehicles, layer, selectedListing, selectedVehicle, meColor
+        mePt, mapHits, mapPoints, keywordActive, keywordHits, keywordPoints, isVehicleKw,
+        wantedVehicleKind, keywordVehicles, drivers, liveVehicles, selectedListing, selectedVehicle, meColor
     ) {
         buildList {
             add(pinAt(mePt, "You", meColor, big = true))
@@ -611,7 +600,7 @@ fun HomeScreen(
                 }
             } else {
                 // Ambient Browse Mode: clean dots + max 3 spatially spaced highlight badges (+ selected pin).
-                visibleHits.sortedByDescending { it.online }.take(25).forEach { h ->
+                mapHits.sortedByDescending { it.online }.take(25).forEach { h ->
                     val pt = mapPoints[h.id] ?: return@forEach
                     val isSel = selectedListing?.id == h.id
                     val color = when {
@@ -623,15 +612,12 @@ fun HomeScreen(
                     val badge = if (showHighlight) h.title.take(14) else null
                     add(MapPin(0f, 0f, h.title, color, big = false, at = pt, id = "l:${h.id}", badge = badge, selected = isSel))
                 }
-                if (layer == HomeMapLayer.ALL || layer == HomeMapLayer.ONLINE || layer == HomeMapLayer.VEHICLES) {
-                    drivers.filter { it.online }.take(15).forEachIndexed { idx, d ->
-                        val opt = liveVehicles.getOrNull(idx)
-                        val isSel = selectedVehicle != null && selectedVehicle?.pick == opt?.pick
-                        val showVBadge = isSel || (layer == HomeMapLayer.VEHICLES && shouldShowSpacedBadge(d.pos, badged, mePt, maxBadges = 3, minGapKm = 0.45))
-                        val badge = if (showVBadge) "${d.vehicle.label} · ₹${opt?.base ?: 20}+${opt?.perKm ?: d.vehicle.farePerKm}" else null
-                        val id = opt?.let { "v:${it.pick}" } ?: "d:${d.id}"
-                        add(MapPin(0f, 0f, d.vehicle.label, vehicleAmber, big = false, at = d.pos, id = id, badge = badge, selected = isSel))
-                    }
+                drivers.filter { it.online }.take(15).forEachIndexed { idx, d ->
+                    val opt = liveVehicles.getOrNull(idx)
+                    val isSel = selectedVehicle != null && selectedVehicle?.pick == opt?.pick
+                    val badge = if (isSel) "${d.vehicle.label} · ₹${opt?.base ?: 20}+${opt?.perKm ?: d.vehicle.farePerKm}" else null
+                    val id = opt?.let { "v:${it.pick}" } ?: "d:${d.id}"
+                    add(MapPin(0f, 0f, d.vehicle.label, vehicleAmber, big = false, at = d.pos, id = id, badge = badge, selected = isSel))
                 }
             }
         }
@@ -661,7 +647,8 @@ fun HomeScreen(
             onMyLocation = ::locate,
             locating = locating,
             controlsAlignment = Alignment.TopEnd,
-            controlsPadding = PaddingValues(top = 128.dp, end = 14.dp),
+            // Full map button lives cleanly in the right-hand map stack (replacing the removed top pill strip).
+            controlsPadding = PaddingValues(top = 126.dp, end = 14.dp),
             onPinTap = { p ->
                 val id = p.id ?: return@BucksMap
                 when {
@@ -679,7 +666,24 @@ fun HomeScreen(
             }
         )
 
-        // 2. Clean floating Top Header + Filter Layer Row (NO drawer, NO Recommended clutter)
+        // Floating Full-map button above BucksMap zoom/location controls (no top chip clutter).
+        Surface(
+            shape = CircleShape,
+            shadowElevation = 4.dp,
+            color = MaterialTheme.colorScheme.surface,
+            modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 74.dp, end = 14.dp)
+                .size(44.dp).clip(CircleShape).clickable {
+                    MapsPick.place = null
+                    MapsPick.routeCtx = null
+                    onPlace()
+                }
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.OpenInFull, stringResource(R.string.hmap_full_map), Modifier.size(19.dp), tint = MaterialTheme.colorScheme.onSurface)
+            }
+        }
+
+        // 2. Clean floating Top Header (filter pills removed for a calm map-first view)
         Column(
             Modifier.align(Alignment.TopCenter).fillMaxWidth().statusBarsPadding().padding(horizontal = Gutter, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -725,27 +729,6 @@ fun HomeScreen(
                             BadgedIcon(Icons.Outlined.Inbox, stringResource(R.string.gl_inbox_title), totalAlerts, size = 21, ring = true)
                         }
                     }
-                }
-            }
-
-            // Minimal Map Filter Chips: All · Online · Shops · Services · Vehicles · Full map
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                val onlineCount = mapHits.count { it.online }
-                Chip(stringResource(R.string.hmap_filter_all), selected = layer == HomeMapLayer.ALL) { layer = HomeMapLayer.ALL }
-                Chip(
-                    text = if (onlineCount > 0) "${stringResource(R.string.hmap_filter_online)} ($onlineCount)" else stringResource(R.string.hmap_filter_online),
-                    selected = layer == HomeMapLayer.ONLINE
-                ) { layer = HomeMapLayer.ONLINE }
-                Chip(stringResource(R.string.hmap_filter_shops), selected = layer == HomeMapLayer.SHOPS) { layer = HomeMapLayer.SHOPS }
-                Chip(stringResource(R.string.hmap_filter_services), selected = layer == HomeMapLayer.SERVICES) { layer = HomeMapLayer.SERVICES }
-                Chip(
-                    text = if (liveVehicles.isNotEmpty()) "${stringResource(R.string.hmap_filter_vehicles)} (${liveVehicles.size})" else stringResource(R.string.hmap_filter_vehicles),
-                    selected = layer == HomeMapLayer.VEHICLES
-                ) { layer = HomeMapLayer.VEHICLES }
-                Chip(stringResource(R.string.hmap_full_map), selected = false, icon = Icons.Rounded.OpenInFull) {
-                    MapsPick.place = null
-                    MapsPick.routeCtx = null
-                    onPlace()
                 }
             }
 
@@ -881,6 +864,7 @@ fun HomeScreen(
                                 color = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.clip(CircleShape).clickable {
                                     focusMgr.clearFocus()
+                                    Prefs.recordSearch(trimmedKw)
                                     onQuery(trimmedKw)
                                 }.padding(horizontal = 8.dp, vertical = 4.dp)
                             )
@@ -902,6 +886,7 @@ fun HomeScreen(
                                 Muted("No nearby pins matched “$trimmedKw”.", Modifier.weight(1f))
                                 SmallButton("Search 50 km", tonal = true) {
                                     focusMgr.clearFocus()
+                                    Prefs.recordSearch(trimmedKw)
                                     onQuery(trimmedKw)
                                 }
                             }
@@ -986,11 +971,47 @@ fun HomeScreen(
                         }
                     }
                 }
-            } else if (selectedListing == null && selectedVehicle == null) {
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    HOME_QUICK_KEYWORDS.forEach { kw ->
-                        Chip(kw, selected = false) { keyword = kw }
+            } else if (selectedListing == null && selectedVehicle == null && Prefs.recentSearches.isNotEmpty()) {
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        Icons.Rounded.History,
+                        contentDescription = "Recent searches",
+                        modifier = Modifier.size(16.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Prefs.recentSearches.forEach { kw ->
+                        Surface(
+                            shape = CircleShape,
+                            shadowElevation = 2.dp,
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier.clip(CircleShape).combinedClickable(
+                                onClick = {
+                                    Prefs.recordSearch(kw)
+                                    keyword = kw
+                                },
+                                onLongClick = { Prefs.removeSearch(kw) }
+                            )
+                        ) {
+                            Text(
+                                kw,
+                                style = MaterialTheme.typography.labelLarge,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                            )
+                        }
                     }
+                    Text(
+                        stringResource(R.string.hc_clear),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.clip(CircleShape).clickable { Prefs.clearSearches() }
+                            .padding(horizontal = 10.dp, vertical = 7.dp)
+                    )
                 }
             }
 
@@ -1016,7 +1037,10 @@ fun HomeScreen(
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(onSearch = {
                             focusMgr.clearFocus()
-                            if (trimmedKw.isNotEmpty()) onQuery(trimmedKw)
+                            if (trimmedKw.isNotEmpty()) {
+                                Prefs.recordSearch(trimmedKw)
+                                onQuery(trimmedKw)
+                            }
                         }),
                         decorationBox = { inner ->
                             Box {
@@ -1035,7 +1059,13 @@ fun HomeScreen(
                         IconButton(onClick = { keyword = ""; selectedListing = null; selectedVehicle = null }) {
                             Icon(Icons.Rounded.Close, stringResource(R.string.g3_cd_clear), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        IconButton(onClick = { focusMgr.clearFocus(); if (trimmedKw.isNotEmpty()) onQuery(trimmedKw) }) {
+                        IconButton(onClick = {
+                            focusMgr.clearFocus()
+                            if (trimmedKw.isNotEmpty()) {
+                                Prefs.recordSearch(trimmedKw)
+                                onQuery(trimmedKw)
+                            }
+                        }) {
                             Box(Modifier.size(34.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary), contentAlignment = Alignment.Center) {
                                 Icon(Icons.AutoMirrored.Rounded.ArrowForward, stringResource(R.string.gl_search_hint), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onPrimary)
                             }

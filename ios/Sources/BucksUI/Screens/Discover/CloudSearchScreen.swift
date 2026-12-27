@@ -92,7 +92,7 @@ struct CloudSearchScreen: View {
             Image(systemName: "magnifyingglass").font(.system(size: 18, weight: .semibold)).foregroundStyle(BucksColor.onSurface)
             TextField("", text: query, prompt: Text("Search shops, products, services, auto…").foregroundStyle(BucksColor.onSurfaceVariant))
                 .bucksFont(.bodyLarge).fontWeight(.semibold).foregroundStyle(BucksColor.onSurface).tint(BucksColor.onSurface).focused($focused)
-                .submitLabel(.search).onSubmit { d.search() }
+                .submitLabel(.search).onSubmit { Prefs.shared.recordSearch(d.query); d.search() }
                 .accessibilityLabel("Search")
             if !d.query.isEmpty {
                 Button { d.clear() } label: {

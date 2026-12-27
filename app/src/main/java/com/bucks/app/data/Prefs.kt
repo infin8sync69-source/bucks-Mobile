@@ -7,6 +7,7 @@ import com.bucks.app.R
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import org.json.JSONArray
 
 /**
  * Appearance and data preferences. These stay on the phone (they describe this device, not the
@@ -30,7 +31,50 @@ object Prefs {
         language = sp.getString("language", "en") ?: "en"
         askedLocationFlag = sp.getBoolean("askedLocation", false)
         shareUsage = sp.getBoolean("shareUsage", true)
+        recentSearches = loadSearches()
         sp.getString("country", null)?.let { Money.country = Countries.of(it) }
+    }
+
+    private const val MAX_SEARCH_HISTORY = 8
+    private const val MAX_SEARCH_LEN = 40
+    var recentSearches by mutableStateOf<List<String>>(emptyList()); private set
+
+    private fun loadSearches(): List<String> = runCatching {
+        val raw = sp.getString("recent_searches", null) ?: return emptyList()
+        val arr = JSONArray(raw)
+        buildList {
+            for (i in 0 until arr.length()) {
+                val s = arr.optString(i).trim()
+                if (s.length >= 2) add(s)
+            }
+        }.take(MAX_SEARCH_HISTORY)
+    }.getOrDefault(emptyList())
+
+    private fun saveSearches(list: List<String>) {
+        recentSearches = list
+        if (!::sp.isInitialized) return
+        val arr = JSONArray()
+        list.forEach { arr.put(it) }
+        sp.edit().putString("recent_searches", arr.toString()).apply()
+    }
+
+    /** Records an intentionally submitted search keyword (on-device only, MRU deduplicated, max 8). */
+    fun recordSearch(raw: String) {
+        val clean = raw.trim().replace(Regex("\\s+"), " ").take(MAX_SEARCH_LEN)
+        if (clean.length < 2) return
+        val next = buildList {
+            add(clean)
+            recentSearches.forEach { if (!it.equals(clean, ignoreCase = true)) add(it) }
+        }.take(MAX_SEARCH_HISTORY)
+        saveSearches(next)
+    }
+
+    fun removeSearch(keyword: String) {
+        saveSearches(recentSearches.filterNot { it.equals(keyword, ignoreCase = true) })
+    }
+
+    fun clearSearches() {
+        saveSearches(emptyList())
     }
 
     var theme by mutableStateOf(Theme.SYSTEM); private set

@@ -4,19 +4,10 @@ import BucksCore
 import UIKit
 #endif
 
-private enum HomeMapFilter: String, CaseIterable {
-    case all = "All"
-    case online = "Online"
-    case shops = "Shops"
-    case services = "Services"
-    case vehicles = "Vehicles"
-}
-
 private let homeShopColor = BucksColor.shopLive
 private let homeServiceColor = BucksColor.serviceLive
 private let homeVehicleColor = BucksColor.vehicleLive
 
-private let homeQuickKeywords = ["Biriyani", "Vegetables", "Grocery", "Food", "Auto", "Cab"]
 private let homeVehicleRegex = try? NSRegularExpression(pattern: "\\b(auto|autos|rickshaw|cab|cabs|taxi|ride|bike|scooter|commute|vehicle|vehicles|tempo|van|parcel)\\b", options: .caseInsensitive)
 private let homeNonRideRegex = try? NSRegularExpression(pattern: "\\b(repair|service|mechanic|wash|parts|showroom|tyre|puncture|spare|accessories|helmet|rental|shop|store)\\b", options: .caseInsensitive)
 
@@ -44,8 +35,8 @@ func shouldShowSpacedBadge(_ pt: LatLng, badged: inout [LatLng], mePt: LatLng, m
 }
 
 /// Map-first Home screen: full-bleed map highlighting live online shops (emerald), online services (indigo),
-/// and online vehicles (amber), filter chips, "Search this area", tapped pin preview card, and a live docked
-/// keyword search bar with a synced horizontal showcase carousel.
+/// and online vehicles (amber), "Search this area", tapped pin preview card, and a live docked
+/// keyword search bar with on-device recent search history and a synced horizontal showcase carousel.
 struct HomeScreen: View {
     @Environment(AppSession.self) private var session
     @Environment(Router.self) private var router
@@ -64,7 +55,6 @@ struct HomeScreen: View {
     @State private var searchingKeyword = false
     @FocusState private var searchFocused: Bool
 
-    @State private var filter: HomeMapFilter = .all
     @State private var mapHits: [SearchHit] = []
     @State private var mapPoints: [String: LatLng] = [:]
     @State private var loadingMap = false
@@ -73,7 +63,7 @@ struct HomeScreen: View {
     @State private var selectedHit: SearchHit?
     @State private var selectedDriver: Driver?
     @State private var areaReload = 0
-    @State private var topChromeHeight: CGFloat = 132
+    @State private var topChromeHeight: CGFloat = 74
 
     private var d: Dispatch { session.dispatch }
 
@@ -141,11 +131,8 @@ struct HomeScreen: View {
             .ignoresSafeArea()
 
             VStack(spacing: BucksSpace.s) {
-                VStack(spacing: BucksSpace.s) {
-                    topCapsules
-                    filterStrip
-                }
-                .background(GeometryReader { g in Color.clear.preference(key: HomeTopChromeHeightKey.self, value: g.size.height) })
+                topCapsules
+                    .background(GeometryReader { g in Color.clear.preference(key: HomeTopChromeHeightKey.self, value: g.size.height) })
                 if staleArea || loadingMap {
                     Button {
                         if let b = cmds.bounds() {
@@ -182,7 +169,7 @@ struct HomeScreen: View {
                 .bucksGlass(.clear, in: Capsule(style: .continuous))
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-            .padding(.trailing, BucksSpace.edge).padding(.top, max(topChromeHeight + BucksSpace.s, 112))
+            .padding(.trailing, BucksSpace.edge).padding(.top, max(topChromeHeight + BucksSpace.s, 74))
             .onPreferenceChange(HomeTopChromeHeightKey.self) { h in if h > 0 { topChromeHeight = h } }
 
             VStack(spacing: 0) {
@@ -215,7 +202,7 @@ struct HomeScreen: View {
         .sheet(isPresented: $showActivity) { ActivitySheet(items: activityItems(session)) { item in showActivity = false; router.push(item.route) } }
     }
 
-    // MARK: top bar & filters
+    // MARK: top bar
 
     private var topCapsules: some View {
         VStack(spacing: BucksSpace.s) {
@@ -284,46 +271,35 @@ struct HomeScreen: View {
         .padding(.horizontal, BucksSpace.edge).padding(.top, BucksSpace.s)
     }
 
-    private var filterStrip: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                ForEach(HomeMapFilter.allCases, id: \.self) { f in
-                    let on = filter == f
-                    Button {
-                        filter = f
-                        selectedHit = nil; selectedDriver = nil
-                    } label: {
-                        HStack(spacing: 5) {
-                            if f == .online { Circle().fill(homeShopColor).frame(width: 7, height: 7) }
-                            else if f == .shops { Circle().fill(homeShopColor).frame(width: 7, height: 7) }
-                            else if f == .services { Circle().fill(homeServiceColor).frame(width: 7, height: 7) }
-                            else if f == .vehicles { Circle().fill(homeVehicleColor).frame(width: 7, height: 7) }
-                            Text(f.rawValue).bucks(.labelLarge).fontWeight(.semibold)
-                        }
-                        .foregroundStyle(on ? BucksColor.onSecondary : BucksColor.onSurface)
-                        .padding(.horizontal, 12).frame(height: 36)
-                        .background(Capsule().fill(on ? BucksColor.secondary : BucksColor.surface.opacity(0.95)))
-                        .shadow(color: .black.opacity(0.1), radius: 3, y: 1)
-                        .frame(minHeight: 44).contentShape(Rectangle())
-                    }.buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
-                }
-            }
-            .padding(.horizontal, BucksSpace.edge)
-        }
-    }
-
     // MARK: bottom dock
 
     private var homeDock: some View {
         VStack(alignment: .leading, spacing: BucksSpace.s) {
             if keywordActive {
                 keywordShowcaseSection
-            } else if selectedHit == nil && selectedDriver == nil {
+            } else if selectedHit == nil && selectedDriver == nil && !Prefs.shared.recentSearches.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
-                        ForEach(homeQuickKeywords, id: \.self) { kw in
-                            BucksChip(kw, selected: false) { keyword = kw }
+                        Image(systemName: "clock.arrow.circlepath")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(BucksColor.glassMuted)
+                        ForEach(Prefs.shared.recentSearches, id: \.self) { kw in
+                            BucksChip(kw, selected: false) {
+                                Prefs.shared.recordSearch(kw)
+                                keyword = kw
+                            }
+                            .contextMenu {
+                                Button("Remove", role: .destructive) {
+                                    Prefs.shared.removeSearch(kw)
+                                }
+                            }
                         }
+                        Button("Clear") { Prefs.shared.clearSearches() }
+                            .buttonStyle(.plain)
+                            .font(.bucks(.labelMedium))
+                            .foregroundStyle(BucksColor.glassMuted)
+                            .padding(.horizontal, 8)
+                            .frame(minHeight: 36)
                     }
                 }
             }
@@ -509,6 +485,9 @@ struct HomeScreen: View {
     }
 
     private func openFullSearch(_ q: String) {
+        if !q.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            Prefs.shared.recordSearch(q)
+        }
         if session.cloud {
             session.discover.useService(nil)
             session.discover.pendingQuery = q
@@ -627,18 +606,7 @@ struct HomeScreen: View {
         }
 
         // Ambient Browse Mode: max 3 spatially separated badges + selected pin
-        let show = mapHits.filter { h in
-            let isSvc = h.kind == "SKILL" || h.kind == "SERVICE"
-            let isShop = h.kind == "BUSINESS"
-            switch filter {
-            case .all: return true
-            case .online: return h.online
-            case .shops: return isShop
-            case .services: return isSvc
-            case .vehicles: return false
-            }
-        }
-        for h in show.sorted(by: { $0.online && !$1.online }).prefix(25) {
+        for h in mapHits.sorted(by: { $0.online && !$1.online }).prefix(25) {
             guard let pt = mapPoints[h.id] else { continue }
             let isSvc = h.kind == "SKILL" || h.kind == "SERVICE"
             let tint = h.online ? (isSvc ? homeServiceColor : homeShopColor) : BucksColor.outline
@@ -646,15 +614,12 @@ struct HomeScreen: View {
             let showBadge = isSel || (h.online && shouldShowSpacedBadge(pt, badged: &badged, mePt: mePt, maxBadges: 3, minGapKm: 0.45))
             out.append(MapPin(id: "h-\(h.id)", at: pt, title: h.title, tint: tint, badge: showBadge ? String(h.title.prefix(14)) : nil, selected: isSel))
         }
-        if filter == .all || filter == .online || filter == .vehicles {
-            for (i, r) in onlineRiders.prefix(15).enumerated() {
-                guard let at = r.at else { continue }
-                let opt = liveVehicles.filter { $0.vehicle == r.vehicle }[safe: i]
-                let isSel = selectedDriver?.id == r.id
-                let showBadge = isSel || (filter == .vehicles && shouldShowSpacedBadge(at, badged: &badged, mePt: mePt, maxBadges: 3, minGapKm: 0.45))
-                let label = opt.map { "\(r.vehicle.label) · ₹\($0.base)+\($0.perKm)" } ?? r.vehicle.label
-                out.append(MapPin(id: "d-\(r.id)", at: at, title: r.vehicle.label, tint: homeVehicleColor, badge: showBadge ? label : nil, selected: isSel))
-            }
+        for (i, r) in onlineRiders.prefix(15).enumerated() {
+            guard let at = r.at else { continue }
+            let opt = liveVehicles.filter { $0.vehicle == r.vehicle }[safe: i]
+            let isSel = selectedDriver?.id == r.id
+            let label = opt.map { "\(r.vehicle.label) · ₹\($0.base)+\($0.perKm)" } ?? r.vehicle.label
+            out.append(MapPin(id: "d-\(r.id)", at: at, title: r.vehicle.label, tint: homeVehicleColor, badge: isSel ? label : nil, selected: isSel))
         }
         return out
     }
