@@ -572,7 +572,7 @@ language sql stable security definer set search_path = public, extensions as $$
   from public.tasks t
   join public.driver_presence p on p.profile_id = public.me()
   cross join lateral jsonb_populate_record(t, jsonb_build_object('pin', '')) m
-  where t.status = 'SEARCHING' and public.can_claim(t.type, t.vehicle_kind, t.pickup, t.requester_id, t.only_riders, t.status_at)
+  where t.status = 'SEARCHING' and public.can_claim(t.type, t.vehicle_kind, t.pickup, t.requester_id, t.only_riders, t.status_at, coalesce(t.allow_auto, false), coalesce(t.wave_sent, 1))
   order by st_distance(t.pickup, p.location)
 $$;
 
@@ -596,7 +596,7 @@ begin
   select count(*) into k from task_events where driver_id = my and event = 'CANCELLED' and at > now() - interval '1 hour';
   if k >= 3 then raise exception 'you have handed back % trips in the last hour; try again later', k; end if;
   update tasks set status = 'MATCHED', driver_id = my, vehicle_id = v.id, driver_location = p.location
-   where id = p_task and status = 'SEARCHING' and public.can_claim(type, vehicle_kind, pickup, requester_id, only_riders, status_at)
+   where id = p_task and status = 'SEARCHING' and public.can_claim(type, vehicle_kind, pickup, requester_id, only_riders, status_at, coalesce(allow_auto, false), coalesce(wave_sent, 1))
   returning * into t;
   if not found then return false; end if;
   insert into task_events (task_id, driver_id, vehicle_id, event, km, fare) values (t.id, my, v.id, 'ACCEPTED', t.km, t.fare);

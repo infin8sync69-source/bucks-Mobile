@@ -86,7 +86,7 @@ private fun metres(km: Double) = if (km < 1) Str.get(R.string.g7_dist_m, (km * 1
 fun RideRequestCard(dr: DriverRide, onAccept: () -> Unit, onDecline: () -> Unit, modifier: Modifier = Modifier, busy: Boolean = false) {
     val left by animateFloatAsState((dr.secondsLeft / 30f).coerceIn(0f, 1f), tween(1000, easing = LinearEasing), label = "countdown")
     val urgent = dr.secondsLeft <= 7
-    val delivery = dr.kind == VehicleKind.BIKE || dr.pickupAt.isNotBlank()
+    val delivery = dr.isDelivery
     val requestDesc = if (delivery) stringResource(R.string.g7_drv_new_delivery_request) else stringResource(R.string.g7_drv_new_ride_request, dr.kind.label)
     val acceptLabel = stringResource(R.string.g7_drv_accept_request); val acceptingLabel = stringResource(R.string.g7_drv_accepting)
     Surface(modifier.popIn().widthIn(max = 520.dp).fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), shape = RoundedCornerShape(28.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline), color = MaterialTheme.colorScheme.surface, shadowElevation = 14.dp) {
@@ -142,6 +142,7 @@ private fun OnlineFabCore(onClick: () -> Unit) = Box(Modifier.size(72.dp).shadow
 fun OnlineSheet(vm: BucksViewModel, onDismiss: () -> Unit, onListings: () -> Unit, onEarnings: () -> Unit) {
     // Cloud builds: the vehicle comes from My vehicles on the server (checked ones only); demo builds use the local one.
     val s by vm.state.collectAsState(); val cloud = vm.dispatch.enabled; val v = if (cloud) null else s.pro?.vehicle; val cv = vm.cloudVehicle
+    var showJobs by remember { mutableStateOf(false) }
     ModalBottomSheet(onDismissRequest = onDismiss, dragHandle = { SheetCloseHandle(onDismiss) }) { Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 28.dp)) {
         Text(if (vm.providerOnline) stringResource(R.string.g7_drv_you_online) else stringResource(R.string.g7_drv_you_offline), style = MaterialTheme.typography.titleLarge); Muted(stringResource(R.string.g7_drv_online_only_note))
         Column(Modifier.padding(vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -162,6 +163,21 @@ fun OnlineSheet(vm: BucksViewModel, onDismiss: () -> Unit, onListings: () -> Uni
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             BucksCard(Modifier.weight(1f), onClick = { onDismiss(); onEarnings() }, padding = 14) { Text(Money.format(s.earnings), style = MaterialTheme.typography.titleLarge); Muted(stringResource(R.string.g7_drv_today)) }
             BucksCard(Modifier.weight(1f), onClick = { onDismiss(); onListings() }, padding = 14) { Text("${s.incoming.size}", style = MaterialTheme.typography.titleLarge); Muted(stringResource(R.string.g7_drv_incoming)) } }
+        if (cloud && cv != null) {
+            Row(
+                Modifier.padding(top = 12.dp).fillMaxWidth().clip(MaterialTheme.shapes.small)
+                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                    .clickable { showJobs = true }.padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.Rounded.TwoWheeler, null, tint = MaterialTheme.colorScheme.primary)
+                Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                    Text("Available deliveries & rides", style = MaterialTheme.typography.titleSmall)
+                    Muted(if (s.vehicleOnline) "Browse and accept waiting requests nearby." else "Go online first to see waiting requests.")
+                }
+                Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
         // Cloud drivers get paid through the UPI QR they upload; the rider's app opens it with the fare filled in.
         if (cloud && cv != null) { val link = vm.dispatch.paymentLink
             LaunchedEffect(Unit) { if (!vm.dispatch.paymentLinkLoaded) vm.dispatch.refreshPaymentLink() }
@@ -174,6 +190,67 @@ fun OnlineSheet(vm: BucksViewModel, onDismiss: () -> Unit, onListings: () -> Uni
             if (vm.demoTools && s.vehicleOnline) TintButton("Simulate a ride request", Modifier.weight(1f)) { onDismiss(); vm.simulateRing() }
             if (vm.demoTools && (s.businesses.any { it.online } || s.pro?.skillListings?.any { it.online } == true)) TintButton("Simulate an order", Modifier.weight(1f)) { onDismiss(); vm.simulateIncoming() } }
     } }
+    if (showJobs) {
+        AvailableJobsSheet(vm, online = s.vehicleOnline, onClose = { showJobs = false; onDismiss() }, onDismiss = { showJobs = false })
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AvailableJobsSheet(vm: BucksViewModel, online: Boolean, onClose: () -> Unit, onDismiss: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var jobs by remember { mutableStateOf<List<TaskRow>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    var claiming by remember { mutableStateOf<String?>(null) }
+
+    suspend fun load() {
+        loading = true
+        jobs = vm.dispatch.openJobs()
+        loading = false
+    }
+
+    LaunchedEffect(online) { load() }
+
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Available deliveries & rides", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                TextButton(onClick = { scope.launch { load() } }) { Text("Refresh") }
+            }
+            when {
+                !online -> Notice("Go online with an active vehicle and GPS on to see and accept waiting orders.")
+                loading -> Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                jobs.isEmpty() -> Muted("No open deliveries or rides in your area right now. Keep Bucks online to get rung immediately.")
+                else -> jobs.forEach { t ->
+                    val isDel = t.type == "DELIVERY"
+                    Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainer, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+                        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                BrandPill(if (isDel) "DELIVERY" else t.vehicleKind)
+                                Spacer(Modifier.weight(1f))
+                                Text(Money.format(t.fare), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+                            }
+                            RoutePoints(
+                                t.pickupLabel.ifBlank { if (isDel) "Shop" else "Pickup" },
+                                t.dropLabel.ifBlank { "Drop" }
+                            )
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Muted("${t.km} km", Modifier.weight(1f))
+                                SmallButton(if (claiming == t.id) "Accepting…" else "Accept ${Money.format(t.fare)}") {
+                                    if (claiming != null) return@SmallButton
+                                    claiming = t.id
+                                    vm.dispatch.acceptOpenJob(t) { ok ->
+                                        claiming = null
+                                        if (ok) onClose() else scope.launch { load() }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -196,7 +273,7 @@ fun DriverTripScreen(vm: BucksViewModel, onChatWith: (String, String) -> Unit, o
     LaunchedEffect(dr.id, dr.status) { if (cloud) meta = com.bucks.app.data.ResilienceBackend.taskMeta(dr.id) }
     // With cloud dispatch the server checks the PIN; the field clears once the trip has really started, so a wrong PIN stays for a retry.
     LaunchedEffect(dr.status) { if (dr.status == DriverRideStatus.IN_RIDE) pin = "" }
-    val delivery = dr.kind == VehicleKind.BIKE
+    val delivery = dr.isDelivery
     val noPhone = { vm.toast(Str.get(R.string.g7_drv_no_phone)) }
     val me = dr.driver ?: Geo.CENTER; val pickup = dr.pickup ?: me; val drop = dr.drop ?: me
     fun lerp(a: LatLng, b: LatLng, t: Float) = LatLng(a.lat + (b.lat - a.lat) * t, a.lng + (b.lng - a.lng) * t)
@@ -247,7 +324,7 @@ fun DriverTripScreen(vm: BucksViewModel, onChatWith: (String, String) -> Unit, o
                         if (delivery) Muted(dr.pickupAt.substringAfter(" · ", "").let { if (it.isBlank()) stringResource(R.string.g7_drv_order_for, dr.customer) else stringResource(R.string.g7_drv_order_for_detail, dr.customer, it) }, Modifier.padding(top = 2.dp))
                         Row(Modifier.padding(top = 4.dp, bottom = 14.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) { Muted(stringResource(R.string.g7_drv_minutes, maxOf(1, ((1 - dr.progress) * dr.pickupKm * 4).toInt()))); Muted(if (delivery) stringResource(R.string.g7_drv_shop_dist, metres(dr.pickupKm * (1 - dr.progress))) else stringResource(R.string.g7_drv_pickup_dist, metres(dr.pickupKm * (1 - dr.progress)))) }
                         meta?.locationNote?.takeIf { it.isNotBlank() }?.let { note -> Notice("Landmark: $note", Modifier.padding(bottom = 10.dp)) }
-                        MessageBar(stringResource(R.string.g7_drv_message_customer), onCall = { if (cloud) { if (dr.customerPhone.isBlank()) noPhone() else dial(ctx, dr.customerPhone) } else onCall(dr.customer, "+91 98450 00000") }) { if (cloud) { if (dr.customerPhone.isBlank()) noPhone() else sms(ctx, dr.customerPhone) } else onChatWith(dr.customer, "Customer") }
+                        MessageBar(if (delivery) "Call / chat shop" else stringResource(R.string.g7_drv_message_customer), onCall = { if (cloud) { if (dr.customerPhone.isBlank()) noPhone() else dial(ctx, dr.customerPhone) } else onCall(dr.customer, "+91 98450 00000") }) { if (cloud) { if (dr.customerPhone.isBlank()) noPhone() else sms(ctx, dr.customerPhone) } else onChatWith(dr.customer, "Customer") }
                         Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) { TextButton({ cancel = true }, enabled = !working) { Text(if (delivery) stringResource(R.string.g7_drv_cancel_delivery) else stringResource(R.string.g7_drv_cancel_ride), color = MaterialTheme.colorScheme.error) }; TextButton({ vm.driverNext() }, enabled = !working) { Text(if (working) stringResource(R.string.g7_drv_working) else if (delivery) stringResource(R.string.g7_drv_at_shop) else stringResource(R.string.g7_drv_arrived)) } }
                     }
                     DriverRideStatus.ARRIVED -> {

@@ -65,6 +65,15 @@ fun resilienceErr(e: Throwable, fallback: String = "Could not update right now. 
         ?: fallback
 }
 
+@Serializable
+data class AutoDeliveryQuote(
+    @SerialName("distance_km") val distanceKm: Double = 0.0,
+    @SerialName("bike_fee") val bikeFee: Int = 0,
+    @SerialName("auto_fee") val autoFee: Int = 0,
+    @SerialName("extra_fee") val extraFee: Int = 0,
+    @SerialName("autos_online") val autosOnline: Int = 0,
+)
+
 /** RPC wrappers for supabase/migrations/marketplace_resilience.sql (keep in parity with BackendResilience.swift). */
 object ResilienceBackend {
     private val db get() = Backend.client.postgrest
@@ -116,6 +125,17 @@ object ResilienceBackend {
             put("p_action", action)
             put("p_boost", boost)
         }).decodeAs()
+
+    /** Upfront price quote for voluntary Auto delivery when no delivery bikes are nearby. */
+    suspend fun autoDeliveryQuote(orderId: String): AutoDeliveryQuote? =
+        runCatching {
+            db.rpc("auto_delivery_quote", buildJsonObject { put("p_order", orderId) })
+                .decodeList<AutoDeliveryQuote>().firstOrNull()
+        }.getOrNull()
+
+    /** Buyer-only consent to upgrade a waiting delivery to Auto delivery at the upfront quoted price. */
+    suspend fun buyerChooseAutoDelivery(orderId: String): JsonObject =
+        db.rpc("buyer_choose_auto_delivery", buildJsonObject { put("p_order", orderId) }).decodeAs()
 
     suspend fun boostRide(taskId: String, add: Int): TaskRow =
         db.rpc("boost_ride", buildJsonObject { put("p_task", taskId); put("p_add", add) }).decodeAs()

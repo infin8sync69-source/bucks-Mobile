@@ -61,6 +61,8 @@ alter table public.orders add column if not exists issue_note text not null defa
 alter table public.orders add column if not exists location_note text not null default '';
 alter table public.orders add column if not exists remind_sent_at timestamptz;
 alter table public.orders add column if not exists resolution_actor text;
+alter table public.orders add column if not exists allow_auto_delivery boolean not null default false;
+alter table public.orders add column if not exists auto_delivery_fee integer;
 
 alter table public.orders drop constraint if exists orders_boost_fee_ok;
 alter table public.orders add constraint orders_boost_fee_ok check (boost_fee between 0 and 500);
@@ -73,6 +75,8 @@ alter table public.orders add constraint orders_resolution_actor_ok
 
 alter table public.tasks add column if not exists matched_at timestamptz;
 alter table public.tasks add column if not exists arrived_at timestamptz;
+alter table public.tasks add column if not exists allow_auto boolean not null default false;
+grant select (allow_auto) on public.tasks to authenticated;
 alter table public.tasks add column if not exists matched_dist_m double precision;
 alter table public.tasks add column if not exists idle_nudged_at timestamptz;
 alter table public.tasks add column if not exists boost_fee int not null default 0;
@@ -762,7 +766,7 @@ begin
       for d_id in
         select p.profile_id from public.driver_presence p
          where p.online and p.location is not null and p.updated_at > now() - interval '5 minutes'
-           and (p.kind = t.vehicle_kind or (t.type = 'DELIVERY' and p.kind = 'AUTO'))
+           and (p.kind = t.vehicle_kind or (t.type = 'DELIVERY' and coalesce(t.allow_auto, false) and p.kind = 'AUTO'))
            and p.profile_id <> t.requester_id
            and not (p.profile_id = any(coalesce(t.excluded_drivers, '{}')))
            and st_dwithin(t.pickup, p.location, r3_m) and not st_dwithin(t.pickup, p.location, r2_m)
@@ -806,6 +810,91 @@ begin
   return n;
 end $$;
 
+-- ---------- 14b. voluntary auto delivery (explicit buyer consent + upfront price) ----------
+create or replace function public.auto_delivery_quote(p_order uuid)
+returns table (
+  distance_km numeric,
+  bike_fee int,
+  auto_fee int,
+  extra_fee int,
+  autos_online int
+)
+language sql stable security definer set search_path = public, extensions as $$
+  with o as (
+    select ord.*, l.location as shop_loc
+      from public.orders ord
+      join public.listings l on l.id = ord.listing_id
+     where ord.id = p_order
+       and (ord.buyer_id = public.me() or public.can_manage_listing(ord.listing_id))
+       and ord.delivery_mode = 'MARKETPLACE'
+  ),
+  calc as (
+    select
+      round((st_distance(o.shop_loc, o.drop_location) / 1000.0 * 1.3)::numeric, 1) as km,
+      (coalesce(o.delivery_fee, 0) + coalesce(o.boost_fee, 0)) as cur_fee,
+      greatest(
+        coalesce(o.delivery_fee, 0) + coalesce(o.boost_fee, 0),
+        round(30 + (st_distance(o.shop_loc, o.drop_location) / 1000.0 * 1.3) * 14)::int
+      ) as a_fee,
+      (select count(*)::int from public.driver_presence p
+        where p.online and p.kind = 'AUTO' and p.location is not null
+          and p.updated_at > now() - interval '5 minutes'
+          and st_dwithin(o.shop_loc, p.location, public.dispatch_cfg('delivery_radius_wave3_m', 8000)::double precision)) as a_cnt
+    from o
+  )
+  select km, cur_fee, a_fee, greatest(0, a_fee - cur_fee), a_cnt from calc;
+$$;
+
+create or replace function public.buyer_choose_auto_delivery(p_order uuid)
+returns jsonb
+language plpgsql security definer set search_path = public, extensions as $$
+declare
+  my uuid := public.me();
+  o public.orders;
+  t public.tasks;
+  q record;
+begin
+  if my is null then raise exception 'not signed in'; end if;
+  select * into o from public.orders where id = p_order for update;
+  if not found or o.buyer_id <> my then raise exception 'only the customer can approve auto delivery'; end if;
+  if o.delivery_mode <> 'MARKETPLACE' then raise exception 'auto delivery is only available for marketplace delivery orders'; end if;
+  if o.status not in ('PLACED', 'FINDING_RIDER', 'ACCEPTED', 'READY') then raise exception 'cannot change delivery vehicle now'; end if;
+
+  select * into t from public.tasks where order_id = o.id and type = 'DELIVERY' order by created_at desc limit 1 for update;
+  if not found or t.status not in ('SEARCHING', 'NO_DRIVER') then
+    raise exception 'no waiting delivery found for auto upgrade';
+  end if;
+
+  select * into q from public.auto_delivery_quote(o.id);
+  if q is null then raise exception 'could not calculate upfront auto delivery price'; end if;
+
+  update public.orders
+     set allow_auto_delivery = true,
+         auto_delivery_fee = q.auto_fee,
+         delivery_fee = q.auto_fee
+   where id = o.id;
+
+  update public.tasks
+     set allow_auto = true,
+         fare = q.auto_fee,
+         status = 'SEARCHING',
+         status_at = now(),
+         wave_sent = 1,
+         only_riders = null,
+         preferred_rider = null,
+         exclusive_until = null
+   where id = t.id;
+
+  perform public.push_note_team(
+    o.listing_id, 'ORDER_RESILIENCE',
+    'Customer approved Auto delivery · ₹' || q.auto_fee,
+    'Order #' || upper(left(o.id::text, 6)) || ' is now ringing nearby autos at the upfront ₹' || q.auto_fee || ' fee.',
+    'orders-for/' || o.listing_id
+  );
+
+  return jsonb_build_object('auto_fee', q.auto_fee, 'extra_fee', q.extra_fee, 'task_id', t.id);
+end $$;
+
 -- ---------- 15. grants ----------
 revoke execute on function
   public.accept_order_smart(uuid, text, uuid),
@@ -822,7 +911,9 @@ revoke execute on function
   public.rider_no_show_cancel(uuid),
   public.shop_delay_release(uuid),
   public.mark_delivery_failed(uuid, text),
-  public.confirm_location_note(text, uuid, text)
+  public.confirm_location_note(text, uuid, text),
+  public.auto_delivery_quote(uuid),
+  public.buyer_choose_auto_delivery(uuid)
 from public, anon;
 
 grant execute on function
@@ -840,7 +931,9 @@ grant execute on function
   public.rider_no_show_cancel(uuid),
   public.shop_delay_release(uuid),
   public.mark_delivery_failed(uuid, text),
-  public.confirm_location_note(text, uuid, text)
+  public.confirm_location_note(text, uuid, text),
+  public.auto_delivery_quote(uuid),
+  public.buyer_choose_auto_delivery(uuid)
 to authenticated;
 
 revoke execute on function public.escalate_pending_orders(), public.watch_dispatch_resilience() from public, anon, authenticated;

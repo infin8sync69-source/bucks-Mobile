@@ -11,8 +11,8 @@ struct RideRequestCard: View {
     var onDecline: () -> Void
 
     private var urgent: Bool { dr.secondsLeft <= 5 }
-    /// Any attached vehicle with pickup info can handle deliveries.
-    private var delivery: Bool { dr.kind == .bike || !dr.pickupAt.isEmpty }
+    /// Driven by explicit `task.type == DELIVERY` so rides never mislabel and consented Auto deliveries do.
+    private var delivery: Bool { dr.isDelivery }
     private var summary: String { delivery ? "New delivery request" : "New \(dr.kind.label) ride request" }
 
     // Solid scrim overlay + card at bottom with unmistakable Decline and green Accept buttons.

@@ -336,7 +336,7 @@ class Dispatch(private val scope: CoroutineScope, private val social: Social, pr
         val dr = DriverRide(t.id, DriverRideStatus.RINGING, who?.name?.ifBlank { null } ?: Str.get(R.string.g5_customer), Trust(who?.trustUp ?: 0, who?.trustDown ?: 0),
             pickupAt = if (delivery) t.pickupLabel.ifBlank { Str.get(R.string.g5_the_shop) }.let { if (items > 0) Str.plural(R.plurals.g5_pickup_items, items, it, items) else it } else t.pickupLabel.ifBlank { Str.get(R.string.g5_pickup_point) },
             dropAt = t.dropLabel.ifBlank { Str.get(R.string.g5_drop_point) }, km = t.km, fare = t.fare, pin = "", secondsLeft = 30, pickupKm = round1(Geo.distanceKm(me, geo.pickup)),
-            kind = vehicle?.kind?.let { kindOf(it) } ?: kindOf(t.vehicleKind), driver = me, pickup = geo.pickup, drop = geo.drop, customerPhone = "")
+            kind = vehicle?.kind?.let { kindOf(it) } ?: kindOf(t.vehicleKind), driver = me, pickup = geo.pickup, drop = geo.drop, customerPhone = "", isDelivery = delivery)
         _driverRide.value = dr
         startCountdown()
     }
@@ -354,6 +354,34 @@ class Dispatch(private val scope: CoroutineScope, private val social: Social, pr
     fun driverDecline() { val cur = _driverRide.value?.takeIf { it.status == DriverRideStatus.RINGING } ?: return
         countdownJob?.cancel(); passed += cur.id; _driverRide.value = null; toast(Str.get(R.string.g5_passed))
         go { runCatching { Backend.passTask(cur.id, false) }; nudges.trySend(Unit) } }
+
+    /** Lists all live waiting tasks this driver can claim right now, ignoring the 30s local popup pass list. */
+    suspend fun openJobs(): List<TaskRow> =
+        if (!enabled || !online || !hereKnown) emptyList()
+        else runCatching { Backend.openTasksNear(here) }.getOrDefault(emptyList())
+
+    /** Claims a waiting delivery or ride directly from the Available Deliveries sheet. */
+    fun acceptOpenJob(t: TaskRow, onDone: (Boolean) -> Unit = {}) {
+        if (busy) return
+        passed.remove(t.id)
+        go {
+            busy = true
+            try {
+                when (val res = claim(t.id)) {
+                    Claim.Won -> {
+                        val geo = runCatching { Backend.taskGeo(t.id) }.getOrNull()
+                        if (geo != null) restoreDriverTrip(geo)
+                        else ringTask(t)
+                        toast(Str.get(if (t.type == "DELIVERY") R.string.g5_claim_won_delivery else R.string.g5_claim_won_ride))
+                        onDone(true)
+                    }
+                    Claim.Taken -> { toast(Str.get(R.string.g5_claim_taken)); onDone(false) }
+                    Claim.Unreachable -> { toast(Str.get(R.string.g5_cant_reach)); onDone(false) }
+                    is Claim.Refused -> { toast(res.message); onDone(false) }
+                }
+            } finally { busy = false }
+        }
+    }
 
     private sealed interface Claim { data object Won : Claim; data object Taken : Claim; data object Unreachable : Claim; class Refused(val message: String) : Claim }
     private fun ownedByMe(t: TaskGeoRow) = t.driverId == social.me?.id && t.status in setOf("MATCHED", "ARRIVED", "IN_PROGRESS")

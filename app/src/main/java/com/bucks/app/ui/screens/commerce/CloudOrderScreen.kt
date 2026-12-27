@@ -160,6 +160,40 @@ fun CloudOrderScreen(vm: BucksViewModel, orderId: String, onBack: () -> Unit, on
                 if (canEscape) {
                     val canBoost = curTask != null && curTask.status in setOf("SEARCHING", "NO_DRIVER")
                     val canPickup = o.deliveryMode in setOf("MARKETPLACE", "STORE_RIDER", "SELF_DELIVERY")
+                    var autoQuote by remember(o.id, curTask?.status) { mutableStateOf<com.bucks.app.data.AutoDeliveryQuote?>(null) }
+                    LaunchedEffect(o.id, canBoost, o.deliveryMode) {
+                        if (canBoost && o.deliveryMode == "MARKETPLACE") {
+                            autoQuote = ResilienceBackend.autoDeliveryQuote(o.id)
+                        }
+                    }
+                    autoQuote?.let { q ->
+                        if (q.autoFee > 0 && q.autosOnline > 0) {
+                            BucksCard(Modifier.padding(top = 10.dp), padding = 14) {
+                                Text("No bike rider nearby — voluntary Auto delivery", style = MaterialTheme.typography.titleSmall)
+                                Muted(
+                                    "Upfront price: ₹${q.autoFee} (${if (q.extraFee > 0) "+₹${q.extraFee} vs bike ₹${q.bikeFee}" else "same as bike"}) · ${q.distanceKm} km · ${q.autosOnline} auto${if (q.autosOnline == 1) "" else "s"} online. We only switch if you approve.",
+                                    Modifier.padding(top = 4.dp)
+                                )
+                                SmallButton(
+                                    if (resBusy) "Updating…" else "Approve Auto delivery · ₹${q.autoFee}",
+                                    Modifier.padding(top = 10.dp),
+                                    enabled = !resBusy
+                                ) {
+                                    resBusy = true
+                                    scope.launch {
+                                        runCatching { ResilienceBackend.buyerChooseAutoDelivery(o.id) }
+                                            .onSuccess {
+                                                reload()
+                                                task = runCatching { commerce.taskForOrder(orderId) }.getOrNull()
+                                                vm.toast("Auto delivery approved at ₹${q.autoFee} — ringing nearby autos!")
+                                            }
+                                            .onFailure { vm.toast(resilienceErr(it)) }
+                                        resBusy = false
+                                    }
+                                }
+                            }
+                        }
+                    }
                     BuyerEscapePanel(canBoost = canBoost, canPickup = canPickup, boostTotal = o.boostFee, busy = resBusy,
                         onBoost = { amt -> resBusy = true; scope.launch { runCatching { ResilienceBackend.buyerEscapeOrder(o.id, "BOOST", amt) }.onSuccess { reload(); task = runCatching { commerce.taskForOrder(orderId) }.getOrNull(); vm.toast("Added +₹$amt — ringing riders again!") }.onFailure { vm.toast(resilienceErr(it)) }; resBusy = false } },
                         onPickup = { resBusy = true; scope.launch { runCatching { ResilienceBackend.buyerEscapeOrder(o.id, "PICKUP", 0) }.onSuccess { reload(); vm.toast("Switched to Pickup (₹0 fee).") }.onFailure { vm.toast(resilienceErr(it)) }; resBusy = false } },

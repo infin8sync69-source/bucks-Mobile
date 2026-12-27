@@ -75,10 +75,28 @@ public extension JSONValue {
     }
 }
 
+public struct AutoDeliveryQuote: Codable, Hashable, Sendable {
+    public var distanceKm: Double
+    public var bikeFee: Int
+    public var autoFee: Int
+    public var extraFee: Int
+    public var autosOnline: Int
+}
+
 /// RPC wrappers for supabase/migrations/marketplace_resilience.sql (matches BackendResilience.kt).
 extension Backend {
     public func nearbyDeliverySupply(listingId: String) async throws -> DeliverySupply? {
         try await rpcList("nearby_delivery_supply", ["p_listing": listingId]).first
+    }
+
+    /// Upfront price quote for voluntary Auto delivery when no delivery bikes are nearby.
+    public func autoDeliveryQuote(orderId: String) async -> AutoDeliveryQuote? {
+        (try? await rpcList("auto_delivery_quote", ["p_order": orderId]) as [AutoDeliveryQuote])?.first
+    }
+
+    /// Buyer-only consent to upgrade a waiting delivery to Auto delivery at the upfront quoted price.
+    public func buyerChooseAutoDelivery(orderId: String) async throws {
+        try await rpcVoid("buyer_choose_auto_delivery", ["p_order": orderId])
     }
 
     public func acceptOrderSmart(orderId: String, mode: String, riderId: String? = nil) async throws {

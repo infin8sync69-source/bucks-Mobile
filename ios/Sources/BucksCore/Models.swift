@@ -308,10 +308,11 @@ public struct DriverRide: Hashable, Sendable, Identifiable {
     /// Wrong PINs tried at the pick-up (the server locks the trip at 5).
     public var pinAttempts: Int
     public var pinLocked: Bool
-    public init(id: String, status: DriverRideStatus, customer: String, customerTrust: Trust, pickupAt: String, dropAt: String, km: Double, fare: Int, secondsLeft: Int, pickupKm: Double, kind: VehicleKind = .bike, driver: LatLng? = nil, pickup: LatLng? = nil, drop: LatLng? = nil, progress: Double = 0, paidWith: String? = nil, customerPhone: String = "", pinAttempts: Int = 0, pinLocked: Bool = false) {
+    /// Explicit task.type == DELIVERY flag so consented Auto deliveries read as deliveries and rides never mislabel.
+    public var isDelivery: Bool
+    public init(id: String, status: DriverRideStatus, customer: String, customerTrust: Trust, pickupAt: String, dropAt: String, km: Double, fare: Int, secondsLeft: Int, pickupKm: Double, kind: VehicleKind = .bike, driver: LatLng? = nil, pickup: LatLng? = nil, drop: LatLng? = nil, progress: Double = 0, paidWith: String? = nil, customerPhone: String = "", pinAttempts: Int = 0, pinLocked: Bool = false, isDelivery: Bool? = nil) {
         self.id = id; self.status = status; self.customer = customer; self.customerTrust = customerTrust; self.pickupAt = pickupAt; self.dropAt = dropAt; self.km = km; self.fare = fare; self.secondsLeft = secondsLeft; self.pickupKm = pickupKm
         self.kind = kind; self.driver = driver; self.pickup = pickup; self.drop = drop; self.progress = progress; self.paidWith = paidWith; self.customerPhone = customerPhone; self.pinAttempts = pinAttempts; self.pinLocked = pinLocked
+        self.isDelivery = isDelivery ?? (kind == .bike)
     }
-    /// A bike request is always a delivery: pick up at the shop, drop at the customer.
-    public var isDelivery: Bool { kind == .bike }
 }

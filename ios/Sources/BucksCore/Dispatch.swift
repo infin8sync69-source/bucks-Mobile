@@ -417,7 +417,7 @@ public final class Dispatch {
         let pickupAt = delivery ? (t.pickupLabel.isEmpty ? "the shop" : t.pickupLabel) + (items > 0 ? " · \(items) item\(items > 1 ? "s" : "")" : "") : (t.pickupLabel.isEmpty ? "Pick-up point" : t.pickupLabel)
         setDriverRide(DriverRide(id: t.id, status: .ringing, customer: (who?.name.isEmpty == false ? who?.name : nil) ?? "Customer", customerTrust: Trust(up: who?.trustUp ?? 0, down: who?.trustDown ?? 0),
                                  pickupAt: pickupAt, dropAt: t.dropLabel.isEmpty ? "Drop point" : t.dropLabel, km: t.km, fare: t.fare, secondsLeft: 30, pickupKm: Geo.round1(Geo.distanceKm(me, geo.pickup)),
-                                 kind: vehicle.map { VehicleKind(serverValue: $0.kind) } ?? VehicleKind(serverValue: t.vehicleKind), driver: me, pickup: geo.pickup, drop: geo.drop))
+                                 kind: vehicle.map { VehicleKind(serverValue: $0.kind) } ?? VehicleKind(serverValue: t.vehicleKind), driver: me, pickup: geo.pickup, drop: geo.drop, isDelivery: delivery))
         startCountdown()
     }
     private func startCountdown() {
@@ -443,6 +443,34 @@ public final class Dispatch {
         guard let cur = driverRide, cur.status == .ringing else { return }
         countdownTask?.cancel(); passed.insert(cur.id); setDriverRide(nil); toast("Passed. We'll send you the next one.")
         Task { [self] in _ = try? await backend.passTask(cur.id, missed: false); nudged = true }
+    }
+
+    /// Lists all live waiting tasks this driver can claim right now, ignoring the 30s local popup pass list.
+    public func openJobs() async -> [TaskRow] {
+        guard enabled, online, (host?.hereKnown ?? false) else { return [] }
+        return (try? await backend.openTasksNear(here)) ?? []
+    }
+
+    /// Claims a waiting delivery or ride directly from the Available Deliveries sheet.
+    public func acceptOpenJob(_ t: TaskRow, onDone: @escaping @MainActor (Bool) -> Void = { _ in }) {
+        guard !busy else { return }
+        passed.remove(t.id)
+        go { [self] in
+            busy = true; defer { busy = false }
+            switch await claim(t.id) {
+            case .won:
+                if let geo = (try? await backend.taskGeo(t.id)) ?? nil { await adoptTrip(geo) }
+                else { await ring(t) }
+                toast(t.type == "DELIVERY" ? "It's yours. Head to the shop to collect the order." : "It's yours. Head to the pick-up.")
+                onDone(true)
+            case .taken:
+                toast("Too late. Another rider took it, or it's no longer available."); onDone(false)
+            case .unreachable:
+                toast("Couldn't reach Bucks. Try again."); onDone(false)
+            case .refused(let message):
+                toast(message); onDone(false)
+            }
+        }
     }
 
     private enum Claim { case won, taken, unreachable, refused(String) }

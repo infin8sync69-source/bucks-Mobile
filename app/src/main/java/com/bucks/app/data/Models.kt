@@ -113,6 +113,8 @@ data class DriverRide(
     val kind: VehicleKind = VehicleKind.BIKE, val driver: LatLng? = null, val pickup: LatLng? = null, val drop: LatLng? = null, val progress: Float = 0f, val paidWith: String? = null, val customerPhone: String = "",
     /** Wrong PINs tried at the pick-up (the server locks the trip at 5); in cloud builds only. */
     val pinAttempts: Int = 0, val pinLocked: Boolean = false,
+    /** Explicit task.type == DELIVERY flag so Auto deliveries show Delivery copy and rides never mislabel as deliveries. */
+    val isDelivery: Boolean = (kind == VehicleKind.BIKE),
 )
 
 enum class OrderStatus(@StringRes private val labelRes: Int) {

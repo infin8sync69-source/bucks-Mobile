@@ -29,6 +29,7 @@ struct CloudOrderScreen: View {
     @State private var supply: DeliverySupply?
     @State private var admins: [TeamAdmin] = []
     @State private var resBusy = false
+    @State private var autoQuote: AutoDeliveryQuote?
 
     init(id: String) { self.id = id }
 
@@ -158,6 +159,11 @@ struct CloudOrderScreen: View {
                 let mine = cur.buyerId == session.me?.id
                 if mine && !["PICKUP", "SHIP", "SELF_DELIVERY"].contains(cur.deliveryMode) && ["FINDING_RIDER", "ACCEPTED", "READY", "PICKED_UP", "DELIVERED"].contains(cur.status) && task?.status != "COMPLETED" {
                     if let t = try? await commerce.taskForOrder(id) { task = t }
+                }
+                if mine && cur.deliveryMode == "MARKETPLACE" && ["FINDING_RIDER", "ACCEPTED", "READY"].contains(cur.status) && ["SEARCHING", "NO_DRIVER"].contains(task?.status ?? "") {
+                    autoQuote = await Backend.shared.autoDeliveryQuote(orderId: id)
+                } else if !["SEARCHING", "NO_DRIVER"].contains(task?.status ?? "") {
+                    autoQuote = nil
                 }
                 if mine && cur.deliveryMode == "SELF_DELIVERY" && ["ACCEPTED", "READY", "PICKED_UP"].contains(cur.status) && selfPin == nil {
                     selfPin = await Backend.shared.myDeliveryPin(orderId: id)
@@ -317,6 +323,31 @@ struct CloudOrderScreen: View {
         if canEscape {
             let canBoost = task.map { ["SEARCHING", "NO_DRIVER"].contains($0.status) } == true
             let canPickup = ["MARKETPLACE", "STORE_RIDER", "SELF_DELIVERY"].contains(o.deliveryMode)
+            if canBoost && o.deliveryMode == "MARKETPLACE", let q = autoQuote, q.autoFee > 0, q.autosOnline > 0 {
+                BucksCard {
+                    Text("No bike rider nearby — voluntary Auto delivery").bucks(.titleSmall).foregroundStyle(BucksColor.onSurface)
+                    Muted("Upfront price: ₹\(q.autoFee) (\(q.extraFee > 0 ? "+₹\(q.extraFee) vs bike ₹\(q.bikeFee)" : "same as bike")) · \(q.distanceKm) km · \(q.autosOnline) auto\(q.autosOnline == 1 ? "" : "s") online. We only switch if you approve.")
+                        .padding(.top, 4)
+                    SmallButton(resBusy ? "Updating…" : "Approve Auto delivery · ₹\(q.autoFee)") {
+                        guard !resBusy else { return }
+                        resBusy = true
+                        Task {
+                            defer { resBusy = false }
+                            do {
+                                try await Backend.shared.buyerChooseAutoDelivery(orderId: o.id)
+                                _ = try? await commerce.order(id)
+                                if let t = try? await commerce.taskForOrder(id) { task = t }
+                                autoQuote = nil
+                                session.toast("Auto delivery approved at ₹\(q.autoFee) — ringing nearby autos!")
+                            } catch {
+                                session.toast(friendlyError(error))
+                            }
+                        }
+                    }
+                    .padding(.top, 10)
+                }
+                .padding(.top, 10)
+            }
             BuyerEscapePanel(
                 canBoost: canBoost, canPickup: canPickup, boostTotal: o.boostFee, busy: resBusy,
                 onBoost: { amt in

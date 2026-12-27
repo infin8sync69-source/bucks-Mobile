@@ -51,23 +51,49 @@ alter table public.tasks alter column pin set default public.new_pin();
 -- inside the ring radius (measured from the presence position, never from what the app says), the request inside the ring window
 -- (timed from when it last started searching, so a hand-back rings again).
 -- One predicate for claim_task, open_tasks_near and the tasks read policy, so listing a request shows only what could be claimed.
-create or replace function public.can_claim(p_type text, p_kind text, p_pickup geography, p_requester uuid, p_only uuid[], p_status_at timestamptz) returns boolean
+drop policy if exists tasks_read on public.tasks;
+drop function if exists public.can_claim(text, text, geography, uuid, uuid[], timestamptz);
+create or replace function public.can_claim(
+  p_type text,
+  p_kind text,
+  p_pickup geography,
+  p_requester uuid,
+  p_only uuid[],
+  p_status_at timestamptz,
+  p_allow_auto boolean default false,
+  p_wave int default 1
+) returns boolean
 language sql stable security definer set search_path = public, extensions as $$
   select exists (
     select 1 from public.driver_presence p
     join public.vehicles v on v.id = p.vehicle_id and v.status = 'ACTIVE'
     where p.profile_id = public.me() and p.online and p.location is not null
       and p.updated_at > now() - make_interval(secs => public.dispatch_cfg('claim_fresh_seconds', 180)::double precision)
-      and v.kind = p_kind and p_requester <> p.profile_id
+      and (
+        v.kind = p_kind
+        or (p_type = 'DELIVERY' and coalesce(p_allow_auto, false) and v.kind = 'AUTO')
+      )
+      and p_requester <> p.profile_id
       and (p_only is null or p.profile_id = any(p_only))
       and p_status_at > now() - make_interval(secs => public.dispatch_cfg('ring_window_seconds', 180)::double precision)
-      and st_dwithin(p_pickup, p.location, (case when p_type = 'DELIVERY' then public.dispatch_cfg('delivery_radius_m', 3000) else public.dispatch_cfg('ride_radius_m', 5000) end)::double precision))
+      and st_dwithin(
+        p_pickup,
+        p.location,
+        (case
+          when p_type = 'DELIVERY' and coalesce(p_wave, 1) >= 3 then public.dispatch_cfg('delivery_radius_wave3_m', 8000)
+          when p_type = 'DELIVERY' and coalesce(p_wave, 1) = 2 then public.dispatch_cfg('delivery_radius_wave2_m', 6000)
+          when p_type = 'DELIVERY' then public.dispatch_cfg('delivery_radius_m', 3000)
+          when coalesce(p_wave, 1) >= 3 then public.dispatch_cfg('ride_radius_wave3_m', 10000)
+          when coalesce(p_wave, 1) = 2 then public.dispatch_cfg('ride_radius_wave2_m', 6000)
+          else public.dispatch_cfg('ride_radius_m', 5000)
+        end)::double precision
+      )
+  )
 $$;
 
-drop policy if exists tasks_read on public.tasks;
 create policy tasks_read on public.tasks for select to authenticated using (
   requester_id = public.me() or driver_id = public.me()
-  or (status = 'SEARCHING' and public.can_claim(type, vehicle_kind, pickup, requester_id, only_riders, status_at)));
+  or (status = 'SEARCHING' and public.can_claim(type, vehicle_kind, pickup, requester_id, only_riders, status_at, coalesce(allow_auto, false), coalesce(wave_sent, 1))));
 
 -- A shop's own rider reads only the orders they carry (not the buyers and addresses of the rest); owners and admins read the shop's
 -- orders; buyers read their own. Bucks riders on a marketplace delivery still read no order (task_driver and tasks_geo carry what they need).
@@ -284,12 +310,12 @@ do $$ begin
 end $$;
 
 -- ---------- grants ----------
-revoke execute on function public.can_claim(text, text, geography, uuid, uuid[], timestamptz), public.claim_task(uuid), public.open_tasks_near(double precision, double precision),
+revoke execute on function public.can_claim(text, text, geography, uuid, uuid[], timestamptz, boolean, int), public.claim_task(uuid), public.open_tasks_near(double precision, double precision),
   public.advance_task(uuid, text, text, text), public.staff_close_task(uuid, text),
   public.online_drivers_near(double precision, double precision, integer),
   public.contact_for_task(uuid), public.contact_for_order(uuid), public.review(uuid, uuid, uuid, integer, text, text),
   public.place_order(uuid, jsonb, double precision, double precision, text, text, text), public.place_order_ship(uuid, jsonb, jsonb, text) from public, anon;
-grant execute on function public.can_claim(text, text, geography, uuid, uuid[], timestamptz), public.claim_task(uuid), public.open_tasks_near(double precision, double precision),
+grant execute on function public.can_claim(text, text, geography, uuid, uuid[], timestamptz, boolean, int), public.claim_task(uuid), public.open_tasks_near(double precision, double precision),
   public.advance_task(uuid, text, text, text), public.staff_close_task(uuid, text),
   public.online_drivers_near(double precision, double precision, integer),
   public.contact_for_task(uuid), public.contact_for_order(uuid), public.review(uuid, uuid, uuid, integer, text, text),
