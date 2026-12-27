@@ -3,6 +3,7 @@ package com.bucks.app.ui.screens.manage
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.pluralStringResource
 import com.bucks.app.R
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -37,7 +38,9 @@ fun MyListingsScreen(vm: BucksViewModel, onBack: () -> Unit, onEdit: (kind: Stri
                      onOpenProfile: (listingId: String) -> Unit, onScan: (() -> Unit)? = null, onDocs: (listingId: String) -> Unit = {}) {
     val m = vm.myListings
     var tab by rememberSaveable { mutableIntStateOf(0) }
-    LaunchedEffect(Unit) { m.refresh(); if (vm.dispatch.enabled && !vm.dispatch.paymentLinkLoaded) vm.dispatch.refreshPaymentLink() }
+    var menuFor by remember { mutableStateOf<ListingRow?>(null) }
+    val pro = com.bucks.app.data.ProState.access
+    LaunchedEffect(Unit) { m.refresh(); if (vm.dispatch.enabled) { com.bucks.app.data.ProState.refresh(); if (!vm.dispatch.paymentLinkLoaded) vm.dispatch.refreshPaymentLink() } }
     // Buyers pay a shop order by UPI to the owner's payment QR (contact_for_order); without one the Pay button is off.
     val noUpi = vm.dispatch.enabled && vm.dispatch.paymentLinkLoaded && vm.dispatch.paymentLink == null
     val kind = KINDS[tab.coerceIn(0, 2)]
@@ -54,8 +57,23 @@ fun MyListingsScreen(vm: BucksViewModel, onBack: () -> Unit, onEdit: (kind: Stri
             // A failed load is not "no business yet": that empty state, with its big Add button, would invite a duplicate listing.
             val err = m.error
             if (err != null && !m.loaded && rows.isEmpty()) item { LoadError(err) { m.refresh() } }
+            if (vm.social.enabled && !pro.paidActive && pro.ordersUsed > 0) item {
+                val limit = pro.freeOrdersLimit.coerceAtLeast(1)
+                val progress = (pro.ordersUsed.toFloat() / limit.toFloat()).coerceIn(0f, 1f)
+                val warn = pro.ordersUsed >= (limit * 0.8f).toInt()
+                val reached = pro.subscriptionRequired || pro.ordersUsed >= limit
+                val tint = if (warn || reached) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary
+                BucksCard(padding = 14) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(if (reached) "100 free orders reached" else "${pro.ordersUsed} / $limit free orders used", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                        Muted(if (reached) "₹499/mo Pro" else "${(limit - pro.ordersUsed).coerceAtLeast(0)} left")
+                    }
+                    LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp), color = tint)
+                    if (warn || reached) Muted(if (reached) "Your Pro milestone notice is active. Check Bucks ID anytime." else "Approaching your $limit free starter orders. ₹499/mo Pro applies after $limit.", Modifier.padding(top = 6.dp))
+                }
+            }
             if (rows.isEmpty() && m.loaded) item { EmptyListings(kind) { onEdit(kind, null) } }
-            items(rows, key = { it.id }) { l -> ListingManageCard(m, l, onEdit = { onEdit(l.kind, l.id) }, onItems = { onItems(l.id) }, onMembers = { onMembers(l.id) }, onRecommend = { onRecommend(l.id) }, onOrders = { onOrders(l.id) }, onJobs = { onJobs(l.id) }, onOpenProfile = { onOpenProfile(l.id) }, onDocs = { onDocs(l.id) },
+            items(rows, key = { it.id }) { l -> ListingManageCard(m, l, onEdit = { onEdit(l.kind, l.id) }, onOrders = { onOrders(l.id) }, onRecommend = { onRecommend(l.id) }, onOpenProfile = { onOpenProfile(l.id) }, onMore = { menuFor = l },
                 onPaymentQr = if (noUpi && l.kind == "BUSINESS" && m.isOwner(l.id)) ({ vm.open(Routes.PAYMENT_QR) }) else null) }
             if (rows.isNotEmpty() && kind != "DRIVER") item { GhostButton(stringResource(if (kind == "BUSINESS") R.string.g2_ml_add_another_business else R.string.g2_ml_add_another_skill)) { onEdit(kind, null) } }
             if (m.loaded) item {
@@ -67,6 +85,26 @@ fun MyListingsScreen(vm: BucksViewModel, onBack: () -> Unit, onEdit: (kind: Stri
             }
             item { Spacer(Modifier.height(12.dp)) }
         }
+    }
+    menuFor?.let { l ->
+        val manage = m.canManage(l.id)
+        val lblEdit = stringResource(R.string.g2_edit)
+        val lblProducts = stringResource(R.string.g2_ml_products)
+        val lblServices = stringResource(R.string.g2_ml_services)
+        val lblDocs = stringResource(R.string.g2_ml_documents)
+        val lblMembers = stringResource(R.string.g2_cd_members)
+        val lblJobs = stringResource(R.string.g2_ml_jobs)
+        val lblProfile = stringResource(R.string.g2_ml_view_profile)
+        val sheetActions = buildList {
+            if (manage) add(BucksSheetAction(lblEdit, Icons.Rounded.Edit) { onEdit(l.kind, l.id) })
+            if (manage && l.kind == "BUSINESS") add(BucksSheetAction(lblProducts, Icons.Rounded.Inventory2) { onItems(l.id) })
+            if (manage && l.kind == "SKILL") add(BucksSheetAction(lblServices, Icons.Rounded.Build) { onItems(l.id) })
+            if (manage && l.kind != "DRIVER") add(BucksSheetAction(lblDocs, Icons.Rounded.Description) { onDocs(l.id) })
+            if (l.kind != "DRIVER") add(BucksSheetAction(lblMembers, Icons.Rounded.Group) { onMembers(l.id) })
+            if (manage && l.kind == "BUSINESS") add(BucksSheetAction(lblJobs, Icons.Rounded.WorkOutline) { onJobs(l.id) })
+            add(BucksSheetAction(lblProfile, Icons.Rounded.Storefront) { onOpenProfile(l.id) })
+        }
+        BucksActionSheet(title = l.title, actions = sheetActions, onDismiss = { menuFor = null })
     }
 }
 
@@ -94,9 +132,8 @@ private fun EmptyListings(kind: String, onCreate: () -> Unit) {
 }
 
 /** [onPaymentQr] is set for a business I own while I have no payment QR: the card then asks for one. */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ListingManageCard(m: MyListings, l: ListingRow, onEdit: () -> Unit, onItems: () -> Unit, onMembers: () -> Unit, onRecommend: () -> Unit, onOrders: () -> Unit, onJobs: () -> Unit, onOpenProfile: () -> Unit, onPaymentQr: (() -> Unit)? = null, onDocs: () -> Unit = {}) {
+private fun ListingManageCard(m: MyListings, l: ListingRow, onEdit: () -> Unit, onOrders: () -> Unit, onRecommend: () -> Unit, onOpenProfile: () -> Unit, onMore: () -> Unit, onPaymentQr: (() -> Unit)? = null) {
     val role = m.roleIn(l.id); val manage = m.canManage(l.id); val recs = m.recommendations[l.id] ?: 0
     BucksCard {
         Row(verticalAlignment = Alignment.Top) {
@@ -128,14 +165,11 @@ private fun ListingManageCard(m: MyListings, l: ListingRow, onEdit: () -> Unit, 
             Notice(stringResource(R.string.g2_ml_upi_notice), Modifier.padding(top = 10.dp))
             SmallButton(stringResource(R.string.g2_ml_add_payment_qr), Modifier.padding(top = 8.dp), onClick = onPaymentQr)
         }
-        FlowRow(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (manage) SmallButton(stringResource(R.string.g2_edit), tonal = true, onClick = onEdit)
-            if (manage && l.kind == "BUSINESS") SmallButton(stringResource(R.string.g2_ml_products), tonal = true, onClick = onItems)
-            if (manage && l.kind == "SKILL") SmallButton(stringResource(R.string.g2_ml_services), tonal = true, onClick = onItems)
-            if (manage && l.kind != "DRIVER") SmallButton(stringResource(R.string.g2_ml_documents), tonal = true, onClick = onDocs)
-            if (l.kind != "DRIVER") SmallButton(stringResource(R.string.g2_cd_members), tonal = true, onClick = onMembers)
-            if (manage && l.kind == "BUSINESS") { SmallButton(stringResource(R.string.g2_ml_orders), tonal = true, onClick = onOrders); SmallButton(stringResource(R.string.g2_ml_jobs), tonal = true, onClick = onJobs) }
-            SmallButton(stringResource(R.string.g2_ml_view_profile), tonal = true, onClick = onOpenProfile)
+        Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (manage && l.kind == "BUSINESS") SmallButton(stringResource(R.string.g2_ml_orders), Modifier.weight(1f), onClick = onOrders)
+            else if (manage) SmallButton(stringResource(R.string.g2_edit), Modifier.weight(1f), onClick = onEdit)
+            SmallButton(stringResource(R.string.g2_ml_view_profile), Modifier.weight(1f), tonal = true, onClick = onOpenProfile)
+            IconButton(onMore, Modifier.size(48.dp)) { Icon(Icons.Rounded.MoreVert, "More listing actions") }
         }
     }
 }

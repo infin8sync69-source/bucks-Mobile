@@ -59,12 +59,13 @@ fun OwnerSheet(vm: BucksViewModel, l: ListingRow, owner: OwnerRow?, onDismiss: (
     val name = owner?.name ?: stringResource(R.string.g5_bucks_member)
     ModalBottomSheet(onDismissRequest = onDismiss, dragHandle = { SheetCloseHandle(onDismiss) }) {
         Column(Modifier.padding(horizontal = Gutter).padding(bottom = 24.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Avatar(initials(name).ifBlank { "?" }, size = 56)
+            Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable(onClickLabel = stringResource(R.string.g1_cd_open_profile_of, name)) { onDismiss(); vm.open(com.bucks.app.ui.nav.Routes.person(l.ownerId)) }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Avatar(initials(name).ifBlank { "?" }, size = 56, photoUrl = owner?.photoUrl)
                 Column(Modifier.weight(1f).padding(start = 12.dp)) {
                     Text(name, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Muted(listOfNotNull(owner?.shortCode?.takeIf { it.isNotBlank() }?.let { stringResource(R.string.g5_bucks_id_code, it) }, owner?.area?.takeIf { it.isNotBlank() }).joinToString(" · "), maxLines = 1)
                 }
+                Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (owner?.idChecked == true) PillGood(stringResource(R.string.g5_id_checked)) else PillGrey(stringResource(R.string.g5_phone_verified))
@@ -85,7 +86,8 @@ fun OwnerSheet(vm: BucksViewModel, l: ListingRow, owner: OwnerRow?, onDismiss: (
                     }
                 }
             }
-            if (me != null && me != l.ownerId) PrimaryButton(stringResource(R.string.g5_message_name, name.substringBefore(' ')), Modifier.padding(top = 16.dp)) { onDismiss(); vm.social.openDirect(l.ownerId) { vm.open(com.bucks.app.ui.nav.Routes.chat(it)) } }
+            GhostButton(stringResource(R.string.g1_home_view_profile), Modifier.padding(top = 12.dp)) { onDismiss(); vm.open(com.bucks.app.ui.nav.Routes.person(l.ownerId)) }
+            if (me != null && me != l.ownerId) PrimaryButton(stringResource(R.string.g5_message_name, name.substringBefore(' ')), Modifier.padding(top = 8.dp)) { onDismiss(); vm.social.openDirect(l.ownerId) { vm.open(com.bucks.app.ui.nav.Routes.chat(it)) } }
         }
     }
 }

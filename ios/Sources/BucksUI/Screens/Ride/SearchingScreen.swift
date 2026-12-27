@@ -38,6 +38,14 @@ struct SearchingScreen: View {
                             Muted(r.picked > 0 ? "\(r.kind.label) · only the ones you picked are rung · first to accept gets the ride" : "\(r.kind.label) · drivers nearby are rung · first to accept gets the ride")
                         }
                     }
+                    if session.dispatch.enabled {
+                        Muted("Want a faster pickup? Add an optional tip (fare now ₹\(r.fare)).").padding(.top, 10)
+                        HStack(spacing: 8) {
+                            ForEach([10, 20, 30], id: \.self) { amt in
+                                SmallButton("+₹\(amt)", tonal: true, enabled: !session.dispatch.widening) { session.dispatch.boostRide(add: amt) }.frame(maxWidth: .infinity, minHeight: 48)
+                            }
+                        }.padding(.top, 6)
+                    }
                     // Only the drivers the rider picked are being rung: they can widen it to everyone nearby at any time.
 
                     if r.picked > 0 {
@@ -51,6 +59,13 @@ struct SearchingScreen: View {
                 } else {
                     Text("No driver accepted").bucks(.titleLarge).foregroundStyle(BucksColor.onSurface)
                     Muted(n > 0 ? "All nearby drivers were busy. Try again or switch vehicle type." : "Nobody is online nearby.")
+                    if session.dispatch.enabled {
+                        HStack(spacing: 8) {
+                            ForEach([10, 20, 30], id: \.self) { amt in
+                                SmallButton("+₹\(amt) & retry", tonal: true, enabled: !session.dispatch.widening) { session.dispatch.boostRide(add: amt) }.frame(maxWidth: .infinity, minHeight: 48)
+                            }
+                        }.padding(.top, 10)
+                    }
                     PrimaryButton("Ring again") { session.requestRide() }.padding(.top, 14)
                     GhostButton("Change ride type") { router.path = [.chooseRide] }.padding(.top, 10)
                 }

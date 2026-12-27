@@ -29,4 +29,24 @@ if [ -n "$missing" ]; then echo "✗ Backend calls Android makes that iOS doesn'
 if cmp -s ml/intent/tools.json app/src/main/assets/intent_tools.json; then echo "✓ The app's intent tools match ml/intent/tools.json"; else echo "✗ app/src/main/assets/intent_tools.json differs from ml/intent/tools.json (the model's training tools)"; fail=1; fi
 big="$(git ls-files -z | xargs -0 du -k 2>/dev/null | awk '$1 > 1024' | grep -v 'supabase/seed/' || true)"
 if [ -n "$big" ]; then echo "✗ Files over 1 MB outside supabase/seed"; echo "$big"; fail=1; else echo "✓ No files over 1 MB outside the seed data"; fi
+# SwiftUI .scaledToFill() / .aspectRatio(contentMode: .fill) must sit inside a Color.clear.overlay { ... }.clipped() anchor so hit-testing never leaks onto adjacent controls.
+fill_bad="$(python3 - <<'PY'
+import glob, os, re
+pat = re.compile(r'scaledToFill\(\)|contentMode:\s*\.fill')
+bad = []
+for root in ('ios/Sources/BucksUI', 'ios/App'):
+    for dirpath, _, files in os.walk(root):
+        for fn in files:
+            if not fn.endswith('.swift'): continue
+            p = os.path.join(dirpath, fn)
+            lines = open(p, encoding='utf-8').read().splitlines()
+            for i, line in enumerate(lines):
+                if pat.search(line):
+                    ctx = '\n'.join(lines[max(0, i - 20):i + 1])
+                    if 'Color.clear' not in ctx or 'overlay' not in ctx:
+                        bad.append(f'{p}:{i+1}: {line.strip()}')
+print('\n'.join(bad))
+PY
+)"
+if [ -n "$fill_bad" ]; then echo "✗ Unanchored SwiftUI fill image (wrap in Color.clear.overlay { ... }.clipped())"; echo "$fill_bad"; fail=1; else echo "✓ Every SwiftUI fill image in active UI is anchored inside Color.clear.overlay"; fi
 exit $fail

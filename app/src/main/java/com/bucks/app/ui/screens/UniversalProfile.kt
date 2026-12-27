@@ -44,13 +44,12 @@ import com.bucks.app.ui.nav.Routes
  *   Header: cover + photo (ProfileMediaHeader; round for people and skills, rounded square for businesses), name + one line, the
  *           "% recommend" line with ↑ n / ↓ n (pages only; no person % until person trust exists), stats (synced · posts · one type stat),
  *           actions (Sync · Message · Share + one type action), and for a person the "My pages" row.
- *   Tabs:   always Feed · About · Media first and Recommendations last; the middle is the type's: business Products · Services · Jobs,
- *           person none. A type tab with nothing in it is hidden. Files live inside Media. A skill profile is fixed at Feed · About ·
- *           Services · Jobs · Recommendations, with its photos and files at the end of About.
+ *   Tabs:   always Feed · About · Media · Files first and Recommendations last; the middle is the type's: business Products · Services · Jobs,
+ *           skill Services · Jobs, person none. A type tab with nothing in it is hidden.
  *   Recommendations: on a person, what they recommended; on a page, what others say about it (↑ / ↓ with comments).
  */
 
-object ProfileTab { const val FEED = "feed"; const val ABOUT = "about"; const val MEDIA = "media"; const val PRODUCTS = "products"; const val SERVICES = "services"
+object ProfileTab { const val FEED = "feed"; const val ABOUT = "about"; const val MEDIA = "media"; const val FILES = "files"; const val PRODUCTS = "products"; const val SERVICES = "services"
     const val JOBS = "jobs"; const val MORE = "more"; const val RECS = "recs" }
 
 enum class ProfileKind { PERSON, BUSINESS, SKILL, OTHER }
@@ -61,10 +60,13 @@ enum class ProfileKind { PERSON, BUSINESS, SKILL, OTHER }
  */
 @Composable
 fun universalTabs(kind: ProfileKind, products: Boolean = false, services: Boolean = false, jobs: Boolean = false, more: String? = null): List<Pair<String, String>> {
-    val tabs = mutableListOf(ProfileTab.FEED to stringResource(R.string.gl_tab_feed), ProfileTab.ABOUT to stringResource(R.string.gl_tab_about))
-    // A skill profile keeps exactly Feed · About · Services · Jobs · Recommendations (QA BUG-060); its photos and files sit at the end of About.
+    val tabs = mutableListOf(
+        ProfileTab.FEED to stringResource(R.string.gl_tab_feed),
+        ProfileTab.ABOUT to stringResource(R.string.gl_tab_about),
+        ProfileTab.MEDIA to stringResource(R.string.gl_tab_media),
+        ProfileTab.FILES to stringResource(R.string.gl_tab_files),
+    )
     if (kind == ProfileKind.SKILL) return tabs + listOf(ProfileTab.SERVICES to stringResource(R.string.gl_tab_services), ProfileTab.JOBS to stringResource(R.string.gl_tab_jobs), ProfileTab.RECS to stringResource(R.string.gl_tab_recs))
-    tabs += ProfileTab.MEDIA to stringResource(R.string.gl_tab_media)
     if (kind == ProfileKind.BUSINESS) {
         if (products) tabs += ProfileTab.PRODUCTS to stringResource(R.string.gl_tab_products)
         if (services) tabs += ProfileTab.SERVICES to stringResource(R.string.gl_tab_services)

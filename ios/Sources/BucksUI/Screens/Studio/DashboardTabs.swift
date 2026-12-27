@@ -282,7 +282,7 @@ struct ReviewsManageTab: View {
                                 Muted(Studio.ago(r.createdAt))
                                 Text(r.comment).bucks(.bodyMedium).foregroundStyle(BucksColor.onSurface).padding(.top, 4)
                             }.frame(maxWidth: .infinity, alignment: .leading)
-                            Image(systemName: up ? "arrowshape.up.fill" : "arrowshape.down.fill").foregroundStyle(BucksColor.onSurface)
+                            Image(systemName: up ? "arrow.up" : "arrow.down").font(.system(size: 16, weight: .bold)).foregroundStyle(BucksColor.onSurface)
                                 .accessibilityLabel(up ? "Recommends" : "Doesn't recommend")
                         }
                     }

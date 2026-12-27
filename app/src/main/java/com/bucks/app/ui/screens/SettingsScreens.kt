@@ -70,7 +70,6 @@ fun SettingsHub(vm: BucksViewModel, identity: @Composable () -> Unit, onOpen: (S
     if (cloud) { SettingRow(Icons.Rounded.Block, stringResource(R.string.g1_set_blocked)) { onOpen(Routes.SETTINGS_BLOCKED) }; SettingRow(Icons.Rounded.Place, stringResource(R.string.g1_set_map), stringResource(R.string.g1_set_map_detail)) { onOpen(Routes.SETTINGS_MAP) }; SettingRow(Icons.Rounded.PeopleAlt, stringResource(R.string.g1_set_close), stringResource(R.string.g1_set_close_detail)) { onOpen(Routes.SETTINGS_CLOSE) } }
     LaunchedEffect(cloud) { if (cloud) vm.services.checkStaff() }
     if (vm.services.isStaff) SettingRow(Icons.Rounded.FactCheck, stringResource(R.string.g1_set_review_docs), stringResource(R.string.g1_set_review_docs_detail)) { onOpen(Routes.STAFF_REVIEW) }
-    VoiceAiCard(vm)
     SectionTitle(stringResource(R.string.g1_set_about), Modifier.padding(top = 22.dp, bottom = 6.dp))
     val ctx = androidx.compose.ui.platform.LocalContext.current
     SettingRow(Icons.Rounded.SystemUpdate, stringResource(R.string.g1_set_app_version), stringResource(if (com.bucks.app.data.AppUpdate.enabled) (if (vm.updates.checking) R.string.g1_set_build_checking else R.string.g1_set_build_switch) else R.string.g1_set_build_play, com.bucks.app.data.AppUpdate.currentBuild.toString())) { onOpen(com.bucks.app.ui.nav.Routes.APP_VERSIONS) }
@@ -105,7 +104,7 @@ fun PrivacyScreen(vm: BucksViewModel, onBack: () -> Unit) {
 }
 
 // Keys the notify Edge Function checks (supabase/functions/notify/index.ts, NotifyKey); a missing key means on, except offers.
-private val NOTIFY_KEYS = listOf("messages" to R.string.g1_notify_messages, "sync_requests" to R.string.g1_notify_sync, "moments" to R.string.g1_notify_moments, "comments" to R.string.g1_notify_comments, "my_orders" to R.string.g1_notify_my_orders, "my_trips" to R.string.g1_notify_my_trips, "orders" to R.string.g1_notify_orders, "tasks" to R.string.g1_notify_tasks, "offers" to R.string.g1_notify_offers)
+private val NOTIFY_KEYS = listOf("messages" to R.string.g1_notify_messages, "sync_requests" to R.string.g1_notify_sync, "moments" to R.string.g1_notify_moments, "comments" to R.string.g1_notify_comments, "my_orders" to R.string.g1_notify_my_orders, "my_trips" to R.string.g1_notify_my_trips, "orders" to R.string.g1_notify_orders, "tasks" to R.string.g1_notify_tasks, "offers" to R.string.g1_notify_offers, "new_businesses" to R.string.g1_notify_new_businesses, "new_products" to R.string.g1_notify_new_products)
 
 @Composable
 fun NotificationsScreen(vm: BucksViewModel, onBack: () -> Unit) {
@@ -177,7 +176,6 @@ private fun AccentPicker() {
 
 @Composable
 fun AppearanceScreen(onBack: () -> Unit) {
-    if (!GlassUi.on) { AppearanceScreenLegacy(onBack = onBack); return }
     ContentColumn(Modifier.fillMaxHeight()) { BucksTopBar(stringResource(R.string.gl_theme_title), onBack = onBack)
         // The last option scrolls clear of the navigation bar, at any text size (QA BUG-035).
         Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(Gutter).padding(bottom = 24.dp)) {

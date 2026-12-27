@@ -1,5 +1,6 @@
 package com.bucks.app.data
 
+import com.bucks.app.BuildConfig
 import com.bucks.app.R
 import io.github.jan.supabase.postgrest.from
 import io.github.jan.supabase.postgrest.postgrest
@@ -64,9 +65,43 @@ suspend fun Backend.listingPhone(listingId: String): String? = runCatching {
 }.getOrNull()
 
 // ---------- photos ----------
-/** A listing or product photo: photo_url is either a full URL or a path inside the public listing-media bucket. */
+/** Pure normalizer for listing and product photo references (`http(s)://`, `//host`, storage relative paths, or bare `listing-media` object paths). */
+internal fun normalizeListingPhotoUrl(photoUrl: String?, supabaseBaseUrl: String): String? {
+    var clean = photoUrl?.trim()?.trim('"', '\'') ?: return null
+    if (clean.isBlank() || clean.equals("null", ignoreCase = true)) return null
+    clean = clean.replace(" ", "%20")
+    if (clean.startsWith("//")) clean = "https:$clean"
+    val base = supabaseBaseUrl.trim().trimEnd('/')
+    val supabaseHost = base.removePrefix("https://").removePrefix("http://").substringBefore('/')
+    if (clean.startsWith("http://", ignoreCase = true)) {
+        val rest = clean.removePrefix("http://")
+        val upgradesToHttps = rest.startsWith("cdn.shopify.com", ignoreCase = true) ||
+            (supabaseHost.isNotBlank() && rest.startsWith(supabaseHost, ignoreCase = true))
+        clean = if (upgradesToHttps) "https://$rest" else clean
+        return clean
+    }
+    if (clean.startsWith("https://", ignoreCase = true)) return clean
+    val noSlash = clean.trimStart('/')
+    if (noSlash.startsWith("storage/v1/object/", ignoreCase = true)) {
+        return if (base.isNotBlank()) "$base/$noSlash" else "/$noSlash"
+    }
+    val (bucket, path) = when {
+        noSlash.startsWith("public/listing-media/", ignoreCase = true) -> "listing-media" to noSlash.substring("public/listing-media/".length)
+        noSlash.startsWith("listing-media/", ignoreCase = true) -> "listing-media" to noSlash.substring("listing-media/".length)
+        noSlash.startsWith("public/avatars/", ignoreCase = true) -> "avatars" to noSlash.substring("public/avatars/".length)
+        noSlash.startsWith("avatars/", ignoreCase = true) -> "avatars" to noSlash.substring("avatars/".length)
+        else -> "listing-media" to noSlash
+    }
+    val trimmedPath = path.trimStart('/')
+    if (trimmedPath.isBlank()) return null
+    return if (base.isNotBlank()) "$base/storage/v1/object/public/$bucket/$trimmedPath" else null
+}
+
+/** A listing or product photo: resolves full URLs, protocol-relative URLs, or storage paths inside listing-media/avatars. */
 fun Backend.listingPhoto(photoUrl: String?): String? =
-    photoUrl?.trim()?.takeIf { it.isNotBlank() }?.let { if (it.startsWith("http://") || it.startsWith("https://")) it else publicUrl("listing-media", it) }
+    normalizeListingPhotoUrl(photoUrl, BuildConfig.SUPABASE_URL) ?: photoUrl?.trim()?.takeIf {
+        it.isNotBlank() && !it.startsWith("http", ignoreCase = true) && !it.startsWith("//") && !it.startsWith("/")
+    }?.let { runCatching { publicUrl("listing-media", it.removePrefix("listing-media/")) }.getOrNull() }
 
 /** The human behind a page (server function listing_owner): who they are, how long they have been on Bucks, and how far their identity has been checked. */
 @Serializable data class OwnerRow(val id: String, val name: String = Str.get(R.string.g3_owner_default_name), @SerialName("short_code") val shortCode: String = "", @SerialName("photo_url") val photoUrl: String? = null,

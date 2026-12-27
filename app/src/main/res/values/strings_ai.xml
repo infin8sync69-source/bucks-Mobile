@@ -4,7 +4,7 @@
     <string name="ai_cloud_title">Cloud AI</string>
     <string name="ai_searching_for">Searching Bucks for “%1$s”.</string>
     <string name="ai_panel_title">Ask Bucks</string>
-    <string name="ai_home_hint">Search or ask anything</string>
+    <string name="ai_home_hint">Search shops, products, services…</string>
     <string name="ai_ask_row">Ask Bucks: “%1$s”</string>
     <string name="ai_ask_about">Ask Bucks about “%1$s”</string>
     <string name="ai_ask_row_detail">Answers in your language; bookings still need your OK</string>

@@ -37,6 +37,7 @@ struct OnlineSheet: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var alertProblem: RingAlert.Problem?
     @State private var switching = false
+    @State private var showJobs = false
 
     private var d: Dispatch { session.dispatch }
 
@@ -64,11 +65,13 @@ struct OnlineSheet: View {
                     Text("₹\(session.earningsToday)").bucks(.titleLarge).foregroundStyle(BucksColor.onSurface)
                     Muted("Today")
                 }
+                if d.cloudVehicle != nil { availableJobsRow.padding(.top, 12) }
                 if d.cloudVehicle != nil { paymentQrRow.padding(.top, 12) }
             }
             .padding(.horizontal, 20).padding(.top, 24).padding(.bottom, 28)
         }
         .bucksSheet(.medium)
+        .sheet(isPresented: $showJobs) { AvailableJobsSheet(online: d.online, onAccepted: { showJobs = false; dismiss() }) }
         .task { await refreshAlert(); if !d.paymentLinkLoaded { d.refreshPaymentLink() } }
         .onChange(of: scenePhase) { _, p in if p == .active { Task { await refreshAlert() } } }
     }
@@ -103,6 +106,22 @@ struct OnlineSheet: View {
         }
     }
 
+    private var availableJobsRow: some View {
+        Button { showJobs = true } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "bicycle").font(.system(size: 20, weight: .semibold)).foregroundStyle(BucksColor.primary)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("Available deliveries & rides").bucks(.titleSmall).foregroundStyle(BucksColor.onSurface)
+                    Muted(d.online ? "Browse and accept waiting requests nearby." : "Go online first to see waiting requests.")
+                }.frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "chevron.right").foregroundStyle(BucksColor.onSurfaceVariant)
+            }
+            .padding(12)
+            .background(RoundedRectangle(cornerRadius: BucksRadius.small, style: .continuous).fill(BucksColor.surfaceContainer))
+            .contentShape(Rectangle())
+        }.buttonStyle(.plain)
+    }
+
     /// Drivers are paid through the UPI QR they upload; the customer's app opens it with the fare filled in.
     private var paymentQrRow: some View {
         let link = d.paymentLink
@@ -121,5 +140,77 @@ struct OnlineSheet: View {
             .padding(12).background(RoundedRectangle(cornerRadius: BucksRadius.small, style: .continuous).fill(BucksColor.surfaceContainer))
             .contentShape(Rectangle())
         }.buttonStyle(.plain)
+    }
+}
+
+private struct AvailableJobsSheet: View {
+    var online: Bool
+    var onAccepted: () -> Void
+    @Environment(AppSession.self) private var session
+    @Environment(\.dismiss) private var dismiss
+    @State private var jobs: [TaskRow] = []
+    @State private var loading = true
+    @State private var claiming: String?
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    if !online {
+                        Notice("Go online with an active vehicle and GPS on to see and accept waiting orders.")
+                    } else if loading {
+                        ProgressView().frame(maxWidth: .infinity).padding(24)
+                    } else if jobs.isEmpty {
+                        Muted("No open deliveries or rides in your area right now. Keep Bucks online to get rung immediately.")
+                    } else {
+                        ForEach(jobs) { t in
+                            let isDel = t.type == "DELIVERY"
+                            VStack(alignment: .leading, spacing: 8) {
+                                HStack {
+                                    BrandPill(isDel ? "DELIVERY" : t.vehicleKind)
+                                    Spacer()
+                                    Text("₹\(t.fare)").bucks(.titleMedium).fontWeight(.bold).foregroundStyle(BucksColor.onSurface)
+                                }
+                                RoutePoints(
+                                    pickup: t.pickupLabel.isEmpty ? (isDel ? "Shop" : "Pickup") : t.pickupLabel,
+                                    drop: t.dropLabel.isEmpty ? "Drop" : t.dropLabel
+                                )
+                                HStack {
+                                    Muted("\(t.km) km")
+                                    Spacer()
+                                    SmallButton(claiming == t.id ? "Accepting…" : "Accept ₹\(t.fare)") {
+                                        guard claiming == nil else { return }
+                                        claiming = t.id
+                                        session.dispatch.acceptOpenJob(t) { ok in
+                                            claiming = nil
+                                            if ok { onAccepted() } else { Task { await load() } }
+                                        }
+                                    }
+                                }
+                            }
+                            .padding(14)
+                            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(BucksColor.surfaceContainer))
+                            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(BucksColor.outlineVariant, lineWidth: 1))
+                        }
+                    }
+                }
+                .padding(16)
+            }
+            .navigationTitle("Available requests")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Refresh") { Task { await load() } } }
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+            }
+        }
+        .task(id: online) { await load() }
+    }
+
+    private func load() async {
+        loading = true
+        jobs = await session.dispatch.openJobs()
+        loading = false
     }
 }

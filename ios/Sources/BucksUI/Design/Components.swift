@@ -342,18 +342,27 @@ public struct Avatar: View {
         face = .icon(systemImage); self.size = size; self.tinted = tinted; self.photoUrl = nil
     }
     public var body: some View {
-        ZStack {
-            Circle().fill(tinted ? BucksColor.surfaceVariant : BucksColor.surfaceContainerHigh)
-            switch face {
-            case .icon(let n): Image(systemName: n).font(.system(size: size * 0.45)).foregroundStyle(tinted ? BucksColor.onPrimaryContainer : BucksColor.onSurfaceVariant)
-            case .text(let t): Text(t).bucks(size >= 64 ? .headlineSmall : .titleSmall).foregroundStyle(tinted ? BucksColor.onPrimaryContainer : BucksColor.onSurface)
-            }
-            if let url = photoUrl.flatMap({ URL(string: $0) }) {
-                CachedImage(url: url) { phase in
-                    if case .success(let image) = phase { image.resizable().scaledToFill() }
+        Color.clear
+            .frame(width: size, height: size)
+            .background(Circle().fill(tinted ? BucksColor.surfaceVariant : BucksColor.surfaceContainerHigh))
+            .overlay {
+                switch face {
+                case .icon(let n): Image(systemName: n).font(.system(size: size * 0.45)).foregroundStyle(tinted ? BucksColor.onPrimaryContainer : BucksColor.onSurfaceVariant)
+                case .text(let t): Text(t).bucks(size >= 64 ? .headlineSmall : .titleSmall).foregroundStyle(tinted ? BucksColor.onPrimaryContainer : BucksColor.onSurface)
                 }
             }
-        }.frame(width: size, height: size).clipShape(Circle()).accessibilityHidden(true)
+            .overlay {
+                if let url = photoUrl.flatMap({ URL(string: $0) }) {
+                    CachedImage(url: url) { phase in
+                        if case .success(let image) = phase {
+                            Color.clear.overlay { image.resizable().scaledToFill() }.clipped()
+                        }
+                    }
+                }
+            }
+            .clipShape(Circle())
+            .contentShape(Circle())
+            .accessibilityHidden(true)
     }
 }
 
@@ -545,18 +554,21 @@ public extension EnvironmentValues {
     var bucksNotifAction: NotifAction? { get { self[NotifActionKey.self] } set { self[NotifActionKey.self] = newValue } }
 }
 
-/// Opens a person's profile from wherever their name or picture shows (Android's LocalOpenPerson): my own id goes to the Profile tab,
-/// anyone else to their profile. Provided once by the signed-in shell.
+/// Opens a person's profile or a business/listing page from wherever their name or picture shows.
 private struct OpenPersonKey: EnvironmentKey { static let defaultValue: ((String) -> Void)? = nil }
+private struct OpenListingKey: EnvironmentKey { static let defaultValue: ((String) -> Void)? = nil }
 private struct OpenMediaKey: EnvironmentKey { static let defaultValue: ((MediaRequest) -> Void)? = nil }
 public extension EnvironmentValues {
     var openPerson: ((String) -> Void)? { get { self[OpenPersonKey.self] } set { self[OpenPersonKey.self] = newValue } }
+    var openListing: ((String) -> Void)? { get { self[OpenListingKey.self] } set { self[OpenListingKey.self] = newValue } }
     var openMedia: ((MediaRequest) -> Void)? { get { self[OpenMediaKey.self] } set { self[OpenMediaKey.self] = newValue } }
 }
 public extension View {
     /// Makes a name or picture open that person's profile. Nil or empty `id` leaves it as it is.
     /// `inSheet`: the name sits in a sheet, which closes first so the profile shows.
     func opensProfile(_ id: String?, name: String = "", inSheet: Bool = false) -> some View { modifier(OpensProfile(id: id, name: name, inSheet: inSheet)) }
+    /// Makes a business/page name or picture open that listing's universal profile.
+    func opensListing(_ id: String?, title: String = "", inSheet: Bool = false) -> some View { modifier(OpensListing(id: id, title: title, inSheet: inSheet)) }
 }
 private struct OpensProfile: ViewModifier {
     let id: String?; let name: String; let inSheet: Bool
@@ -571,6 +583,19 @@ private struct OpensProfile: ViewModifier {
         } else { content }
     }
 }
+private struct OpensListing: ViewModifier {
+    let id: String?; let title: String; let inSheet: Bool
+    @Environment(\.openListing) private var openListing
+    @Environment(\.dismiss) private var dismiss
+    func body(content: Content) -> some View {
+        if let id, !id.isEmpty, let openListing {
+            Button {
+                if inSheet { dismiss(); Task { @MainActor in try? await Task.sleep(nanoseconds: 350_000_000); openListing(id) } } else { openListing(id) }
+            } label: { content.contentShape(Rectangle()) }
+                .buttonStyle(.plain).accessibilityHint(title.isEmpty ? "Opens page" : "Opens \(title)")
+        } else { content }
+    }
+}
 
 /// The one count badge (Android's CountBadge): a small red pill, "99+" at most, nothing for zero. `ringed` gives it a ring in the
 /// surface colour so it stays clear of the icon it rides on; without the ring it sits inline, next to a tab label or at a row's end.
@@ -581,7 +606,7 @@ public struct CountBadge: View {
         // The wrapper stays put while the count changes, so 0 → 1 pops too.
         ZStack {
             if count > 0 {
-                Text(count > 99 ? "99+" : "\(count)").font(.system(size: 10, weight: .bold)).foregroundStyle(.white).lineLimit(1).fixedSize()
+                Text(count > 99 ? "99+" : "\(count)").font(.bucks(.labelSmall)).foregroundStyle(.white).lineLimit(1).fixedSize()
                     .contentTransition(.numericText(value: Double(count)))
                     .padding(.horizontal, 4.5).frame(minWidth: 17, minHeight: 17)
                     .background(Capsule().fill(BucksColor.error))
@@ -629,26 +654,27 @@ public struct VotePill: View {
     public var body: some View {
         let shown = postCountsShown(up: up, down: down, my: my)
         HStack(spacing: 0) {
-            half("arrowshape.up", 1, shown.up, label: "Recommend, \(up)", hint: my == 1 ? "Remove recommendation" : "Recommend")
+            half("arrow.up", 1, shown.up, label: "Recommend, \(up)", hint: my == 1 ? "Remove recommendation" : "Recommend")
             Rectangle().fill(BucksColor.outlineVariant).frame(width: 1, height: 20)
-            half("arrowshape.down", -1, shown.down, label: "Not recommend, \(down)", hint: my == -1 ? "Take back my vote" : "Not recommend")
+            half("arrow.down", -1, shown.down, label: "Not recommend, \(down)", hint: my == -1 ? "Take back my vote" : "Not recommend")
         }
         .background(Capsule().fill(BucksColor.surfaceContainer))
         .animation(bucksReduceMotion ? nil : Motion.emphasized(), value: up)
         .animation(bucksReduceMotion ? nil : Motion.emphasized(), value: down)
     }
-    /// Glass: my choice is ink with a filled arrow (shape, not colour alone); green and red stay for verified and SOS.
+    /// Simple line arrow matching Android (bold when selected; shape/weight + fill, never colour alone).
     private func half(_ icon: String, _ v: Int, _ n: Int?, label: String, hint: String) -> some View {
-        let color = my == v ? BucksColor.onSurface : BucksColor.onSurfaceVariant
+        let on = my == v
+        let color = on ? BucksColor.onSurface : BucksColor.onSurfaceVariant
         return Button { onVote(v) } label: {
             HStack(spacing: 0) {
-                Image(systemName: my == v ? icon + ".fill" : icon).font(.system(size: 16, weight: .semibold)).nudgeWhen(my == v, dir: CGFloat(v))
-                if let n { Text(" \(n)").bucks(.labelLarge).contentTransition(.numericText(value: Double(n))) }
+                Image(systemName: icon).font(.system(size: 15, weight: on ? .heavy : .semibold)).nudgeWhen(on, dir: CGFloat(v))
+                if let n { Text(" \(n)").font(.bucks(.labelLarge)).fontWeight(on ? .heavy : .semibold).contentTransition(.numericText(value: Double(n))) }
             }
             .foregroundStyle(color).padding(.horizontal, 12).frame(minHeight: 44).contentShape(Capsule())
         }
         .buttonStyle(.plain).accessibilityLabel(label).accessibilityHint(hint)
-        .accessibilityAddTraits(my == v ? .isSelected : [])
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 
@@ -668,10 +694,10 @@ public struct ArrowVotes: View {
     }
     private func arrow(_ v: Int, _ n: Int, _ word: String) -> some View {
         let on = mine == v
-        let name = (v == 1 ? "arrowshape.up" : "arrowshape.down") + (on ? ".fill" : "")
+        let name = v == 1 ? "arrow.up" : "arrow.down"
         return Button { onVote(v) } label: {
             HStack(spacing: 4) {
-                Image(systemName: name).font(.system(size: 13, weight: .semibold)).accessibilityHidden(true)
+                Image(systemName: name).font(.system(size: 13, weight: on ? .heavy : .semibold)).accessibilityHidden(true)
                 Text("\(n)").font(.bucks(.labelMedium)).fontWeight(.bold).monospacedDigit()
             }
             .foregroundStyle(on ? BucksColor.onSecondary : BucksColor.onSurface)

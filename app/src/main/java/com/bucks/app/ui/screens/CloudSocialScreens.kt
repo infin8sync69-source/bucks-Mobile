@@ -87,25 +87,65 @@ fun ago(iso: String): String = runCatching {
 
 /** Loads a private file's short-lived URL and shows it. */
 @Composable
-fun SignedImage(vm: BucksViewModel, bucket: String, path: String, modifier: Modifier, contentScale: ContentScale = ContentScale.Crop) {
+fun SignedImage(vm: BucksViewModel, bucket: String, path: String, modifier: Modifier, contentScale: ContentScale = ContentScale.Crop, maxPx: Int = 960) {
+    val ctx = LocalContext.current
     val url by produceState<String?>(null, path) { value = runCatching { vm.social.fileUrl(bucket, path) }.getOrNull() }
     Box(modifier.background(MaterialTheme.colorScheme.surfaceContainer), contentAlignment = Alignment.Center) {
-        if (url == null) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp) else AsyncImage(url, null, Modifier.fillMaxSize(), contentScale = contentScale)
+        if (url == null) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+        else {
+            val req = remember(url, maxPx) {
+                coil.request.ImageRequest.Builder(ctx)
+                    .data(url)
+                    .size(maxPx)
+                    .crossfade(true)
+                    .build()
+            }
+            AsyncImage(req, null, Modifier.fillMaxSize(), contentScale = contentScale)
+        }
     }
 }
 private fun JsonObject.s(k: String) = this[k]?.jsonPrimitive?.content ?: ""
 
+private fun formatClockMs(ms: Long): String {
+    val totalSec = (ms / 1000L).coerceAtLeast(0L)
+    val h = totalSec / 3600L; val m = (totalSec % 3600L) / 60L; val s = totalSec % 60L
+    return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
+}
+
 /**
  * Plays one video (a signed URL or a content:// URI picked on the phone) with Media3 ExoPlayer.
  * [onProgress] gets 0..1 from the player's own position; [onEnded] fires once at the end (unless [loop]).
- * The player is created per [url] and released when this leaves the screen.
+ * When [showControls] is true, displays auto-hiding playback controls: play/pause, ±10s skip, seek slider,
+ * elapsed/total duration, mute/unmute, optional full-screen button, and error retry state.
  */
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
-fun MomentVideo(url: String, paused: Boolean, modifier: Modifier = Modifier, loop: Boolean = false, muted: Boolean = false, onProgress: (Float) -> Unit = {}, onEnded: () -> Unit = {}) {
+fun MomentVideo(
+    url: String,
+    paused: Boolean,
+    modifier: Modifier = Modifier,
+    loop: Boolean = false,
+    muted: Boolean = false,
+    showControls: Boolean = false,
+    onToggleChrome: (() -> Unit)? = null,
+    onFullscreen: (() -> Unit)? = null,
+    onProgress: (Float) -> Unit = {},
+    onEnded: () -> Unit = {}
+) {
     val ctx = LocalContext.current
     var buffering by remember { mutableStateOf(true) }
-    val ended by rememberUpdatedState(onEnded); val progress by rememberUpdatedState(onProgress); val isPaused by rememberUpdatedState(paused)
+    var failed by remember(url) { mutableStateOf(false) }
+    var userPaused by remember(url) { mutableStateOf(false) }
+    var isMuted by remember(url, muted) { mutableStateOf(muted) }
+    var posMs by remember(url) { mutableLongStateOf(0L) }
+    var durMs by remember(url) { mutableLongStateOf(0L) }
+    var dragging by remember { mutableStateOf(false) }
+    var dragFrac by remember { mutableFloatStateOf(0f) }
+    var controlsVisible by remember { mutableStateOf(true) }
+    var lastTouch by remember { mutableIntStateOf(0) }
+    val ended by rememberUpdatedState(onEnded); val progress by rememberUpdatedState(onProgress)
+    val effectivePaused = paused || userPaused
+    val isPaused by rememberUpdatedState(effectivePaused)
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val player = remember(url) {
         // handleAudioFocus: a call or another app's audio pauses the clip instead of playing over it.
@@ -116,7 +156,15 @@ fun MomentVideo(url: String, paused: Boolean, modifier: Modifier = Modifier, loo
     }
     DisposableEffect(player) {
         val listener = object : Player.Listener {
-            override fun onPlaybackStateChanged(playbackState: Int) { buffering = playbackState == Player.STATE_BUFFERING; if (playbackState == Player.STATE_ENDED) ended() }
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                buffering = playbackState == Player.STATE_BUFFERING
+                if (playbackState == Player.STATE_READY) { failed = false; durMs = player.duration.coerceAtLeast(0L) }
+                if (playbackState == Player.STATE_ENDED) ended()
+            }
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                buffering = false
+                failed = true
+            }
         }
         player.addListener(listener)
         onDispose { player.removeListener(listener); player.release() }
@@ -127,11 +175,104 @@ fun MomentVideo(url: String, paused: Boolean, modifier: Modifier = Modifier, loo
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
     }
-    LaunchedEffect(player, paused) { player.playWhenReady = !paused && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) }
-    LaunchedEffect(player) { while (true) { val d = player.duration; if (d > 0) progress((player.currentPosition.toFloat() / d).coerceIn(0f, 1f)); delay(50) } }
-    Box(modifier.background(Color.Black), contentAlignment = Alignment.Center) {
-        AndroidView(factory = { c -> PlayerView(c).apply { useController = false; resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT; setShutterBackgroundColor(android.graphics.Color.BLACK) } }, update = { it.player = player }, modifier = Modifier.fillMaxSize())
-        if (buffering) BucksLoader(color = Color.White, label = stringResource(R.string.g2_cd_buffering))
+    LaunchedEffect(player, effectivePaused) { player.playWhenReady = !effectivePaused && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) }
+    LaunchedEffect(player, isMuted) { player.volume = if (isMuted) 0f else 1f }
+    LaunchedEffect(player) {
+        while (true) {
+            val d = player.duration
+            if (d > 0) {
+                durMs = d
+                if (!dragging) posMs = player.currentPosition.coerceIn(0L, d)
+                progress((player.currentPosition.toFloat() / d).coerceIn(0f, 1f))
+            }
+            delay(100)
+        }
+    }
+    LaunchedEffect(showControls, controlsVisible, effectivePaused, dragging, lastTouch) {
+        if (showControls && controlsVisible && !effectivePaused && !dragging) {
+            delay(3200)
+            controlsVisible = false
+        }
+    }
+    Box(
+        modifier.background(Color.Black).then(
+            if (showControls) Modifier.clickable(
+                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                indication = null
+            ) {
+                controlsVisible = !controlsVisible
+                lastTouch++
+                onToggleChrome?.invoke()
+            } else Modifier
+        ),
+        contentAlignment = Alignment.Center
+    ) {
+        AndroidView(
+            factory = { c -> PlayerView(c).apply { useController = false; resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT; setShutterBackgroundColor(android.graphics.Color.BLACK) } },
+            update = { it.player = player },
+            modifier = Modifier.fillMaxSize()
+        )
+        if (failed) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(16.dp)) {
+                Text("Couldn't play video", color = Color.White, style = MaterialTheme.typography.titleSmall)
+                Spacer(Modifier.height(8.dp))
+                SmallButton("Retry") { failed = false; buffering = true; player.prepare(); player.playWhenReady = !effectivePaused }
+            }
+        } else if (buffering) {
+            BucksLoader(color = Color.White, label = stringResource(R.string.g2_cd_buffering))
+        }
+        if (showControls && !failed && (controlsVisible || userPaused)) {
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.25f)))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                IconButton(
+                    { player.seekTo((player.currentPosition - 10_000L).coerceAtLeast(0L)); lastTouch++ },
+                    Modifier.size(44.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f))
+                ) { Icon(Icons.Rounded.Replay10, "Back 10 seconds", tint = Color.White) }
+                IconButton(
+                    { userPaused = !userPaused; lastTouch++ },
+                    Modifier.size(60.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f))
+                ) {
+                    Icon(if (effectivePaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause, if (effectivePaused) "Play" else "Pause", Modifier.size(34.dp), tint = Color.White)
+                }
+                IconButton(
+                    { val max = durMs.takeIf { it > 0 } ?: Long.MAX_VALUE; player.seekTo((player.currentPosition + 10_000L).coerceAtMost(max)); lastTouch++ },
+                    Modifier.size(44.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f))
+                ) { Icon(Icons.Rounded.Forward10, "Forward 10 seconds", tint = Color.White) }
+            }
+            Column(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.72f))))
+                    .padding(horizontal = 12.dp, vertical = 6.dp)
+            ) {
+                if (durMs > 0) {
+                    Slider(
+                        value = if (dragging) dragFrac else (posMs.toFloat() / durMs.toFloat()).coerceIn(0f, 1f),
+                        onValueChange = { dragging = true; dragFrac = it; lastTouch++ },
+                        onValueChangeFinished = {
+                            val target = (dragFrac * durMs).toLong().coerceIn(0L, durMs)
+                            player.seekTo(target); posMs = target; dragging = false; lastTouch++
+                        },
+                        colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Color.White, inactiveTrackColor = Color.White.copy(alpha = 0.35f)),
+                        modifier = Modifier.fillMaxWidth().height(24.dp)
+                    )
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                    val shownMs = if (dragging) (dragFrac * durMs).toLong() else posMs
+                    Text(
+                        if (durMs > 0) "${formatClockMs(shownMs)} / ${formatClockMs(durMs)}" else formatClockMs(shownMs),
+                        color = Color.White, style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f)
+                    )
+                    IconButton({ isMuted = !isMuted; lastTouch++ }, Modifier.size(36.dp)) {
+                        Icon(if (isMuted) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp, if (isMuted) "Unmute" else "Mute", Modifier.size(20.dp), tint = Color.White)
+                    }
+                    if (onFullscreen != null) {
+                        IconButton({ onFullscreen() }, Modifier.size(36.dp)) {
+                            Icon(Icons.Rounded.Fullscreen, stringResource(R.string.g2_cd_full_screen), Modifier.size(20.dp), tint = Color.White)
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -140,7 +281,6 @@ fun MomentVideo(url: String, paused: Boolean, modifier: Modifier = Modifier, loo
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CloudFeedScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Unit, onOpenMoments: (String) -> Unit, onNewMoment: () -> Unit, onFindPeople: () -> Unit = {}, onExplore: () -> Unit = {}) {
-    if (!GlassUi.on) { CloudFeedScreenLegacy(vm = vm, onMenu = onMenu, onMessages = onMessages, onOpenMoments = onOpenMoments, onNewMoment = onNewMoment, onFindPeople = onFindPeople); return }
     val social = vm.social; val ctx = LocalContext.current
     var compose by remember { mutableStateOf(false) }; var comments by remember { mutableStateOf<String?>(null) }
     var muteFor by remember { mutableStateOf<TrayRow?>(null) }; var showMuted by remember { mutableStateOf(false) }
@@ -282,14 +422,21 @@ fun CloudPostCard(vm: BucksViewModel, p: FeedRow, onVote: (Int) -> Unit, onComme
             text = { BucksField(draft, { draft = it.take(2000) }, singleLine = false, minLines = 3) },
             confirmButton = { TextButton({ val t = draft.trim(); editing = false; if (t != body && (t.isNotEmpty() || p.media.isNotEmpty())) vm.social.editPost(p.id, t) { body = t } }, enabled = draft.isNotBlank() || p.media.isNotEmpty()) { Text(stringResource(R.string.gl_save)) } },
             dismissButton = { TextButton({ editing = false }) { Text(stringResource(R.string.g1_action_cancel)) } }) }
-    val report = com.bucks.app.ui.social.LocalReporter.current; val openPerson = com.bucks.app.ui.social.LocalOpenPerson.current; val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    val report = com.bucks.app.ui.social.LocalReporter.current; val openPerson = com.bucks.app.ui.social.LocalOpenPerson.current; val openListing = com.bucks.app.ui.social.LocalOpenListing.current; val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    val hasPage = !p.listingId.isNullOrBlank(); val pageId = p.listingId.orEmpty()
     if (confirmDelete) AlertDialog(onDismissRequest = { confirmDelete = false }, title = { Text(stringResource(R.string.g1_home_delete_title)) }, text = { Text(stringResource(R.string.g1_home_delete_body)) },
         confirmButton = { TextButton({ confirmDelete = false; onDelete() }) { Text(stringResource(R.string.g1_action_delete), color = MaterialTheme.colorScheme.error) } },
         dismissButton = { TextButton({ confirmDelete = false }) { Text(stringResource(R.string.g1_action_cancel)) } })
     Column(Modifier.fillMaxWidth().combinedClickable(onClick = {}, onLongClick = { menu = true }).padding(horizontal = Gutter, vertical = 14.dp)) {
-        // Picture and name open the author's profile.
-        Row(verticalAlignment = Alignment.CenterVertically) { Box(Modifier.opensProfile(p.authorId, p.authorName)) { Avatar(initials(p.authorName), size = 40, photoUrl = vm.social.photoOf(p.authorId)) }
-            Column(Modifier.padding(start = 10.dp).weight(1f).opensProfile(p.authorId, p.authorName)) { Row(verticalAlignment = Alignment.CenterVertically) { Text(p.listingTitle ?: p.authorName, style = MaterialTheme.typography.titleMedium); if (mine) Muted("  ·  " + stringResource(R.string.g2_you)) else if (p.synced) Muted("  ·  " + stringResource(R.string.g2_synced)) }
+        // Picture and title open the listing page (if posted by a page) or the author's profile.
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            val avatarMod = if (hasPage) Modifier.opensListing(pageId, p.listingTitle.orEmpty()) else Modifier.opensProfile(p.authorId, p.authorName)
+            Box(avatarMod) { Avatar(initials((p.listingTitle ?: p.authorName).ifBlank { "?" }), size = 40, photoUrl = vm.social.photoOf(p.authorId)) }
+            Column(Modifier.padding(start = 10.dp).weight(1f).then(if (hasPage) Modifier.opensListing(pageId, p.listingTitle.orEmpty()) else Modifier.opensProfile(p.authorId, p.authorName))) {
+                Row(verticalAlignment = Alignment.CenterVertically) { Text(p.listingTitle ?: p.authorName, style = MaterialTheme.typography.titleMedium); if (mine) Muted("  ·  " + stringResource(R.string.g2_you)) else if (p.synced) Muted("  ·  " + stringResource(R.string.g2_synced)) }
+                if (hasPage && p.authorName.isNotBlank()) {
+                    Text("by ${p.authorName}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.opensProfile(p.authorId, p.authorName))
+                }
                 Muted(listOfNotNull(ago(p.createdAt), p.area.ifBlank { null }, when (p.visibility) { "SYNCED" -> stringResource(R.string.g2_visibility_synced); "PUBLIC" -> stringResource(R.string.g2_visibility_public); else -> null }).joinToString(" · ")) }
             // Every post has a ⋯ menu (QA BUG-052): share and copy for all; delete (after a confirm) on mine; profile, report and block on others'.
             Box { IconButton({ menu = true }) { Icon(Icons.Rounded.MoreHoriz, stringResource(R.string.g2_more)) }
@@ -299,6 +446,7 @@ fun CloudPostCard(vm: BucksViewModel, p: FeedRow, onVote: (Int) -> Unit, onComme
                     if (mine) DropdownMenuItem({ Text(stringResource(R.string.gl_post_edit)) }, { menu = false; editing = true }, leadingIcon = { Icon(Icons.Rounded.Edit, null) })
                     if (mine) DropdownMenuItem({ Text(stringResource(R.string.g2_delete_post), color = MaterialTheme.colorScheme.error) }, { menu = false; confirmDelete = true }, leadingIcon = { Icon(Icons.Rounded.DeleteOutline, null, tint = MaterialTheme.colorScheme.error) })
                     else {
+                        if (hasPage) DropdownMenuItem({ Text("View ${p.listingTitle ?: "page"}") }, { menu = false; openListing(pageId) }, leadingIcon = { Icon(Icons.Rounded.Storefront, null) })
                         DropdownMenuItem({ Text(stringResource(R.string.g1_home_view_profile)) }, { menu = false; openPerson(p.authorId) }, leadingIcon = { Icon(Icons.Rounded.Person, null) })
                         if (report != null) DropdownMenuItem({ Text(stringResource(R.string.g1_home_report_post)) }, { menu = false; report(com.bucks.app.ui.social.ReportTarget("POST", p.id, p.authorId, p.authorName)) }, leadingIcon = { Icon(Icons.Rounded.OutlinedFlag, null) })
                         DropdownMenuItem({ Text(stringResource(R.string.g1_home_block, p.authorName.substringBefore(' '))) }, { menu = false; vm.social.block(p.authorId); vm.social.refreshFeed() }, leadingIcon = { Icon(Icons.Rounded.Block, null) })
@@ -337,7 +485,7 @@ fun CloudCommentsSheet(vm: BucksViewModel, postId: String, onDismiss: () -> Unit
         confirmButton = { TextButton({ removing = null; social.deleteComment(postId, c.id) { rows = rows.filterNot { it.id == c.id } } }) { Text(stringResource(R.string.g1_action_delete), color = MaterialTheme.colorScheme.error) } },
         dismissButton = { TextButton({ removing = null }) { Text(stringResource(R.string.g1_action_cancel)) } }) }
     ModalBottomSheet(onDismissRequest = onDismiss, dragHandle = { SheetCloseHandle(onDismiss) }) { Column(Modifier.padding(20.dp).padding(bottom = 24.dp)) { Text(stringResource(R.string.g2_comments), style = MaterialTheme.typography.titleLarge)
-        if (rows.isEmpty()) Muted(stringResource(R.string.g2_comments_empty), Modifier.padding(vertical = 12.dp)) else rows.forEach { c -> Row(Modifier.padding(vertical = 10.dp), verticalAlignment = Alignment.Top) { Column(Modifier.weight(1f)) { Row(Modifier.opensProfile(c.authorId, social.nameOf(c.authorId), before = onDismiss)) { Text(social.nameOf(c.authorId), style = MaterialTheme.typography.titleSmall); Muted("  ${ago(c.createdAt)}") }; Text(c.body, style = MaterialTheme.typography.bodyMedium) }
+        if (rows.isEmpty()) Muted(stringResource(R.string.g2_comments_empty), Modifier.padding(vertical = 12.dp)) else rows.forEach { c -> Row(Modifier.padding(vertical = 10.dp), verticalAlignment = Alignment.Top) { Box(Modifier.padding(end = 10.dp).opensProfile(c.authorId, social.nameOf(c.authorId), before = onDismiss)) { Avatar(initials(social.nameOf(c.authorId).ifBlank { "?" }), size = 34, photoUrl = social.photoOf(c.authorId)) }; Column(Modifier.weight(1f)) { Row(Modifier.opensProfile(c.authorId, social.nameOf(c.authorId), before = onDismiss)) { Text(social.nameOf(c.authorId), style = MaterialTheme.typography.titleSmall); Muted("  ${ago(c.createdAt)}") }; Text(c.body, style = MaterialTheme.typography.bodyMedium) }
             if (myPost || c.authorId == social.me?.id) IconButton({ removing = c }) { Icon(Icons.Rounded.DeleteOutline, stringResource(R.string.gl_comment_delete), tint = MaterialTheme.colorScheme.onSurfaceVariant) } }; Divider() }
         Row(Modifier.padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) { OutlinedTextField(reply, { reply = it }, placeholder = { Text(stringResource(R.string.g2_reply)) }, modifier = Modifier.weight(1f), shape = MaterialTheme.shapes.medium, singleLine = true); Spacer(Modifier.width(8.dp))
             FilledIconButton(onClick = { val t = reply.trim(); if (t.isNotEmpty()) social.comment(postId, t) { reply = ""; tick++ } }, enabled = reply.isNotBlank()) { Icon(Icons.AutoMirrored.Rounded.Send, stringResource(R.string.g2_cd_send)) } } } }
@@ -377,7 +525,29 @@ fun NewPostSheet(vm: BucksViewModel, onDismiss: () -> Unit) {
         Text(stringResource(R.string.g2_new_post), style = MaterialTheme.typography.titleLarge)
         BucksField(text, { text = it }, placeholder = stringResource(R.string.g2_new_post_hint), modifier = Modifier.padding(top = 14.dp), singleLine = false, minLines = 4)
         Label(stringResource(R.string.g2_who_can_see)); Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { listOf("LOCAL" to stringResource(R.string.g2_audience_nearby), "SYNCED" to stringResource(R.string.g2_visibility_synced), "PUBLIC" to stringResource(R.string.g2_audience_everyone)).forEach { (k, l) -> Chip(l, selected = visibility == k) { visibility = k } } }
-        Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) { SmallButton(stringResource(R.string.g2_camera), tonal = true) { camera.takePhoto() }; Spacer(Modifier.width(6.dp)); SmallButton(stringResource(R.string.g2_record), tonal = true) { camera.recordVideo() }; Spacer(Modifier.width(6.dp)); SmallButton(if (photos.isEmpty()) stringResource(R.string.g2_gallery) else pluralStringResource(R.plurals.g2_attached, photos.size, photos.size), tonal = true) { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) }; if (photos.isNotEmpty()) TextButton({ photos = emptyList() }) { Text(stringResource(R.string.g2_remove)) } }
+        if (photos.isNotEmpty()) {
+            Spacer(Modifier.height(10.dp))
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                photos.forEachIndexed { idx, p ->
+                    val mb = "%.1f MB".format(p.bytes.size / (1024f * 1024f))
+                    Box(Modifier.size(84.dp).clip(MaterialTheme.shapes.medium).background(MaterialTheme.colorScheme.surfaceContainer)) {
+                        if (p.isImage) {
+                            AsyncImage(p.bytes, p.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                        } else {
+                            Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+                                Icon(Icons.Rounded.PlayArrow, null, Modifier.size(30.dp), tint = Color.White)
+                                Text(mb, color = Color.White, style = MaterialTheme.typography.labelSmall, modifier = Modifier.align(Alignment.BottomStart).padding(4.dp))
+                            }
+                        }
+                        IconButton(
+                            { photos = photos.filterIndexed { i, _ -> i != idx } },
+                            Modifier.align(Alignment.TopEnd).padding(2.dp).size(24.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.65f))
+                        ) { Icon(Icons.Rounded.Close, "Remove attachment", Modifier.size(14.dp), tint = Color.White) }
+                    }
+                }
+            }
+        }
+        Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) { SmallButton(stringResource(R.string.g2_camera), tonal = true) { camera.takePhoto() }; Spacer(Modifier.width(6.dp)); SmallButton(stringResource(R.string.g2_record), tonal = true) { camera.recordVideo() }; Spacer(Modifier.width(6.dp)); SmallButton(if (photos.isEmpty()) stringResource(R.string.g2_gallery) else pluralStringResource(R.plurals.g2_attached, photos.size, photos.size), tonal = true) { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) } }
         PrimaryButton(if (social.busy) stringResource(R.string.g2_posting) else stringResource(R.string.g2_post_action), Modifier.padding(top = 14.dp), enabled = !social.busy && (text.isNotBlank() || photos.isNotEmpty())) { social.post(text.trim(), photos, visibility, s.user?.area?.substringBefore(',') ?: ""); onDismiss() }
     } }
 }
@@ -506,7 +676,6 @@ private fun MediaChoice(icon: androidx.compose.ui.graphics.vector.ImageVector, t
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CloudMessagesScreen(vm: BucksViewModel, onBack: (() -> Unit)?, onOpen: (String) -> Unit, onSync: () -> Unit, onNewGroup: () -> Unit, onRoute: (String) -> Unit = {}, initialTab: Int = 0) {
-    if (!GlassUi.on) { CloudMessagesScreenLegacy(vm = vm, onBack = onBack, onOpen = onOpen, onSync = onSync, onNewGroup = onNewGroup, onRoute = onRoute, initialTab = initialTab); return }
     val social = vm.social; var menuFor by remember { mutableStateOf<InboxRow?>(null) }; var leaveFor by remember { mutableStateOf<InboxRow?>(null) }
     var tab by rememberSaveable { mutableIntStateOf(initialTab) }
     val report = com.bucks.app.ui.social.LocalReporter.current
@@ -696,11 +865,34 @@ fun CloudChatScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onOpenLi
     }
 
     Column(Modifier.fillMaxSize().imePadding()) {
+        var startingCall by remember { mutableStateOf(false) }
+        fun placeCall(callKind: String) {
+            if (startingCall || com.bucks.app.ui.calls.CallController.active != null) return
+            startingCall = true
+            scope.launch {
+                runCatching { Backend.startCall(id, callKind) }
+                    .onSuccess { row ->
+                        com.bucks.app.ui.calls.CallController.active =
+                            com.bucks.app.ui.calls.ActiveCall(row, peerName = title, incoming = false)
+                    }
+                    .onFailure { e -> vm.toast(e.message ?: "Could not start call.") }
+                startingCall = false
+            }
+        }
         when (kind) {
             "DIRECT" -> { val openPerson = com.bucks.app.ui.social.LocalOpenPerson.current
-                ChatTopBar(title, if (inboxRow?.otherId != null) stringResource(R.string.r1_tap_for_profile) else null, onBack, onTitle = inboxRow?.otherId?.let { o -> { openPerson(o) } }, actions = {}) }
+                ChatTopBar(title, if (inboxRow?.otherId != null) stringResource(R.string.r1_tap_for_profile) else null, onBack, onTitle = inboxRow?.otherId?.let { o -> { openPerson(o) } },
+                    actions = {
+                        IconButton({ placeCall("AUDIO") }, enabled = !startingCall) { Icon(Icons.Rounded.Call, "Voice call") }
+                        IconButton({ placeCall("VIDEO") }, enabled = !startingCall) { Icon(Icons.Rounded.Videocam, "Video call") }
+                    }) }
             "LISTING" -> ChatTopBar(title, when { customer != null -> stringResource(R.string.g2_chat_customer_about, listingTitle); listingId != null -> stringResource(R.string.g2_chat_shop_tap); else -> null }, onBack, onTitle = listingId?.let { l -> { onOpenListing(l) } },
-                actions = { if (listingId != null) IconButton({ onOpenListing(listingId) }) { Icon(Icons.Rounded.Storefront, stringResource(R.string.g2_open_listing)) }; IconButton({ showMembers = true }) { Icon(Icons.Rounded.Group, stringResource(R.string.g2_cd_people_in_chat)) } })
+                actions = {
+                    IconButton({ placeCall("AUDIO") }, enabled = !startingCall) { Icon(Icons.Rounded.Call, "Voice call") }
+                    IconButton({ placeCall("VIDEO") }, enabled = !startingCall) { Icon(Icons.Rounded.Videocam, "Video call") }
+                    if (listingId != null) IconButton({ onOpenListing(listingId) }) { Icon(Icons.Rounded.Storefront, stringResource(R.string.g2_open_listing)) }
+                    IconButton({ showMembers = true }) { Icon(Icons.Rounded.Group, stringResource(R.string.g2_cd_people_in_chat)) }
+                })
             else -> ChatTopBar(title, if (members.isEmpty()) stringResource(R.string.g2_group) else pluralStringResource(R.plurals.g2_members_tap, members.size, members.size), onBack, onTitle = { showMembers = true },
                 actions = { IconButton({ showMembers = true }) { Icon(Icons.Rounded.Group, stringResource(R.string.g2_cd_members)) } })
         }
@@ -716,7 +908,55 @@ fun CloudChatScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onOpenLi
                         val accent = if (mine) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary
                         val lit by androidx.compose.animation.animateColorAsState(if (flash == m.id) MaterialTheme.colorScheme.primary.copy(alpha = .16f) else Color.Transparent, label = "flash")
                         val replyLabel = stringResource(R.string.chat_reply)
-                        SwipeToReply(enabled = m.deletedAt == null, onReply = { startReply(m) }) {
+                        val isCallCard = m.deletedAt == null && m.attachment?.s("type") == "call"
+                        if (isCallCard) {
+                            val att = m.attachment!!
+                            val cKind = att.s("kind").ifBlank { "AUDIO" }
+                            val cStatus = att.s("status").ifBlank { "ENDED" }
+                            val cDur = att.s("duration_sec").toIntOrNull() ?: 0
+                            val callerId = att.s("caller_id").ifBlank { m.senderId }
+                            val iCalled = callerId == meId
+                            val missed = cStatus == "MISSED" || cStatus == "BUSY"
+                            val video = cKind == "VIDEO"
+                            val label = when (cStatus) {
+                                "ENDED" -> (if (video) "Video call" else "Voice call") + if (cDur > 0) " · %d:%02d".format(cDur / 60, cDur % 60) else ""
+                                "MISSED" -> if (iCalled) (if (video) "No answer · video" else "No answer") else (if (video) "Missed video call" else "Missed voice call")
+                                "DECLINED" -> if (iCalled) "Call declined" else "Declined"
+                                "BUSY" -> "Line busy"
+                                else -> if (video) "Video call" else "Voice call"
+                            }
+                            val tint = if (missed && !iCalled) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+                            val iconBg = if (missed && !iCalled) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.primaryContainer
+                            val iconVec = when {
+                                missed && !iCalled -> Icons.Rounded.PhoneMissed
+                                video -> Icons.Rounded.Videocam
+                                iCalled -> Icons.Rounded.CallMade
+                                else -> Icons.Rounded.CallReceived
+                            }
+                            Row(Modifier.fillMaxWidth().padding(top = if (e.first) 6.dp else 2.dp), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
+                                Surface(
+                                    shape = RoundedCornerShape(18.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    tonalElevation = 1.dp,
+                                    modifier = Modifier.widthIn(min = 216.dp, max = 300.dp)
+                                ) {
+                                    Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Box(Modifier.size(40.dp).clip(CircleShape).background(iconBg), contentAlignment = Alignment.Center) {
+                                            Icon(iconVec, null, tint = if (missed && !iCalled) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(20.dp))
+                                        }
+                                        Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+                                            Text(label, style = MaterialTheme.typography.titleSmall, color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(chatClock(ctx, m.createdAt), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                        if (kind == "DIRECT" || kind == "LISTING") {
+                                            FilledTonalIconButton(onClick = { placeCall(cKind) }, enabled = !startingCall, modifier = Modifier.size(38.dp)) {
+                                                Icon(if (video) Icons.Rounded.Videocam else Icons.Rounded.Call, "Call back", modifier = Modifier.size(18.dp))
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        } else SwipeToReply(enabled = m.deletedAt == null, onReply = { startReply(m) }) {
                         Row(Modifier.fillMaxWidth().padding(top = if (e.first) 6.dp else 2.dp).clip(RoundedCornerShape(14.dp)).background(lit), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
                             Column(Modifier.widthIn(max = 300.dp).clip(bubbleShape(mine, e.first, e.last)).background(bubbleColor)
                                 .semantics { if (m.deletedAt == null) customActions = listOf(androidx.compose.ui.semantics.CustomAccessibilityAction(replyLabel) { startReply(m); true }) }
@@ -857,38 +1097,55 @@ private fun humanSize(b: Long) = when { b >= 1_048_576 -> "%.1f MB".format(b / 1
 /** [vote]: the post's arrows, shown in the full-screen viewer so people can recommend a photo or video where they see it. */
 /** [onOpen]: when given, a tap hands over the index of the photo or video (among this post's) and the caller shows it; Explore uses it to open a viewer that swipes on to the next post. */
 fun PostMedia(vm: BucksViewModel, media: kotlinx.serialization.json.JsonArray, modifier: Modifier = Modifier, vote: com.bucks.app.ui.ViewerVote? = null, onOpen: ((Int) -> Unit)? = null) {
-    val items = media.mapNotNull { (it as? JsonObject)?.let { o -> o.s("path").takeIf { p -> p.isNotBlank() }?.let { p -> p to o.s("mime") } } }
+    val items = media.mapNotNull { (it as? JsonObject)?.let { o -> o.s("path").takeIf { p -> p.isNotBlank() }?.let { p -> Triple(p, o.s("mime"), o.s("poster")) } } }
     if (items.isEmpty()) return
     val width = if (items.size == 1) Modifier.fillMaxWidth() else Modifier.width(280.dp)
+    val thumbMaxPx = if (items.size == 1) 1080 else 720
     val scroll = rememberScrollState()
     // Tapping a photo opens all of the post's photos and videos full screen, on that one.
     var shown by remember { mutableStateOf<Int?>(null) }
     fun show(i: Int) { if (onOpen != null) onOpen(i) else shown = i }
     Row(modifier.padding(top = 10.dp).then(if (items.size > 1) Modifier.horizontalScroll(scroll) else Modifier), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        items.forEachIndexed { i, (path, mime) ->
+        items.forEachIndexed { i, (path, mime, poster) ->
             val shape = Modifier.then(width).height(260.dp).clip(MaterialTheme.shapes.medium)
             if (mime.startsWith("video/") || path.endsWith(".mp4", true)) Box(shape) {
-                PostVideo(vm, path, Modifier.fillMaxSize())
-                IconButton({ show(i) }, Modifier.align(Alignment.TopEnd).padding(4.dp).size(36.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.4f))) {
+                PostVideo(vm, path, posterPath = poster, modifier = Modifier.fillMaxSize(), onFullscreen = { show(i) })
+                IconButton({ show(i) }, Modifier.align(Alignment.TopEnd).padding(6.dp).size(36.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f))) {
                     Icon(Icons.Rounded.Fullscreen, stringResource(R.string.g2_cd_full_screen), tint = Color.White) }
             }
-            else SignedImage(vm, "posts", path, shape.clickable(onClickLabel = stringResource(R.string.g2_cd_view_full_screen)) { show(i) })
+            else SignedImage(vm, "posts", path, shape.clickable(onClickLabel = stringResource(R.string.g2_cd_view_full_screen)) { show(i) }, maxPx = thumbMaxPx)
         }
     }
     shown?.let { i -> com.bucks.app.ui.MediaViewer(vm, com.bucks.app.ui.ViewerMedia.ofPost(media), start = i, vote = vote) { shown = null } }
 }
 
 @Composable
-private fun PostVideo(vm: BucksViewModel, path: String, modifier: Modifier) {
+private fun PostVideo(vm: BucksViewModel, path: String, posterPath: String, modifier: Modifier, onFullscreen: () -> Unit) {
     var playing by remember { mutableStateOf(false) }
     val url by produceState<String?>(null, playing) { if (playing) value = runCatching { vm.social.fileUrl("posts", path) }.getOrNull() }
-    Box(modifier.background(Color.Black).clickable { playing = !playing }, contentAlignment = Alignment.Center) {
+    Box(modifier.background(Color.Black), contentAlignment = Alignment.Center) {
         val u = url
-        if (playing && u != null) MomentVideo(u, paused = false, modifier = Modifier.fillMaxSize(), loop = true)
-        else if (playing) BucksLoader(color = Color.White, label = stringResource(R.string.g2_cd_loading))
-        else Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(Modifier.size(64.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.25f)), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.PlayArrow, stringResource(R.string.g2_cd_play_video), Modifier.size(40.dp), tint = Color.White) }
-            Text(stringResource(R.string.g2_video), color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.labelMedium)
+        if (playing && u != null) {
+            MomentVideo(u, paused = false, modifier = Modifier.fillMaxSize(), loop = true, showControls = true, onFullscreen = onFullscreen)
+        } else if (playing) {
+            BucksLoader(color = Color.White, label = stringResource(R.string.g2_cd_loading))
+        } else {
+            Box(Modifier.fillMaxSize().clickable { playing = true }, contentAlignment = Alignment.Center) {
+                if (posterPath.isNotBlank()) {
+                    SignedImage(vm, "posts", posterPath, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, maxPx = 800)
+                } else {
+                    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF1F2937), Color(0xFF0F172A)))))
+                }
+                Box(Modifier.size(60.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.PlayArrow, stringResource(R.string.g2_cd_play_video), Modifier.size(36.dp), tint = Color.White)
+                }
+                Text(
+                    stringResource(R.string.g2_video),
+                    color = Color.White,
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier.align(Alignment.BottomStart).padding(10.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)).padding(horizontal = 8.dp, vertical = 3.dp)
+                )
+            }
         }
     }
 }
@@ -901,6 +1158,9 @@ private fun noteIcon(kind: String) = when (kind) {
     "BOOKING_OFFER", "BOOKING_DECLINED", "BOOKING_CONFIRMED", "BOOKING_COMPLETED", "BOOKING_CANCELLED" -> Icons.Rounded.DirectionsCar
     "RECOMMENDED" -> Icons.Rounded.ArrowUpward
     "LISTING_LIVE" -> Icons.Rounded.Verified
+    "NEW_BUSINESS" -> Icons.Rounded.Storefront
+    "NEW_PRODUCT" -> Icons.Rounded.NewReleases
+    "PRO" -> Icons.Rounded.WorkspacePremium
     "LISTING_PAUSED" -> Icons.Rounded.Block
     "DOCUMENT_VERIFIED", "DOCUMENT_REJECTED" -> Icons.Rounded.Description
     "REVIEW" -> Icons.Rounded.SwapVert

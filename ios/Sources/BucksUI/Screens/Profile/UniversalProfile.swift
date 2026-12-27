@@ -39,7 +39,15 @@ struct ProfileTrust {
     var onVote: (Int) -> Void
 }
 
-struct UniversalProfile<Extra: View, Content: View>: View {
+private struct ProfileTopInsetKey: PreferenceKey {
+    nonisolated(unsafe) static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        let next = nextValue()
+        if next > 0 { value = next }
+    }
+}
+
+struct UniversalProfile<BottomEnd: View, Extra: View, Content: View>: View {
     let coverPhoto: URL?
     let onBack: (() -> Void)?
     let coverButtons: [ProfileCoverButton]
@@ -57,36 +65,48 @@ struct UniversalProfile<Extra: View, Content: View>: View {
     /// My own profile: a small camera button on the photo and on the cover opens these (QA BUG-038 / BUG-069). Nil hides them.
     let onEditPhoto: (() -> Void)?
     let onEditCover: (() -> Void)?
+    let bottomEnd: BottomEnd
     let extra: Extra
     let content: (String) -> Content
     @Environment(\.openMedia) private var openMedia
+    @State private var topInset: CGFloat = 0
 
     init(coverPhoto: URL? = nil, onBack: (() -> Void)? = nil, coverButtons: [ProfileCoverButton] = [], initials: String, photo: URL? = nil, square: Bool = false,
          name: String, line: String, verified: Bool = false, trust: ProfileTrust? = nil, stats: [ProfileStat], actions: [ProfileAction],
          tabs: [(key: String, label: String)], tab: Binding<String>, onEditPhoto: (() -> Void)? = nil, onEditCover: (() -> Void)? = nil,
-         @ViewBuilder extra: () -> Extra, @ViewBuilder content: @escaping (String) -> Content) {
+         @ViewBuilder bottomEnd: () -> BottomEnd, @ViewBuilder extra: () -> Extra, @ViewBuilder content: @escaping (String) -> Content) {
         self.coverPhoto = coverPhoto; self.onBack = onBack; self.coverButtons = coverButtons; self.initials = initials; self.photo = photo; self.square = square
         self.name = name; self.line = line; self.verified = verified; self.trust = trust; self.stats = stats; self.actions = actions
-        self.tabs = tabs; self._tab = tab; self.onEditPhoto = onEditPhoto; self.onEditCover = onEditCover; self.extra = extra(); self.content = content
+        self.tabs = tabs; self._tab = tab; self.onEditPhoto = onEditPhoto; self.onEditCover = onEditCover; self.bottomEnd = bottomEnd(); self.extra = extra(); self.content = content
     }
 
     /// The open tab; an unknown key (a hidden type tab) falls back to the first.
     private var current: String { tabs.contains { $0.key == tab } ? tab : (tabs.first?.key ?? "feed") }
 
     var body: some View {
-        GeometryReader { geo in
+        ZStack(alignment: .top) {
+            Color.clear.frame(height: 1)
+                .background(GeometryReader { g in
+                    Color.clear.preference(key: ProfileTopInsetKey.self, value: g.safeAreaInsets.top)
+                })
+                .accessibilityHidden(true)
+
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    cover(top: geo.safeAreaInsets.top)
-                    header
-                    ProfileTabStrip(tabs: tabs, current: current) { tab = $0 }.padding(.top, BucksSpace.m)
-                    content(current)
+                    cover(top: topInset).zIndex(0)
+                    header.zIndex(1)
+                    ProfileTabStrip(tabs: tabs, current: current) { tab = $0 }
+                        .padding(.top, BucksSpace.m)
+                        .background(BucksColor.surfaceVariant)
+                        .zIndex(2)
+                    content(current).zIndex(0)
                     Spacer(minLength: 24)
                 }
             }
             .scrollBounceBehavior(.basedOnSize)
             .ignoresSafeArea(edges: .top)
         }
+        .onPreferenceChange(ProfileTopInsetKey.self) { topInset = $0 }
         .background(BucksColor.surfaceVariant.ignoresSafeArea())
     }
 
@@ -98,17 +118,8 @@ struct UniversalProfile<Extra: View, Content: View>: View {
         let headerTitle: String? = name.isEmpty ? nil : name
         return ZStack(alignment: .bottomLeading) {
             ZStack(alignment: .top) {
-                ZStack {
-                    BucksColor.glassWash
-                    if let coverPhoto {
-                        RemotePhoto(url: coverPhoto) { Color.clear }
-                        LinearGradient(colors: [.black.opacity(0.4), .clear], startPoint: .top, endPoint: .center)
-                    }
-                }
-                .frame(height: 140 + top).frame(maxWidth: .infinity).clipped()
-                .contentShape(Rectangle())
-                .onTapGesture { if let coverPhoto { openMedia?(.remote(url: coverPhoto, title: headerTitle)) } }
-                .accessibilityHidden(true)
+                coverBackground(top: top, headerTitle: headerTitle)
+                    .zIndex(0)
 
                 HStack(spacing: BucksSpace.s) {
                     if let onBack { GlassIconButton("arrow.left", label: "Back", action: onBack) }
@@ -116,6 +127,7 @@ struct UniversalProfile<Extra: View, Content: View>: View {
                     ForEach(Array(coverButtons.enumerated()), id: \.offset) { _, b in GlassIconButton(b.systemImage, label: b.label, action: b.action) }
                 }
                 .padding(.horizontal, Gutter).padding(.top, top + BucksSpace.s)
+                .zIndex(2)
             }
             .frame(maxWidth: .infinity, alignment: .top)
             .overlay(alignment: .bottomTrailing) {
@@ -124,26 +136,86 @@ struct UniversalProfile<Extra: View, Content: View>: View {
                         .padding(.trailing, Gutter - 7).padding(.bottom, 3)
                 }
             }
-            .frame(maxHeight: .infinity, alignment: .top)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
 
-            Group {
-                if let photo {
-                    Button { openMedia?(.remote(url: photo, title: headerTitle)) } label: {
-                        avatarFace.overlay { RemotePhoto(url: photo) { face }.frame(width: 84, height: 84).clipShape(shape) }
-                    }.buttonStyle(.plain)
-                } else {
-                    avatarFace
+            HStack(alignment: .bottom, spacing: 12) {
+                ZStack(alignment: .bottomTrailing) {
+                    Group {
+                        if let photo {
+                            Button { openMedia?(.remote(url: photo, title: headerTitle)) } label: {
+                                avatarFace
+                                    .overlay {
+                                        Color.clear.frame(width: 84, height: 84)
+                                            .overlay { RemotePhoto(url: photo) { face } }
+                                            .clipped()
+                                    }
+                                    .frame(width: 84, height: 84)
+                                    .clipShape(shape)
+                                    .contentShape(shape)
+                            }
+                            .buttonStyle(.plain)
+                            .frame(width: 84, height: 84)
+                            .contentShape(shape)
+                            .accessibilityLabel("View profile photo")
+                        } else {
+                            avatarFace
+                        }
+                    }
+                    .frame(width: 84, height: 84)
+                    .clipShape(shape)
+                    .padding(4)
+                    .background(shape.fill(BucksColor.surfaceVariant))
+
+                    if let onEditPhoto {
+                        CameraBadge(label: photo == nil ? "Add a profile photo" : "Change profile photo", action: onEditPhoto)
+                            .padding(2)
+                    }
+                }
+                Spacer(minLength: 0)
+                bottomEnd.padding(.bottom, 4)
+            }
+            .padding(.horizontal, Gutter)
+            .zIndex(3)
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: 176 + top)
+        .clipped()
+    }
+
+    @ViewBuilder
+    private func coverBackground(top: CGFloat, headerTitle: String?) -> some View {
+        // Use Color.clear as the layout anchor so aspectFill cover photos NEVER expand hit-testing past 140 + top!
+        let banner = Color.clear
+            .frame(maxWidth: .infinity)
+            .frame(height: 140 + top)
+            .background(BucksColor.glassWash)
+            .overlay {
+                if let coverPhoto {
+                    RemotePhoto(url: coverPhoto) { Color.clear }
                 }
             }
-            .frame(width: 84, height: 84)
-            .clipShape(shape)
-            .padding(4).background(shape.fill(BucksColor.surfaceVariant))
-            .overlay(alignment: .bottomTrailing) {
-                if let onEditPhoto { CameraBadge(label: photo == nil ? "Add a profile photo" : "Change profile photo", action: onEditPhoto).offset(x: 12, y: 10) }
+            .overlay(alignment: .top) {
+                if coverPhoto != nil {
+                    LinearGradient(colors: [.black.opacity(0.4), .clear], startPoint: .top, endPoint: .center)
+                        .frame(height: 90 + top)
+                        .allowsHitTesting(false)
+                }
             }
-            .padding(.leading, Gutter)
+            .clipped()
+
+        if let coverPhoto {
+            Button { openMedia?(.remote(url: coverPhoto, title: headerTitle)) } label: {
+                banner
+            }
+            .buttonStyle(.plain)
+            .frame(maxWidth: .infinity)
+            .frame(height: 140 + top)
+            .clipped()
+            .contentShape(Rectangle())
+            .accessibilityLabel("View cover photo")
+        } else {
+            banner.accessibilityHidden(true)
         }
-        .frame(height: 176 + top)
     }
 
     private var avatarFace: some View {
@@ -215,6 +287,18 @@ struct UniversalProfile<Extra: View, Content: View>: View {
     }
 }
 
+extension UniversalProfile where BottomEnd == EmptyView {
+    init(coverPhoto: URL? = nil, onBack: (() -> Void)? = nil, coverButtons: [ProfileCoverButton] = [], initials: String, photo: URL? = nil, square: Bool = false,
+         name: String, line: String, verified: Bool = false, trust: ProfileTrust? = nil, stats: [ProfileStat], actions: [ProfileAction],
+         tabs: [(key: String, label: String)], tab: Binding<String>, onEditPhoto: (() -> Void)? = nil, onEditCover: (() -> Void)? = nil,
+         @ViewBuilder extra: () -> Extra, @ViewBuilder content: @escaping (String) -> Content) {
+        self.init(coverPhoto: coverPhoto, onBack: onBack, coverButtons: coverButtons, initials: initials, photo: photo, square: square,
+                  name: name, line: line, verified: verified, trust: trust, stats: stats, actions: actions,
+                  tabs: tabs, tab: tab, onEditPhoto: onEditPhoto, onEditCover: onEditCover,
+                  bottomEnd: { EmptyView() }, extra: extra, content: content)
+    }
+}
+
 /// One action tile: icon over a label, white on the page, ink when `on` (selected is also announced, never colour alone).
 struct ProfileActionFace: View {
     let systemImage: String; let label: String; var on = false; var busy = false
@@ -245,13 +329,19 @@ struct ProfileTabStrip: View {
                 ForEach(tabs, id: \.key) { t in
                     let on = t.key == current
                     Button { withAnimation(.easeOut(duration: 0.2)) { onSelect(t.key) } } label: {
-                        VStack(spacing: 0) {
-                            Spacer(minLength: 0)
-                            Text(t.label).font(.bucks(.labelLarge)).fontWeight(on ? .heavy : .semibold).foregroundStyle(on ? BucksColor.onSurface : BucksColor.onSurfaceVariant).lineLimit(1)
-                            Spacer(minLength: 0)
-                            Rectangle().fill(on ? BucksColor.onSurface : .clear).frame(height: 2)
-                        }.frame(minHeight: 44).contentShape(Rectangle())
-                    }.buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
+                        Text(t.label)
+                            .font(.bucks(.labelLarge))
+                            .fontWeight(on ? .heavy : .semibold)
+                            .foregroundStyle(on ? BucksColor.onSurface : BucksColor.onSurfaceVariant)
+                            .lineLimit(1)
+                            .frame(height: 44)
+                            .overlay(alignment: .bottom) {
+                                Rectangle().fill(on ? BucksColor.onSurface : .clear).frame(height: 2)
+                            }
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(on ? .isSelected : [])
                 }
             }
             .padding(.horizontal, Gutter)

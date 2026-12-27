@@ -9,7 +9,7 @@ struct ListingProfileScreen: View {
     let id: String
     @Environment(AppSession.self) private var session
     @Environment(Router.self) private var router
-    @State private var tab = ""
+    @State private var selectedTab: String? = nil
     /// Recommend (1) / not recommend (-1) tapped: the comment sheet is open with that vote.
     @State private var rateVote: Int?
 
@@ -35,9 +35,10 @@ struct ListingProfileScreen: View {
     private func profile(_ p: ListingProfile) -> some View {
         let l = p.listing
         let tabs = tabs(p)
-        // A shop with products opens on them (its Feed is often still empty); everything else opens on the first tab.
-        let initial = tabs.contains { $0.key == "products" } ? "products" : tabs[0].key
-        let current = tabs.contains { $0.key == tab } ? tab : initial
+        // Open on the first non-empty offering (products or services), else About (matching Android).
+        let defaultTab = tabs.first { ($0.key == "products" && !p.products.isEmpty) || ($0.key == "services" && !p.services.isEmpty) }?.key
+            ?? (tabs.contains { $0.key == "about" } ? "about" : tabs[0].key)
+        let current = selectedTab.flatMap { k in tabs.contains { $0.key == k } ? k : nil } ?? defaultTab
         let cartCount = session.commerce.count
         let myDirect = p.reviews.first { $0.authorId == session.me?.id && !$0.verified }
         let synced = d.isSynced(l.id)
@@ -59,11 +60,11 @@ struct ListingProfileScreen: View {
                 trust: ProfileTrust(up: l.trustUp, down: l.trustDown, mine: myDirect?.vote, canVote: !p.mine, subject: l.title) { rateVote = $0 },
                 stats: stats(p),
                 actions: actions(p, synced: synced, cartCount: cartCount),
-                tabs: tabs, tab: Binding(get: { current }, set: { tab = $0 }),
+                tabs: tabs, tab: Binding(get: { current }, set: { selectedTab = $0 }),
                 extra: { PageExtra(profile: p, synced: synced, onBook: { startRide(session, router, kind: $0) }) },
                 content: { key in tabContent(key, p, myDirect: myDirect, cartCount: cartCount) })
             .sheet(isPresented: Binding(get: { rateVote != nil }, set: { if !$0 { rateVote = nil } })) {
-                RecommendSheet(listing: l, mine: myDirect, initial: rateVote ?? 1) { rateVote = nil; tab = "recommendations"; d.open(id) }
+                RecommendSheet(listing: l, mine: myDirect, initial: rateVote ?? 1) { rateVote = nil; selectedTab = "recommendations"; d.open(id) }
                     .bucksSheet(.medium)
             }
             if l.kind == "BUSINESS" && l.online && cartCount > 0 && current == "products" {
@@ -80,23 +81,15 @@ struct ListingProfileScreen: View {
         case "jobs":
             if l.kind == "SKILL" { SkillJobsTab(profile: p) { message() } } else { JobsTab(profile: p) { router.push(.listingJobs(id)) } }
         case "about":
-            // A business has no Media tab: its own photos lead its About.
-            if l.kind == "BUSINESS" && !l.gallery.isEmpty { GalleryTab(listing: l).padding(.top, BucksSpace.m) }
             AboutTab(profile: p, onOpenListing: { router.push(.listing($0)) }).task(id: l.id) { session.services.loadBadges(l.id) }
-            // A skill profile has no Media tab (QA BUG-060): its photos and what its posts carry close About.
-            if l.kind == "SKILL" {
-                SectionTitle("Photos and files").padding(.horizontal, Gutter).padding(.top, BucksSpace.m)
-                if !l.gallery.isEmpty { GalleryTab(listing: l) }
-                if l.gallery.isEmpty || p.posts.contains(where: { !$0.media.isEmpty }) {
-                    AccountMediaTab(posts: p.posts, failed: false, emptyText: "\(l.title) hasn't added photos, videos or files yet.")
-                }
-            }
         case "media":
-            // Gallery (the page's own photos, a skill's portfolio) first, then what its posts carry.
             if !l.gallery.isEmpty { GalleryTab(listing: l).padding(.top, BucksSpace.m) }
             if l.gallery.isEmpty || p.posts.contains(where: { !$0.media.isEmpty }) {
-                AccountMediaTab(posts: p.posts, failed: false, emptyText: "\(l.title) hasn't added photos, videos or files yet.")
+                AccountMediaTab(posts: p.posts, failed: false, emptyText: "\(l.title) hasn't added photos or videos yet.", part: .visual)
             }
+        case "files":
+            ShowcaseDocsList(listingId: l.id)
+            AccountMediaTab(posts: p.posts, failed: false, emptyText: "\(l.title) hasn't shared any files yet.", part: .files)
         case "recommendations": ReviewsTab(profile: p, mine: myDirect) { rateVote = $0 }
         default: FeedTab(profile: p)
         }
@@ -105,10 +98,10 @@ struct ListingProfileScreen: View {
     /// Synced · posts · one type stat (products, services, or the recommendations).
     private func stats(_ p: ListingProfile) -> [ProfileStat] {
         let l = p.listing
-        var out = [ProfileStat(value: p.syncs.formatted(), label: "synced"), ProfileStat(value: p.posts.count.formatted(), label: p.posts.count == 1 ? "post" : "posts", go: { tab = "feed" })]
-        if l.kind == "BUSINESS" && !p.products.isEmpty { out.append(ProfileStat(value: p.products.count.formatted(), label: "products", go: { tab = "products" })) }
-        else if l.kind == "SKILL" && !p.services.isEmpty { out.append(ProfileStat(value: p.services.count.formatted(), label: "services", go: { tab = "services" })) }
-        else { out.append(ProfileStat(value: l.trustUp.formatted(), label: "recommend", go: { tab = "recommendations" })) }
+        var out = [ProfileStat(value: p.syncs.formatted(), label: "synced"), ProfileStat(value: p.posts.count.formatted(), label: p.posts.count == 1 ? "post" : "posts", go: { selectedTab = "feed" })]
+        if l.kind == "BUSINESS" && !p.products.isEmpty { out.append(ProfileStat(value: p.products.count.formatted(), label: "products", go: { selectedTab = "products" })) }
+        else if l.kind == "SKILL" && !p.services.isEmpty { out.append(ProfileStat(value: p.services.count.formatted(), label: "services", go: { selectedTab = "services" })) }
+        else { out.append(ProfileStat(value: l.trustUp.formatted(), label: "recommend", go: { selectedTab = "recommendations" })) }
         return out
     }
 
@@ -193,6 +186,7 @@ private struct PageExtra: View {
         let d: DiscoverStore = session.discover
         let vk = l.kind == "DRIVER" ? driverKind(l.details, category: l.category) : nil
         VStack(alignment: .leading, spacing: BucksSpace.m) {
+            OwnerLine(listing: l)
             switch l.status {
             case "PENDING": PillWarn("Not live yet")
             case "SUSPENDED": PillBad("Suspended")
@@ -240,7 +234,7 @@ struct RateButton: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 8) {
-                Image(systemName: (up ? "arrowshape.up" : "arrowshape.down") + (mine ? ".fill" : "")).font(.system(size: 16, weight: .semibold)).accessibilityHidden(true)
+                Image(systemName: up ? "arrow.up" : "arrow.down").font(.system(size: 15, weight: mine ? .heavy : .semibold)).accessibilityHidden(true)
                 Text(up ? "Recommend" : "Not recommend").font(.bucks(.labelLarge)).fontWeight(.heavy).lineLimit(2).multilineTextAlignment(.center)
             }
             .foregroundStyle(mine ? BucksColor.onSecondary : BucksColor.onSurface).padding(.horizontal, 10).frame(maxWidth: .infinity, minHeight: 48)
@@ -305,5 +299,119 @@ private struct RecommendSheet: View {
             do { try await Backend.shared.clearListingRating(listing.id); session.toast("Your review was removed."); onDone() }
             catch { session.toast(friendlyError(error)) }
         }
+    }
+}
+
+/// "By <name>" with identity badge, matching Android `OwnerLine.kt`. Tapping opens the owner sheet with profile, other live pages & message.
+private struct OwnerLine: View {
+    let listing: ListingRow
+    @Environment(AppSession.self) private var session
+    @State private var owner: OwnerRow?
+    @State private var open = false
+
+    private var name: String {
+        if let n = owner?.name, !n.isEmpty { return n }
+        let cached = session.names[listing.ownerId] ?? ""
+        return cached.isEmpty ? "Bucks member" : cached
+    }
+
+    var body: some View {
+        Button { open = true } label: {
+            HStack(spacing: 8) {
+                Avatar(initials: initials(name), size: 28, photoUrl: owner?.photoUrl)
+                Text("By \(name)").bucks(.bodyMedium).foregroundStyle(BucksColor.onSurface).lineLimit(1)
+                if owner?.idChecked == true {
+                    PillGood("ID checked")
+                } else {
+                    PillGrey("Phone verified")
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(BucksColor.onSurfaceVariant)
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .task(id: listing.id) { owner = try? await Backend.shared.listingOwner(listing.id) }
+        .sheet(isPresented: $open) { OwnerSheet(listing: listing, owner: owner) { open = false }.bucksSheet(.medium) }
+    }
+}
+
+private struct OwnerSheet: View {
+    let listing: ListingRow
+    let owner: OwnerRow?
+    var onDismiss: () -> Void
+    @Environment(AppSession.self) private var session
+    @Environment(Router.self) private var router
+    @State private var pages: [ListingRow]?
+
+    private var name: String {
+        if let n = owner?.name, !n.isEmpty { return n }
+        let cached = session.names[listing.ownerId] ?? ""
+        return cached.isEmpty ? "Bucks member" : cached
+    }
+
+    var body: some View {
+        SheetBody {
+            Button {
+                onDismiss()
+                if listing.ownerId == session.me?.id { router.select(.account, accountTab: "profile") }
+                else { router.push(.person(listing.ownerId)) }
+            } label: {
+                HStack(spacing: 12) {
+                    Avatar(initials: initials(name), size: 52, photoUrl: owner?.photoUrl)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(name).bucks(.titleLarge).foregroundStyle(BucksColor.onSurface).lineLimit(1)
+                        let sub = [owner.flatMap { $0.shortCode.isEmpty ? nil : "Bucks ID \($0.shortCode)" }, owner?.area.isEmpty == false ? owner?.area : nil].compactMap { $0 }.joined(separator: " · ")
+                        if !sub.isEmpty { Muted(sub, maxLines: 1) }
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right").foregroundStyle(BucksColor.onSurfaceVariant)
+                }.contentShape(Rectangle())
+            }.buttonStyle(.plain)
+
+            HStack(spacing: 8) {
+                if owner?.idChecked == true { PillGood("ID checked by Bucks") } else { PillGrey("Phone verified") }
+                if let since = owner?.memberSince, since.count >= 4 { Muted("On Bucks since \(since.prefix(4))") }
+            }.padding(.top, 10)
+
+            Text("Pages run by \(name.split(separator: " ").first.map(String.init) ?? name)")
+                .bucks(.titleSmall).foregroundStyle(BucksColor.onSurface)
+                .padding(.top, 14).padding(.bottom, 4)
+            if let pages {
+                if pages.isEmpty { Muted("Only this page") }
+                ForEach(pages) { x in
+                    Button {
+                        onDismiss()
+                        if x.id != listing.id { router.push(.listing(x.id)) }
+                    } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: "storefront").font(.system(size: 16)).foregroundStyle(BucksColor.onSurfaceVariant)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(x.title).bucks(.bodyMedium).foregroundStyle(BucksColor.onSurface).lineLimit(1)
+                                Muted(PageTypes.badge(kind: x.kind, typeKey: x.typeKey, ships: x.details["ships_india"]?.bool == true) + (x.id == listing.id ? " · This page" : ""))
+                            }
+                            Spacer(minLength: 0)
+                        }.frame(minHeight: 44).contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                }
+            } else {
+                Muted("Loading…")
+            }
+
+            GhostButton("View profile") {
+                onDismiss()
+                if listing.ownerId == session.me?.id { router.select(.account, accountTab: "profile") }
+                else { router.push(.person(listing.ownerId)) }
+            }.padding(.top, 12)
+
+            if let me = session.me?.id, me != listing.ownerId {
+                PrimaryButton("Message \(name.split(separator: " ").first.map(String.init) ?? name)") {
+                    onDismiss()
+                    Task { if let c = await session.chat.openDirect(listing.ownerId) { router.push(.chat(c)) } }
+                }.padding(.top, 8)
+            }
+        }
+        .task(id: listing.ownerId) { pages = (try? await Backend.shared.livePagesOf(listing.ownerId)) ?? [] }
     }
 }

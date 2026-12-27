@@ -19,6 +19,9 @@ private struct TripBody: View {
     @State private var verdict = 0
     @State private var cancel = false
     @State private var endAsk = false
+    @State private var failedAsk = false
+    @State private var showProblem = false
+    @State private var meta: TaskResilienceMeta?
     @State private var road = DriverRoadRoute()
 
     private var d: Dispatch { session.dispatch }
@@ -51,6 +54,13 @@ private struct TripBody: View {
         .bucksConfirm(isPresented: $endAsk, title: delivery ? "Hand over the order here?" : "End the ride here?",
                       message: delivery ? "Only end the trip once the customer has their order. Then you collect any payment due." : "The customer is asked to pay ₹\(dr.fare) once you end the ride. Only end it at the drop point.",
                       confirmTitle: delivery ? "Yes, delivered" : "End ride", cancelTitle: "Not yet") { d.driverNext() }
+        .bucksConfirm(isPresented: $failedAsk, title: "Mark delivery failed?",
+                      message: "The shop and customer will be alerted right away. Return the parcel to the shop.",
+                      confirmTitle: "Yes, mark failed", cancelTitle: "Cancel", destructive: true) { Task { await d.markDeliveryFailed() } }
+        .task(id: "\(dr.id)-\(dr.status)") {
+            if d.enabled { meta = await Backend.shared.taskMeta(taskId: dr.id) }
+        }
+        .sheet(isPresented: $showProblem) { problemSheet }
         // Handing back needs a reason (release_task): the customer or shop hears why, and it counts against the driver's record.
         .confirmationDialog(cancelTitle, isPresented: $cancel, titleVisibility: .visible) {
             ForEach(CancelReasons.driver) { why in
@@ -69,17 +79,31 @@ private struct TripBody: View {
 
     private var mapArea: some View {
         let l = leg
+        let dashedNext: [LatLng] = (dr.status == .toPickup && dr.pickup != nil && dr.drop != nil) ? [dr.pickup!, dr.drop!] : []
         return ZStack(alignment: .topTrailing) {
             BucksMap(pins: [MapPin(id: "me", at: l.car, title: "You", tint: driverMeColor, isMe: true), MapPin(id: "to", at: l.to, title: "", tint: BucksColor.primary)],
-                     route: travelling ? (road.route?.points ?? [l.car, l.to]) : [])
+                     route: travelling ? (road.route?.points ?? [l.car, l.to]) : [],
+                     secondaryRoute: dashedNext)
             // SOS for drivers and delivery riders too, for the whole trip.
             SosAction(taskId: dr.id) { dr.driver }
                 .background(RoundedRectangle(cornerRadius: 16).fill(BucksColor.surface))
                 .padding(12).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            // Turn-by-turn inside Bucks (the Maps screen starts guiding straight away).
+            // Turn-by-turn inside Bucks (the Maps screen starts guiding straight away with full address & next-leg preview).
             if l.from != l.to {
                 SmallButton(road.route.map { "Navigate · \($0.minutes) min" } ?? "Navigate") {
-                    openMapsTo(router, name: dr.status == .toPickup ? dr.pickupAt : dr.dropAt, at: l.to, autoStart: true)
+                    let isPickup = dr.status == .toPickup
+                    let ctx = DeliveryRouteContext(
+                        phase: isPickup ? "PICKUP" : "DROP",
+                        customerName: dr.customer,
+                        phone: dr.customerPhone,
+                        fullAddress: isPickup ? dr.pickupAt : dr.dropAt,
+                        pickup: dr.pickup,
+                        drop: dr.drop,
+                        pickupLabel: dr.pickupAt,
+                        dropLabel: dr.dropAt,
+                        isDelivery: delivery
+                    )
+                    openMapsTo(router, name: isPickup ? dr.pickupAt : dr.dropAt, at: l.to, autoStart: true, delivery: ctx)
                 }
                     .fixedSize().padding(12)
             }
@@ -130,7 +154,8 @@ private struct TripBody: View {
                 let rest = driverAfterDot(dr.pickupAt)
                 Muted("Order for \(dr.customer)\(rest.trimmingCharacters(in: .whitespaces).isEmpty ? "" : " · \(rest)")").padding(.top, 2)
             }
-            HStack(spacing: 20) { Muted("\(mins) min"); Muted("\(delivery ? "Shop" : "Pickup"): \(km)") }.padding(.top, 4).padding(.bottom, 14)
+            HStack(spacing: 20) { Muted("\(mins) min"); Muted("\(delivery ? "Shop" : "Pickup"): \(km)") }.padding(.top, 4).padding(.bottom, 10)
+            if let note = meta?.locationNote, !note.isEmpty { Notice("Landmark: \(note)").padding(.bottom, 10) }
             messageBar()
             HStack {
                 textButton(delivery ? "Cancel delivery" : "Cancel ride", tint: BucksColor.error, enabled: !working) { cancel = true }
@@ -156,8 +181,7 @@ private struct TripBody: View {
             Muted(delivery ? "Call the customer for their 4-digit PIN before you leave the shop; it confirms you have their order." : "Ask the customer to read out the 4-digit PIN on their screen.", align: .center).padding(.bottom, 14)
             messageBar()
             DarkButton(d.busy ? "Checking…" : "Confirm PIN", enabled: pin.count == 4 && !working && !dr.pinLocked) { d.driverNext(pin: pin) }.padding(.top, 14)
-            // The server lets a trip go back to other riders until the PIN is in.
-            textButton(delivery ? "Can't collect it? Hand back" : "Customer not here? Hand back", tint: BucksColor.error, enabled: !working) { cancel = true }.padding(.top, 4)
+            textButton("Having a problem?", tint: BucksColor.onSurfaceVariant, enabled: !working) { showProblem = true }.padding(.top, 6)
         }
     }
 
@@ -165,9 +189,13 @@ private struct TripBody: View {
         VStack(spacing: 0) {
             Text(dr.customer).bucks(.titleMedium).foregroundStyle(BucksColor.onSurface)
             Muted(dr.progress >= 1 ? "Arrived at destination" : "On the way to \(dr.dropAt)").padding(.top, 4)
+            if let note = meta?.locationNote, !note.isEmpty { Notice("Landmark: \(note)").padding(.top, 6) }
             Muted(dr.progress >= 1 ? "Dropping off" : "\(String(format: "%.1f", (1 - dr.progress) * dr.km)) km left").padding(.bottom, 14)
             messageBar().padding(.bottom, 14)
             DarkButton(working ? "Working…" : (delivery ? "Delivered · end trip" : "End ride"), enabled: !working) { endAsk = true }
+            if d.enabled && delivery {
+                textButton("Having a problem?", tint: BucksColor.onSurfaceVariant, enabled: !working) { showProblem = true }.padding(.top, 6)
+            }
         }
     }
 
@@ -193,5 +221,32 @@ private struct TripBody: View {
     private var cancelMessage: String {
         atPickup ? (delivery ? "Use this when you can't collect the order. " : "Use this when the customer isn't there. ") + "It goes to the next driver and you won't be rung for it again."
                  : "The \(delivery ? "order" : "customer") goes to the next driver."
+    }
+
+    private var problemSheet: some View {
+        var actions: [BucksSheetAction] = []
+        if dr.status == .arrived {
+            if d.enabled {
+                actions.append(BucksSheetAction(
+                    id: "delay",
+                    title: delivery ? "Shop not ready (10+ min · no penalty)" : "Customer not here (5+ min · no penalty)",
+                    systemImage: "hourglass"
+                ) { Task { if delivery { await d.shopDelayRelease() } else { await d.riderNoShow() } } })
+            }
+            actions.append(BucksSheetAction(
+                id: "handback",
+                title: delivery ? "Can't collect it? Hand back" : "Customer not here? Hand back",
+                systemImage: "xmark.circle",
+                destructive: true
+            ) { cancel = true })
+        } else if d.enabled && delivery {
+            actions.append(BucksSheetAction(
+                id: "failed",
+                title: "Customer unreachable · mark failed",
+                systemImage: "exclamationmark.triangle",
+                destructive: true
+            ) { failedAsk = true })
+        }
+        return BucksActionSheet(title: "Having a problem?", actions: actions)
     }
 }

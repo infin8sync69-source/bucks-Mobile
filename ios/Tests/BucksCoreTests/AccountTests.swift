@@ -124,4 +124,41 @@ extension DispatchTests {
         let del = try #require(accountCalls("/rest/v1/post_votes").last)
         #expect(del.method == "DELETE"); #expect(del.query.contains("post_id=eq.p1")); #expect(del.query.contains("profile_id=eq.me"))
     }
+
+    @Test func proAccessAllowsFirstHundredOrdersAndGatesPastLimit() async throws {
+        #expect(resolveProAccess(nil).isPro)
+        #expect(resolveProAccess(nil).ordersRemaining == 100)
+
+        let legacy = resolveProAccess(ProStatusRow(isPro: false, isTrial: false, trialEligible: true))
+        #expect(legacy.isPro && !legacy.subscriptionRequired && legacy.ordersRemaining == 100)
+
+        let under = resolveProAccess(ProStatusRow(isPro: true, ordersUsed: 99, freeOrdersLimit: 100, ordersRemaining: 1, subscriptionRequired: false, paidActive: false))
+        #expect(under.isPro && under.ordersRemaining == 1 && !under.subscriptionRequired)
+
+        let blocked = resolveProAccess(ProStatusRow(isPro: false, ordersUsed: 100, freeOrdersLimit: 100, ordersRemaining: 0, subscriptionRequired: true, paidActive: false))
+        #expect(!blocked.isPro && blocked.subscriptionRequired && blocked.ordersRemaining == 0)
+
+        boot { path, _, _ in
+            if path == "/rest/v1/rpc/my_pro_status" {
+                return (200, [[
+                    "is_pro": true,
+                    "is_trial": false,
+                    "trial_eligible": false,
+                    "plan_code": "PRO_1M",
+                    "plan_label": "1 month",
+                    "valid_till": "2027-08-01T00:00:00+00:00",
+                    "days_left": 30,
+                    "orders_used": 112,
+                    "free_orders_limit": 100,
+                    "orders_remaining": 0,
+                    "subscription_required": false,
+                    "paid_active": true,
+                ]])
+            }
+            return (404, ["message": "no stub"])
+        }
+        let st = try await Backend.shared.myProStatus()
+        let access = resolveProAccess(st)
+        #expect(access.isPro && access.paidActive && !access.subscriptionRequired && access.ordersUsed == 112)
+    }
 }

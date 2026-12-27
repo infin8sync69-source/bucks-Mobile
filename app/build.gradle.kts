@@ -132,6 +132,8 @@ dependencies {
     implementation(libs.ktor.client.okhttp)
     implementation(libs.kotlinx.coroutines.play.services)
     implementation(libs.litertlm.android)
+    implementation(libs.livekit.android)
+    implementation(libs.razorpay.checkout)
     debugImplementation(libs.androidx.ui.tooling)
     testImplementation(libs.junit)
 }

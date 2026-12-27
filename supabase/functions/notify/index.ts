@@ -12,7 +12,7 @@
 
 type Row = Record<string, any>;
 type Op = "INSERT" | "UPDATE" | "DELETE";
-type Kind = "messages" | "orders" | "tasks" | "ride" | "social";
+type Kind = "messages" | "orders" | "order_ring" | "tasks" | "ride" | "call" | "call_cancel" | "social";
 // orders / tasks: my businesses' new orders and the trips I drive; my_orders / my_trips: orders I place and rides or
 // deliveries I book. Same keys and labels as NOTIFY_KEYS in the app (ui/screens/SettingsScreens.kt).
 type NotifyKey = "messages" | "sync_requests" | "moments" | "comments" | "orders" | "tasks" | "my_orders" | "my_trips" | "offers" | "safety";
@@ -27,6 +27,8 @@ interface Note {
   urgent?: boolean;
   /** Same tag replaces the previous one on the phone (FCM collapse key). */
   tag?: string;
+  /** Silent control push for Android data handlers only (never sent as an iOS APNs alert). */
+  androidOnly?: boolean;
 }
 interface ServiceAccount { project_id: string; client_email: string; private_key: string; token_uri?: string }
 
@@ -70,6 +72,8 @@ async function plan(ev: DbEvent): Promise<Note[]> {
   const r = ev.record;
   switch (ev.table) {
     case "messages": return ev.type === "INSERT" ? await forMessage(r) : [];
+    case "calls": return await forCall(r, ev.old_record ?? null);
+    case "call_participants": return await forCallParticipant(r, ev.old_record ?? null);
     case "orders": return ev.type === "INSERT" ? await forNewOrder(r) : ev.type === "UPDATE" ? await forOrderStatus(r) : [];
     case "tasks": return ev.type === "UPDATE" ? await forTaskStatus(r, ev.old_record ?? null) : ev.type === "INSERT" ? await ringDrivers(r, []) : [];
     case "syncs": return ev.type === "INSERT" ? await forSyncRequest(r) : ev.type === "UPDATE" ? await forSyncAccepted(r, ev.old_record ?? null) : [];
@@ -115,8 +119,62 @@ function attachmentText(a: Row | null | undefined): string {
   return a.name ? `Sent a file: ${a.name}` : "Sent a file";
 }
 
+async function forCall(c: Row, old: Row | null): Promise<Note[]> {
+  if (c.caller_id === c.callee_id || !c.callee_id) return [];
+  const caller = nameOf(await names([c.caller_id]), c.caller_id);
+  const kindLow = c.kind === "VIDEO" ? "video call" : "voice call";
+  if (!old && c.status === "RINGING") {
+    return [{
+      to: c.callee_id, key: "messages", type: "call", urgent: true, tag: `call-${c.id}`,
+      title: caller, body: `Incoming ${kindLow}`, route: `call/${c.id}`,
+    }];
+  }
+  if (old?.status === "RINGING" && c.status === "MISSED") {
+    return [
+      {
+        to: c.callee_id, key: "messages", type: "call_cancel", urgent: true, androidOnly: true, tag: `call-cancel-${c.id}`,
+        title: "", body: "", route: `call/${c.id}`,
+      },
+      {
+        to: c.callee_id, key: "messages", type: "messages", tag: `call-${c.id}`,
+        title: `Missed ${kindLow}`, body: `From ${caller}. Tap to call back.`, route: `chat/${c.conversation_id}`,
+      },
+    ];
+  }
+  if (old?.status === "RINGING" && ["ENDED", "DECLINED", "ANSWERED"].includes(String(c.status))) {
+    return [{
+      to: c.callee_id, key: "messages", type: "call_cancel", urgent: true, androidOnly: true, tag: `call-cancel-${c.id}`,
+      title: "", body: "", route: `call/${c.id}`,
+    }];
+  }
+  return [];
+}
+
+async function forCallParticipant(p: Row, old: Row | null): Promise<Note[]> {
+  if (!p.profile_id || !p.room_id || p.profile_id === p.invited_by) return [];
+  if (p.state === "INVITED" && (!old || old.state !== "INVITED")) {
+    const rm = await one<{ title: string; kind: string; mode: string; status: string }>("call_rooms", `id=eq.${p.room_id}&select=title,kind,mode,status`);
+    if (!rm || rm.status === "ENDED") return [];
+    const who = nameOf(await names([p.invited_by]), p.invited_by);
+    const kindLow = rm.kind === "VIDEO" ? "video call" : "voice call";
+    return [{
+      to: p.profile_id, key: "messages", type: "call", urgent: true, tag: `room-${p.room_id}`,
+      title: rm.title || who, body: `${who} invited you to a ${kindLow}`, route: `room/${p.room_id}`,
+    }];
+  }
+  if (old?.state === "INVITED" && ["LEFT", "DECLINED", "REMOVED", "JOINED"].includes(String(p.state))) {
+    return [{
+      to: p.profile_id, key: "messages", type: "call_cancel", urgent: true, androidOnly: true, tag: `room-cancel-${p.room_id}`,
+      title: "", body: "", route: `room/${p.room_id}`,
+    }];
+  }
+  return [];
+}
+
 async function forMessage(m: Row): Promise<Note[]> {
   if (m.deleted_at) return [];
+  // Call cards written by end_call() are alerted via push_calls (forCall) instead of chat message pushes.
+  if (m.attachment && String((m.attachment as Row).type ?? "") === "call") return [];
   const conv = await one("conversations", `id=eq.${m.conversation_id}&select=id,kind,title`);
   if (!conv) return [];
   const members = await select<{ profile_id: string; muted_until: string | null }>("conversation_members", `conversation_id=eq.${m.conversation_id}&select=profile_id,muted_until`);
@@ -150,7 +208,7 @@ async function forNewOrder(o: Row): Promise<Note[]> {
   const mode = o.delivery_mode === "PICKUP" ? "customer will collect" : o.delivery_mode === "STORE_RIDER" ? "delivery by your rider" : "delivery by a Bucks rider";
   const pay = o.payment === "COD" ? ", cash on delivery" : "";
   return staff.map((s) => ({
-    to: s.profile_id, key: "orders", type: "orders", urgent: true, tag: `order-${o.id}`,
+    to: s.profile_id, key: "orders", type: "order_ring", urgent: true, tag: `order-ring-${o.id}`,
     title: `New order · ₹${o.subtotal} · ${listing?.title ?? "your shop"}`,
     body: `${buyer}: ${items || "order"} · ${mode}${pay}. Accept within 5 minutes.`,
     route: `orders-for/${o.listing_id}`,
@@ -162,11 +220,13 @@ async function forOrderStatus(o: Row): Promise<Note[]> {
   const shop = listing?.title ?? "The shop";
   const drop = o.drop_label ? ` to ${o.drop_label}` : "";
   const text: Record<string, [string, string]> = {
-    ACCEPTED: [`${shop} accepted your order`, o.delivery_mode === "PICKUP" ? "It is being prepared. Collect it from the shop when it is ready." : `It is being prepared. A rider will bring it${drop}.`],
+    FINDING_RIDER: [`${shop} is finding a rider`, `They'll start preparing your order once a delivery rider confirms.`],
+    ACCEPTED: [`${shop} accepted your order`, o.delivery_mode === "PICKUP" ? "It is being prepared. Collect it from the shop when it is ready." : o.delivery_mode === "SELF_DELIVERY" ? "The shop will deliver it directly. Share your 4-digit PIN when they arrive." : `It is being prepared. A rider will bring it${drop}.`],
     REJECTED: ["Order not accepted", `${shop} could not take your order this time. You have not been charged.`],
     READY: ["Your order is ready", o.delivery_mode === "PICKUP" ? `Collect it from ${shop}.` : `${shop} has packed it. A rider will pick it up.`],
     PICKED_UP: ["On the way", `The rider has picked up your order from ${shop}.`],
     DELIVERED: ["Delivered", `Your order from ${shop} has arrived. Tell others how it went.`],
+    DELIVERY_FAILED: ["Delivery attempt failed", `The rider could not reach you for your order from ${shop}. Tap to call the shop.`],
     CANCELLED: ["Order cancelled", `Your order from ${shop} was cancelled.`],
   };
   const t = text[String(o.status)];
@@ -333,6 +393,11 @@ const NOTE_META: Record<string, { key: NotifyKey; type: Kind; urgent?: boolean }
   BOOKING_CONFIRMED: { key: "my_trips", type: "tasks", urgent: true },
   BOOKING_COMPLETED: { key: "my_trips", type: "tasks", urgent: true },
   BOOKING_CANCELLED: { key: "tasks", type: "tasks", urgent: true },
+  ORDER_REMIND: { key: "orders", type: "order_ring", urgent: true },
+  ORDER_RESILIENCE: { key: "my_orders", type: "orders", urgent: true },
+  LISTING_PAUSED: { key: "orders", type: "orders", urgent: true },
+  RIDE_WAVE: { key: "tasks", type: "ride", urgent: true },
+  TASK_NUDGE: { key: "tasks", type: "ride", urgent: true },
 };
 
 /** Phase 1b / Phase 2 notices stored directly in `notifications` (page sync requests, booking offers/updates). */
@@ -415,15 +480,16 @@ async function accessToken(sa: ServiceAccount): Promise<string> {
 type SendResult = "sent" | "gone" | "failed" | "apns_key";
 
 // The category ids the iOS app registers (ios/Sources/BucksCore/Push.swift PushKind.categoryId), by note type.
-const APNS_CATEGORY: Record<string, string> = { messages: "bucks_messages", orders: "bucks_orders", tasks: "bucks_trips", ride: "bucks_ride_request", social: "bucks_social" };
+const APNS_CATEGORY: Record<string, string> = { messages: "bucks_messages", orders: "bucks_orders", order_ring: "bucks_order_ring", tasks: "bucks_trips", ride: "bucks_ride_request", call: "bucks_calls", social: "bucks_social" };
 const APNS_COLLAPSE_MAX = 64;   // bytes; APNs rejects a longer apns-collapse-id with 400 BadCollapseId
 
 // iPhones: a data-only message does not show in the background there, so they also get an alert. The app reads the same data keys on tap.
 // Needs the APNs auth key (.p8) uploaded in the Firebase console (Project settings > Cloud Messaging), or FCM answers 401 for iOS tokens.
 function apnsFor(n: Note, quiet: boolean) {
-  // "ride": a new request ringing a driver: it lapses with the ring window and rings with the Bucks tune (ios/App/ride_request.wav).
-  const ttl = n.type === "ride" ? 120 : n.type === "tasks" ? 900 : 86400;
+  // "ride": a new request ringing a driver; "order_ring": a new/assigned/reminded shop order; "call": incoming voice/video call.
+  const ttl = n.type === "call" ? 45 : n.type === "ride" ? 120 : n.type === "order_ring" ? 300 : n.type === "tasks" ? 900 : 86400;
   const collapse = n.tag && new TextEncoder().encode(n.tag).length <= APNS_COLLAPSE_MAX ? { "apns-collapse-id": n.tag } : {};
+  const sound = n.type === "call" ? "call_ring.wav" : (n.type === "ride" || n.type === "order_ring") ? "ride_request.wav" : "default";
   return {
     headers: { "apns-push-type": "alert", "apns-priority": quiet ? "5" : "10", "apns-expiration": String(Math.floor(Date.now() / 1000) + ttl), ...collapse },
     payload: {
@@ -431,8 +497,8 @@ function apnsFor(n: Note, quiet: boolean) {
         alert: { title: n.title, body: n.body },
         "thread-id": n.type,
         category: quiet ? "bucks_quiet" : APNS_CATEGORY[n.type] ?? "bucks_social",
-        "interruption-level": quiet ? "passive" : n.type === "tasks" || n.type === "ride" ? "time-sensitive" : "active",
-        ...(quiet ? {} : { sound: n.type === "ride" ? "ride_request.wav" : "default" }),
+        "interruption-level": quiet ? "passive" : (n.type === "tasks" || n.type === "ride" || n.type === "order_ring" || n.type === "call") ? "time-sensitive" : "active",
+        ...(quiet ? {} : { sound }),
       },
     },
   };
@@ -442,7 +508,7 @@ async function sendOne(sa: ServiceAccount, bearer: string, token: string, platfo
   const message = {
     token,
     ...(platform === "ios" ? { apns: apnsFor(n, quiet) } : {}),
-    android: { priority: quiet ? "normal" : "high", ttl: n.type === "ride" ? "120s" : n.type === "tasks" ? "900s" : "86400s", ...(n.tag ? { collapse_key: n.tag } : {}) },
+    android: { priority: quiet ? "normal" : "high", ttl: n.type === "call_cancel" ? "30s" : n.type === "call" ? "45s" : n.type === "ride" ? "120s" : n.type === "order_ring" ? "300s" : n.type === "tasks" ? "900s" : "86400s", ...(n.tag ? { collapse_key: n.tag } : {}) },
     data: { type: n.type, title: n.title, body: n.body, route: n.route, quiet: quiet ? "true" : "false" },
   };
   const r = await fetch(`https://fcm.googleapis.com/v1/projects/${sa.project_id}/messages:send`, {
@@ -473,8 +539,9 @@ async function deliver(notes: Note[]): Promise<Row> {
   const jobs: { token: string; platform: string; note: Note; quiet: boolean }[] = [];
   for (const n of wanted) {
     const quiet = !n.urgent && inQuietHours(settings.get(n.to));
-    for (const t of tokens) if (t.profile_id === n.to) jobs.push({ token: t.token, platform: t.platform, note: n, quiet });
+    for (const t of tokens) if (t.profile_id === n.to && (!n.androidOnly || t.platform === "android")) jobs.push({ token: t.token, platform: t.platform, note: n, quiet });
   }
+  if (jobs.length === 0) return { recipients: people.length, phones: 0, sent: 0 };
   let sent = 0, failed = 0, apnsKey = 0;
   const gone: string[] = [];
   for (let i = 0; i < jobs.length; i += BATCH) {

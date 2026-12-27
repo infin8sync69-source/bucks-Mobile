@@ -17,6 +17,11 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.bucks.app.data.fetchCall
+import com.bucks.app.data.fetchCallRoom
+import com.bucks.app.data.liveIncomingCalls
+import com.bucks.app.data.pendingIncomingCall
+import com.bucks.app.data.pendingShopOrders
 import com.bucks.app.ui.components.*
 import com.bucks.app.ui.nav.Routes
 import com.bucks.app.ui.screens.*
@@ -73,20 +78,22 @@ private val RIDE_STAGES = setOf(Routes.SEARCHING, Routes.DRIVER_FOUND, Routes.IN
 private val TAB_ROUTES = mapOf(BottomTab.HOME to Routes.HOME, BottomTab.FEED to Routes.FEED, BottomTab.SERVICES to Routes.SERVICES, BottomTab.RECOMMENDED to Routes.RECOMMENDED, BottomTab.ACCOUNT to "account")
 
 @Composable
-fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, onStartRouteHandled: () -> Unit = {}) {
+fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, startAutoAnswer: Boolean = false, onStartRouteHandled: () -> Unit = {}) {
     val sysDark = isSystemInDarkTheme()
     val dark = when (Prefs.theme) { Prefs.Theme.LIGHT -> false; Prefs.Theme.DARK -> true; else -> sysDark }
     BucksTheme(dark = dark, textScale = Prefs.textSize.scale, accent = Prefs.accent) {
         val startDest = remember { when { vm.isLoggedIn -> Routes.HOME; !Prefs.languageChosen && com.bucks.app.data.AppLanguages.all.size > 1 -> Routes.LANGUAGE; else -> Routes.LOGIN } }
         val nav = rememberNavController(); val snack = remember { SnackbarHostState() }; val scope = rememberCoroutineScope()
-        val drawer = rememberDrawerState(DrawerValue.Closed)
         val s by vm.state.collectAsState()
         // Report (posts, comments, Moments, messages, people) and open someone's profile, from any screen that offers it.
         var reporting by remember { mutableStateOf<com.bucks.app.ui.social.ReportTarget?>(null) }
         val openPerson: (String) -> Unit = { id -> if (id == vm.social.me?.id) nav.navigate("account") { popUpTo(Routes.HOME); launchSingleTop = true } else nav.navigate(Routes.person(id)) }
+        val openListing: (String) -> Unit = { id -> nav.navigate(Routes.listing(id)) }
         CompositionLocalProvider(LocalCartAction provides (if (vm.social.enabled) CartAction(vm.commerce.count) { nav.navigate(Routes.CLOUD_CART) { launchSingleTop = true } } else null),
             LocalNotifAction provides (if (vm.social.enabled) NotifAction(vm.social.notesUnread) { nav.navigate(Routes.NOTIFICATIONS) { launchSingleTop = true } } else null),
-            com.bucks.app.ui.social.LocalReporter provides { t -> reporting = t }, com.bucks.app.ui.social.LocalOpenPerson provides openPerson) {
+            com.bucks.app.ui.social.LocalReporter provides { t -> reporting = t },
+            com.bucks.app.ui.social.LocalOpenPerson provides openPerson,
+            com.bucks.app.ui.social.LocalOpenListing provides openListing) {
         val width = windowWidth()
         // Cold start for someone already signed in: the purple system splash hands over to the wordmark intro, which fades up
         // into Home. Skipped when a notification tap opened the app (get them to the screen straight away) and after a rotation.
@@ -169,7 +176,51 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, onStartRouteHandl
             route.startsWith("order/") -> nav.navigate(route) { popUpTo(Routes.CART) { inclusive = true } }
             else -> nav.navigate(route) } } }
         // A tapped notification asked for a screen: open it once the person is signed in, then forget it (Push.safeRoute already vetted it).
-        LaunchedEffect(startRoute, s.user != null) { val r = startRoute ?: return@LaunchedEffect; if (s.user == null) return@LaunchedEffect
+        LaunchedEffect(startRoute, startAutoAnswer, s.user != null, vm.social.me?.id) { val r = startRoute ?: return@LaunchedEffect; if (s.user == null) return@LaunchedEffect
+            if (r.startsWith("room/")) {
+                if (vm.social.me == null) return@LaunchedEffect
+                val rid = r.removePrefix("room/").trim()
+                com.bucks.app.data.Push.cancelRoomCall(ctx, rid)
+                val rm = com.bucks.app.data.Backend.fetchCallRoom(rid)
+                if (rm != null && rm.status != "ENDED" && com.bucks.app.ui.calls.CallController.active == null) {
+                    val synth = com.bucks.app.data.CallRow(
+                        id = rm.sourceCallId ?: rm.id,
+                        conversationId = rm.conversationId.orEmpty(),
+                        callerId = rm.hostId,
+                        calleeId = vm.social.me?.id.orEmpty(),
+                        kind = rm.kind,
+                        roomName = rm.roomName,
+                        status = "RINGING"
+                    )
+                    com.bucks.app.ui.calls.CallController.active =
+                        com.bucks.app.ui.calls.ActiveCall(
+                            row = synth,
+                            peerName = rm.title.ifBlank { "Group call" },
+                            incoming = true,
+                            autoAnswer = startAutoAnswer,
+                            roomId = rm.id
+                        )
+                }
+                onStartRouteHandled()
+                return@LaunchedEffect
+            }
+            if (r.startsWith("call/")) {
+                if (vm.social.me == null) return@LaunchedEffect
+                val cid = r.removePrefix("call/").trim()
+                com.bucks.app.data.Push.cancelCall(ctx, cid)
+                val row = com.bucks.app.data.Backend.fetchCall(cid)
+                if (row != null) {
+                    if (row.status == "RINGING" && row.calleeId == vm.social.me?.id && com.bucks.app.ui.calls.CallController.active == null) {
+                        vm.social.namesFor(listOf(row.callerId))
+                        com.bucks.app.ui.calls.CallController.active =
+                            com.bucks.app.ui.calls.ActiveCall(row, peerName = vm.social.nameOf(row.callerId), incoming = true, autoAnswer = startAutoAnswer)
+                    } else {
+                        runCatching { nav.navigate("chat/${row.conversationId}") { launchSingleTop = true } }
+                    }
+                }
+                onStartRouteHandled()
+                return@LaunchedEffect
+            }
             val target = resolveSafeRoute(r)
             runCatching { nav.navigate(target) { launchSingleTop = true; if (target == Routes.HOME) popUpTo(Routes.HOME) } }; onStartRouteHandled() }
         val backEntry by nav.currentBackStackEntryAsState(); val current = backEntry?.destination?.route ?: Routes.SPLASH
@@ -188,8 +239,83 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, onStartRouteHandl
         LaunchedEffect(vm.social.me?.id) { if (vm.social.me != null) safety.refresh() }
         // The glass UI switch (settings.glass_ui_android); what it says now applies at the next start.
         LaunchedEffect(vm.social.me?.id) { GlassUi.refresh(vm.social.me?.id) }
+        var updateNeeded by remember { mutableStateOf<String?>(null) }
+        var updateDismissed by remember { mutableStateOf(false) }
+        LaunchedEffect(vm.social.me?.id) {
+            if (com.bucks.app.data.Backend.enabled && vm.social.me != null) {
+                updateNeeded = com.bucks.app.data.VersionGate.checkUpdateNeeded()
+            }
+        }
+        // Global foreground flag (shared by incoming call & pending order ring pollers).
+        val appFg = com.bucks.app.data.AppLife.foreground.collectAsState().value
+        var pendingShopOrders by remember { mutableStateOf<List<com.bucks.app.data.PendingShopOrder>>(emptyList()) }
+        val snoozedOrderUntil = remember { mutableStateMapOf<String, Long>() }
+        LaunchedEffect(vm.social.me?.id, appFg) {
+            if (!com.bucks.app.data.Backend.enabled || vm.social.me == null || !appFg) { pendingShopOrders = emptyList(); return@LaunchedEffect }
+            while (appFg) {
+                runCatching { com.bucks.app.data.Backend.pendingShopOrders() }.onSuccess { pendingShopOrders = it }
+                val intervalMs = if (vm.myListings.listings.isEmpty()) 15_000L else 6_000L
+                kotlinx.coroutines.delay(intervalMs)
+            }
+        }
+        LaunchedEffect(Unit) {
+            com.bucks.app.data.Push.arrivals.collect { type ->
+                if (type == "order_ring" || type == "orders") {
+                    runCatching { com.bucks.app.data.Backend.pendingShopOrders() }.onSuccess { pendingShopOrders = it }
+                }
+            }
+        }
+        // Global Realtime listener for incoming 1:1 LiveKit voice/video calls (+ foreground poll fallback if Realtime drops).
+        LaunchedEffect(vm.social.me?.id, appFg) {
+            val myId = vm.social.me?.id ?: return@LaunchedEffect
+            var delayMs = 5_000L
+            while (appFg) {
+                if (com.bucks.app.ui.calls.CallController.active == null) {
+                    val pending = com.bucks.app.data.Backend.pendingIncomingCall(myId)
+                    if (pending != null && pending.status == "RINGING" && com.bucks.app.ui.calls.CallController.active == null) {
+                        delayMs = 5_000L
+                        vm.social.namesFor(listOf(pending.callerId))
+                        com.bucks.app.ui.calls.CallController.active =
+                            com.bucks.app.ui.calls.ActiveCall(pending, peerName = vm.social.nameOf(pending.callerId), incoming = true)
+                    } else {
+                        delayMs = (delayMs + 5_000L).coerceAtMost(15_000L)
+                    }
+                } else {
+                    delayMs = 5_000L
+                }
+                kotlinx.coroutines.delay(delayMs)
+            }
+        }
+        DisposableEffect(vm.social.me?.id) {
+            val myId = vm.social.me?.id
+            if (myId == null) { onDispose {} } else {
+                val (ch, flow) = com.bucks.app.data.Backend.liveIncomingCalls(myId)
+                val job = scope.launch {
+                    runCatching {
+                        flow.collect { incoming ->
+                            if (incoming.status == "RINGING" && com.bucks.app.ui.calls.CallController.active == null) {
+                                vm.social.namesFor(listOf(incoming.callerId))
+                                com.bucks.app.ui.calls.CallController.active =
+                                    com.bucks.app.ui.calls.ActiveCall(incoming, peerName = vm.social.nameOf(incoming.callerId), incoming = true)
+                            }
+                        }
+                    }
+                }
+                onDispose { job.cancel(); com.bucks.app.data.Backend.releaseChannel(ch) }
+            }
+        }
         // Switches for the backend Phase 1b / Phase 2 / global calls (all off until those functions are live), and the countries list.
-        LaunchedEffect(vm.social.me?.id) { if (vm.social.me != null) { com.bucks.app.data.Features.refresh(); if (com.bucks.app.data.Features.has(com.bucks.app.data.Features.COUNTRIES)) com.bucks.app.data.Global.refresh() } else { com.bucks.app.data.Features.signedOut(); com.bucks.app.data.Global.signedOut() } }
+        LaunchedEffect(vm.social.me?.id) {
+            if (vm.social.me != null) {
+                com.bucks.app.data.ProState.refresh()
+                com.bucks.app.data.Features.refresh()
+                if (com.bucks.app.data.Features.has(com.bucks.app.data.Features.COUNTRIES)) com.bucks.app.data.Global.refresh()
+            } else {
+                com.bucks.app.data.ProState.signedOut()
+                com.bucks.app.data.Features.signedOut()
+                com.bucks.app.data.Global.signedOut()
+            }
+        }
         // Analytics only for adults who haven't opted out; screen names are route patterns (no ids).
         LaunchedEffect(Prefs.shareUsage, safety.band) { safety.applyAnalytics() }
         LaunchedEffect(current) { com.bucks.app.data.Analytics.screen(current.substringBefore('/').substringBefore('?')) }
@@ -208,17 +334,16 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, onStartRouteHandl
         val showBottomBar = !onTrip && width == Width.COMPACT && (current in listOf(Routes.HOME, Routes.FEED, Routes.SERVICES, Routes.RECOMMENDED, Routes.SEARCH) || current.startsWith("provider/") || current.startsWith("account"))
         val showRail = width != Width.COMPACT && loggedIn
         // The tab bar floats over Home's map; a full-screen layer there (Search) can hide it.
-        val floatBar = GlassUi.on && current == Routes.HOME
+        val floatBar = true
         // The end of sign-up: the one-time sync suggestions (glass UI, cloud builds), else Home.
-        fun afterSignUp() = if (GlassUi.on && vm.social.enabled && !com.bucks.app.data.Prefs.syncSuggestSeen) Routes.SYNC_SUGGEST else Routes.HOME
+        fun afterSignUp() = if (vm.social.enabled && !com.bucks.app.data.Prefs.syncSuggestSeen) Routes.SYNC_SUGGEST else Routes.HOME
         val tabBarState = remember { TabBarState() }
         fun tab(t: BottomTab) { nav.navigate(TAB_ROUTES[t]!!) { popUpTo(Routes.HOME) { inclusive = t == BottomTab.HOME }; launchSingleTop = true } }
         // A request ringing for me (I'm online as a driver): play the driver tune and bring Home, where the accept card is, to the front.
         val ringing = s.driverRide?.status == com.bucks.app.data.DriverRideStatus.RINGING
         RideRingEffect(ringing)
         LaunchedEffect(ringing) { if (ringing && current != Routes.HOME) tab(BottomTab.HOME) }
-        val openMenu: () -> Unit = { scope.launch { drawer.open() } }
-        val closeMenu: () -> Unit = { scope.launch { drawer.close() } }
+        val openMenu: () -> Unit = { nav.navigate(Routes.YOU_HUB) { launchSingleTop = true } }
         val messages: () -> Unit = { nav.navigate(Routes.MESSAGES) }
         val chatWith: (String, String) -> Unit = { n, r -> nav.navigate(Routes.chat(vm.openChat(n, r))) }
         val call: (String, String) -> Unit = { n, p -> vm.startCall(n, p) }
@@ -230,116 +355,9 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, onStartRouteHandl
         val logout: () -> Unit = { vm.logout(); nav.navigate(Routes.LOGIN) { popUpTo(0) } }
         var logoutAsk by remember { mutableStateOf(false) }
         if (logoutAsk) AlertDialog(onDismissRequest = { logoutAsk = false }, title = { Text(stringResource(R.string.g2_set_log_out_q)) }, text = { Text(stringResource(R.string.g2_set_log_out_body)) },
-            confirmButton = { TextButton({ logoutAsk = false; scope.launch { drawer.close() }; logout() }) { Text(stringResource(R.string.g2_set_log_out)) } }, dismissButton = { TextButton({ logoutAsk = false }) { Text(stringResource(R.string.g2_cancel)) } })
+            confirmButton = { TextButton({ logoutAsk = false; logout() }) { Text(stringResource(R.string.g2_set_log_out)) } }, dismissButton = { TextButton({ logoutAsk = false }) { Text(stringResource(R.string.g2_cancel)) } })
 
         Box(Modifier.fillMaxSize()) {
-        ModalNavigationDrawer(drawerState = drawer, gesturesEnabled = loggedIn, drawerContent = {
-            ModalDrawerSheet(drawerContainerColor = MaterialTheme.colorScheme.surface, drawerShape = RoundedCornerShape(topEnd = 20.dp, bottomEnd = 20.dp), modifier = Modifier.width(300.dp)) { s.user?.let { u ->
-                // Demo builds keep the local vehicle; cloud builds use my checked vehicle on the server (never in s.pro).
-                val v = if (vm.dispatch.enabled) null else s.pro?.vehicle; val cv = vm.cloudVehicle
-                val studio = vm.social.enabled; val m = vm.myListings
-                // The menu is the professional side (Studio) only; the personal side lives under Profile. Fresh numbers each time it opens.
-                LaunchedEffect(drawer.isOpen) { if (drawer.isOpen && studio && vm.social.me != null) m.refresh() }
-                Column(Modifier.fillMaxHeight()) { Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-                    Row(Modifier.padding(start = 20.dp, end = 8.dp, top = 20.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("Bucks Pro", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
-                        IconButton(onClick = closeMenu) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.g3_cd_close_menu), tint = MaterialTheme.colorScheme.primary) }
-                    }
-                    // Bucks ID first, at the top of the menu: my ID and how long the card is valid, one tap to the full card (QR, barcode, renew).
-                    if (studio) vm.social.me?.let { me ->
-                        val info = BucksIdCardInfo.of(me.idIssuedAt)
-                        Row(Modifier.padding(horizontal = 12.dp).padding(bottom = 8.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp))
-                            .background(Brush.linearGradient(listOf(Color(0xFF811FF0), Color(0xFF4A0AA6)))).clickable(onClickLabel = stringResource(R.string.g3_cd_open_pro_id)) { closeMenu(); nav.navigate(Routes.BUCKS_ID) }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.QrCode2, null, tint = Color.White)
-                            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                                Text(stringResource(R.string.g3_pro_id), color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.labelSmall)
-                                Text(pretty(me.shortCode), color = Color.White, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace))
-                                Text(when { info == null -> stringResource(R.string.g3_pro_id_show); info.expired -> stringResource(R.string.g3_pro_id_expired, info.validTill); info.renewable -> stringResource(R.string.g3_pro_id_renew_soon, info.validTill); else -> stringResource(R.string.g3_pro_id_valid_till, info.validTill) },
-                                    color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.bodySmall)
-                            }
-                            Icon(Icons.Rounded.ChevronRight, null, tint = Color.White)
-                        }
-                    }
-                    // My Pro licence up front (QA BUG-057): once I run a page or a vehicle, the licence that needs me soonest, its state and
-                    // date; one tap to the Bucks ID, which lists them all. Before that, the way in to becoming a Pro (QA BUG-054).
-                    if (studio && vm.social.me != null) {
-                        val licences = com.bucks.app.ui.screens.manage.rememberMyLicences(drawer.isOpen)
-                        val onboarded = m.listings.isNotEmpty() || cv != null || !licences.isNullOrEmpty()
-                        val first = licences?.minWithOrNull(compareBy({ when (it.state) { "EXPIRED" -> 0; "GRACE" -> 1; else -> 2 } }, { it.validTill ?: "9" }))
-                        if (first != null) Row(Modifier.padding(horizontal = 12.dp).padding(bottom = 8.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp))
-                            .background(MaterialTheme.colorScheme.surfaceContainer).clickable { closeMenu(); nav.navigate(Routes.BUCKS_ID) }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.WorkspacePremium, null, tint = MaterialTheme.colorScheme.primary)
-                            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text(stringResource(R.string.pro_menu_licence), style = MaterialTheme.typography.titleSmall)
-                                    com.bucks.app.ui.screens.manage.LicencePill(first)
-                                }
-                                val line = com.bucks.app.ui.screens.manage.licenceLine(first, vehicle = first.vehicleId != null)
-                                Text(listOfNotNull(first.subject.ifBlank { first.planLabel }, line.ifBlank { null }).joinToString(" · ").let { if (licences.size > 1) stringResource(R.string.pro_menu_licence_more, it, licences.size - 1) else it },
-                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        } else if (!onboarded && !m.loading) Row(Modifier.padding(horizontal = 12.dp).padding(bottom = 8.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp))
-                            .background(MaterialTheme.colorScheme.primaryContainer).clickable { closeMenu(); nav.navigate(Routes.PRO_ONBOARD) }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.RocketLaunch, null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
-                            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                                Text(stringResource(R.string.pro_menu_become), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                                Text(stringResource(R.string.pro_menu_become_sub), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                            }
-                            Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
-                        }
-                    }
-                    // Pro profile: my professional side, one tap from the menu (adults only; the screen says so otherwise).
-                    if (studio && vm.social.me != null) Row(Modifier.padding(horizontal = 12.dp).padding(bottom = 8.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainer).clickable { closeMenu(); nav.navigate(Routes.PRO_PROFILE) }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Avatar(initials(vm.social.me?.name.orEmpty().ifBlank { "?" }), size = 44, photoUrl = vm.social.me?.photoUrl)
-                        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                            Text(stringResource(R.string.g3_pro_profile), style = MaterialTheme.typography.titleSmall)
-                            Text(stringResource(R.string.g3_pro_profile_sub), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Icon(Icons.Rounded.ChevronRight, stringResource(R.string.g3_cd_open_pro_profile), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Column(Modifier.padding(12.dp)) {
-                        DrawerItem(Icons.Rounded.GridView, stringResource(if (studio) R.string.g3_menu_pro_home else R.string.g3_menu_manage_listings), current == Routes.MY_LISTINGS || current.startsWith("studio/") || current.startsWith(Routes.LISTINGS) || current.startsWith(Routes.VEHICLE_FORM) || current.startsWith(Routes.ADD_SKILL) || current == Routes.MY_VEHICLES) { closeMenu(); nav.navigate(if (studio) Routes.MY_LISTINGS else Routes.LISTINGS) }
-                        // Quick access: every listing I run, one tap to its dashboard, and the switch right here when it's live.
-                        if (studio) m.listings.sortedWith(compareBy({ it.status != "LIVE" }, { it.title.lowercase() })).forEach { l ->
-                            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { closeMenu(); nav.navigate(Routes.studioListing(l.id)) }.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                PhotoOrIcon(l.photoUrl ?: l.gallery.firstOrNull()?.url, studioIcon(l), size = 40)
-                                Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                                    Text(l.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(when (l.status) { "LIVE" -> onlineLabel(l, l.online); "SUSPENDED" -> stringResource(R.string.g3_listing_suspended); else -> stringResource(R.string.g3_listing_not_live, PageTypes.of(l)?.label ?: kindLabel(l.kind)) }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                                }
-                                if (l.status == "LIVE" && m.canManage(l.id)) ListingSwitch(l.online) { on -> m.setOnline(l.id, on) }
-                            }
-                        }
-                        // The vehicle and whether it's online; going online and offline happens in one place, on Home.
-                        if (v != null) ListingCard({ ListingThumb(v.kind.icon, size = 44) }, v.model, pill = v.mode.label, onEdit = { closeMenu(); nav.navigate("${Routes.VEHICLE_FORM}?id=${Uri.encode(v.id)}") }) { Muted(if (s.online) stringResource(R.string.g3_plate_online, v.plate) else v.plate) }
-                        if (cv != null) ListingCard({ VehicleArtwork(cv.kind, width = 56.dp, height = 40.dp) }, cv.model.ifBlank { vehicleKindLabel(cv.kind) }, pill = vehicleKindLabel(cv.kind), onEdit = { closeMenu(); nav.navigate(Routes.vehicleEdit(cv.id)) }) { Muted(stringResource(if (s.vehicleOnline) R.string.g3_plate_online else R.string.g3_plate_go_online, cv.plate)) }
-                        if (studio) DrawerItem(Icons.Rounded.Add, stringResource(R.string.g3_menu_create_listing), false) { closeMenu(); nav.navigate(Routes.MY_LISTINGS) }
-                    }
-                    if (studio) {
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-                        Column(Modifier.padding(12.dp)) {
-                            if (vm.dispatch.enabled) DrawerItem(Icons.Rounded.Payments, stringResource(R.string.g2_set_payment_qr), current == Routes.PAYMENT_QR) { closeMenu(); nav.navigate(Routes.PAYMENT_QR) }
-                            DrawerItem(Icons.Rounded.MailOutline, if (m.pendingCount > 0) stringResource(R.string.g3_menu_invites_count, m.pendingCount) else stringResource(R.string.g3_menu_invites), current == Routes.INVITES) { closeMenu(); nav.navigate(Routes.INVITES) }
-                        }
-                    }
-                    // Personal: orders and activity, settings, help. They moved here from Profile, which is now only who I am and what I post.
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-                    Column(Modifier.padding(12.dp)) {
-                        DrawerItem(Icons.Rounded.ShoppingBag, stringResource(R.string.g5_row_activity), current == Routes.MY_ORDERS || backEntry?.arguments?.getString("tab") == "activity") { closeMenu(); nav.navigate(Routes.ACTIVITY) { launchSingleTop = true } }
-                        DrawerItem(Icons.Rounded.Settings, stringResource(R.string.g5_row_settings), current.startsWith(Routes.SETTINGS)) { closeMenu(); nav.navigate(if (studio) Routes.SETTINGS else "account?tab=settings") { launchSingleTop = true } }
-                        DrawerItem(Icons.AutoMirrored.Rounded.HelpOutline, stringResource(R.string.g5_row_help), current == Routes.HELP) { closeMenu(); nav.navigate(if (studio) Routes.HELP else "account?tab=settings") { launchSingleTop = true } }
-                    }
-                    }
-                    // Log out stays in view at the foot of the menu, whatever the length of the list above; it asks first.
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-                    Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp).navigationBarsPadding()) {
-                        DrawerItem(Icons.AutoMirrored.Rounded.Logout, stringResource(R.string.g2_set_log_out), false) { logoutAsk = true }
-                    }
-                }
-            } }
-        }) {
             // The welcome screen is purple edge to edge, including behind the status and navigation bars.
             CompositionLocalProvider(LocalTabBar provides tabBarState, LocalViewerIsMinor provides vm.safety.isMinor) {
             Scaffold(containerColor = if (current == Routes.SPLASH) com.bucks.app.ui.theme.Purple else MaterialTheme.colorScheme.surface, snackbarHost = { SnackbarHost(snack) { d -> Snackbar(d, shape = MaterialTheme.shapes.medium, containerColor = MaterialTheme.colorScheme.inverseSurface, contentColor = MaterialTheme.colorScheme.inverseOnSurface, modifier = Modifier.padding(horizontal = 4.dp)) } }, bottomBar = { if (showBottomBar && !tabBarState.hidden) BucksBottomBar(currentTab) { tab(it) } }) { pad ->
@@ -355,6 +373,13 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, onStartRouteHandl
                             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.primary).clickable(onClickLabel = stringResource(R.string.g3_cd_return_trip)) { home() }.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text(stringResource(R.string.g3_trip_in_progress), Modifier.weight(1f), color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.titleSmall)
                                 Text(stringResource(R.string.g3_return), color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.labelLarge) }
+                        val ver = updateNeeded
+                        if (loggedIn && ver != null && !updateDismissed)
+                            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.primaryContainer).padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Rounded.SystemUpdate, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                                Text("Update available ($ver) for the latest fixes.", Modifier.weight(1f).padding(start = 10.dp), color = MaterialTheme.colorScheme.onPrimaryContainer, style = MaterialTheme.typography.bodySmall)
+                                IconButton({ updateDismissed = true }, Modifier.size(36.dp)) { Icon(Icons.Rounded.Close, "Dismiss update notice", Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer) }
+                            }
                         // Every screen but Home (its map and sheet handle the keyboard themselves) ends above the keyboard, so a field near the
                         // bottom is never behind it (QA BUG-049). Screens that already pad for it get nothing extra: the inset is consumed here.
                         Box(Modifier.weight(1f).fillMaxWidth().then(if (current == Routes.HOME) Modifier else Modifier.imePadding())) {
@@ -379,12 +404,12 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, onStartRouteHandl
                             composable(Routes.BOOK, arguments = listOf(navArgument("use") { type = NavType.StringType; defaultValue = "GOODS" })) { e -> com.bucks.app.ui.screens.booking.NewBookingScreen(vm, e.arguments?.getString("use") ?: "GOODS", onBack = { nav.popBackStack() }, onCreated = { id -> nav.navigate(Routes.booking(id)) { popUpTo(Routes.BOOK) { inclusive = true } } }) }
                             composable(Routes.BOOKING, arguments = listOf(navArgument("id") { type = NavType.StringType })) { e -> com.bucks.app.ui.screens.booking.BookingScreen(vm, e.arguments?.getString("id").orEmpty()) { nav.popBackStack() } }
                             composable(Routes.MY_BOOKINGS) { com.bucks.app.ui.screens.booking.MyBookingsScreen(vm, onBack = { nav.popBackStack() }, onOpen = { nav.navigate(Routes.booking(it)) }, onNew = { nav.navigate(Routes.book("GOODS")) }) }
-                            composable(Routes.VEHICLE_JOBS) { com.bucks.app.ui.screens.booking.VehicleJobsScreen(vm) { nav.popBackStack() } }
-                            composable(Routes.FLEET) { com.bucks.app.ui.screens.booking.FleetScreen(vm, onBack = { nav.popBackStack() }, onVehicle = { nav.navigate(Routes.vehicleOffers(it)) }) }
+                            composable(Routes.VEHICLE_JOBS) { com.bucks.app.ui.screens.manage.VehicleHubScreen(vm, initialTab = com.bucks.app.ui.screens.manage.VehicleHubTab.JOBS, onBack = { nav.popBackStack() }) }
+                            composable(Routes.FLEET) { com.bucks.app.ui.screens.manage.VehicleHubScreen(vm, initialTab = com.bucks.app.ui.screens.manage.VehicleHubTab.EARNINGS, onBack = { nav.popBackStack() }) }
                             composable(Routes.VEHICLE_OFFERS, arguments = listOf(navArgument("id") { type = NavType.StringType })) { e -> com.bucks.app.ui.screens.booking.VehicleOffersScreen(vm, e.arguments?.getString("id").orEmpty()) { nav.popBackStack() } }
                             composable(Routes.SYNC_SUGGEST) { com.bucks.app.ui.screens.SyncSuggestScreen(vm) { nav.navigate(Routes.HOME) { popUpTo(0) } } }
                             composable(Routes.HOME) { HomeScreen(vm, openMenu, messages, onSearch = { nav.navigate(Routes.SEARCH) }, onRide = ride, onQuery = query, onServices = { tab(BottomTab.SERVICES) }, onProCreate = { nav.navigate(Routes.VEHICLE_FORM) }, onEarnings = { nav.navigate(Routes.EARNINGS) }, onListings = { nav.navigate(Routes.LISTINGS) }, onChatWith = chatWith, onCall = call, onPlace = { nav.navigate(Routes.MAPS) }, onReturnToRide = returnToRide, onListing = { nav.navigate(Routes.listing(it)) }, onPost = { nav.navigate(Routes.CREATE_POST) }, onYouHub = { nav.navigate(Routes.YOU_HUB) { launchSingleTop = true } }) }
-                            composable(Routes.YOU_HUB) { YouHubScreen(vm, onBack = { nav.popBackStack() }, onPublicProfile = { nav.navigate(Routes.ACCOUNT) { popUpTo(Routes.HOME); launchSingleTop = true } }, onActivity = { nav.navigate(Routes.ACTIVITY) { launchSingleTop = true } }, onSettings = { nav.navigate(if (vm.social.enabled) Routes.SETTINGS else "account?tab=settings") { launchSingleTop = true } }, onOpen = { nav.navigate(it) }, onLogout = { scope.launch { drawer.close() }; logoutAsk = true }) }
+                            composable(Routes.YOU_HUB) { YouHubScreen(vm, onBack = { nav.popBackStack() }, onPublicProfile = { nav.navigate(Routes.ACCOUNT) { popUpTo(Routes.HOME); launchSingleTop = true } }, onActivity = { nav.navigate(Routes.ACTIVITY) { launchSingleTop = true } }, onSettings = { nav.navigate(if (vm.social.enabled) Routes.SETTINGS else "account?tab=settings") { launchSingleTop = true } }, onOpen = { nav.navigate(it) }, onLogout = { logoutAsk = true }) }
                             composable(Routes.SERVICES) {
                                 // "Set up your page" on a locked tile of a page-type group (local services, companies, NGOs, institutions) opens the type picker on that group.
                                 var pickGroup by remember { mutableStateOf<String?>(null) }
@@ -453,8 +478,8 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, onStartRouteHandl
                             composable(Routes.SYNC) { SyncScreen(vm, onBack = { nav.popBackStack() }, onOpenChat = { nav.navigate(Routes.chat(it)) }) }
                             composable(Routes.MOMENTS, arguments = listOf(navArgument("author") { type = NavType.StringType })) { e -> MomentViewerScreen(vm, e.arguments!!.getString("author")!!, onClose = { nav.popBackStack() }, onOpenChat = { nav.navigate(Routes.chat(it)) { popUpTo(Routes.MOMENTS) { inclusive = true } } }) }
                             composable(Routes.MOMENT_NEW) { NewMomentScreen(vm, onClose = { nav.popBackStack() }) }
-                            composable(Routes.ASSISTANT) { com.bucks.app.ui.screens.AssistantScreen(vm, startListening = false, onBack = { nav.popBackStack() }, onProvider = { id, t -> nav.navigate(Routes.provider(id, t)) }, onRequest = { nav.navigate(Routes.request(it)) }) }
-                            composable(Routes.AI_CONSENT) { com.bucks.app.ui.screens.AiConsentScreen(vm, onBack = { nav.popBackStack() }) }
+                            composable(Routes.ASSISTANT) { LaunchedEffect(Unit) { nav.popBackStack() } }
+                            composable(Routes.AI_CONSENT) { LaunchedEffect(Unit) { nav.popBackStack() } }
                             composable(Routes.SETTINGS_PRIVACY) { PrivacyScreen(vm, onBack = { nav.popBackStack() }) }
                             composable(Routes.SETTINGS_NOTIFS) { NotificationsScreen(vm, onBack = { nav.popBackStack() }) }
                             composable(Routes.SETTINGS_APPEARANCE) { AppearanceScreen(onBack = { nav.popBackStack() }) }
@@ -498,17 +523,19 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, onStartRouteHandl
                             composable(Routes.MAPS) { MapsScreen(vm, onBack = { nav.popBackStack() }) }
                             composable(Routes.CONTACTS) { ContactsScreen(vm, onBack = { nav.popBackStack() }, onSync = { nav.navigate(Routes.SYNC) }, onOpenChat = { nav.navigate(Routes.chat(it)) }, onMap = { nav.navigate(Routes.MAPS) }) }
                             composable(Routes.BUCKS_ID) { BucksIdScreen(vm, onBack = { nav.popBackStack() }, onSync = { nav.navigate(Routes.SYNC) }) }
-                            composable(Routes.MY_VEHICLES) { VehiclesScreen(vm, onBack = { nav.popBackStack() }, onEdit = { nav.navigate(Routes.vehicleEdit(it)) }, onStats = { nav.navigate(Routes.VEHICLE_STATS) }, onMembers = { nav.navigate(Routes.members("v:$it")) }) }
-                            composable(Routes.VEHICLE_STATS) { VehicleStatsScreen(vm, onBack = { nav.popBackStack() }) }
+                            composable(Routes.MY_VEHICLES) { com.bucks.app.ui.screens.manage.VehicleHubScreen(vm, initialTab = com.bucks.app.ui.screens.manage.VehicleHubTab.VEHICLES, onBack = { nav.popBackStack() }, onEdit = { nav.navigate(Routes.vehicleEdit(it)) }, onMembers = { nav.navigate(Routes.members("v:$it")) }, onVehicleOffers = { nav.navigate(Routes.vehicleOffers(it)) }) }
+                            composable(Routes.VEHICLE_STATS) { com.bucks.app.ui.screens.manage.VehicleHubScreen(vm, initialTab = com.bucks.app.ui.screens.manage.VehicleHubTab.EARNINGS, onBack = { nav.popBackStack() }, onEdit = { nav.navigate(Routes.vehicleEdit(it)) }, onMembers = { nav.navigate(Routes.members("v:$it")) }, onVehicleOffers = { nav.navigate(Routes.vehicleOffers(it)) }) }
                             composable(Routes.LISTING_EDIT, arguments = listOf(navArgument("id") { type = NavType.StringType; nullable = true; defaultValue = null }, navArgument("kind") { type = NavType.StringType; defaultValue = "BUSINESS" },
                                     navArgument("service") { type = NavType.StringType; nullable = true; defaultValue = null },
                                     navArgument("type") { type = NavType.StringType; nullable = true; defaultValue = null })) { e ->
                                 val editingId = e.arguments?.getString("id")
-                                ListingEditScreen(vm, kind = e.arguments?.getString("kind") ?: "BUSINESS", id = editingId, onBack = { nav.popBackStack() }, onDone = { nav.popBackStack() },
+                                val kindArg = e.arguments?.getString("kind") ?: "BUSINESS"
+                                ListingEditScreen(vm, kind = kindArg, id = editingId, onBack = { nav.popBackStack() }, onDone = { nav.popBackStack() },
                                     service = e.arguments?.getString("service"), typeKey = e.arguments?.getString("type"),
                                     onDocs = { id -> nav.navigate(Routes.listingDocs(id)) },
                                     // A just-created listing opens its dashboard (with the go-live checklist) in place of the empty "Add" form.
-                                    onCreated = { id -> nav.navigate(Routes.studioListing(id)) { popUpTo(Routes.LISTING_EDIT) { inclusive = true } } }) }
+                                    onCreated = { id -> nav.navigate(Routes.studioListing(id)) { popUpTo(Routes.LISTING_EDIT) { inclusive = true } } })
+                                }
                             composable(Routes.LISTING_DOCS, arguments = listOf(navArgument("id") { type = NavType.StringType })) { e -> ListingDocsScreen(vm, e.arguments!!.getString("id")!!, onBack = { nav.popBackStack() }) }
                             composable(Routes.SHOWCASE_DOCS, arguments = listOf(navArgument("id") { type = NavType.StringType })) { e -> ShowcaseDocsManageScreen(vm, e.arguments!!.getString("id")!!, onBack = { nav.popBackStack() }) }
                             composable(Routes.STAFF_REVIEW) { StaffReviewScreen(vm, onBack = { nav.popBackStack() }) }
@@ -517,7 +544,13 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, onStartRouteHandl
                                 val listing = e.arguments!!.getString("listing")!!; val item = e.arguments?.getString("item")
                                 if (item == null) ItemsScreen(vm, listing, onBack = { nav.popBackStack() }, onEdit = { l, i -> nav.navigate(Routes.itemEdit(l, i ?: "new")) })
                                 else ItemEditScreen(vm, listing, item.takeUnless { it == "new" }, onBack = { nav.popBackStack() }, onAddOption = { nav.navigate(Routes.itemEdit(listing, "new")) }) }
-                            composable(Routes.VEHICLE_EDIT, arguments = listOf(navArgument("id") { type = NavType.StringType; nullable = true; defaultValue = null })) { e -> VehicleEditScreen(vm, e.arguments?.getString("id"), onBack = { nav.popBackStack() }) }
+                            composable(Routes.VEHICLE_EDIT, arguments = listOf(
+                                navArgument("id") { type = NavType.StringType; nullable = true; defaultValue = null },
+                                navArgument("kind") { type = NavType.StringType; nullable = true; defaultValue = null }
+                            )) { e ->
+                                val vId = e.arguments?.getString("id")
+                                VehicleEditScreen(vm, vId, onBack = { nav.popBackStack() }, initialKind = e.arguments?.getString("kind"))
+                            }
                             composable(Routes.RECOMMEND_SHOW, arguments = listOf(navArgument("id") { type = NavType.StringType })) { e -> RecommendShowScreen(vm, e.arguments!!.getString("id")!!, onBack = { nav.popBackStack() }) }
                             composable(Routes.RECOMMEND_SCAN) { RecommendScanScreen(vm, onBack = { nav.popBackStack() }) }
                             // MEMBERS convention: a plain id is a listing; "v:<vehicleId>" (built with Routes.members("v:$vehicleId")) is a vehicle.
@@ -543,8 +576,11 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, onStartRouteHandl
                             composable(Routes.SETTINGS) { com.bucks.app.ui.social.SocialSettingsScreen(vm, onBack = { nav.popBackStack() }, onOpen = { nav.navigate(it) }, onEditProfile = { nav.navigate(Routes.PROFILE) }, onLogout = logout, onDeleted = { nav.navigate(Routes.LOGIN) { popUpTo(0) } }) }
                             composable(Routes.SAFETY_CENTER) { com.bucks.app.ui.social.SafetyCenterScreen(vm, onBack = { nav.popBackStack() }, onOpen = { nav.navigate(it) }) }
                             composable(Routes.HELP) { com.bucks.app.ui.social.HelpScreen(vm, onBack = { nav.popBackStack() }, onFeedback = { nav.navigate(Routes.FEEDBACK) }) }
-                            composable(Routes.PRO_ONBOARD) { com.bucks.app.ui.screens.pro.ProOnboardingScreen(vm, onBack = { nav.popBackStack() }, onProProfile = { nav.navigate(Routes.PRO_PROFILE) },
-                                onOfferSkill = { nav.navigate(Routes.listingEdit(null, "SKILL")) }, onOpenBusiness = { nav.navigate(Routes.MY_LISTINGS) }, onDrive = { nav.navigate(Routes.vehicleEdit(null)) }, onBucksId = { nav.navigate(Routes.BUCKS_ID) }) }
+                            composable(Routes.PRO_ONBOARD) { com.bucks.app.ui.screens.pro.ProOnboardingScreen(vm, onBack = { nav.popBackStack() },
+                                onProducts = { nav.navigate(Routes.listingEdit(null, "BUSINESS", "SHOPPING", "RETAIL_SHOP")) },
+                                onServices = { nav.navigate(Routes.listingEdit(null, "BUSINESS", "LOCAL_SERVICES", "LOCAL_SERVICE")) },
+                                onBucksId = { nav.navigate(Routes.BUCKS_ID) },
+                                onAttachBike = { nav.navigate(Routes.vehicleEdit(null, "BIKE")) }) }
                             composable(Routes.PRO_PROFILE) { com.bucks.app.ui.screens.pro.ProProfileScreen(vm, null, onBack = { nav.popBackStack() }, onOpenListing = { nav.navigate(Routes.listing(it)) }, onAddService = { nav.navigate(Routes.listingEdit(null, "SKILL")) }, onOpenChat = { nav.navigate(Routes.chat(it)) }) }
                             composable(Routes.PRO_PERSON, arguments = listOf(navArgument("id") { type = NavType.StringType })) { e -> com.bucks.app.ui.screens.pro.ProProfileScreen(vm, e.arguments!!.getString("id")!!, onBack = { nav.popBackStack() }, onOpenListing = { nav.navigate(Routes.listing(it)) }, onAddService = { nav.navigate(Routes.listingEdit(null, "SKILL")) }, onOpenChat = { nav.navigate(Routes.chat(it)) }) }
                             composable(Routes.APP_VERSIONS) { AppVersionsScreen(vm, onBack = { nav.popBackStack() }) }
@@ -555,8 +591,42 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, onStartRouteHandl
                         // A driver's ringing request shows over whichever screen they're on; it never moves them away from what they're doing.
                         // imePadding: with a keyboard up (chat, search) the card sits in the space above it, so Accept is never behind the keys.
                         if (loggedIn) s.driverRide?.takeIf { it.status == DriverRideStatus.RINGING }?.let { dr ->
-                            RideRequestCard(dr, onAccept = { vm.driverAccept() }, onDecline = { vm.driverDecline() }, busy = vm.dispatch.busy, modifier = Modifier.align(Alignment.Center).imePadding()) }
+                            Box(
+                                Modifier.fillMaxSize()
+                                    .background(Color.Black.copy(alpha = 0.45f))
+                                    .statusBarsPadding()
+                                    .navigationBarsPadding()
+                                    .padding(bottom = 84.dp)
+                                    .imePadding(),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                RideRequestCard(dr, onAccept = { vm.driverAccept() }, onDecline = { vm.driverDecline() }, busy = vm.dispatch.busy)
+                            }
+                        }
+                        if (loggedIn && s.driverRide?.status != DriverRideStatus.RINGING) {
+                            val nowMs = System.currentTimeMillis()
+                            val activeListingOnScreen = if (current == Routes.VENDOR_ORDERS) backEntry?.arguments?.getString("id") else null
+                            val unSnoozed = pendingShopOrders.filter { o ->
+                                val until = snoozedOrderUntil[o.id] ?: 0L
+                                nowMs >= until && o.listingId != activeListingOnScreen
+                            }
+                            unSnoozed.firstOrNull()?.let { ringOrder ->
+                                OrderRingBanner(
+                                    order = ringOrder,
+                                    extraCount = (unSnoozed.size - 1).coerceAtLeast(0),
+                                    onOpen = {
+                                        snoozedOrderUntil[ringOrder.id] = nowMs + 30_000L
+                                        nav.navigate(Routes.vendorOrders(ringOrder.listingId)) { launchSingleTop = true }
+                                    },
+                                    onSnooze = { snoozedOrderUntil[ringOrder.id] = nowMs + 30_000L },
+                                    modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 8.dp),
+                                )
+                            }
+                        }
                         if (s.call != null) CallOverlay(vm)
+                        com.bucks.app.ui.calls.CallController.active?.let { ac ->
+                            com.bucks.app.ui.calls.LiveKitCallScreen(vm, ac) { com.bucks.app.ui.calls.CallController.active = null }
+                        }
                         ConfirmationSheet(vm, toast)
                         }
                     }
@@ -564,7 +634,6 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, onStartRouteHandl
                 }
             }
             }
-        }
         if (showIntro) com.bucks.app.ui.components.BrandIntro { showIntro = false }
         // Test builds: a newer build on GitHub shows a one-tap update once the intro is out of the way.
         LaunchedEffect(showIntro) { if (!showIntro) vm.updates.check(ctx, manual = false) }
@@ -587,7 +656,3 @@ private fun resolveSafeRoute(r: String): String = when {
 /** Demo-mode fallback for the cloud-only jobs routes: say why and go back. */
 @Composable
 private fun JobsNeedCloud(vm: BucksViewModel, onBack: () -> Unit) { LaunchedEffect(Unit) { vm.toast(com.bucks.app.data.Str.get(R.string.g3_jobs_need_cloud)); onBack() } }
-
-@Composable
-private fun DrawerItem(icon: ImageVector, label: String, selected: Boolean, onClick: () -> Unit) = NavigationDrawerItem(icon = { Icon(icon, null) }, label = { Text(label, style = MaterialTheme.typography.bodyLarge) }, selected = selected, onClick = onClick, shape = MaterialTheme.shapes.small, modifier = Modifier.padding(vertical = 1.dp),
-    colors = NavigationDrawerItemDefaults.colors(selectedContainerColor = MaterialTheme.colorScheme.primaryContainer, selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer, selectedTextColor = MaterialTheme.colorScheme.onPrimaryContainer, unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant, unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant, unselectedContainerColor = Color.Transparent))

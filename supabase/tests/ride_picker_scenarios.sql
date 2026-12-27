@@ -53,7 +53,7 @@ select pg_temp.check((select bool_and(base = round(pg_temp.cfg('fare_base', 20))
 select pg_temp.check((select bool_and(distance_m % 100 = 0 and distance_m >= 100) from ride_options(12.9250, 77.5938)), 'distance is rounded to 100 m');
 select pg_temp.check((select bool_and(plate not like '%KA01%' and length(plate) = 6) from ride_options(12.9250, 77.5938)), 'only the last 4 of the plate');
 select pg_temp.check(not exists (select 1 from ride_options(12.9250, 77.5938) o join profiles p on p.id = o.pick), 'the pick id is not the driver''s id');
-select pg_temp.fails($$select * from ride_options(12.9250, 77.5938, 'BIKE')$$, 'choose an auto or a cab');
+select pg_temp.fails($$select * from ride_options(12.9250, 77.5938, 'TRUCK')$$, 'choose a bike, auto, or cab');
 select set_config('t.asha_pick', pg_temp.pick('1111')::text, false) is not null;
 select pg_temp.as_user('rp_ravi');
 select pg_temp.check(pg_temp.pick('1111') <> pg_temp.t('asha_pick'), 'another rider sees a different pick id for the same driver');

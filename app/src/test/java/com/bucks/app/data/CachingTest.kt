@@ -32,4 +32,35 @@ class CachingTest {
         assertEquals("12.9716,77.5946", MapServices.cell(LatLng(12.97161, 77.59463)))
         assertEquals(MapServices.cell(LatLng(12.97161, 77.59463)), MapServices.cell(LatLng(12.97164, 77.59458)))
     }
+
+    @Test fun listingPhotoNormalizesUrlsAndStoragePaths() {
+        val base = "https://x.supabase.co"
+        assertEquals(
+            "https://x.supabase.co/storage/v1/object/public/listing-media/l1/img.jpg",
+            normalizeListingPhotoUrl("l1/img.jpg", base),
+        )
+        assertEquals(
+            "https://x.supabase.co/storage/v1/object/public/listing-media/l1/img.jpg",
+            normalizeListingPhotoUrl("/listing-media/l1/img.jpg", base),
+        )
+        assertEquals(
+            "https://x.supabase.co/storage/v1/object/public/listing-media/l1/img.jpg",
+            normalizeListingPhotoUrl("/storage/v1/object/public/listing-media/l1/img.jpg", base),
+        )
+        assertEquals(
+            "https://x.supabase.co/storage/v1/object/public/avatars/u1/p.jpg",
+            normalizeListingPhotoUrl("avatars/u1/p.jpg", base),
+        )
+        assertEquals(
+            "https://cdn.shopify.com/s/files/1/0635/7716/1771/files/vase%201.jpg",
+            normalizeListingPhotoUrl("//cdn.shopify.com/s/files/1/0635/7716/1771/files/vase 1.jpg", base),
+        )
+        assertEquals(
+            "https://cdn.shopify.com/s/files/1/0635/7716/1771/files/vase.jpg",
+            normalizeListingPhotoUrl("http://cdn.shopify.com/s/files/1/0635/7716/1771/files/vase.jpg", base),
+        )
+        assertNull(normalizeListingPhotoUrl("  ", base))
+        assertEquals("listing-media" to "l1/img.jpg", MediaCache.parseStoragePublicUrl("https://x.supabase.co/storage/v1/object/public/listing-media/l1/img.jpg?v=1", base))
+        assertNull(MediaCache.parseStoragePublicUrl("https://cdn.shopify.com/s/files/a.jpg", base))
+    }
 }

@@ -61,7 +61,7 @@
     <string name="g7_drv_cd_go_online">Go online</string>
     <string name="g7_drv_you_online">You\'re online</string>
     <string name="g7_drv_you_offline">You\'re offline</string>
-    <string name="g7_drv_online_only_note">Only online listings get rides, orders and service requests.</string>
+    <string name="g7_drv_online_only_note">Only online vehicles and businesses receive delivery and order alerts.</string>
     <string name="g7_drv_receiving_rides">Getting ride requests</string>
     <string name="g7_drv_receiving_deliveries">Getting delivery requests</string>
     <string name="g7_drv_offline">Offline</string>
@@ -69,7 +69,7 @@
     <string name="g7_drv_open_for_orders">Open for orders</string>
     <string name="g7_drv_closed">Closed</string>
     <string name="g7_drv_taking_services">Taking service requests</string>
-    <string name="g7_drv_mock_location">Mock location is on. Turn it off to take rides.</string>
+    <string name="g7_drv_mock_location">Mock location is on. Turn it off to go online.</string>
     <string name="g7_drv_notification_settings">Notification settings</string>
     <string name="g7_drv_today">Today</string>
     <string name="g7_drv_incoming">Incoming</string>
@@ -624,19 +624,19 @@
     <string name="g7_dash_f_languages">Languages</string>
     <!-- Delivery riders: reminders for shops, invites from customers. A delivery goes to the shop's own store rider or to a Bucks
          delivery agent (anyone online on a bike, the pick-up and drop vehicle). Every line says "online now", never "none registered". -->
-    <string name="g7_rd_edit_note">Add your own delivery drivers. A delivery goes to your own store driver, or to a Bucks delivery agent (someone on a bike for pick-up and drop) who is online near your shop, and there may be none near you yet. After you save, open Team and invite each driver by their Bucks ID as Store driver.</string>
-    <string name="g7_rd_needs">To be rung for deliveries, a store driver accepts the invite, adds a bike under My listings &gt; Vehicles and waits for Bucks to check it, then goes online within %1$s of the shop.</string>
-    <string name="g7_rd_dash_title">Add your own delivery drivers</string>
-    <string name="g7_rd_dash_none">You have no store drivers yet. When no Bucks delivery agent is online within %1$s of the shop, a delivery order finds nobody, and all you can do is ring again or cancel it. With your own drivers you can send one yourself, and offer cash on delivery.</string>
-    <string name="g7_rd_dash_no_bike">None of your store drivers has a checked bike yet, so they can\'t be rung for deliveries. Each one adds a bike under My listings &gt; Vehicles and waits for Bucks to check it.</string>
-    <string name="g7_rd_open_team">Invite a store driver</string>
+    <string name="g7_rd_edit_note">Add your own delivery riders. A delivery goes to your store rider, or to a nearby online Bucks delivery vehicle within 3 km. After you save, open Team and invite each rider by their Bucks ID as Store driver.</string>
+    <string name="g7_rd_needs">To receive delivery alerts, a store rider accepts the invite, attaches a vehicle under YouHub &gt; Attach vehicle and waits for Bucks to verify it, then goes online within %1$s of the shop.</string>
+    <string name="g7_rd_dash_title">Add your own delivery riders</string>
+    <string name="g7_rd_dash_none">You have no store riders yet. When no Bucks delivery vehicle is online within %1$s of the shop, you can ring again or cancel. Adding your own store rider lets you assign them directly and offer COD.</string>
+    <string name="g7_rd_dash_no_bike">None of your store riders has a verified vehicle yet. Each rider attaches their vehicle under YouHub &gt; Attach vehicle and waits for verification.</string>
+    <string name="g7_rd_open_team">Invite a store rider</string>
     <string name="g7_rd_send_app">Send them the Bucks app</string>
-    <string name="g7_rd_share_store">I\'d like you to deliver for %1$s on Bucks. Install Bucks and send me your Bucks ID (Account &gt; Your Bucks ID) so I can invite you as our store driver. Then add your bike under My listings &gt; Vehicles so Bucks can check it.</string>
-    <string name="g7_rd_cart_none">No Bucks delivery agent is online within %1$s of %2$s right now, so this delivery may find nobody. Agents can come online at any time.</string>
-    <string name="g7_rd_cart_use_pickup">I\'ll pick up works without a driver.</string>
-    <string name="g7_rd_cart_store_offline">None of %1$s\'s own drivers is online right now, so this delivery may wait or find nobody. I\'ll pick up works without a driver.</string>
-    <string name="g7_rd_invite_agents">Invite a delivery agent</string>
-    <string name="g7_rd_share_agent">Bucks needs delivery agents near %1$s. If you have a bike, join Bucks, add it under My listings &gt; Vehicles (Bucks checks its papers) and go online to deliver local orders and earn the delivery fee.</string>
+    <string name="g7_rd_share_store">I\'d like you to deliver for %1$s on Bucks. Install Bucks and send me your Bucks ID (YouHub &gt; Bucks Pro ID) so I can invite you as our store rider. Then attach your vehicle under YouHub &gt; Attach vehicle.</string>
+    <string name="g7_rd_cart_none">No delivery vehicle is online within %1$s of %2$s right now, so this delivery may wait until one comes online.</string>
+    <string name="g7_rd_cart_use_pickup">Self pick-up works without waiting for a vehicle.</string>
+    <string name="g7_rd_cart_store_offline">None of %1$s\'s store riders is online right now. Self pick-up is available immediately.</string>
+    <string name="g7_rd_invite_agents">Invite a delivery partner</string>
+    <string name="g7_rd_share_agent">Bucks needs delivery partners near %1$s. Join Bucks, attach your vehicle under YouHub &gt; Attach vehicle and go online to deliver local orders and earn your base + per-km rate.</string>
     <!-- Delivery time a shop promises (details.delivery_time and delivery_slot; ui/DeliveryTimes.kt). -->
     <string name="g7_dtime_10m">Within 10 min</string>
     <string name="g7_dtime_30m">Within 30 min</string>

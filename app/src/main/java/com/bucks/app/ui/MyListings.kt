@@ -283,9 +283,9 @@ class MyListings(private val scope: CoroutineScope, private val social: Social, 
      * addVehicle returns (the plate is unique, so Save again could not create it twice), so documents that fail to upload
      * are reported and the ones that did upload are kept; the owner adds the rest from Edit.
      */
-    fun addVehicle(kind: String, model: String, plate: String, docs: List<Pair<String, Picked>>, onDone: () -> Unit) = go { val p = me ?: return@go; busy = true
+    fun addVehicle(kind: String, model: String, plate: String, docs: List<Pair<String, Picked>>, basePrice: Int? = null, perKmPrice: Int? = null, onDone: () -> Unit) = go { val p = me ?: return@go; busy = true
         try {
-            val v = Backend.addVehicle(p.id, kind, model, plate)
+            val v = Backend.addVehicle(p.id, kind, model, plate, basePrice, perKmPrice)
             val uploaded = ArrayList<VehicleDoc>(); var failed = 0
             for ((docKind, f) in docs) try { uploaded += uploadDocs(p.id, listOf(docKind to f)) } catch (e: Exception) { failed++ }
             if (uploaded.isNotEmpty()) try { Backend.setVehicleDocs(v.id, uploaded); vehicleDocs = vehicleDocs + (v.id to uploaded.toList()) } catch (e: Exception) { failed += uploaded.size }
@@ -298,10 +298,10 @@ class MyListings(private val scope: CoroutineScope, private val social: Social, 
      * longer referenced. [before] comes from the form, not from the cache, so a refresh in the meantime cannot make it delete
      * documents the owner never removed.
      */
-    fun updateVehicle(id: String, kind: String, model: String, plate: String, before: List<VehicleDoc>, keep: List<VehicleDoc>, add: List<Pair<String, Picked>>, onDone: () -> Unit) = go { val p = me ?: return@go; busy = true
+    fun updateVehicle(id: String, kind: String, model: String, plate: String, before: List<VehicleDoc>, keep: List<VehicleDoc>, add: List<Pair<String, Picked>>, basePrice: Int? = null, perKmPrice: Int? = null, onDone: () -> Unit) = go { val p = me ?: return@go; busy = true
         try {
             val all = keep + uploadDocs(p.id, add)
-            Backend.updateVehicleDetails(id, kind, model, plate, all)
+            Backend.updateVehicleDetails(id, kind, model, plate, all, basePrice, perKmPrice)
             val gone = before.map { it.path }.filter { path -> all.none { it.path == path } }
             if (gone.isNotEmpty()) runCatching { Backend.deleteFiles("docs", gone) }
             toast(Str.get(R.string.g4_ml_saved)); refresh(); onDone()

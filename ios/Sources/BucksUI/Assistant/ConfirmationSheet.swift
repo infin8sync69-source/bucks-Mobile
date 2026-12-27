@@ -102,8 +102,6 @@ public struct ConfirmationSheet: View {
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
-        .task(id: pending.id) { Speaker.shared.say("\(pending.title). \(pending.summary).", lang: VoiceSettings.shared.lang) }
-        .onDisappear { Speaker.shared.stop() }
     }
 
     private func confirm() {

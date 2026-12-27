@@ -81,7 +81,6 @@ private fun kindRows(p: ListingProfile, k: String): List<ItemRow> = when (k) { "
  */
 @Composable
 fun ListingProfileScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onOpenChat: (String) -> Unit, onCart: () -> Unit, onJobs: (String) -> Unit, onBook: (VehicleKind) -> Unit, onOpenListing: (String) -> Unit, onMap: () -> Unit = {}, onShowcaseDocs: (String) -> Unit = {}, asCustomer: Boolean = false) {
-    if (!GlassUi.on) { ListingProfileScreenLegacy(vm = vm, id = id, asCustomer = asCustomer, onBack = onBack, onOpenChat = onOpenChat, onCart = onCart, onJobs = onJobs, onBook = onBook, onOpenListing = onOpenListing, onMap = onMap, onShowcaseDocs = onShowcaseDocs); return }
     val d = vm.discover; val social = vm.social; val ctx = LocalContext.current
     LaunchedEffect(id) { d.open(id) }
     // "See it as customers do" from the dashboard: the owner's page with every owner control taken away (QA BUG-017).
@@ -129,7 +128,7 @@ fun ListingProfileScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onO
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
             // The page's cover (until one is set, its first gallery photo) and its round picture; owners and admins change both here.
-            ProfileMediaHeader(vm, l.title, Backend.listingPhoto(l.photoUrl), l.coverUrl ?: l.gallery.firstOrNull()?.url,
+            ProfileMediaHeader(vm, l.title, Backend.listingPhoto(l.photoUrl), Backend.listingPhoto(l.coverUrl) ?: Backend.listingPhoto(l.gallery.firstOrNull()?.url),
                 editable = p.mine, busy = d.mediaBusy?.takeIf { it.first == id }?.second,
                 onPick = { slot, picked -> d.setListingPicture(id, slot, picked) }, onRemove = { d.clearListingPicture(id, it) },
                 coverHeight = 140.dp, avatarShape = if (l.kind == "BUSINESS") RoundedCornerShape(26.dp) else CircleShape, topStart = { Box(Modifier.padding(start = 12.dp, top = 8.dp)) { GlassBackButton(onBack) } },
@@ -182,7 +181,7 @@ fun ListingProfileScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onO
                 }),
                 extra = {
                     val docCount by rememberShowcaseCount(id)
-                    docCount?.takeIf { it > 0 }?.let { n -> Chip(pluralStringResource(R.plurals.g3_lp_documents, n, n), icon = Icons.Rounded.Description) { tab = ProfileTab.MEDIA } }
+                    docCount?.takeIf { it > 0 }?.let { n -> Chip(pluralStringResource(R.plurals.g3_lp_documents, n, n), icon = Icons.Rounded.Description) { tab = ProfileTab.FILES } }
                     if (!p.mine && l.kind == "BUSINESS") Muted(if (synced) stringResource(R.string.g3_lp_synced_note, l.title) else stringResource(R.string.g3_lp_sync_note, l.title))
                     if (p.mine) Notice(stringResource(R.string.g3_lp_mine_note))
                     if (asCustomer) Notice(stringResource(R.string.gl_lp_customer_view))
@@ -201,11 +200,21 @@ fun ListingProfileScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onO
             when (tabKey) {
                 ProfileTab.FEED -> FeedTab(vm, p)
                 ProfileTab.ABOUT -> { LaunchedEffect(p.listing.id) { vm.services.loadBadges(p.listing.id) }; AboutTab(p, type, vk, distance, onOpenListing, vm.services.badges[p.listing.id].orEmpty())
-                    if (l.kind == "BUSINESS" && (p.members >= 2 || p.mine) && type?.tabs?.contains("team") != false) { SectionTitle(stringResource(R.string.g3_lp_stat_team), Modifier.padding(start = Gutter, end = Gutter, top = 8.dp)); TeamTab(vm, p) }
-                    // A skill profile has no Media tab (QA BUG-060): its photos and files close About.
-                    if (l.kind == "SKILL") { SectionTitle(stringResource(R.string.gl_skill_photos_files), Modifier.padding(start = Gutter, end = Gutter, top = 8.dp)); GalleryTab(vm, l, p.mine); ShowcaseDocsSection(vm, id, p.mine, onManage = { onShowcaseDocs(id) }) } }
-                // Media = the gallery, then the showcase files (Files live inside Media).
-                ProfileTab.MEDIA -> { GalleryTab(vm, l, p.mine); ShowcaseDocsSection(vm, id, p.mine, onManage = { onShowcaseDocs(id) }) }
+                    if (l.kind == "BUSINESS" && (p.members >= 2 || p.mine) && type?.tabs?.contains("team") != false) { SectionTitle(stringResource(R.string.g3_lp_stat_team), Modifier.padding(start = Gutter, end = Gutter, top = 8.dp)); TeamTab(vm, p) } }
+                ProfileTab.MEDIA -> GalleryTab(vm, l, p.mine)
+                ProfileTab.FILES -> {
+                    ShowcaseDocsSection(vm, id, p.mine, onManage = { onShowcaseDocs(id) })
+                    val postFiles = p.posts.flatMap { it.media }.mapNotNull { m ->
+                        (m as? JsonObject)?.let { o ->
+                            val path = (o["path"] as? JsonPrimitive)?.content.orEmpty()
+                            val mime = (o["mime"] as? JsonPrimitive)?.content.orEmpty()
+                            val ext = path.substringAfterLast('.', "").lowercase()
+                            val visual = mime.startsWith("image/", true) || mime.startsWith("video/", true) || (mime.isBlank() && ext in setOf("jpg", "jpeg", "png", "webp", "heic", "gif", "mp4", "mov"))
+                            if (path.isNotBlank() && !visual) path to mime else null
+                        }
+                    }
+                    com.bucks.app.ui.screens.PostFilesList(vm, postFiles)
+                }
                 ProfileTab.PRODUCTS -> StoreProducts(vm, p, onMessage = { message() }, onCart = onCart)
                 ProfileTab.SERVICES -> ServicesTab(vm, p, type, onOpenChat)
                 ProfileTab.JOBS -> if (l.kind == "SKILL") SkillJobsTab(vm, p, onEnquire = { d.startListingChat(id, onOpenChat, Str.get(R.string.g3_lp_msg_know_more, l.title, l.category.ifBlank { l.title })) })
@@ -626,10 +635,11 @@ private fun ReviewsTab(vm: BucksViewModel, p: ListingProfile, mine: ReviewRow?, 
     if (p.reviews.isEmpty()) Muted(if (p.mine) stringResource(R.string.g3_lp_no_votes) else stringResource(R.string.g3_lp_reviews_empty, l.title), Modifier.padding(vertical = 16.dp))
     p.reviews.forEach { r ->
         val up = r.vote > 0
+        val reviewer = vm.social.nameOf(r.authorId)
         Row(Modifier.padding(vertical = 14.dp), verticalAlignment = Alignment.Top) {
-            Avatar(initials(vm.social.nameOf(r.authorId)).ifBlank { "?" }, size = 40)
+            Box(Modifier.opensProfile(r.authorId, reviewer)) { Avatar(initials(reviewer).ifBlank { "?" }, size = 40, photoUrl = vm.social.photoOf(r.authorId)) }
             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) { Text(vm.social.nameOf(r.authorId), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false)); Muted("  ${ago(r.createdAt)}") }
+                Row(Modifier.opensProfile(r.authorId, reviewer), verticalAlignment = Alignment.CenterVertically) { Text(reviewer, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false)); Muted("  ${ago(r.createdAt)}") }
                 if (r.comment.isNotBlank()) Text(r.comment, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 2.dp))
                 else Muted(if (up) stringResource(R.string.g3_lp_rec_no_comment) else stringResource(R.string.g3_lp_notrec_no_comment), Modifier.padding(top = 2.dp))
                 r.reason?.let { code -> VOTE_REASONS.firstOrNull { it.first == code }?.let { Text(it.second, style = MaterialTheme.typography.labelSmall, color = st.bad, modifier = Modifier.padding(top = 4.dp)) } }
@@ -674,13 +684,14 @@ private fun GalleryTab(vm: BucksViewModel, l: ListingRow, mine: Boolean = false)
         g.chunked(3).forEachIndexed { row, photos ->
             Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 photos.forEachIndexed { i, ph ->
-                    AsyncImage(ph.url, ph.caption.ifBlank { null }, Modifier.weight(1f).aspectRatio(1f).clip(MaterialTheme.shapes.small).background(MaterialTheme.colorScheme.surfaceContainer).clickable { open = row * 3 + i }, contentScale = ContentScale.Crop)
+                    val resolved = Backend.listingPhoto(ph.url) ?: ph.url
+                    AsyncImage(resolved, ph.caption.ifBlank { null }, Modifier.weight(1f).aspectRatio(1f).clip(MaterialTheme.shapes.small).background(MaterialTheme.colorScheme.surfaceContainer).clickable { open = row * 3 + i }, contentScale = ContentScale.Crop)
                 }
                 repeat(3 - photos.size) { Spacer(Modifier.weight(1f)) }
             }
         }
     }
-    open?.let { i -> com.bucks.app.ui.MediaViewer(vm, g.map { com.bucks.app.ui.ViewerMedia.Url(it.url, caption = it.caption) }, start = i, title = l.title) { open = null } }
+    open?.let { i -> com.bucks.app.ui.MediaViewer(vm, g.map { com.bucks.app.ui.ViewerMedia.Url(Backend.listingPhoto(it.url) ?: it.url, caption = it.caption) }, start = i, title = l.title) { open = null } }
 }
 
 

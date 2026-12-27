@@ -39,6 +39,7 @@ public struct RootView: View {
         .sheet(item: Binding(get: { session.reportTarget }, set: { session.reportTarget = $0 })) { t in ReportSheet(target: t) }
         .environment(session)
         .environment(router)
+        .environmentObject(toasts)
         .bucksToasts(toasts)
         .preferredColorScheme(Prefs.shared.colorScheme)
         .dynamicTypeSize(Prefs.shared.dynamicTypeSize)
@@ -96,6 +97,8 @@ struct MainStack: View {
     @State private var locDisclosure = false
     @State private var notifHelp: RingAlert.Problem?
     @State private var viewingMedia: MediaRequest?
+    @State private var updateNeeded: String?
+    @State private var updateDismissed = false
 
     private struct RideKey: Equatable { var id: String?; var status: RideStatus? }
 
@@ -127,6 +130,7 @@ struct MainStack: View {
             // iOS version, so each screen that shows the bar reserves the space itself (`tabBarSpace`), and maps run on under the bar.
             VStack(spacing: 0) {
                 if tripElsewhere { tripBar }
+                if let ver = updateNeeded, !updateDismissed { softUpdateBanner(ver) }
                 NavigationStack(path: $router.path) {
                     tabRoot.tabBarSpace(!onTrip).navigationDestination(for: Route.self) { destination($0) }
                 }
@@ -142,6 +146,11 @@ struct MainStack: View {
                 RideRequestCard(dr: dr, busy: session.dispatch.busy, onAccept: { session.dispatch.driverAccept() }, onDecline: { session.dispatch.driverDecline() })
                     .transition(.scale(scale: 0.92).combined(with: .opacity))
             }
+            OrderRingHost(
+                activeOrderListingOnScreen: activeVendorOrdersListingId,
+                rideRinging: session.dispatch.driverRide?.status == .ringing,
+                onOpenListing: { router.push(.vendorOrders($0)) }
+            )
             if showIntro { BrandIntro { showIntro = false; IntroState.pending = false }.transition(.opacity) }
         }
         .environment(\.openBucksMenu, { router.select(.account, accountTab: "hub") })
@@ -149,7 +158,13 @@ struct MainStack: View {
         .environment(\.bucksCartAction, session.cloud ? CartAction(count: session.commerce.count) { if router.path.last != .cart { router.push(.cart) } } : nil)
         // A tap on anyone's name or picture opens their profile; my own opens the Profile tab.
         .environment(\.openPerson, { id in
+            router.menuOpen = false
             if id == session.me?.id { router.select(.account, accountTab: "profile") } else if router.path.last != .person(id) { router.push(.person(id)) }
+        })
+        // A tap on any business/page name or picture opens that listing's universal profile.
+        .environment(\.openListing, { id in
+            router.menuOpen = false
+            if router.path.last != .listing(id) { router.push(.listing(id)) }
         })
         // Single top-level full-screen media viewer so opening attachments/photos inside Profile tabs never traps touch routing.
         .environment(\.openMedia, { viewingMedia = $0 })
@@ -164,8 +179,8 @@ struct MainStack: View {
         .onChange(of: session.dispatch.driverRide?.id) { _, _ in tripRestored() }
         .onChange(of: session.dispatch.driverRide?.status) { old, new in
             if old == .ringing, new == .toPickup { router.select(.home) }
-            // A request ringing for me brings Home, where the accept card and the map are, to the front (Android does the same).
-            if new == .ringing, old != .ringing, session.dispatch.ride == nil, !(router.tab == .home && router.path.isEmpty) { router.select(.home) }
+            // A request ringing for me brings Home root, where the accept card and the map are, to the front (Android does the same).
+            if new == .ringing, old != .ringing, session.dispatch.ride == nil, !(router.tab == .home && router.path.isEmpty) { router.select(.home); router.popToRoot() }
         }
         // Going online (or arriving already online): say so when a request could not ring the phone outside the app. Waits for the intro.
         .task(id: [session.dispatch.online, showIntro]) {
@@ -174,6 +189,10 @@ struct MainStack: View {
             notifHelp = await RingAlert.problem()
         }
         .task { if let r = session.dispatch.ride, let route = Route.ride(for: r.status) { router.showRide(route) } }
+        .task(id: session.me?.id) {
+            guard session.cloud, session.me != nil else { return }
+            updateNeeded = await VersionGate.checkUpdateNeeded()
+        }
         // Play policy (and App Review): explain what location is used for before the system prompt appears. Prompts wait for the intro.
         .task(id: showIntro) {
             guard !showIntro, !RootView.previewSkipPrompts else { return }
@@ -200,7 +219,7 @@ struct MainStack: View {
         case .feed: FeedScreen()
         case .services: ServicesScreen()
         case .recommended: ExploreScreen()
-        case .account: AccountScreen().tabBarSpace(true)
+        case .account: AccountScreen()
         }
     }
 
@@ -217,6 +236,24 @@ struct MainStack: View {
             .padding(.horizontal, 12).padding(.vertical, 6)
         }
         .buttonStyle(.plain).accessibilityLabel("Trip in progress. Return to the trip")
+    }
+
+    private var activeVendorOrdersListingId: String? {
+        if case .vendorOrders(let lid)? = router.path.last { return lid }
+        return nil
+    }
+
+    private func softUpdateBanner(_ version: String) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: "arrow.down.circle.fill").foregroundStyle(BucksColor.primary)
+            Text("Update available (\(version)) for the latest fixes.").bucks(.bodySmall).foregroundStyle(BucksColor.onSurface).frame(maxWidth: .infinity, alignment: .leading)
+            Button { updateDismissed = true } label: {
+                Image(systemName: "xmark").font(.system(size: 13, weight: .semibold)).foregroundStyle(BucksColor.onSurfaceVariant).frame(width: 32, height: 32).contentShape(Rectangle())
+            }.buttonStyle(.plain).accessibilityLabel("Dismiss update notice")
+        }
+        .padding(.horizontal, 14).padding(.vertical, 8)
+        .background(BucksColor.primaryContainer)
+        .padding(.horizontal, 12).padding(.vertical, 4)
     }
 
     private func openSettings() {
@@ -276,7 +313,7 @@ struct MainStack: View {
         case .contacts: ContactsScreen()
         case .bucksId: BucksIdScreen()
         case .proOnboard: ProOnboardingScreen()
-        case .cloudAi: CloudAiConsentView()
+        case .cloudAi: EmptyView().onAppear { router.pop() }
         case .settingsPrivacy: PrivacyScreen()
         case .settingsSafety: SafetyScreen()
         case .staffSos: StaffSosScreen()
@@ -326,6 +363,7 @@ struct MainStack: View {
     private func tripRestored() {
         guard let d = session.dispatch.driverRide, d.status != .ringing else { return }
         router.select(.home)
+        router.popToRoot()
         if !session.dispatch.online { Task { await session.setOnline(true) } }
     }
 }
@@ -348,5 +386,54 @@ struct BrandIntro: View {
             onDone()
         }
         .accessibilityHidden(true)
+    }
+}
+
+/// Polls pending shop orders while active and displays the floating order-ring banner above any screen.
+private struct OrderRingHost: View {
+    @Environment(AppSession.self) private var session
+    @Environment(\.scenePhase) private var scenePhase
+    let activeOrderListingOnScreen: String?
+    let rideRinging: Bool
+    let onOpenListing: (String) -> Void
+    @State private var pending: [PendingShopOrder] = []
+    @State private var snoozedUntil: [String: Date] = [:]
+
+    private struct PollKey: Equatable { var uid: String?; var active: Bool }
+
+    private var unSnoozed: [PendingShopOrder] {
+        let now = Date()
+        return pending.filter { o in
+            if let until = snoozedUntil[o.id], until > now { return false }
+            if o.listingId == activeOrderListingOnScreen { return false }
+            return true
+        }
+    }
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            if !rideRinging, let ringOrder = unSnoozed.first {
+                OrderRingBanner(
+                    order: ringOrder,
+                    extraCount: max(0, unSnoozed.count - 1),
+                    onOpen: {
+                        snoozedUntil[ringOrder.id] = Date().addingTimeInterval(30)
+                        onOpenListing(ringOrder.listingId)
+                    },
+                    onSnooze: { snoozedUntil[ringOrder.id] = Date().addingTimeInterval(30) }
+                )
+                .padding(.top, 44)
+                .transition(.move(edge: .top).combined(with: .opacity))
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .task(id: PollKey(uid: session.me?.id, active: scenePhase == .active)) {
+            guard session.cloud, session.me != nil, scenePhase == .active else { pending = []; return }
+            while !Task.isCancelled {
+                if let list = try? await Backend.shared.pendingShopOrders() { pending = list }
+                let interval = session.listings.listings.isEmpty ? 15 : 6
+                try? await Task.sleep(for: .seconds(interval))
+            }
+        }
     }
 }

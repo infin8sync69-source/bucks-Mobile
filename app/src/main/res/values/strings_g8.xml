@@ -26,6 +26,8 @@
     <string name="g8_cancel_too_far_deliver">Too far to deliver</string>
 
     <!-- data/Push.kt -->
+    <string name="g8_ch_calls">Incoming calls</string>
+    <string name="g8_ch_calls_desc">Voice and video calls from people, shops and pros. Rings like a phone call.</string>
     <string name="g8_ch_ride">Ride and delivery requests</string>
     <string name="g8_ch_ride_desc">A customer near you needs a ride or delivery. Plays the Bucks ride-request tune.</string>
     <string name="g8_ch_trips">My rides and deliveries</string>

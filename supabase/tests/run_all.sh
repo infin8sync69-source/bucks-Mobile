@@ -38,6 +38,8 @@ update public.settings set value = 0 where key in ('rate_limits_on', 'recommend_
 update public.settings set value = 0.8 where key = 'ride_min_km_factor';
 -- launch_open_listings.sql opens go-live; the suites written before it expect the gate closed. launch_open_listings_scenarios.sql opens it again.
 update public.settings set value = 1 where key = 'golive_gate';
+-- Pro onboarding gate is enforced in production, but legacy scenario suites test listing & vehicle creation directly.
+insert into public.billing_config (key, value) values ('enforce_pro_gate', 'off') on conflict (key) do update set value = excluded.value;
 grant select (auth_uid) on public.profiles to authenticated;
 SQL
 

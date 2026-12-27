@@ -89,10 +89,10 @@
     <string name="g4_apps_applied_when">Applied %1$s</string>
     <string name="g4_apps_job_closed">Job closed</string>
     <!-- Activity button -->
-    <string name="g4_act_finding_driver">Finding a driver</string>
-    <string name="g4_act_no_driver">No driver yet</string>
-    <string name="g4_act_driver_on_way">Driver on the way · %1$s min</string>
-    <string name="g4_act_driver_here">Your driver is here</string>
+    <string name="g4_act_finding_driver">Finding delivery partner</string>
+    <string name="g4_act_no_driver">Waiting for delivery partner</string>
+    <string name="g4_act_driver_on_way">Delivery partner on the way · %1$s min</string>
+    <string name="g4_act_driver_here">Your delivery partner is here</string>
     <string name="g4_act_on_trip">On your trip</string>
     <string name="g4_act_pay">Pay %1$s</string>
     <string name="g4_act_ride_to">Ride to %1$s</string>
@@ -100,7 +100,7 @@
     <string name="g4_act_order_accepted_ship">Accepted, getting ready to ship</string>
     <string name="g4_act_order_accepted">Accepted, being prepared</string>
     <string name="g4_act_order_ready_collect">Ready to collect</string>
-    <string name="g4_act_order_ready_rider">Ready, driver on the way</string>
+    <string name="g4_act_order_ready_rider">Ready · delivery partner on the way</string>
     <string name="g4_act_order_on_way">On its way to you</string>
     <string name="g4_act_order_shipped">Shipped</string>
     <string name="g4_act_order_from">Order from %1$s</string>

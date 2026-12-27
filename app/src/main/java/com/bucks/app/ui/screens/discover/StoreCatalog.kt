@@ -74,11 +74,31 @@ private fun bands() = listOf(Str.get(R.string.g5_band_any) to (0..Int.MAX_VALUE)
 private fun rs(n: Int) = Money.format(n)
 
 /** Shopify-sized photos: a small file for a card, a big one for the sheet. Other hosts are used as they are. */
-private fun sized(url: String?, width: Int): String? {
-    val u = Backend.listingPhoto(url) ?: return null
-    return if (u.contains("cdn.shopify.com")) u + (if ('?' in u) "&" else "?") + "width=$width" else u
+internal fun sizedUrl(url: String?, width: Int, supabaseBaseUrl: String): String? {
+    val u = normalizeListingPhotoUrl(url, supabaseBaseUrl) ?: return null
+    if (!u.contains("cdn.shopify.com", ignoreCase = true)) return u
+    val fragIdx = u.indexOf('#')
+    val base = if (fragIdx >= 0) u.substring(0, fragIdx) else u
+    val frag = if (fragIdx >= 0) u.substring(fragIdx) else ""
+    val stripped = base.replace(Regex("([?&])width=\\d+(&?)")) { m ->
+        when {
+            m.groupValues[1] == "?" && m.groupValues[2] == "&" -> "?"
+            m.groupValues[1] == "&" && m.groupValues[2] == "&" -> "&"
+            else -> ""
+        }
+    }
+    return stripped + (if ('?' in stripped) "&" else "?") + "width=$width" + frag
 }
-private fun photosOf(i: ItemRow): List<String> = i.photos.map { it.url }.ifEmpty { listOfNotNull(i.photoUrl?.takeIf { it.isNotBlank() }) }
+
+private fun sized(url: String?, width: Int): String? {
+    val direct = sizedUrl(url, width, com.bucks.app.BuildConfig.SUPABASE_URL)
+    if (direct != null) return direct
+    val fallback = Backend.listingPhoto(url) ?: return null
+    return sizedUrl(fallback, width, com.bucks.app.BuildConfig.SUPABASE_URL) ?: fallback
+}
+
+internal fun photosOf(i: ItemRow): List<String> =
+    (i.photos.mapNotNull { it.url.trim().takeIf(String::isNotBlank) } + listOfNotNull(i.photoUrl?.trim()?.takeIf(String::isNotBlank))).distinct()
 
 /** One product as the shopper sees it: its options (variants) together, in the store's order. */
 private class Product(val key: String, val title: String, val group: String, val options: List<ItemRow>) {
@@ -247,7 +267,9 @@ private fun CategoryTab(name: String, count: Int, photo: String?, selected: Bool
     Row(Modifier.fillMaxWidth().heightIn(min = 88.dp).selectable(selected, role = Role.Tab, onClick = onClick).semantics { contentDescription = tabLabel }) {
         Column(Modifier.weight(1f).padding(vertical = 8.dp, horizontal = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Box(Modifier.size(52.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainer).border(if (selected) 2.dp else 0.dp, if (selected) MaterialTheme.colorScheme.primary else Color.Transparent, CircleShape), contentAlignment = Alignment.Center) {
-                sized(photo, 150)?.let { ShimmerImage(it, null, Modifier.fillMaxSize()) } ?: Icon(Icons.Rounded.Storefront, null, tint = c)
+                sized(photo, 150)?.let {
+                    ShimmerImage(it, null, Modifier.fillMaxSize()) { Icon(Icons.Rounded.Storefront, null, tint = c) }
+                } ?: Icon(Icons.Rounded.Storefront, null, tint = c)
             }
             Text(name, style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, lineHeight = 13.sp), color = c, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
         }
@@ -267,8 +289,9 @@ private fun ProductCard(vm: BucksViewModel, p: ListingProfile, pr: Product, rati
     Column(modifier.clip(RoundedCornerShape(12.dp)).border(BorderStroke(1.dp, MaterialTheme.colorScheme.outline), RoundedCornerShape(12.dp)).clickable(onClickLabel = openLabel, onClick = onOpen).semantics(mergeDescendants = true) { contentDescription = say }) {
         Box {
             val url = sized(pr.photos.firstOrNull(), 400)
-            if (url != null) ShimmerImage(url, null, Modifier.fillMaxWidth().aspectRatio(1f).alpha(dim))
-            else Box(Modifier.fillMaxWidth().aspectRatio(1f).background(MaterialTheme.colorScheme.surfaceContainer), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Image, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+            if (url != null) ShimmerImage(url, null, Modifier.fillMaxWidth().aspectRatio(1f).alpha(dim)) {
+                Icon(Icons.Rounded.Image, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else Box(Modifier.fillMaxWidth().aspectRatio(1f).background(MaterialTheme.colorScheme.surfaceContainer), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Image, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) }
             pr.off?.let { Surface(Modifier.padding(6.dp).align(Alignment.TopStart), shape = RoundedCornerShape(6.dp), color = MaterialTheme.status.good) { Text(stringResource(R.string.g5_percent_off, it), Modifier.padding(horizontal = 6.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall, color = Color.White) } }
             if (qty > 0) Surface(Modifier.padding(6.dp).align(Alignment.TopEnd), shape = CircleShape, color = MaterialTheme.colorScheme.primary) { Text("$qty", Modifier.padding(horizontal = 8.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimary) }
         }
@@ -314,7 +337,11 @@ private fun ProductSheet(vm: BucksViewModel, listing: ListingRow, pr: Product, r
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState, dragHandle = { SheetCloseHandle(onDismiss) }) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = Gutter).padding(bottom = 28.dp)) {
             if (photos.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                photos.forEachIndexed { i, u -> ShimmerImage(sized(u, 900), stringResource(R.string.g5_cd_photo_n, pr.title, i + 1, photos.size), Modifier.size(if (photos.size == 1) 200.dp else 168.dp).clip(MaterialTheme.shapes.medium)) }
+                photos.forEachIndexed { i, u ->
+                    ShimmerImage(sized(u, 900), stringResource(R.string.g5_cd_photo_n, pr.title, i + 1, photos.size), Modifier.size(if (photos.size == 1) 200.dp else 168.dp).clip(MaterialTheme.shapes.medium)) {
+                        Icon(Icons.Rounded.Image, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
                 if (loaded == null && !fullFailed) repeat(2) { SkeletonBox(Modifier.size(168.dp), MaterialTheme.shapes.medium) }
             }
             val shownItem = loaded ?: item

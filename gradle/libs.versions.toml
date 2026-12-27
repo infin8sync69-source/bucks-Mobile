@@ -61,6 +61,8 @@ androidx-media3-ui = { group = "androidx.media3", name = "media3-ui", version.re
 # On-device LLM runtime for the assistant's Tier 1 intent model (ai/FunctionGemmaIntentEngine.kt). The model itself is downloaded, not bundled.
 junit = { group = "junit", name = "junit", version = "4.13.2" }
 litertlm-android = { group = "com.google.ai.edge.litertlm", name = "litertlm-android", version = "0.19.1" }
+livekit-android = { group = "io.livekit", name = "livekit-android", version = "2.32.0" }
+razorpay-checkout = { group = "com.razorpay", name = "checkout", version = "1.6.41" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

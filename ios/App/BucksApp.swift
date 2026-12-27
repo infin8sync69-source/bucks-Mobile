@@ -7,7 +7,6 @@ import FirebaseMessaging
 import UserNotifications
 import BucksCore
 import BucksUI
-import BucksUILegacy
 
 @main
 struct BucksApp: App {
@@ -26,6 +25,7 @@ struct BucksApp: App {
         Legal.supportEmail = (info["SupportEmail"] as? String ?? "").trimmingCharacters(in: .whitespaces)
         Legal.grievanceOfficer = (info["GrievanceOfficer"] as? String ?? "").trimmingCharacters(in: .whitespaces)
         session.configure(config, auth: firebaseReady ? FirebasePhoneAuth() : nil)
+        CallCenter.shared.available = true
     }
 
     var body: some Scene {
@@ -37,19 +37,62 @@ struct BucksApp: App {
     }
 }
 
-/// The glass redesign sits behind a remote switch (GlassSwitch, off by default); the old UI is the fallback for one release.
-/// The answer is fixed for this launch; the check after sign-in only takes effect the next time the app starts.
+/// Entry point for the unified modern Bucks UI (BucksUILegacy was removed in Phase 2).
 private struct AppRoot: View {
     let session: AppSession
+    @Environment(\.scenePhase) private var scenePhase
+    @Bindable private var callCenter = CallCenter.shared
     var body: some View {
-        Group {
-            if GlassSwitch.isOn { BucksUI.RootView(session: session) } else { BucksUILegacy.RootView(session: session) }
+        BucksUI.RootView(session: session)
+        .fullScreenCover(item: $callCenter.active) { call in
+            LiveKitCallScreen(call: call) { callCenter.clear() }
         }
         .task(id: session.me?.id) {
             guard let id = session.me?.id else { return }
             await GlassSwitch.refresh(userId: id)
             // Phase 1b / 2 / global calls: each behind its own server switch, off until the backend is live (Features).
             await Features.shared.refresh()
+        }
+        .onChange(of: scenePhase) { _, p in
+            guard p == .active, let id = session.me?.id, callCenter.active == nil else { return }
+            Task {
+                if let pending = await Backend.shared.pendingIncomingCall(myId: id) {
+                    await session.social.namesFor([pending.callerId])
+                    callCenter.handleIncoming(pending, peerName: session.social.nameOf(pending.callerId))
+                }
+            }
+        }
+        .task(id: session.me?.id) {
+            guard let id = session.me?.id else { callCenter.clear(); return }
+            if let pending = await Backend.shared.pendingIncomingCall(myId: id) {
+                await session.social.namesFor([pending.callerId])
+                callCenter.handleIncoming(pending, peerName: session.social.nameOf(pending.callerId))
+            }
+            let poller = Task {
+                var interval = 5
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(interval))
+                    guard !Task.isCancelled else { return }
+                    guard UIApplication.shared.applicationState == .active, callCenter.active == nil else {
+                        interval = 5
+                        continue
+                    }
+                    if let pending = await Backend.shared.pendingIncomingCall(myId: id), callCenter.active == nil {
+                        interval = 5
+                        await session.social.namesFor([pending.callerId])
+                        callCenter.handleIncoming(pending, peerName: session.social.nameOf(pending.callerId))
+                    } else {
+                        interval = min(interval + 5, 15)
+                    }
+                }
+            }
+            defer { poller.cancel() }
+            for await incoming in Backend.shared.liveIncomingCalls(myId: id) {
+                if incoming.status == "RINGING" && callCenter.active == nil {
+                    await session.social.namesFor([incoming.callerId])
+                    callCenter.handleIncoming(incoming, peerName: session.social.nameOf(incoming.callerId))
+                }
+            }
         }
     }
 }
@@ -127,11 +170,45 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         if push.foreground.sound { options.insert(.sound) }
         return options
     }
-    /// A tapped notification opens its screen once the person is signed in (PushRouting).
+    /// A tapped notification opens its screen once the person is signed in (PushRouting). Incoming `call/` pushes open CallCenter directly.
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         let route = response.notification.request.content.userInfo["route"] as? String
+        if let safe = Push.safeRoute(route), safe.hasPrefix("room/") {
+            let rid = String(safe.dropFirst(5))
+            if let rm: CallRoomRow = try? await Backend.shared.selectOne("call_rooms", columns: "*", filters: [.eq("id", rid)]), rm.status != "ENDED" {
+                let synth = CallRow(
+                    id: rm.sourceCallId ?? rm.id,
+                    conversationId: rm.conversationId ?? "",
+                    callerId: rm.hostId,
+                    calleeId: Backend.shared.uid ?? "",
+                    kind: rm.kind,
+                    roomName: rm.roomName,
+                    status: "RINGING"
+                )
+                await MainActor.run {
+                    if CallCenter.shared.available && CallCenter.shared.active == nil {
+                        CallCenter.shared.active = ActiveCall(row: synth, peerName: rm.title.isEmpty ? "Group call" : rm.title, incoming: true, roomId: rm.id)
+                    }
+                }
+                return
+            }
+        }
+        if let safe = Push.safeRoute(route), safe.hasPrefix("call/") {
+            let cid = String(safe.dropFirst(5))
+            if let row = await Backend.shared.fetchCall(id: cid) {
+                if row.status == "RINGING" {
+                    let senderName = (try? await Backend.shared.selectOne("profiles", columns: "name", filters: [.eq("id", row.callerId)]))
+                        .flatMap { (p: NameOnly) in p.name } ?? "Incoming call"
+                    await MainActor.run { CallCenter.shared.handleIncoming(row, peerName: senderName) }
+                } else {
+                    await MainActor.run { PushInbox.shared.open("chat/\(row.conversationId)") }
+                }
+                return
+            }
+        }
         await MainActor.run { PushInbox.shared.open(route) }
     }
+    private struct NameOnly: Decodable { var name: String? }
     func applicationWillTerminate(_ application: UIApplication) {
         // Best effort: take a driver off the map when iOS ends the app (the server also drops presence after 5 minutes).
         // The wait pumps the run loop instead of blocking it: Firebase hands the sign-in token back on the main thread.

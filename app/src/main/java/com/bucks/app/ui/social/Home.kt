@@ -135,19 +135,27 @@ private fun PostSkeleton() = Column(Modifier.fillMaxWidth().padding(horizontal =
  */
 @Composable
 fun SocialPostCard(vm: BucksViewModel, p: FeedRow, onVote: (Int) -> Unit, onComments: () -> Unit, onDelete: () -> Unit, onOpenMedia: ((Int) -> Unit)? = null, header: @Composable (() -> Unit)? = null) {
-    val social = vm.social; val ctx = LocalContext.current; val openPerson = LocalOpenPerson.current; val report = LocalReporter.current
+    val social = vm.social; val ctx = LocalContext.current; val openPerson = LocalOpenPerson.current; val openListing = LocalOpenListing.current; val report = LocalReporter.current
     val mine = p.authorId == social.me?.id
+    val hasPage = !p.listingId.isNullOrBlank()
+    val pageId = p.listingId.orEmpty()
     var menu by remember { mutableStateOf(false) }; var confirmDelete by remember { mutableStateOf(false) }
     Surface(color = MaterialTheme.colorScheme.surface, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
         Column(Modifier.padding(vertical = 12.dp)) {
             header?.let { Box(Modifier.padding(start = 14.dp, end = 14.dp, bottom = 10.dp)) { it() } }
             Row(Modifier.padding(start = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Row(Modifier.weight(1f).clip(MaterialTheme.shapes.small).clickable(role = Role.Button, onClickLabel = stringResource(R.string.g1_cd_open_profile_of, p.authorName)) { openPerson(p.authorId) }.padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Avatar(initials(p.authorName.ifBlank { "?" }), size = 42, photoUrl = vm.social.photoOf(p.authorId))
+                Row(Modifier.weight(1f).clip(MaterialTheme.shapes.small).clickable(role = Role.Button, onClickLabel = stringResource(R.string.g1_cd_open_profile_of, p.listingTitle ?: p.authorName)) {
+                    if (hasPage) openListing(pageId) else openPerson(p.authorId)
+                }.padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Avatar(initials((p.listingTitle ?: p.authorName).ifBlank { "?" }), size = 42, photoUrl = vm.social.photoOf(p.authorId))
                     Column(Modifier.padding(start = 10.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(p.listingTitle ?: p.authorName, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             if (p.synced && !mine) Icon(Icons.Rounded.Sync, stringResource(R.string.g1_home_lens_synced), Modifier.padding(start = 4.dp).size(14.dp), tint = MaterialTheme.colorScheme.primary)
+                        }
+                        if (hasPage && p.authorName.isNotBlank()) {
+                            Text("by ${p.authorName}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.clip(MaterialTheme.shapes.extraSmall).clickable(role = Role.Button, onClickLabel = stringResource(R.string.g1_cd_open_profile_of, p.authorName)) { openPerson(p.authorId) })
                         }
                         Text(listOfNotNull(ago(p.createdAt), p.area.ifBlank { null }, audienceLabel(p.visibility)).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                     }
@@ -157,6 +165,7 @@ fun SocialPostCard(vm: BucksViewModel, p: FeedRow, onVote: (Int) -> Unit, onComm
                     DropdownMenu(menu, { menu = false }) {
                         if (mine) DropdownMenuItem({ Text(stringResource(R.string.g1_home_delete_post)) }, { menu = false; confirmDelete = true }, leadingIcon = { Icon(Icons.Rounded.DeleteOutline, null) })
                         else {
+                            if (hasPage) DropdownMenuItem({ Text("View ${p.listingTitle ?: "page"}") }, { menu = false; openListing(pageId) }, leadingIcon = { Icon(Icons.Rounded.Storefront, null) })
                             DropdownMenuItem({ Text(stringResource(R.string.g1_home_view_profile)) }, { menu = false; openPerson(p.authorId) }, leadingIcon = { Icon(Icons.Rounded.Person, null) })
                             if (report != null) DropdownMenuItem({ Text(stringResource(R.string.g1_home_report_post)) }, { menu = false; report(ReportTarget("POST", p.id, p.authorId, p.authorName)) }, leadingIcon = { Icon(Icons.Rounded.OutlinedFlag, null) })
                             DropdownMenuItem({ Text(stringResource(R.string.g1_home_block, p.authorName.substringBefore(' '))) }, { menu = false; social.block(p.authorId); social.refreshFeed() }, leadingIcon = { Icon(Icons.Rounded.Block, null) })
@@ -225,11 +234,15 @@ fun CommentsSheet(vm: BucksViewModel, postId: String, onDismiss: () -> Unit) {
                 else -> LazyColumn(Modifier.heightIn(max = 420.dp)) {
                     items(rows!!, key = { it.id }) { c ->
                         val mine = c.authorId == social.me?.id
+                        val commenter = social.nameOf(c.authorId)
                         Row(Modifier.fillMaxWidth().combinedClickable(onClick = {}, onLongClickLabel = if (!mine && report != null) stringResource(R.string.g1_cd_report_comment) else null,
-                            onLongClick = { if (!mine) report?.invoke(ReportTarget("COMMENT", c.id, c.authorId, social.nameOf(c.authorId))) }).padding(vertical = 8.dp)) {
-                            Box(Modifier.clip(CircleShape).clickable(onClickLabel = stringResource(R.string.g1_cd_open_profile)) { openPerson(c.authorId) }) { Avatar(initials(social.nameOf(c.authorId).ifBlank { "?" }), size = 34) }
+                            onLongClick = { if (!mine) report?.invoke(ReportTarget("COMMENT", c.id, c.authorId, commenter)) }).padding(vertical = 8.dp)) {
+                            Box(Modifier.clip(CircleShape).clickable(onClickLabel = stringResource(R.string.g1_cd_open_profile_of, commenter)) { onDismiss(); openPerson(c.authorId) }) { Avatar(initials(commenter.ifBlank { "?" }), size = 34) }
                             Column(Modifier.padding(start = 10.dp).weight(1f)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) { Text(social.nameOf(c.authorId), style = MaterialTheme.typography.titleSmall); Muted("  ${ago(c.createdAt)}") }
+                                Row(Modifier.clip(MaterialTheme.shapes.small).clickable(role = Role.Button, onClickLabel = stringResource(R.string.g1_cd_open_profile_of, commenter)) { onDismiss(); openPerson(c.authorId) }, verticalAlignment = Alignment.CenterVertically) {
+                                    Text(commenter, style = MaterialTheme.typography.titleSmall)
+                                    Muted("  ${ago(c.createdAt)}")
+                                }
                                 Text(c.body, style = MaterialTheme.typography.bodyMedium)
                             }
                         }

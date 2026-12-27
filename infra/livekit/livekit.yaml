@@ -1,0 +1,21 @@
+# Self-hosted LiveKit configuration for Bucks Mobile (1:1 audio & video calling).
+# Replace REPLACE_WITH_DOMAIN and generate strong random API key/secret before starting.
+port: 7880
+rtc:
+  tcp_port: 7881
+  port_range_start: 50000
+  port_range_end: 60000
+  use_external_ip: true
+turn:
+  enabled: true
+  domain: REPLACE_WITH_TURN_DOMAIN
+  tls_port: 5349
+  udp_port: 3478
+keys:
+  REPLACE_WITH_API_KEY: REPLACE_WITH_API_SECRET
+room:
+  auto_create: true
+  empty_timeout: 60
+  max_participants: 4
+logging:
+  level: info

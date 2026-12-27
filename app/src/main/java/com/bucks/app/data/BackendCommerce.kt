@@ -36,7 +36,16 @@ import kotlinx.serialization.json.put
     @SerialName("cancelled_by") val cancelledBy: String? = null,
     /** Shipped orders (delivery_mode SHIP, ecommerce.sql): who it goes to, the carrier and tracking the shop entered, and when. */
     @SerialName("ship_to") val shipTo: JsonObject? = null, val carrier: String = "", @SerialName("tracking_no") val trackingNo: String = "", @SerialName("tracking_url") val trackingUrl: String = "",
-    @SerialName("shipped_at") val shippedAt: String? = null, @SerialName("delivered_at") val deliveredAt: String? = null) {
+    @SerialName("shipped_at") val shippedAt: String? = null, @SerialName("delivered_at") val deliveredAt: String? = null,
+    @SerialName("accepted_at") val acceptedAt: String? = null,
+    @SerialName("assigned_to") val assignedTo: String? = null,
+    @SerialName("boost_fee") val boostFee: Int = 0,
+    @SerialName("pickup_offered_at") val pickupOfferedAt: String? = null,
+    @SerialName("item_change") val itemChange: JsonObject? = null,
+    @SerialName("issue_flag") val issueFlag: String? = null,
+    @SerialName("issue_note") val issueNote: String = "",
+    @SerialName("location_note") val locationNote: String = "",
+    @SerialName("resolution_actor") val resolutionActor: String? = null) {
     val shipped get() = deliveryMode == "SHIP"
     /** The address as the shop reads it on a label: name, phone, lines, city, state, pincode. */
     val shipToText: String get() = shipTo?.let { a ->

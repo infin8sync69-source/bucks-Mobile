@@ -49,18 +49,58 @@ struct AccountProfileView: View {
                 + (onHub.map { [ProfileCoverButton(systemImage: "square.grid.2x2", label: "Bucks Pro hub", action: $0)] } ?? []),
             initials: initials(name), photo: session.me?.photoUrl.flatMap { URL(string: $0) }, name: name,
             line: [area.isEmpty ? nil : area, session.me.map { "Bucks ID \(BucksIdCode.pretty($0.shortCode))" }].compactMap { $0 }.joined(separator: " · "),
-            stats: [ProfileStat(value: "\(model.syncedCount)", label: model.syncedCount == 1 ? "Sync" : "Syncs", go: { router.push(.sync) }),
-                    ProfileStat(value: contactCount.map { "\($0)" } ?? "Add", label: "Contacts", go: { router.push(.contacts) })]
+            stats: [ProfileStat(value: "\(model.syncedCount)", label: model.syncedCount == 1 ? "Sync" : "Syncs", go: { router.push(.sync) })]
+                + (posts.map { [ProfileStat(value: "\($0.count)", label: $0.count == 1 ? "post" : "posts", go: { tab = "feed" })] } ?? [])
+                + [ProfileStat(value: contactCount.map { "\($0)" } ?? "Add", label: "Contacts", go: { router.push(.contacts) })]
                 + (trust?.shown == true ? trust?.pct.map { [ProfileStat(value: "\($0)%", label: "recommend")] } ?? [] : []),
-            actions: [ProfileAction(systemImage: "square.and.pencil", label: "Edit profile") { router.push(.editProfile) },
-                      ProfileAction(systemImage: "plus", label: "Create a post") { router.push(.createPost) },
-                      ProfileAction(systemImage: "square.and.arrow.up", label: "Share", share: shareText)],
+            actions: [],
             tabs: ProfileTabs.of(kind: "PERSON", hasProducts: false, hasServices: false, hasJobs: false), tab: $tab,
             onEditPhoto: session.me == nil || mediaBusy ? nil : { mediaSlot = .photo }, onEditCover: session.me == nil || mediaBusy ? nil : { mediaSlot = .cover },
+            bottomEnd: {
+                HStack(spacing: 8) {
+                    Button { router.push(.editProfile) } label: {
+                        Text("Edit profile")
+                            .font(.bucks(.bodyMedium)).fontWeight(.bold)
+                            .foregroundStyle(BucksColor.onSurface)
+                            .padding(.horizontal, 16).frame(minHeight: 44)
+                            .background(Capsule().fill(BucksColor.surface))
+                            .overlay(Capsule().strokeBorder(BucksColor.outline, lineWidth: 1))
+                            .contentShape(Capsule())
+                    }.buttonStyle(.plain)
+                    ShareLink(item: shareText) {
+                        Image(systemName: "square.and.arrow.up")
+                            .font(.system(size: 17, weight: .medium))
+                            .foregroundStyle(BucksColor.onSurface)
+                            .frame(width: 44, height: 44)
+                            .background(Circle().fill(BucksColor.surface))
+                            .overlay(Circle().strokeBorder(BucksColor.outline, lineWidth: 1))
+                            .contentShape(Circle())
+                    }.accessibilityLabel("Share profile")
+                }
+            },
             extra: {
                 VStack(alignment: .leading, spacing: BucksSpace.s) {
                     if !bio.isEmpty { Text(bio).glass(.body).foregroundStyle(BucksColor.onSurface).fixedSize(horizontal: false, vertical: true) }
                     myPages.padding(.horizontal, -Gutter)
+                    // Composer bar right below My pages, matching Android CloudPersonalProfile.
+                    HStack(spacing: 10) {
+                        Avatar(initials: initials(name), size: 40, photoUrl: session.me?.photoUrl)
+                        Button { router.push(.createPost) } label: {
+                            HStack {
+                                Muted("What's happening nearby?")
+                                Spacer(minLength: 0)
+                            }
+                            .padding(.horizontal, 14).frame(maxWidth: .infinity, minHeight: 44)
+                            .background(Capsule().fill(BucksColor.surface))
+                            .overlay(Capsule().strokeBorder(BucksColor.outline, lineWidth: 1))
+                            .contentShape(Capsule())
+                        }.buttonStyle(.plain).accessibilityLabel("Create a post")
+                        Button { router.push(.createPost) } label: {
+                            Image(systemName: "plus").font(.system(size: 19, weight: .semibold)).foregroundStyle(BucksColor.onSurface)
+                                .frame(width: 44, height: 44).contentShape(Rectangle())
+                        }.buttonStyle(.plain).accessibilityLabel("New post")
+                    }
+                    .padding(.top, 2)
                 }
             },
             content: { key in
@@ -69,8 +109,7 @@ struct AccountProfileView: View {
                 case "media":
                     AccountMediaTab(posts: posts, failed: failed, emptyText: "Photos and videos you add to posts collect here.", part: .visual)
                 case "files":
-                    // Only documents from posts: files from private chats never show on a profile (QA BUG-040).
-                    AccountMediaTab(posts: posts, failed: failed, emptyText: "Documents you attach to posts collect here.", part: .files)
+                    AccountMediaTab(posts: posts, failed: failed, emptyText: "Documents and files you attach to posts collect here.", part: .files)
                 case "recommendations": AccountRecommendationsTab()
                 default: feedTab
                 }

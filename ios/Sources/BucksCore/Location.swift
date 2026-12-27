@@ -1,11 +1,12 @@
 import Foundation
 import CoreLocation
 
-/// A position and whether it comes from simulated location (a fake-location tool).
+/// A position, whether it comes from simulated location (a fake-location tool), and its horizontal accuracy in metres when reported.
 public struct Fix: Sendable {
     public var at: LatLng
     public var mocked: Bool
-    public init(at: LatLng, mocked: Bool) { self.at = at; self.mocked = mocked }
+    public var accuracyM: Double?
+    public init(at: LatLng, mocked: Bool, accuracyM: Double? = nil) { self.at = at; self.mocked = mocked; self.accuracyM = accuracyM }
 }
 
 /// Where the phone is: permission, a fresh fix with a timeout, and the continuous updates a driver on duty needs.
@@ -83,9 +84,12 @@ public final class LocationService: NSObject, CLLocationManagerDelegate {
         manager.distanceFilter = precise ? 3 : driverMode ? 15 : 25
     }
 
-    /// A fix taken now; nil without permission, with location switched off, or when none arrives within `timeout` seconds.
-    public func fresh(timeout: Double = 8) async -> Fix? {
+    /// A fix taken now at best accuracy; nil without permission, with location switched off, or when none arrives within `timeout` seconds.
+    public func fresh(timeout: Double = 10) async -> Fix? {
         guard hasPermission, await switchedOn() else { return nil }
+        let prevAccuracy = manager.desiredAccuracy
+        manager.desiredAccuracy = kCLLocationAccuracyBest
+        defer { manager.desiredAccuracy = prevAccuracy; applyAccuracy() }
         let result: Fix? = await withCheckedContinuation { cont in
             nextWaiter += 1; let id = nextWaiter
             waiting[id] = cont
@@ -104,11 +108,16 @@ public final class LocationService: NSObject, CLLocationManagerDelegate {
     }
 
     nonisolated private static func fix(of l: CLLocation) -> Fix {
-        Fix(at: LatLng(l.coordinate.latitude, l.coordinate.longitude), mocked: l.sourceInformation?.isSimulatedBySoftware == true)
+        Fix(
+            at: LatLng(l.coordinate.latitude, l.coordinate.longitude),
+            mocked: l.sourceInformation?.isSimulatedBySoftware == true,
+            accuracyM: l.horizontalAccuracy > 0 ? l.horizontalAccuracy : nil
+        )
     }
 
     nonisolated public func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-        guard let l = locations.last else { return }
+        let valid = locations.filter { $0.horizontalAccuracy >= 0 }
+        guard let l = valid.min(by: { $0.horizontalAccuracy < $1.horizontalAccuracy }) ?? locations.last else { return }
         let f = Self.fix(of: l)
         Task { @MainActor in self.onFix?(f); self.resolveWaiting(f) }
     }

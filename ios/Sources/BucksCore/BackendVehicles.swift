@@ -67,14 +67,37 @@ public extension Backend {
         for r in rows { docs[r.row.id] = r.docs }
         return (rows.map(\.row), docs)
     }
-    func addVehicle(me: String, kind: String, model: String, plate: String) async throws -> VehicleRow {
-        try await insert("vehicles", ["owner_id": me, "kind": kind, "model": model, "plate": Self.cleanPlate(plate)])
+    func addVehicle(me: String, kind: String, model: String, plate: String, basePrice: Int? = nil, perKmPrice: Int? = nil) async throws -> VehicleRow {
+        var row: [String: Any?] = ["owner_id": me, "kind": kind, "model": model, "plate": Self.cleanPlate(plate)]
+        if let basePrice { row["base_price"] = basePrice }
+        if let perKmPrice { row["per_km_price"] = perKmPrice }
+        do {
+            return try await insert("vehicles", row)
+        } catch {
+            let msg = "\(error)".lowercased()
+            if (basePrice != nil || perKmPrice != nil) && (msg.contains("base_price") || msg.contains("per_km_price") || msg.contains("schema cache")) {
+                return try await insert("vehicles", ["owner_id": me, "kind": kind, "model": model, "plate": Self.cleanPlate(plate)])
+            }
+            throw error
+        }
     }
     func setVehicleDocs(id: String, docs: [VehicleDoc]) async throws {
         try await update("vehicles", ["docs": Self.docsJSON(docs)], filters: [.eq("id", id)])
     }
-    func updateVehicleDetails(id: String, kind: String, model: String, plate: String, docs: [VehicleDoc]) async throws {
-        try await update("vehicles", ["kind": kind, "model": model, "plate": Self.cleanPlate(plate), "docs": Self.docsJSON(docs)], filters: [.eq("id", id)])
+    func updateVehicleDetails(id: String, kind: String, model: String, plate: String, docs: [VehicleDoc], basePrice: Int? = nil, perKmPrice: Int? = nil) async throws {
+        var row: [String: Any?] = ["kind": kind, "model": model, "plate": Self.cleanPlate(plate), "docs": Self.docsJSON(docs)]
+        if let basePrice { row["base_price"] = basePrice }
+        if let perKmPrice { row["per_km_price"] = perKmPrice }
+        do {
+            try await update("vehicles", row, filters: [.eq("id", id)])
+        } catch {
+            let msg = "\(error)".lowercased()
+            if (basePrice != nil || perKmPrice != nil) && (msg.contains("base_price") || msg.contains("per_km_price") || msg.contains("schema cache")) {
+                try await update("vehicles", ["kind": kind, "model": model, "plate": Self.cleanPlate(plate), "docs": Self.docsJSON(docs)], filters: [.eq("id", id)])
+                return
+            }
+            throw error
+        }
     }
     func deleteVehicle(id: String) async throws { try await delete("vehicles", filters: [.eq("id", id)]) }
     func vehicleMembers(vehicleId: String) async throws -> [VehicleMemberRow] {

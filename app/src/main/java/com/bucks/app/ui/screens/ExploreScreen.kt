@@ -46,6 +46,7 @@ import com.bucks.app.data.FeedRow
 import com.bucks.app.data.ForYouItem
 import com.bucks.app.data.ListingSuggestion
 import com.bucks.app.data.Str
+import com.bucks.app.data.listingPhoto
 import com.bucks.app.ui.BucksViewModel
 import com.bucks.app.ui.FileOpener
 import com.bucks.app.ui.MediaViewer
@@ -104,7 +105,6 @@ object ExploreHandoff {
 
 @Composable
 fun ExploreScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Unit, onListing: (String) -> Unit, onFindPeople: () -> Unit) {
-    if (!GlassUi.on) { ExploreScreenLegacy(vm = vm, onMenu = onMenu, onMessages = onMessages, onListing = onListing, onFindPeople = onFindPeople); return }
     val social = vm.social; val scope = rememberCoroutineScope(); val ctx = LocalContext.current; val focus = LocalFocusManager.current; val openPerson = LocalOpenPerson.current
     var kind by rememberSaveable { mutableStateOf("ALL") }; var q by rememberSaveable { mutableStateOf("") }
     var rows by remember { mutableStateOf<List<FeedRow>?>(null) }; var loading by remember { mutableStateOf(false) }
@@ -186,7 +186,7 @@ fun ExploreScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Unit
         when {
             failed && placeKind == null && rows.isNullOrEmpty() -> Spacer(Modifier.height(1.dp))
             placeKind != null -> if (shownPlaces.isEmpty()) empty(stringResource(if (kind == "PLACES") R.string.r1_explore_no_places else R.string.r1_explore_no_products))
-                else LazyColumn(contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp)) { items(shownPlaces, key = { it.kind + it.id }) { r -> PlaceRow(r) { r.listingId?.let(onListing) } } }
+                else LazyColumn(contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp)) { items(shownPlaces, key = { it.kind + it.id }) { r -> PlaceRow(vm, r) { r.listingId?.let(onListing) } } }
             rows == null -> Spacer(Modifier.height(1.dp))
             kind == "VIDEO" -> if (flat.isEmpty()) empty(stringResource(R.string.r1_explore_no_videos))
                 else LazyColumn(contentPadding = PaddingValues(top = 10.dp, bottom = 24.dp)) {
@@ -216,7 +216,7 @@ fun ExploreScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Unit
                     if (shownPlaces.isNotEmpty()) {
                         item(key = "places-title") { Text(stringResource(R.string.r1_explore_from_people), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = Gutter, end = Gutter, top = 6.dp, bottom = 8.dp)) }
                         item(key = "places") { LazyRow(contentPadding = PaddingValues(horizontal = Gutter), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            items(shownPlaces, key = { it.kind + it.id }) { r -> PlaceCard(r) { r.listingId?.let(onListing) } } } }
+                            items(shownPlaces, key = { it.kind + it.id }) { r -> PlaceCard(vm, r) { r.listingId?.let(onListing) } } } }
                         item(key = "places-gap") { Spacer(Modifier.height(10.dp)) }
                     }
                     val fromSyncs = list.filter { it.recommenders > 0 }; val others = list.filter { it.recommenders <= 0 }
@@ -283,6 +283,8 @@ fun RecommendedBy(name: String?, count: Int, modifier: Modifier = Modifier) {
 /** A video the way a video site lists it: the frame edge to edge with a play mark, then who posted it, the first line, and the arrows. */
 @Composable
 private fun VideoCard(vm: BucksViewModel, p: FeedRow, m: PostMediaItem, onOpen: () -> Unit, onVote: (Int) -> Unit, onPerson: () -> Unit, onComments: () -> Unit) {
+    val openListing = com.bucks.app.ui.social.LocalOpenListing.current
+    val hasPage = !p.listingId.isNullOrBlank(); val pageId = p.listingId.orEmpty()
     val who = p.listingTitle ?: p.authorName; val title = p.headline(stringResource(R.string.r1_explore_video_by, who))
     Column(Modifier.fillMaxWidth().padding(bottom = 20.dp)) {
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Brush.linearGradient(listOf(Color(0xFF2B1B4D), Color(0xFF0E0A18)))).clickable(onClickLabel = stringResource(R.string.g2_cd_play_video), onClick = onOpen), contentAlignment = Alignment.Center) {
@@ -292,10 +294,18 @@ private fun VideoCard(vm: BucksViewModel, p: FeedRow, m: PostMediaItem, onOpen: 
             Box(Modifier.size(56.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.PlayArrow, null, Modifier.size(34.dp), tint = Color.White) }
         }
         Row(Modifier.padding(start = Gutter, end = 8.dp, top = 10.dp), verticalAlignment = Alignment.Top) {
-            Box(Modifier.clip(CircleShape).clickable(onClickLabel = stringResource(R.string.g1_cd_open_profile_of, p.authorName), onClick = onPerson)) { Avatar(initials(p.authorName.ifBlank { "?" }), size = 38, photoUrl = vm.social.photoOf(p.authorId)) }
+            Box(Modifier.clip(CircleShape).clickable(onClickLabel = stringResource(R.string.g1_cd_open_profile_of, who)) {
+                if (hasPage) openListing(pageId) else onPerson()
+            }) { Avatar(initials(who.ifBlank { "?" }), size = 38, photoUrl = vm.social.photoOf(p.authorId)) }
             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                Text(title, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(listOfNotNull(who, ago(p.createdAt), p.area.ifBlank { null }).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(title, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.clip(MaterialTheme.shapes.small).clickable { if (hasPage) openListing(pageId) else onPerson() })
+                Text(listOfNotNull(who, ago(p.createdAt), p.area.ifBlank { null }).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.clip(MaterialTheme.shapes.small).clickable { if (hasPage) openListing(pageId) else onPerson() })
+                if (hasPage && p.authorName.isNotBlank()) {
+                    Text("by ${p.authorName}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.clip(MaterialTheme.shapes.small).clickable(onClick = onPerson))
+                }
                 if (p.recommenders > 0) RecommendedBy(p.recommenderName, p.recommenders, Modifier.padding(top = 6.dp))
             }
         }
@@ -309,15 +319,26 @@ private fun VideoCard(vm: BucksViewModel, p: FeedRow, m: PostMediaItem, onOpen: 
     }
 }
 
+/** A thumbnail for a recommended shop, product, or post: posts use signed bucket URLs; pages/products use public listing-media URLs. */
+@Composable
+private fun PlaceThumb(vm: BucksViewModel, item: ForYouItem, modifier: Modifier) {
+    Box(modifier.background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) {
+        Icon(placeIcon(item.kind), null, Modifier.size(28.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
+        val raw = item.photoUrl?.trim()?.takeIf { it.isNotBlank() }
+        when {
+            raw == null -> {}
+            item.kind == "POST" && !raw.startsWith("http", ignoreCase = true) -> SignedImage(vm, "posts", raw, Modifier.fillMaxSize())
+            else -> Backend.listingPhoto(raw)?.let { url -> AsyncImage(url, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+        }
+    }
+}
+
 /** A shop, pro or product my people recommend, as a card in the row at the top of Explore. */
 @Composable
-private fun PlaceCard(r: ForYouItem, onClick: () -> Unit) =
+private fun PlaceCard(vm: BucksViewModel, r: ForYouItem, onClick: () -> Unit) =
     Surface(onClick = onClick, shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.width(232.dp)) {
         Column {
-            Box(Modifier.fillMaxWidth().height(118.dp).background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) {
-                Icon(placeIcon(r.kind), null, Modifier.size(36.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
-                if (!r.photoUrl.isNullOrBlank()) AsyncImage(r.photoUrl, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-            }
+            PlaceThumb(vm, r, Modifier.fillMaxWidth().height(118.dp))
             Column(Modifier.padding(12.dp)) {
                 Text(r.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(r.subtitle.ifBlank { " " }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -327,12 +348,9 @@ private fun PlaceCard(r: ForYouItem, onClick: () -> Unit) =
     }
 
 @Composable
-private fun PlaceRow(r: ForYouItem, onClick: () -> Unit) {
+private fun PlaceRow(vm: BucksViewModel, r: ForYouItem, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = Gutter, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(64.dp).clip(MaterialTheme.shapes.medium).background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) {
-            Icon(placeIcon(r.kind), null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
-            if (!r.photoUrl.isNullOrBlank()) AsyncImage(r.photoUrl, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        }
+        PlaceThumb(vm, r, Modifier.size(64.dp).clip(MaterialTheme.shapes.medium))
         Column(Modifier.weight(1f).padding(start = 14.dp)) {
             Text(r.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (r.subtitle.isNotBlank()) Muted(r.subtitle, maxLines = 1)

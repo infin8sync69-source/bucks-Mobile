@@ -65,7 +65,9 @@ fun YouHubScreen(
         compareBy({ when (it.state) { "EXPIRED" -> 0; "GRACE" -> 1; else -> 2 } }, { it.validTill ?: "9" })
     )
     val primaryLicence = licences.firstOrNull { it.state != "EXPIRED" } ?: licences.firstOrNull()
-    var pickingType by remember { mutableStateOf(false) }
+    val isPro = com.bucks.app.data.ProState.isPro
+    val openActivityCount = activityItems(vm).size
+    var showAddresses by remember { mutableStateOf(false) }
 
     LaunchedEffect(me?.id) {
         if (me != null && vm.myListings.listings.isEmpty() && vm.myListings.vehicles.isEmpty()) vm.myListings.refresh()
@@ -126,16 +128,45 @@ fun YouHubScreen(
                 }
             }
 
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                QuickHubTile(Icons.Rounded.GridView, stringResource(R.string.you_my_listings), Modifier.weight(1f)) { onOpen(Routes.MY_LISTINGS) }
-                QuickHubTile(Icons.Rounded.ShoppingBag, stringResource(R.string.you_orders), Modifier.weight(1f)) { onOpen(Routes.MY_ORDERS) }
-                QuickHubTile(Icons.Rounded.QrCode2, stringResource(R.string.you_payment_qr), Modifier.weight(1f)) { onOpen(Routes.PAYMENT_QR) }
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    QuickHubTile(Icons.Rounded.Storefront, stringResource(R.string.you_tile_business), Modifier.weight(1f)) { onOpen(Routes.MY_LISTINGS) }
+                    QuickHubTile(Icons.Rounded.TwoWheeler, stringResource(R.string.you_tile_vehicles), Modifier.weight(1f)) { onOpen(Routes.MY_VEHICLES) }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    val actLabel = stringResource(R.string.you_tile_activity) + if (openActivityCount > 0) " ($openActivityCount)" else ""
+                    QuickHubTile(Icons.Rounded.ShoppingBag, actLabel, Modifier.weight(1f), onClick = onActivity)
+                    QuickHubTile(Icons.Rounded.QrCode2, stringResource(R.string.you_tile_pay_qr), Modifier.weight(1f)) { onOpen(Routes.PAYMENT_QR) }
+                }
+            }
+
+            val proAccess = com.bucks.app.data.ProState.access
+            // Notification starts only after completing 100 orders without a paid subscription.
+            if (!proAccess.paidActive && proAccess.subscriptionRequired) {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).clickable(role = Role.Button) { onOpen(Routes.PRO_ONBOARD) }
+                ) {
+                    Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Icon(Icons.Rounded.NotificationsActive, null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
+                        Column(Modifier.weight(1f)) {
+                            Text("${proAccess.freeOrdersLimit} orders milestone reached", style = MaterialTheme.typography.titleSmall)
+                            Muted("${proAccess.ordersUsed} orders completed · Bucks Pro subscription notification applies from here")
+                        }
+                        Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
+                    }
+                }
             }
 
             if (!onboarded) {
                 BucksCard {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text(stringResource(R.string.you_earn_title), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), modifier = Modifier.weight(1f))
+                        Text(
+                            stringResource(R.string.you_earn_title),
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            modifier = Modifier.weight(1f)
+                        )
                         Surface(shape = CircleShape, color = MaterialTheme.status.goodTint) {
                             Text(
                                 stringResource(R.string.you_earn_suggested),
@@ -145,49 +176,46 @@ fun YouHubScreen(
                             )
                         }
                     }
-                    Muted(stringResource(R.string.you_earn_body), Modifier.padding(top = 4.dp))
-                    Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Muted(
+                        stringResource(R.string.you_earn_body),
+                        Modifier.padding(top = 4.dp)
+                    )
+                    Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
                             onClick = { onOpen(Routes.PRO_ONBOARD) },
                             shape = CircleShape,
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
-                        ) { Text(stringResource(R.string.you_earn_onboard), style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)) }
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.surfaceVariant,
-                            modifier = Modifier.clip(CircleShape).clickable { pickingType = true }
-                        ) { Text(stringResource(R.string.you_earn_biz), style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) }
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.surfaceVariant,
-                            modifier = Modifier.clip(CircleShape).clickable { onOpen(Routes.listingEdit(null, "SKILL")) }
-                        ) { Text(stringResource(R.string.you_earn_skills), style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) }
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
+                        ) {
+                            Text(
+                                stringResource(R.string.you_row_create_biz),
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
+                            )
+                        }
+                        if (isPro) {
+                            OutlinedButton(
+                                onClick = { onOpen(Routes.vehicleEdit(null, "BIKE")) },
+                                shape = CircleShape,
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
+                            ) { Text(stringResource(R.string.you_row_attach_bike), style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)) }
+                        }
                     }
                 }
             }
 
             HubGroupCard {
+                HubMenuRow(stringResource(R.string.you_row_create_biz), badge = if (isPro) stringResource(R.string.you_row_create_biz_sub) else "PRO") { onOpen(Routes.PRO_ONBOARD) }
+                Divider()
+                HubMenuRow(stringResource(R.string.you_row_attach_bike), badge = if (isPro) stringResource(R.string.you_row_attach_bike_sub) else "PRO") {
+                    onOpen(Routes.vehicleEdit(null, "BIKE"))
+                }
+                Divider()
+                HubMenuRow("Saved addresses") { showAddresses = true }
+                Divider()
                 HubMenuRow(stringResource(R.string.you_row_licence), badge = primaryLicence?.planLabel, badgeGood = true) { onOpen(Routes.BUCKS_ID) }
-                Divider()
-                HubMenuRow(stringResource(R.string.you_row_add_vehicle)) { onOpen(Routes.vehicleEdit(null)) }
-                Divider()
-                HubMenuRow(stringResource(R.string.you_row_add_skills)) { onOpen(Routes.listingEdit(null, "SKILL")) }
-                Divider()
-                HubMenuRow(stringResource(R.string.you_row_create_biz), badge = stringResource(R.string.you_row_create_biz_sub)) { pickingType = true }
-                Divider()
-                HubMenuRow(stringResource(R.string.you_row_jobs)) { onOpen(Routes.MY_APPLICATIONS) }
                 Divider()
                 HubMenuRow(stringResource(R.string.you_row_invites), count = vm.myListings.pendingCount) { onOpen(Routes.INVITES) }
                 Divider()
                 HubMenuRow(stringResource(R.string.you_row_recommend)) { onOpen(Routes.RECOMMEND_SCAN) }
-                if (Features.has(Features.FLEET)) {
-                    Divider()
-                    HubMenuRow(stringResource(R.string.you_row_fleet)) { onOpen(Routes.FLEET) }
-                    Divider()
-                    HubMenuRow(stringResource(R.string.you_row_vehicle_jobs)) { onOpen(Routes.VEHICLE_JOBS) }
-                }
-                Divider()
-                HubMenuRow(stringResource(R.string.you_row_activity), onClick = onActivity)
             }
 
             HubGroupCard {
@@ -206,13 +234,16 @@ fun YouHubScreen(
         }
     }
 
-    if (pickingType) {
-        PageTypePickerSheet(
-            onSkill = { pickingType = false; onOpen(Routes.listingEdit(null, "SKILL")) },
-            onPick = { t -> pickingType = false; onOpen(Routes.listingEdit(null, "BUSINESS", t.service, t.key)) },
-            onDismiss = { pickingType = false }
+    if (showAddresses) {
+        com.bucks.app.ui.screens.commerce.AddressSheet(
+            vm = vm,
+            selectedId = null,
+            onPick = null,
+            onDismiss = { showAddresses = false }
         )
     }
+
+
 }
 
 @Composable
@@ -228,14 +259,24 @@ private fun YouProIdCard(
     val expired = info?.expired == true
     val inkCard = Color(0xFF18181B)
     val qr = remember(me.shortCode) { qrBitmap(BucksQr.forBucksId(me.shortCode), 240) }
+    val proStatus = com.bucks.app.data.ProState.status
+    val proAccess = com.bucks.app.data.ProState.access
     val statusText = when {
+        proAccess.paidActive -> "Bucks Pro · Active"
+        proAccess.subscriptionRequired -> "Bucks Pro · Notice (${proAccess.ordersUsed} orders)"
         primaryLicence != null -> "${primaryLicence.planLabel} · ${primaryLicence.state.lowercase().replaceFirstChar { it.uppercase() }}"
         expired -> stringResource(R.string.you_status_expired)
         info?.renewable == true -> stringResource(R.string.you_status_renew_soon)
         else -> stringResource(R.string.you_status_active)
     }
-    val validText = primaryLicence?.validTill?.let { licenceDay(it) } ?: info?.validTill ?: "–"
-    val sub = primaryLicence?.let { "${it.planLabel} · ${area.ifBlank { "Bucks Pro" }}" } ?: area.ifBlank { "Bucks ID" }
+    val validText = when {
+        proAccess.paidActive -> licenceDay(proStatus?.validTill)
+        else -> primaryLicence?.validTill?.let { licenceDay(it) } ?: info?.validTill ?: "–"
+    }
+    val sub = when {
+        proAccess.paidActive -> "Bucks Pro · ${area.ifBlank { "Active" }}"
+        else -> primaryLicence?.let { "${it.planLabel} · ${area.ifBlank { "Bucks Pro" }}" } ?: area.ifBlank { "Bucks ID" }
+    }
 
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(inkCard)

@@ -209,7 +209,7 @@ private fun ListingForm(vm: BucksViewModel, kind: String, existing: ListingRow?,
     if (pickCategory) CategoryPickerSheet(kind, category, onPick = { c -> category = c; if (kind == "BUSINESS" && type.isShop && !serviceLocked) service = knownServiceForCategory(c) ?: initialService?.takeIf { it in BUSINESS_SERVICES } ?: "SHOPPING"; pickCategory = false }, onDismiss = { pickCategory = false })
     if (pickType) PageTypePickerSheet(initialGroup = type.group, selected = typeKey, onPick = { picked -> typeKey = picked.key; if (picked.isShop && !serviceLocked) service = knownServiceForCategory(category) ?: service; pickType = false }, onDismiss = { pickType = false })
 
-    val wizard = existing == null && kind == "BUSINESS" && GlassUi.on
+    val wizard = existing == null && kind == "BUSINESS"
     var step by rememberSaveable { mutableIntStateOf(1) }
     BackHandler(enabled = wizard && step == 2) { step = 1 }
     fun nextStep() {

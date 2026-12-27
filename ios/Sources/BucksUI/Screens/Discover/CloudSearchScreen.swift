@@ -1,17 +1,19 @@
 import SwiftUI
 import BucksCore
 
-private let rideWords = try? NSRegularExpression(pattern: "\\b(auto|cab|taxi|ride|rickshaw)\\b", options: .caseInsensitive)
+private let rideWords = try? NSRegularExpression(pattern: "\\b(auto|cab|taxi|ride|rickshaw|bike|scooter|commute|vehicle|tempo|van)\\b", options: .caseInsensitive)
 
-private struct AskAiSeed: Identifiable { let id = UUID(); let query: String; var spoken = false }
-
-/// Home's search bar mic: Search opens already listening (set by Home, taken once here).
-@MainActor enum SearchHandoff { static var listen = false }
-
-/// How results are ordered: the server's best match, nearest first, or most recommended first.
+/// How results are ordered: the server's best match, nearest first, lowest price first, or most recommended first.
 private enum SearchSort: String, CaseIterable {
-    case best, nearest, recommended
-    var label: String { switch self { case .best: "Best match"; case .nearest: "Nearest"; case .recommended: "Most recommended" } }
+    case best, nearest, lowestPrice, recommended
+    var label: String {
+        switch self {
+        case .best: "Best match"
+        case .nearest: "Nearest"
+        case .lowestPrice: "Lowest price"
+        case .recommended: "Most recommended"
+        }
+    }
 }
 
 /// Cloud search over live listings near me. Typing searches after a 300 ms pause; an empty query browses everything nearby.
@@ -24,8 +26,6 @@ struct CloudSearchScreen: View {
     @State private var started = false
     @State private var places: [MapServices.PlaceHit] = []
     @State private var people: [PersonHit] = []
-    @State private var aiSeed: AskAiSeed?
-    @State private var recognizer = VoiceRecognizer()
     @State private var sort: SearchSort = .best
     @State private var filtering = false
     /// List or map (QA BUG-072): on the map every result is a dot, the nearest with a small label; a tap opens its card.
@@ -69,7 +69,7 @@ struct CloudSearchScreen: View {
             if !started {
                 started = true
                 if let q = d.takePendingQuery() { d.query = q; return }
-                if SearchHandoff.listen { SearchHandoff.listen = false; listen() } else { focused = true }
+                focused = true
                 d.refreshSyncs()
             }
             if !d.query.isEmpty, d.query.trimmingCharacters(in: .whitespaces).count > 0 { try? await Task.sleep(nanoseconds: 300_000_000); if Task.isCancelled { return } }
@@ -84,19 +84,15 @@ struct CloudSearchScreen: View {
             if Task.isCancelled { return }
             places = Array(await MapServices.search(q, near: session.here).prefix(4))
         }
-        .sheet(item: $aiSeed) { s in AskAiSheet(initialQuery: s.query, spokenQuery: s.spoken) }
         .sheet(isPresented: $filtering) { ScrollView { filterSheet }.background(BucksColor.surface.ignoresSafeArea()).bucksSheet(.medium) }
     }
 
     private func field(query: Binding<String>) -> some View {
         HStack(spacing: 10) {
             Image(systemName: "magnifyingglass").font(.system(size: 18, weight: .semibold)).foregroundStyle(BucksColor.onSurface)
-            TextField("", text: query, prompt: Text(recognizer.listening ? (recognizer.partial.isEmpty ? "Listening…" : recognizer.partial) : "Search or ask anything").foregroundStyle(BucksColor.onSurfaceVariant))
+            TextField("", text: query, prompt: Text("Search shops, products, services, auto…").foregroundStyle(BucksColor.onSurfaceVariant))
                 .bucksFont(.bodyLarge).fontWeight(.semibold).foregroundStyle(BucksColor.onSurface).tint(BucksColor.onSurface).focused($focused)
-                .submitLabel(.search).onSubmit {
-                    let q = d.query.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if !q.isEmpty, isAgentQuery(q) { aiSeed = AskAiSeed(query: q) } else { d.search() }
-                }
+                .submitLabel(.search).onSubmit { Prefs.shared.recordSearch(d.query); d.search() }
                 .accessibilityLabel("Search")
             if !d.query.isEmpty {
                 Button { d.clear() } label: {
@@ -105,8 +101,6 @@ struct CloudSearchScreen: View {
                 }
                 .buttonStyle(.plain).accessibilityLabel("Clear search")
             }
-            // The assistant lives in this bar: the mic is part of it (the phone's own speech recognition; no audio leaves the phone).
-            if d.query.isEmpty { VoiceInputButton(recognizer: recognizer) { heard in heardText(heard) } }
         }
         .padding(.leading, 16).padding(.trailing, 4).frame(minHeight: 52)
         .background(Capsule(style: .continuous).fill(BucksColor.surface))
@@ -203,6 +197,7 @@ struct CloudSearchScreen: View {
         switch sort {
         case .best: list
         case .nearest: list.sorted { $0.distanceM < $1.distanceM }
+        case .lowestPrice: list.sorted { ($0.matchedPrice ?? $0.minPrice ?? Int.max, $0.distanceM) < ($1.matchedPrice ?? $1.minPrice ?? Int.max, $1.distanceM) }
         case .recommended: list.sorted { ($0.trustUp - $0.trustDown, -$0.distanceM) > ($1.trustUp - $1.trustDown, -$1.distanceM) }
         }
     }
@@ -213,42 +208,27 @@ struct CloudSearchScreen: View {
                 if !session.locationGranted {
                     Notice("Turn on location to see what's near you. Until then, results are around Jayanagar.").padding(.horizontal, Gutter).padding(.vertical, 4)
                 }
-                if wantsRide { RideBanner { startRide(session, router, kind: $0) } }
-                // A question or a task: "Ask Bucks" comes first; any other words get it after the results.
-                if typed && isAgentQuery(trimmed) { askRow(about: false) }
+                if wantsRide {
+                    NearbyVehiclesSearchCard(
+                        query: d.query,
+                        onBookSingle: { opt in
+                            session.setRideKind(opt.vehicle)
+                            session.startRide()
+                            session.dispatch.selectOnly(opt.pick)
+                            router.push(.destination)
+                        },
+                        onRingAll: { kind in
+                            startRide(session, router, kind: kind)
+                        }
+                    )
+                }
                 if typed { grouped } else { browse }
-                if typed && !isAgentQuery(trimmed) && trimmed.count >= 2 { askRow(about: true) }
             }.padding(.bottom, 24)
         }.scrollDismissesKeyboard(.interactively)
     }
 
     private var typed: Bool { !d.query.trimmingCharacters(in: .whitespaces).isEmpty }
     private var trimmed: String { d.query.trimmingCharacters(in: .whitespacesAndNewlines) }
-
-    private func askRow(about: Bool) -> some View {
-        Button { aiSeed = AskAiSeed(query: trimmed) } label: {
-            HStack(spacing: 12) {
-                Image(systemName: "sparkles").font(.system(size: 16, weight: .semibold)).foregroundStyle(BucksColor.onSurface)
-                    .frame(width: 40, height: 40).background(Circle().fill(BucksColor.surfaceVariant))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(about ? "Ask Bucks about “\(trimmed)”" : "Ask Bucks: “\(trimmed)”").font(.bucks(.titleSmall)).fontWeight(.bold).foregroundStyle(BucksColor.onSurface).lineLimit(2)
-                    Muted("Answers in your language; bookings still need your OK")
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, Gutter).padding(.vertical, 10).contentShape(Rectangle())
-        }
-        .buttonStyle(.plain).accessibilityLabel(about ? "Ask Bucks about \(trimmed)" : "Ask Bucks: \(trimmed)")
-    }
-
-    @MainActor private func listen() {
-        recognizer.toggle(lang: VoiceSettings.shared.lang, onResult: { heardText($0) }, onError: { session.toast($0) })
-    }
-
-    /// Spoken: a question or a task goes to the assistant (answered aloud); a word or a name fills the bar and searches.
-    @MainActor private func heardText(_ heard: String) {
-        if isAgentQuery(heard) { aiSeed = AskAiSeed(query: heard, spoken: true) } else { d.query = heard; d.search() }
-    }
 
     // MARK: typed: result cards grouped, groups ordered by best match (Search board; audit §6.5)
 
@@ -311,21 +291,44 @@ struct CloudSearchScreen: View {
     }
 
     private func cardRow(_ g: ResultGroup, _ list: [SearchHit]) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let lowestPrice = g == .products ? list.compactMap { $0.matchedPrice }.filter { $0 > 0 }.min() : nil
+        let closestOpenId = g == .products ? list.filter(\.online).min(by: { $0.distanceM < $1.distanceM })?.id : nil
+        return VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline) {
                 Text(title(g)).glass(.bodyStrong).foregroundStyle(BucksColor.onSurface).accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 8)
                 Text(list.count == 1 ? "1 result" : "\(list.count) results").font(.bucks(.labelMedium)).foregroundStyle(BucksColor.onSurfaceVariant)
             }
             .padding(.horizontal, Gutter)
+            if g == .products && list.count >= 2 {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        if let lp = lowestPrice { BucksChip("Lowest ₹\(lp)", selected: sort == .lowestPrice) { sort = sort == .lowestPrice ? .best : .lowestPrice } }
+                        BucksChip("Nearest", selected: sort == .nearest) { sort = sort == .nearest ? .best : .nearest }
+                        BucksChip("Most recommended", selected: sort == .recommended) { sort = sort == .recommended ? .best : .recommended }
+                    }
+                    .padding(.horizontal, Gutter)
+                }
+            }
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(alignment: .top, spacing: 10) {
                     ForEach(list) { h in
-                        if g == .products { ProductHitCard(hit: h) { router.push(.listing(h.id)) } }
-                        else { PageHitCard(hit: h) { router.push(.listing(h.id)) } }
+                        if g == .products {
+                            ProductHitCard(
+                                hit: h,
+                                isLowest: lowestPrice != nil && h.matchedPrice == lowestPrice && list.count >= 2,
+                                isClosest: closestOpenId != nil && h.id == closestOpenId && list.count >= 2
+                            ) { router.push(.listing(h.id)) }
+                        } else {
+                            PageHitCard(hit: h) { router.push(.listing(h.id)) }
+                        }
                     }
                 }
                 .padding(.horizontal, Gutter)
+            }
+            if g == .products && list.count >= 2 {
+                Muted("Compare prices across shops — each shop checks out separately.", maxLines: 2)
+                    .padding(.horizontal, Gutter)
             }
         }
         .padding(.top, 14)
@@ -374,27 +377,56 @@ struct CloudSearchScreen: View {
     }
 }
 
-/// A matched product or service: the page's photo (items have none in search_listings), the item, the page and how far. No price: the
-/// search gives the page's cheapest item (min_price), not this item's, so the two are never joined. No item "% recommend" either: that
-/// would take one product_ratings_summary call per page.
+/// A matched product or service for side-by-side price comparison across nearby shops (separate checkout per shop).
 private struct ProductHitCard: View {
-    let hit: SearchHit; let onTap: () -> Void
+    let hit: SearchHit
+    var isLowest = false
+    var isClosest = false
+    let onTap: () -> Void
     var body: some View {
+        let price = hit.matchedPrice.flatMap { $0 > 0 ? $0 : nil }
+        let freeDelivery = hit.details.str("free_delivery") == "true" || hit.details["free_delivery"]?.bool == true
         Button(action: onTap) {
             VStack(alignment: .leading, spacing: 0) {
-                ShimmerImage(url: Backend.shared.listingPhoto(hit.photoUrl)).frame(width: 150, height: 96).clipped()
-                    .overlay { if hit.photoUrl == nil { Image(systemName: "bag").font(.system(size: 22, weight: .light)).foregroundStyle(BucksColor.onSurfaceVariant) } }
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(hit.matchedItem ?? hit.title).font(.bucks(.labelLarge)).fontWeight(.heavy).foregroundStyle(BucksColor.onSurface).lineLimit(2)
+                ZStack(alignment: .topLeading) {
+                    ShimmerImage(url: Backend.shared.listingPhoto(hit.photoUrl)).frame(width: 176, height: 96).clipped()
+                        .overlay { if hit.photoUrl == nil { Image(systemName: "bag").font(.system(size: 22, weight: .light)).foregroundStyle(BucksColor.onSurfaceVariant) } }
+                    if isLowest {
+                        Text("Lowest nearby")
+                            .font(.bucks(.labelSmall)).foregroundStyle(.white)
+                            .padding(.horizontal, 8).padding(.vertical, 3)
+                            .background(Capsule().fill(BucksColor.ctaAccept))
+                            .padding(6)
+                    } else if isClosest {
+                        Text("Closest")
+                            .font(.bucks(.labelSmall)).foregroundStyle(BucksColor.onPrimary)
+                            .padding(.horizontal, 8).padding(.vertical, 3)
+                            .background(Capsule().fill(BucksColor.primary))
+                            .padding(6)
+                    }
+                }
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(hit.matchedItem ?? hit.title).font(.bucks(.labelLarge)).fontWeight(.heavy).foregroundStyle(BucksColor.onSurface).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
+                        if let price {
+                            Text("₹\(price)").font(.bucks(.titleSmall)).fontWeight(.heavy).foregroundStyle(isLowest ? BucksColor.ctaAccept : BucksColor.onSurface).fixedSize()
+                        }
+                    }
                     Text([hit.title, formatDistance(hit.distanceM)].filter { !$0.isEmpty }.joined(separator: " · ")).font(.bucks(.labelMedium))
-                        .foregroundStyle(BucksColor.onSurfaceVariant).lineLimit(2)
+                        .foregroundStyle(BucksColor.onSurfaceVariant).lineLimit(1)
+                    HStack(spacing: 4) {
+                        OnlineDot(online: hit.online)
+                        Text(hit.online ? (freeDelivery ? "Open · Free delivery" : "Open now") : "Closed")
+                            .font(.bucks(.labelSmall)).foregroundStyle(BucksColor.onSurfaceVariant).lineLimit(1)
+                    }
+                    Text("View & order ›").font(.bucks(.labelSmall)).fontWeight(.bold).foregroundStyle(BucksColor.primary).padding(.top, 2)
                 }
                 .padding(.horizontal, 12).padding(.vertical, 10)
             }
-            .frame(width: 150, alignment: .leading)
+            .frame(width: 176, alignment: .leading)
             .background(BucksColor.surface)
             .clipShape(RoundedRectangle(cornerRadius: BucksCorner.card, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: BucksCorner.card, style: .continuous).strokeBorder(BucksColor.outlineVariant, lineWidth: 1))
+            .overlay(RoundedRectangle(cornerRadius: BucksCorner.card, style: .continuous).strokeBorder(isLowest ? BucksColor.ctaAccept.opacity(0.6) : BucksColor.outlineVariant, lineWidth: isLowest ? 1.5 : 1))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain).accessibilityElement(children: .combine)
@@ -452,17 +484,123 @@ func whyLine(_ why: [String]) -> String? {
     return parts.isEmpty ? nil : parts.joined(separator: " · ")
 }
 
-private struct RideBanner: View {
-    var onRide: (VehicleKind) -> Void
+private enum VehicleSearchSort: String, CaseIterable {
+    case nearest = "Nearest"
+    case cheapest = "Lowest price"
+    case recommended = "Most recommended"
+}
+
+private struct NearbyVehiclesSearchCard: View {
+    @Environment(AppSession.self) private var session
+    let query: String
+    var onBookSingle: (RideOption) -> Void
+    var onRingAll: (VehicleKind) -> Void
+
+    @State private var selectedKind: VehicleKind?
+    @State private var sort: VehicleSearchSort = .nearest
+    @State private var loading = false
+
+    private var filtered: [RideOption] {
+        let base = selectedKind.map { k in session.dispatch.rideOptions.filter { $0.vehicle == k } } ?? session.dispatch.rideOptions
+        switch sort {
+        case .nearest: return base.sorted { $0.distanceM < $1.distanceM }
+        case .cheapest: return base.sorted { ($0.base + $0.perKm * 3, $0.distanceM) < ($1.base + $1.perKm * 3, $1.distanceM) }
+        case .recommended: return base.sorted { ($0.up - $0.down, -$0.distanceM) > ($1.up - $1.down, -$1.distanceM) }
+        }
+    }
+
     var body: some View {
-        BucksCard {
-            Text("Need a ride now?").bucks(.titleMedium).foregroundStyle(BucksColor.onSurface)
-            Muted("Bucks rings the nearest online driver. Pay after the trip, cash or UPI.").padding(.top, 2)
-            HStack(spacing: 8) {
-                SmallButton("Book an auto") { onRide(.auto) }.fixedSize()
-                SmallButton("Book a cab", tonal: true) { onRide(.cab) }.fixedSize()
-            }.padding(.top, 10)
-        }.padding(.horizontal, Gutter).padding(.vertical, 4)
+        let q = query.lowercased()
+        let ringKind = selectedKind ?? (q.contains("cab") || q.contains("taxi") ? .cab : (q.contains("bike") || q.contains("scooter") ? .bike : .auto))
+        let list = filtered
+        let picked = session.dispatch.picks.intersection(Set(list.map(\.pick)))
+        let kindWord = list.count == 1 ? ringKind.label.lowercased() : ringKind.label.lowercased() + "s"
+        return BucksCard {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Text(list.isEmpty ? "Nearby online vehicles" : "\(list.count) \(selectedKind == nil ? (list.count == 1 ? "vehicle" : "vehicles") : kindWord) online near you")
+                        .bucks(.titleMedium).foregroundStyle(BucksColor.onSurface)
+                    Spacer()
+                    if !picked.isEmpty {
+                        Button("Clear") { session.dispatch.clearPicks() }
+                            .buttonStyle(.plain).bucksFont(.labelLarge).foregroundStyle(BucksColor.primary)
+                    } else if loading {
+                        ProgressView().controlSize(.small)
+                    }
+                }
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        BucksChip("All", selected: selectedKind == nil) { selectedKind = nil }
+                        ForEach(VehicleKind.allCases, id: \.self) { k in
+                            let n = session.dispatch.rideOptions.filter { $0.vehicle == k }.count
+                            BucksChip(n > 0 ? "\(k.label) (\(n))" : k.label, selected: selectedKind == k) { selectedKind = k }
+                        }
+                    }
+                }
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(VehicleSearchSort.allCases, id: \.self) { s in
+                            BucksChip(s.rawValue, selected: sort == s) { sort = s }
+                        }
+                    }
+                }
+                if list.isEmpty {
+                    Muted("No drivers online in this filter right now. Tap Ring all to notify nearby drivers or pick a destination first.")
+                } else {
+                    Muted(picked.isEmpty ? "Tick specific drivers to ring only them, or ring everyone at once." : "Ringing only the \(picked.count) driver\(picked.count == 1 ? "" : "s") you selected.")
+                    ForEach(list.prefix(8)) { o in
+                        let on = picked.contains(o.pick)
+                        HStack(spacing: 10) {
+                            Button { session.dispatch.togglePick(o.pick) } label: {
+                                ZStack {
+                                    RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(BucksColor.onSurface.opacity(on ? 0 : 0.35), lineWidth: 2)
+                                    if on {
+                                        RoundedRectangle(cornerRadius: 6, style: .continuous).fill(BucksColor.onSurface)
+                                        Image(systemName: "checkmark").font(.system(size: 11, weight: .heavy)).foregroundStyle(BucksColor.surface)
+                                    }
+                                }.frame(width: 22, height: 22).frame(width: 34, height: 44).contentShape(Rectangle())
+                            }.buttonStyle(.plain).accessibilityLabel("Select \(o.model.isEmpty ? o.vehicle.label : o.model) \(o.plate)")
+                            Image(systemName: o.vehicle.systemImage).font(.system(size: 18)).foregroundStyle(BucksColor.vehicleLive).frame(width: 22)
+                            VStack(alignment: .leading, spacing: 2) {
+                                HStack(spacing: 6) {
+                                    Text(o.model.isEmpty ? o.vehicle.label : o.model).bucks(.titleSmall).foregroundStyle(BucksColor.onSurface).lineLimit(1)
+                                    Text(o.plate).bucks(.labelSmall).monospacedDigit().foregroundStyle(BucksColor.onSurfaceVariant)
+                                }
+                                Text("₹\(o.base) + ₹\(o.perKm)/km · \(o.distanceText) · \(o.minutesAway) min" + (o.up > 0 ? " · \(o.up) 👍" : ""))
+                                    .bucks(.bodySmall).foregroundStyle(BucksColor.onSurfaceVariant).lineLimit(1)
+                            }.frame(maxWidth: .infinity, alignment: .leading)
+                            SmallButton("Ring this") { onBookSingle(o) }
+                        }
+                        .padding(.vertical, 2)
+                        BucksDivider()
+                    }
+                }
+                if !picked.isEmpty {
+                    PrimaryButton("Ring \(picked.count) selected \(picked.count == 1 ? ringKind.label.lowercased() : ringKind.label.lowercased() + "s")") {
+                        onRingAll(ringKind)
+                    }
+                } else {
+                    PrimaryButton(list.isEmpty ? "Ring all \(ringKind.label.lowercased())s nearby" : "Ring all \(list.count) nearby · First to accept") {
+                        session.dispatch.clearPicks()
+                        onRingAll(ringKind)
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, Gutter).padding(.vertical, 4)
+        .task(id: "\(Int(session.mePos.lat * 1000))|\(Int(session.mePos.lng * 1000))") {
+            loading = true
+            await session.dispatch.loadRideOptions(at: session.mePos, kind: nil)
+            loading = false
+        }
+        .onAppear {
+            let low = query.lowercased()
+            if selectedKind == nil {
+                if low.contains("bike") || low.contains("scooter") { selectedKind = .bike }
+                else if low.contains("auto") || low.contains("rickshaw") { selectedKind = .auto }
+                else if low.contains("cab") || low.contains("taxi") { selectedKind = .cab }
+            }
+        }
     }
 }
 
@@ -497,7 +635,7 @@ private struct SearchResultsMap: View {
     var body: some View {
         let shown = results.filter { points[$0.id] != nil }
         let pins = [MapPin(id: "me", at: center, title: "You", tint: BucksColor.onSurface, isMe: true)] + shown.enumerated().map { i, h in
-            let label = h.matchedItem.map { item in h.minPrice.map { "\(item.prefix(14)) · ₹\($0)" } ?? String(item.prefix(18)) } ?? String(h.title.prefix(18))
+            let label = h.matchedItem.map { item in (h.matchedPrice ?? h.minPrice).map { "\(item.prefix(14)) · ₹\($0)" } ?? String(item.prefix(18)) } ?? String(h.title.prefix(18))
             return MapPin(id: h.id, at: points[h.id]!, title: h.title, badge: i < 10 || h.id == selected ? label : nil, selected: h.id == selected)
         }
         ZStack {

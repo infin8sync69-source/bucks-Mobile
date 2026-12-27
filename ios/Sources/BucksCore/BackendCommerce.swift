@@ -41,6 +41,15 @@ public struct CloudOrderRow: Codable, Hashable, Sendable, Identifiable {
     public var trackingUrl: String
     public var shippedAt: String?
     public var deliveredAt: String?
+    public var acceptedAt: String?
+    public var assignedTo: String?
+    public var boostFee: Int
+    public var pickupOfferedAt: String?
+    public var itemChange: JSONValue?
+    public var issueFlag: String?
+    public var issueNote: String
+    public var locationNote: String
+    public var resolutionActor: String?
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: K.self)
         id = try c.decode(String.self, forKey: .id); listingId = try c.decode(String.self, forKey: .listingId); buyerId = try c.decode(String.self, forKey: .buyerId)
@@ -56,10 +65,20 @@ public struct CloudOrderRow: Codable, Hashable, Sendable, Identifiable {
         trackingUrl = (try? c.decodeIfPresent(String.self, forKey: .trackingUrl)) ?? ""
         shippedAt = (try? c.decodeIfPresent(String.self, forKey: .shippedAt)) ?? nil
         deliveredAt = (try? c.decodeIfPresent(String.self, forKey: .deliveredAt)) ?? nil
+        acceptedAt = (try? c.decodeIfPresent(String.self, forKey: .acceptedAt)) ?? nil
+        assignedTo = (try? c.decodeIfPresent(String.self, forKey: .assignedTo)) ?? nil
+        boostFee = (try? c.decodeIfPresent(Int.self, forKey: .boostFee)) ?? 0
+        pickupOfferedAt = (try? c.decodeIfPresent(String.self, forKey: .pickupOfferedAt)) ?? nil
+        itemChange = (try? c.decodeIfPresent(JSONValue.self, forKey: .itemChange)) ?? nil
+        issueFlag = (try? c.decodeIfPresent(String.self, forKey: .issueFlag)) ?? nil
+        issueNote = (try? c.decodeIfPresent(String.self, forKey: .issueNote)) ?? ""
+        locationNote = (try? c.decodeIfPresent(String.self, forKey: .locationNote)) ?? ""
+        resolutionActor = (try? c.decodeIfPresent(String.self, forKey: .resolutionActor)) ?? nil
     }
     private enum K: String, CodingKey {
         case id, listingId, buyerId, lines, subtotal, deliveryFee, feePaidBy, deliveryMode, payment, dropLabel, status, acceptBy, createdAt, cancelledBy
         case shipTo, carrier, trackingNo, trackingUrl, shippedAt, deliveredAt
+        case acceptedAt, assignedTo, boostFee, pickupOfferedAt, itemChange, issueFlag, issueNote, locationNote, resolutionActor
     }
 
     public var shipped: Bool { deliveryMode == "SHIP" }
@@ -178,8 +197,11 @@ public struct AddressRow: Codable, Hashable, Sendable, Identifiable {
     public var state: String
     public var pincode: String
     public var isDefault: Bool
-    public init(id: String? = nil, label: String = "", name: String, phone: String, line1: String, line2: String = "", city: String, state: String, pincode: String, isDefault: Bool = false) {
-        self.id = id; self.label = label; self.name = name; self.phone = phone; self.line1 = line1; self.line2 = line2; self.city = city; self.state = state; self.pincode = pincode; self.isDefault = isDefault
+    public var lat: Double?
+    public var lng: Double?
+    public var pin: LatLng? { guard let lat, let lng else { return nil }; return LatLng(lat, lng) }
+    public init(id: String? = nil, label: String = "", name: String, phone: String, line1: String, line2: String = "", city: String, state: String, pincode: String, isDefault: Bool = false, lat: Double? = nil, lng: Double? = nil) {
+        self.id = id; self.label = label; self.name = name; self.phone = phone; self.line1 = line1; self.line2 = line2; self.city = city; self.state = state; self.pincode = pincode; self.isDefault = isDefault; self.lat = lat; self.lng = lng
     }
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: K.self)
@@ -187,8 +209,10 @@ public struct AddressRow: Codable, Hashable, Sendable, Identifiable {
         id = (try? c.decodeIfPresent(String.self, forKey: .id)) ?? nil
         label = s(.label); name = s(.name); phone = s(.phone); line1 = s(.line1); line2 = s(.line2); city = s(.city); state = s(.state); pincode = s(.pincode)
         isDefault = (try? c.decodeIfPresent(Bool.self, forKey: .isDefault)) ?? false
+        lat = try? c.decodeIfPresent(Double.self, forKey: .lat)
+        lng = try? c.decodeIfPresent(Double.self, forKey: .lng)
     }
-    private enum K: String, CodingKey { case id, label, name, phone, line1, line2, city, state, pincode, isDefault }
+    private enum K: String, CodingKey { case id, label, name, phone, line1, line2, city, state, pincode, isDefault, lat, lng }
 
     public var oneLine: String { [line1, line2, "\(city), \(state) \(pincode)"].filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }.joined(separator: ", ") }
     /// What place_order_ship takes as p_address.
@@ -199,7 +223,8 @@ extension Backend {
     public func addresses() async throws -> [AddressRow] { try await select("addresses", order: "created_at", ascending: false) }
     /// Saves a new address (no id) or edits one; returns the stored row.
     public func saveAddress(me: String, _ a: AddressRow) async throws -> AddressRow {
-        let body: [String: Any?] = ["label": a.label, "name": a.name, "phone": a.phone, "line1": a.line1, "line2": a.line2, "city": a.city, "state": a.state, "pincode": a.pincode, "is_default": a.isDefault]
+        var body: [String: Any?] = ["label": a.label, "name": a.name, "phone": a.phone, "line1": a.line1, "line2": a.line2, "city": a.city, "state": a.state, "pincode": a.pincode, "is_default": a.isDefault]
+        if let lat = a.lat, let lng = a.lng { body["lat"] = lat; body["lng"] = lng }
         if let id = a.id {
             guard let r = try await update("addresses", body, filters: [.eq("id", id)], returning: AddressRow.self) else { throw BackendError.decoding("addresses: empty update") }
             return r
@@ -224,4 +249,24 @@ extension Backend {
     }
     /// The buyer received it, or the shop delivered it itself.
     public func markDelivered(_ orderId: String) async throws { try await rpcVoid("mark_delivered", ["p_order": orderId]) }
+    /// Live PLACED orders across all shops where the signed-in user is owner, admin, or assigned handler.
+    public func pendingShopOrders() async throws -> [PendingShopOrder] { try await rpcList("pending_shop_orders", [:]) }
+}
+
+/// Compact row returned by `pending_shop_orders()` for the global in-app order ring banner.
+public struct PendingShopOrder: Codable, Hashable, Sendable, Identifiable {
+    public var id: String
+    public var listingId: String
+    public var listingTitle: String
+    public var buyerId: String
+    public var buyerName: String
+    public var subtotal: Int
+    public var deliveryFee: Int
+    public var deliveryMode: String
+    public var payment: String
+    public var status: String
+    public var acceptBy: String?
+    public var createdAt: String
+    public var assignedTo: String?
+    public var linesSummary: String
 }

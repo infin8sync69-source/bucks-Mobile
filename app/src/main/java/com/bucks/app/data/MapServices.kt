@@ -27,6 +27,7 @@ object MapServices {
     /** [source]: MAP (OpenStreetMap / Mapbox), or from Bucks (places.sql): BUCKS a live page, AREA an area pages are in,
      *  PEOPLE a pin someone dropped, POST an India Post locality. */
     data class PlaceHit(val name: String, val detail: String, val at: LatLng, val source: String = "MAP")
+    data class GeoAddress(val line1: String = "", val line2: String = "", val city: String = "", val state: String = "", val pincode: String = "")
     data class Step(val text: String, val metres: Double, val at: LatLng, val type: String, val modifier: String)
     data class RoadRoute(val km: Double, val minutes: Int, val points: List<LatLng>, val steps: List<Step> = emptyList())
 
@@ -49,6 +50,7 @@ object MapServices {
     internal fun cell(at: LatLng, places: Int = 4) = "%.${places}f,%.${places}f".format(java.util.Locale.ROOT, at.lat, at.lng)
     private val labels = Memo<String>(200, 24 * 3_600_000L)
     private val areas = Memo<String>(100, 24 * 3_600_000L)
+    private val reverseAddresses = Memo<GeoAddress>(120, 24 * 3_600_000L)
     private val searches = Memo<List<PlaceHit>>(60, 10 * 60_000L)
     private val routes = Memo<RoadRoute>(40, 10 * 60_000L)
     private val liveRoutes = Memo<RoadRoute>(20, 2 * 60_000L)   // driving-traffic: the minutes change with the traffic
@@ -145,6 +147,112 @@ object MapServices {
         val p = (o["features"] as? JsonArray)?.firstOrNull()?.let { it as? JsonObject }?.get("properties")?.jsonObject ?: return null
         return p.s("district") ?: p.s("locality") ?: p.s("city") ?: p.s("county")
     }
+    /** Full street address + 6-digit Indian pincode at [at], cached per ~11 m cell.
+     *  Uses a 4-tier waterfall: Mapbox -> Android native Geocoder -> Photon -> Nominatim (when pincode is missing),
+     *  then enriches blank city/state from India Post when a 6-digit pincode is resolved. */
+    suspend fun reverseAddress(at: LatLng): GeoAddress? = reverseAddresses.of(cell(at)) { reverseAddressNow(at) }
+
+    private val INDIAN_PINCODE_RE = Regex("^[1-9][0-9]{5}$")
+    private fun extractIndianPincode(raw: String?): String {
+        val digits = raw.orEmpty().filter { it.isDigit() }
+        if (digits.length >= 6) {
+            val candidate = digits.take(6)
+            if (INDIAN_PINCODE_RE.matches(candidate)) return candidate
+        }
+        return ""
+    }
+
+    private fun mergeAddr(primary: GeoAddress?, fallback: GeoAddress?): GeoAddress? {
+        if (primary == null) return fallback
+        if (fallback == null) return primary
+        return GeoAddress(
+            line1 = primary.line1.ifBlank { fallback.line1 },
+            line2 = primary.line2.ifBlank { fallback.line2 },
+            city = primary.city.ifBlank { fallback.city },
+            state = primary.state.ifBlank { fallback.state },
+            pincode = primary.pincode.ifBlank { fallback.pincode }
+        )
+    }
+
+    @Suppress("DEPRECATION")
+    private suspend fun nativeReverseAddress(at: LatLng): GeoAddress? = withContext(Dispatchers.IO) {
+        val ctx = AppLife.app ?: return@withContext null
+        runCatching {
+            if (!android.location.Geocoder.isPresent()) return@runCatching null
+            val g = android.location.Geocoder(ctx, java.util.Locale("en", "IN"))
+            val a = g.getFromLocation(at.lat, at.lng, 1)?.firstOrNull() ?: return@runCatching null
+            val street = listOfNotNull(a.subThoroughfare, a.thoroughfare).joinToString(" ").trim()
+            val line1 = listOf(a.featureName?.takeIf { it != a.postalCode && it != street && !Regex("^[0-9]+$").matches(it) }.orEmpty(), street)
+                .filter { it.isNotBlank() }.distinct().joinToString(", ")
+            val line2 = a.subLocality.orEmpty().ifBlank { a.subAdminArea.orEmpty() }
+            val city = a.locality.orEmpty().ifBlank { a.subAdminArea.orEmpty() }
+            val state = a.adminArea.orEmpty()
+            val pin = extractIndianPincode(a.postalCode)
+            GeoAddress(line1, line2, city, state, pin).takeIf { it.line1.isNotBlank() || it.city.isNotBlank() || it.pincode.isNotBlank() }
+        }.getOrNull()
+    }
+
+    private suspend fun nominatimReverseAddress(at: LatLng): GeoAddress? {
+        val o = get("https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${at.lat}&lon=${at.lng}&zoom=18&addressdetails=1") as? JsonObject ?: return null
+        val a = o["address"] as? JsonObject ?: return null
+        val road = listOfNotNull(a.s("house_number"), a.s("road")).joinToString(" ").ifBlank { null }
+        val line1 = listOfNotNull(o.s("name")?.takeIf { it != road }, road, a.s("neighbourhood")).distinct().joinToString(", ")
+        val line2 = a.s("suburb") ?: a.s("village") ?: a.s("hamlet") ?: a.s("county").orEmpty()
+        val city = a.s("city") ?: a.s("town") ?: a.s("state_district") ?: a.s("county") ?: a.s("village").orEmpty()
+        val state = a.s("state").orEmpty()
+        val pin = extractIndianPincode(a.s("postcode"))
+        return GeoAddress(line1, line2, city, state, pin).takeIf { it.line1.isNotBlank() || it.city.isNotBlank() || it.pincode.isNotBlank() }
+    }
+
+    private suspend fun reverseAddressNow(at: LatLng): GeoAddress? {
+        var acc: GeoAddress? = null
+        // 1. Mapbox (when token is bundled in release builds)
+        if (token.isNotBlank()) {
+            val o = get("https://api.mapbox.com/search/geocode/v6/reverse?longitude=${at.lng}&latitude=${at.lat}&types=address,street,neighborhood,locality,postcode,place,region&limit=1&language=en&access_token=$token") as? JsonObject
+            val props = (o?.get("features") as? JsonArray)?.firstOrNull()?.let { it as? JsonObject }?.get("properties")?.jsonObject
+            val ctx = props?.get("context") as? JsonObject
+            if (props != null) {
+                fun cName(k: String): String = (ctx?.get(k) as? JsonObject)?.s("name").orEmpty()
+                val street = props.s("name") ?: cName("street")
+                val line1 = listOf(street, cName("neighborhood")).filter { it.isNotBlank() }.distinct().joinToString(", ")
+                val line2 = cName("locality")
+                val city = cName("place").ifBlank { cName("locality") }
+                val state = cName("region")
+                val pin = extractIndianPincode(cName("postcode"))
+                acc = GeoAddress(line1, line2, city, state, pin).takeIf { it.line1.isNotBlank() || it.city.isNotBlank() || it.pincode.isNotBlank() }
+            }
+        }
+        // 2. Android native Geocoder (strong Indian postalCode support with zero API key needed)
+        if (acc == null || acc.pincode.length != 6 || acc.line1.isBlank()) {
+            acc = mergeAddr(acc, nativeReverseAddress(at))
+        }
+        // 3. Photon reverse fallback
+        if (acc == null || acc.line1.isBlank() || acc.city.isBlank()) {
+            val o = get("https://photon.komoot.io/reverse?lat=${at.lat}&lon=${at.lng}&limit=1&lang=en") as? JsonObject
+            val p = (o?.get("features") as? JsonArray)?.firstOrNull()?.let { it as? JsonObject }?.get("properties")?.jsonObject
+            if (p != null) {
+                val street = listOfNotNull(p.s("housenumber"), p.s("street")).joinToString(" ").ifBlank { null }
+                val line1 = listOfNotNull(p.s("name")?.takeIf { it != street }, street).joinToString(", ")
+                val line2 = p.s("district") ?: p.s("locality").orEmpty()
+                val city = p.s("city") ?: p.s("county") ?: p.s("locality").orEmpty()
+                val state = p.s("state").orEmpty()
+                val pin = extractIndianPincode(p.s("postcode"))
+                acc = mergeAddr(acc, GeoAddress(line1, line2, city, state, pin).takeIf { it.line1.isNotBlank() || it.city.isNotBlank() || it.pincode.isNotBlank() })
+            }
+        }
+        // 4. Nominatim reverse (fills Indian postcodes missed by Mapbox/Photon in towns & rural areas)
+        if (acc == null || acc.pincode.length != 6) {
+            acc = mergeAddr(acc, nominatimReverseAddress(at))
+        }
+        // 5. India Post enrichment when we have a 6-digit pincode but blank city/state
+        if (acc != null && acc.pincode.length == 6 && (acc.city.isBlank() || acc.state.isBlank())) {
+            Pincode.lookupDetails(acc.pincode)?.let { info ->
+                acc = acc!!.copy(city = acc!!.city.ifBlank { info.city }, state = acc!!.state.ifBlank { info.state })
+            }
+        }
+        return acc
+    }
+
     /** Mapbox's places at [at] (empty: nothing there); null only when Mapbox couldn't be reached. */
     private suspend fun mapboxPlaceAt(at: LatLng): List<PlaceHit>? {
         val o = get("https://api.mapbox.com/search/geocode/v6/reverse?longitude=${at.lng}&latitude=${at.lat}&types=address,street,neighborhood,locality,place&language=en&access_token=$token") as? JsonObject ?: return null

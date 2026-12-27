@@ -100,6 +100,7 @@ struct AddressSheet: View {
 
 /// Add or edit one address. Checks what the server checks (10-digit mobile, 6-digit pincode) and says what is wrong next to the field.
 private struct AddressForm: View {
+    @Environment(AppSession.self) private var session
     let existing: AddressRow?
     let first: Bool
     var onCancel: () -> Void
@@ -115,6 +116,10 @@ private struct AddressForm: View {
     @State private var isDefault = false
     @State private var tried = false
     @State private var looking = false
+    @State private var pinArea: String?
+    @State private var locating = false
+    @State private var locNote: String?
+    @State private var pinCoord: LatLng?
     @State private var loaded = false
 
     private var phoneOk: Bool { phone.range(of: "^[6-9][0-9]{9}$", options: .regularExpression) != nil }
@@ -127,6 +132,19 @@ private struct AddressForm: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(existing == nil ? "New address" : "Edit address").bucks(.titleLarge).foregroundStyle(BucksColor.onSurface)
+            Button {
+                fillFromCurrentLocation()
+            } label: {
+                HStack(spacing: 8) {
+                    if locating { ProgressView().controlSize(.small) } else { Image(systemName: "location.fill") }
+                    Text(locating ? "Getting location & pincode…" : "Use current location").bucks(.labelLarge)
+                }
+                .foregroundStyle(BucksColor.onSurface)
+                .frame(maxWidth: .infinity, minHeight: 46)
+                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(BucksColor.outline, lineWidth: 1))
+            }
+            .buttonStyle(.plain).disabled(locating).padding(.top, 10)
+            if let locNote { Muted(locNote).padding(.top, 6) }
             FieldLabel("Save as").padding(.top, 12)
             HStack(spacing: 8) { ForEach(["Home", "Work", "Other"], id: \.self) { l in BucksChip(l, selected: label == l) { label = label == l ? "" : l } } }
             Spacer().frame(height: 12)
@@ -135,10 +153,12 @@ private struct AddressForm: View {
             BucksField(Binding(get: { phone }, set: { phone = String($0.filter(\.isNumber).prefix(10)) }), label: "Mobile number", placeholder: "10 digits, the courier may call it", keyboard: .phone)
             if tried && !phoneOk { hint("Enter a 10-digit mobile number starting with 6, 7, 8 or 9.") }
             BucksField(Binding(get: { pin }, set: { pin = String($0.filter(\.isNumber).prefix(6)) }), label: "Pincode", placeholder: "6 digits", keyboard: .number)
-            if looking { hint("Looking up the city…") } else if tried && !pinOk { hint("Enter a 6-digit pincode.") }
+            if looking { hint("Looking up the city…") }
+            else if let pinArea { hint("Post office: \(pinArea)") }
+            else if tried && !pinOk { hint("Enter a 6-digit pincode.") }
             BucksField(Binding(get: { line1 }, set: { line1 = String($0.prefix(150)) }), label: "House or flat number and street", placeholder: "e.g. 12, 4th Cross, MG Road")
             if tried && line1.trimmingCharacters(in: .whitespaces).count < 3 { hint("Enter the house or flat number and street.") }
-            BucksField(Binding(get: { line2 }, set: { line2 = String($0.prefix(150)) }), label: "Area or landmark (optional)", placeholder: "e.g. near the park")
+            BucksField(Binding(get: { line2 }, set: { line2 = String($0.prefix(150)) }), label: "Area or landmark", placeholder: "e.g. near the park")
             HStack(spacing: 10) {
                 BucksField(Binding(get: { city }, set: { city = String($0.prefix(60)) }), label: "City")
                 BucksField(Binding(get: { state }, set: { state = String($0.prefix(60)) }), label: "State")
@@ -151,22 +171,56 @@ private struct AddressForm: View {
                     guard valid else { return }
                     onSave(AddressRow(id: existing?.id, label: label, name: name.trimmingCharacters(in: .whitespaces), phone: phone, line1: line1.trimmingCharacters(in: .whitespaces),
                                       line2: line2.trimmingCharacters(in: .whitespaces), city: city.trimmingCharacters(in: .whitespaces), state: state.trimmingCharacters(in: .whitespaces),
-                                      pincode: pin, isDefault: isDefault))
+                                      pincode: pin, isDefault: isDefault, lat: pinCoord?.lat ?? existing?.lat, lng: pinCoord?.lng ?? existing?.lng))
                 }
             }.padding(.top, 12)
         }
         .onAppear {
             guard !loaded else { return }
             loaded = true
-            if let e = existing { label = e.label; name = e.name; phone = e.phone; pin = e.pincode; line1 = e.line1; line2 = e.line2; city = e.city; state = e.state; isDefault = e.isDefault }
-            else { isDefault = first }
+            if let e = existing { label = e.label; name = e.name; phone = e.phone; pin = e.pincode; line1 = e.line1; line2 = e.line2; city = e.city; state = e.state; isDefault = e.isDefault; pinCoord = e.pin }
+            else { isDefault = first; name = session.me?.name ?? ""; if session.hereKnown { pinCoord = session.here } }
         }
-        // A full pincode fills the city and state (the person can still change them).
+        // A full pincode fills the city, state and post-office locality hint (the person can still change them).
         .task(id: pin) {
+            pinArea = nil
             guard pin.count == 6, existing?.pincode != pin else { return }
             looking = true
-            if let r = await Pincode.lookup(pin), !Task.isCancelled { city = r.city; state = r.state }
+            if let info = await Pincode.lookupDetails(pin), !Task.isCancelled {
+                city = info.city; state = info.state
+                if !info.area.isEmpty {
+                    pinArea = info.area
+                    if line2.trimmingCharacters(in: .whitespaces).isEmpty { line2 = String(info.area.prefix(150)) }
+                }
+            }
             looking = false
+        }
+    }
+
+    private func fillFromCurrentLocation() {
+        let loc = session.location
+        if loc.notDetermined { loc.requestPermission(); locNote = "Allow location access and tap again to auto-fill address and pincode."; return }
+        guard loc.hasPermission else { locNote = "Location permission is off. Turn it on in Settings or enter your address manually."; return }
+        locating = true; locNote = nil
+        Task {
+            let ok = await session.refreshLocation()
+            guard ok else { locating = false; locNote = "Couldn't get a GPS fix. Try moving near a window or enter manually."; return }
+            let at = session.here
+            pinCoord = at
+            let accNote = session.hereAccuracyM.map { " (GPS ±\(Int($0.rounded())) m)" } ?? ""
+            if let g = await MapServices.reverseAddress(at: at) {
+                if !g.line1.isEmpty { line1 = String(g.line1.prefix(150)) }
+                if !g.line2.isEmpty { line2 = String(g.line2.prefix(150)) }
+                if !g.city.isEmpty { city = String(g.city.prefix(60)) }
+                if !g.state.isEmpty { state = String(g.state.prefix(60)) }
+                if g.pincode.count == 6 { pin = g.pincode }
+                if g.line1.isEmpty && g.pincode.isEmpty { locNote = "Pin saved\(accNote). Please enter house/flat and pincode." }
+                else if g.pincode.isEmpty { locNote = "Address filled\(accNote). Please enter your 6-digit pincode." }
+                else { locNote = "Address & pincode \(g.pincode) filled\(accNote)." }
+            } else {
+                locNote = "GPS pin saved\(accNote), but street details couldn't load. Please enter manually."
+            }
+            locating = false
         }
     }
 

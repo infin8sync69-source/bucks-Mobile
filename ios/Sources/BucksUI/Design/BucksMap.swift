@@ -39,6 +39,8 @@ extension LatLng {
     public func zoomIn() { coordinator?.zoom(by: 0.5) }
     public func zoomOut() { coordinator?.zoom(by: 2) }
     public func moveTo(_ at: LatLng, zoom: Double? = nil) { coordinator?.move(to: at, zoom: zoom) }
+    /// Frames all `points` cleanly on screen so every matching keyword pin (e.g. nearby biriyani spots) is visible together.
+    public func fitPoints(_ points: [LatLng], maxZoom: Double = 15.5) { coordinator?.fit(points: points, maxZoom: maxZoom) }
     /// The area on screen now (south, west, north, east); nil before the map has been laid out.
     public func bounds() -> (s: Double, w: Double, n: Double, e: Double)? { coordinator?.bounds() }
 }
@@ -53,6 +55,7 @@ extension LatLng {
 public struct BucksMap: MapViewRepresentable {
     var pins: [MapPin]
     var route: [LatLng]
+    var secondaryRoute: [LatLng]
     var circle: (center: LatLng, meters: Double)?
     var zoomMeters: Double
     var followPin: String?
@@ -65,10 +68,10 @@ public struct BucksMap: MapViewRepresentable {
     var onPinTap: ((String) -> Void)?
     @Environment(\.colorScheme) private var scheme
 
-    public init(pins: [MapPin], route: [LatLng] = [], circle: (center: LatLng, meters: Double)? = nil, zoomMeters: Double = 3000, followPin: String? = nil,
+    public init(pins: [MapPin], route: [LatLng] = [], secondaryRoute: [LatLng] = [], circle: (center: LatLng, meters: Double)? = nil, zoomMeters: Double = 3000, followPin: String? = nil,
                 onCenterChange: ((LatLng) -> Void)? = nil, commands: MapCommands? = nil, satellite: Bool = false,
                 onLongPress: ((LatLng) -> Void)? = nil, onUserMove: (() -> Void)? = nil, recentre: Bool = true, onPinTap: ((String) -> Void)? = nil) {
-        self.pins = pins; self.route = route; self.circle = circle; self.zoomMeters = zoomMeters; self.followPin = followPin; self.onCenterChange = onCenterChange
+        self.pins = pins; self.route = route; self.secondaryRoute = secondaryRoute; self.circle = circle; self.zoomMeters = zoomMeters; self.followPin = followPin; self.onCenterChange = onCenterChange
         self.commands = commands; self.satellite = satellite; self.onLongPress = onLongPress; self.onUserMove = onUserMove
         self.recentre = recentre; self.onPinTap = onPinTap
     }
@@ -134,6 +137,8 @@ public struct MapAttribution: View {
     private var tileKey = ""
     private var routeLine: MKPolyline?
     private var routeKey = ""
+    private var secondaryRouteLine: SecondaryPolyline?
+    private var secondaryRouteKey = ""
     private var ring: MKCircle?
     private var ringKey = ""
     private var lastFit = ""
@@ -157,6 +162,7 @@ public struct MapAttribution: View {
         }
         syncPins(map, p.pins)
         syncRoute(map, p.route)
+        syncSecondaryRoute(map, p.secondaryRoute)
         syncCircle(map, p.circle)
         syncCamera(map, p)
     }
@@ -193,6 +199,17 @@ public struct MapAttribution: View {
         map.addOverlay(line, level: .aboveLabels); routeLine = line
     }
 
+    private func syncSecondaryRoute(_ map: MKMapView, _ route: [LatLng]) {
+        let key = route.count > 1 ? "\(route.count)|\(route.first!.lat),\(route.first!.lng)|\(route.last!.lat),\(route.last!.lng)" : ""
+        guard key != secondaryRouteKey else { return }
+        secondaryRouteKey = key
+        if let r = secondaryRouteLine { map.removeOverlay(r); secondaryRouteLine = nil }
+        guard route.count > 1 else { return }
+        var coords = route.map(\.coordinate)
+        let line = SecondaryPolyline(coordinates: &coords, count: coords.count)
+        map.addOverlay(line, level: .aboveLabels); secondaryRouteLine = line
+    }
+
     private func syncCircle(_ map: MKMapView, _ circle: (center: LatLng, meters: Double)?) {
         let key = circle.map { "\($0.center.lat),\($0.center.lng),\($0.meters)" } ?? ""
         guard key != ringKey else { return }
@@ -211,6 +228,12 @@ public struct MapAttribution: View {
         if let t = overlay as? MKTileOverlay { return MKTileOverlayRenderer(tileOverlay: t) }
         // Routes and radius rings are ink: the theme colour is kept for my own pin.
         let brand = PlatformColor(BucksColor.secondary)
+        if let l = overlay as? SecondaryPolyline {
+            let r = MKPolylineRenderer(polyline: l)
+            r.strokeColor = PlatformColor(red: 0.39, green: 0.45, blue: 0.55, alpha: 0.85)
+            r.lineWidth = 4; r.lineCap = .round; r.lineJoin = .round; r.lineDashPattern = [10, 8]
+            return r
+        }
         if let l = overlay as? MKPolyline {
             let r = MKPolylineRenderer(polyline: l); r.strokeColor = brand; r.lineWidth = 5; r.lineCap = .round; r.lineJoin = .round; return r
         }
@@ -268,6 +291,18 @@ public struct MapAttribution: View {
         } else {
             setRegion(MKCoordinateRegion(center: at.coordinate, span: map.region.span), animated: true)
         }
+    }
+
+    func fit(points: [LatLng], maxZoom: Double) {
+        guard !points.isEmpty else { return }
+        if points.count == 1 { move(to: points[0], zoom: min(maxZoom, 15.2)); return }
+        let lats = points.map(\.lat), lngs = points.map(\.lng)
+        let minLat = lats.min()!, maxLat = lats.max()!, minLng = lngs.min()!, maxLng = lngs.max()!
+        let center = LatLng((minLat + maxLat) / 2, (minLng + maxLng) / 2)
+        let minSpan = 360.0 / pow(2, maxZoom)
+        let latSpan = max((maxLat - minLat) * 1.75, minSpan * 0.7)
+        let lngSpan = max((maxLng - minLng) * 1.7, minSpan * 0.7)
+        setRegion(MKCoordinateRegion(center: center.coordinate, span: MKCoordinateSpan(latitudeDelta: min(140, latSpan), longitudeDelta: min(280, lngSpan))), animated: true)
     }
 
     func bounds() -> (s: Double, w: Double, n: Double, e: Double)? {
@@ -393,6 +428,8 @@ private struct MainBox<T>: @unchecked Sendable {
     let value: T
     init(_ value: T) { self.value = value }
 }
+
+private final class SecondaryPolyline: MKPolyline {}
 
 // MARK: - Pins
 

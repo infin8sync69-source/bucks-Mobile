@@ -16,14 +16,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.bucks.app.data.*
-import com.bucks.app.ui.AskMode
 import com.bucks.app.ui.BucksViewModel
 import com.bucks.app.ui.ScopeFilter
 import com.bucks.app.ui.SortMode
 import com.bucks.app.ui.components.*
-import com.bucks.app.ui.VOICE_LANGS
-import com.bucks.app.ui.rememberVoiceInput
-import com.bucks.app.ui.nav.Routes
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import android.content.Intent
@@ -58,25 +54,17 @@ fun ProviderRow(p: Provider, trust: Trust = p.trust, onClick: () -> Unit) {
 fun SearchScreen(vm: BucksViewModel, onBack: () -> Unit, onProvider: (String, String) -> Unit, onRequest: (String) -> Unit, onMessages: () -> Unit, onChatWith: (String, String) -> Unit = { _, _ -> }, onCall: (String, String) -> Unit = { _, _ -> }, onCart: () -> Unit = {}, showToast: (String) -> Unit = {}) {
     val s by vm.state.collectAsState(); val ctx = LocalContext.current
     var input by remember { mutableStateOf(s.query) }; var advanced by remember { mutableStateOf(false) }
-    val chat = s.askMode == AskMode.CHAT
-    val results = if (chat) emptyList() else vm.results()
-    fun submit(q: String) { vm.submitQuery(q); input = if (vm.isAgentQuery(q) || s.pending != null) "" else q }
+    val results = vm.results()
+    fun submit(q: String) { vm.submitQuery(q); input = q }
     val listState = rememberLazyListState()
-    LaunchedEffect(chat, s.agent.size) { if (chat && s.agent.isNotEmpty()) listState.animateScrollToItem(s.agent.lastIndex) }
-    val (voice, listen) = rememberVoiceInput(s.voiceLang, onResult = { heard -> input = heard; vm.submitQuery(heard, spoken = true); input = if (vm.isAgentQuery(heard) || s.pending != null) "" else heard }, onError = { msg -> showToast(msg) })
-    // A spoken question gets a spoken answer, in the voice language (the platform's text-to-speech, on the phone).
-    val speaker = remember { com.bucks.app.ui.Speaker(ctx) }
-    DisposableEffect(Unit) { onDispose { speaker.shutdown() } }
-    LaunchedEffect(s.speak) { s.speak?.let { speaker.say(it, s.voiceLang); vm.spoken() } }
-    LaunchedEffect(chat) { if (chat) vm.refreshCloud() }
     val cartCount = s.cart.values.sum()
     Box(Modifier.fillMaxSize()) { ContentColumn(Modifier.fillMaxHeight()) {
         Row(Modifier.padding(start = Gutter, end = Gutter, top = 20.dp).fillMaxWidth().glassSearchField().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Rounded.Search, null, Modifier.size(24.dp)); Spacer(Modifier.width(14.dp))
             BasicTextField(input, { input = it }, Modifier.weight(1f), singleLine = true, textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface), cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { submit(input) }),
-                decorationBox = { inner -> Box { if (input.isEmpty()) Text(if (voice.listening) voice.partial.ifBlank { stringResource(R.string.g5_listening) } else stringResource(R.string.g5_search_hint), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant); inner() } })
-            IconButton(onClick = listen) { if (voice.listening) com.bucks.app.ui.components.ListeningIcon(stringResource(R.string.ai_stop_listening)) else Icon(Icons.Rounded.Mic, stringResource(R.string.g5_cd_speak), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+                decorationBox = { inner -> Box { if (input.isEmpty()) Text(stringResource(R.string.g5_search_hint), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant); inner() } })
+            if (input.isNotEmpty()) IconButton(onClick = { input = ""; vm.submitQuery("") }) { Icon(Icons.Rounded.Close, stringResource(android.R.string.cancel), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = Gutter, end = Gutter, top = 16.dp, bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
             // Chip-height (32dp) pill with the same 48dp touch target as the chips, so the row lines up.
@@ -85,31 +73,22 @@ fun SearchScreen(vm: BucksViewModel, onBack: () -> Unit, onProvider: (String, St
             Chip(ScopeFilter.LOCAL.label, selected = s.scope == ScopeFilter.LOCAL) { vm.setScope(if (s.scope == ScopeFilter.LOCAL) ScopeFilter.ALL else ScopeFilter.LOCAL) }
             DropPill(SortMode.TRUST.label, s.sort.takeIf { it != SortMode.TRUST }?.label, SortMode.entries.map { it.label }) { vm.setSort(SortMode.entries[it]) }
             DropPill(stringResource(R.string.g5_reviews_from), s.lens.takeIf { it != Lens.ALL }?.label, Lens.entries.map { it.label }) { vm.setLens(Lens.entries[it]) }
-            if (chat) Chip(stringResource(R.string.gl_new_search), selected = false) { vm.clearAgent() }
-            // Cloud AI: how many Claude questions are left today; tapping it opens the consent and quota screen.
-            s.cloud?.takeIf { chat && it.enabled && it.adult }?.let { c ->
-                Chip(if (!c.consented) stringResource(R.string.ai_chip_off) else if (c.remaining > 0) stringResource(R.string.ai_chip_left, c.remaining, c.limit) else stringResource(R.string.ai_chip_none, c.limit),
-                    selected = c.consented && c.remaining > 0) { vm.open(Routes.AI_CONSENT) } }
         }
         if (advanced) Column(Modifier.padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.horizontalScrollIfNeeded().padding(horizontal = Gutter), horizontalArrangement = Arrangement.spacedBy(6.dp)) { ScopeFilter.entries.forEach { f -> Chip(f.label, selected = s.scope == f) { vm.setScope(f) } } }
-            Row(Modifier.horizontalScrollIfNeeded().padding(horizontal = Gutter), horizontalArrangement = Arrangement.spacedBy(6.dp)) { VOICE_LANGS.forEach { (tag, label) -> Chip(label, selected = s.voiceLang == tag) { vm.setVoiceLang(tag) } }; if (vm.modelReady) Chip(stringResource(R.string.g5_ondevice_ai_on), selected = true) {} }
         }
         if (s.thinking) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = Gutter), color = MaterialTheme.colorScheme.primary)
         LazyColumn(Modifier.weight(1f), state = listState, contentPadding = PaddingValues(bottom = if (cartCount > 0) 96.dp else 24.dp)) {
-            if (chat) items(s.agent) { m -> AgentBubble(m, onAction = { submit(it) }, onCard = { c -> when (val a = c.action) { is AgentAction.OpenProvider -> onProvider(a.id, a.tab ?: ""); is AgentAction.Request -> onRequest(a.providerId); is AgentAction.Open -> vm.open(a.route) } }) }
-            else {
-                if (s.query.isBlank()) item { Column(Modifier.padding(Gutter)) { SectionTitle(stringResource(R.string.g5_try), Modifier.padding(bottom = 10.dp)); FlowChips(TRY_QUERIES.keys.toList()) { val q = TRY_QUERIES.getValue(it); input = q; submit(q) } } }
-                itemsIndexed(results, key = { _, p -> p.id }) { i, p ->
-                    val shareBody = stringResource(R.string.g5_search_share, p.name, p.category, p.distanceKm.toString()); val shareTitle = stringResource(R.string.g5_share_name, p.name)
-                    Box(Modifier.padding(start = Gutter, end = Gutter, top = if (i > 0) 12.dp else 0.dp)) {
-                        ResultSection(p, vm.trustFor(p), followed = p.id in s.followedProviders, cart = s.cart, onFollow = { vm.followProvider(p.id) }, onOpen = { tab -> onProvider(p.id, tab) }, onAdd = { idx, d -> vm.cartAdd(p.id, idx, d) }, onRequest = { onRequest(p.id) },
-                            onEnquiry = { onChatWith(p.name, p.category) }, onCall = { onCall(p.name, p.phone) },
-                            onShare = { ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, shareBody) }, shareTitle)) })
-                    }
+            if (s.query.isBlank()) item { Column(Modifier.padding(Gutter)) { SectionTitle(stringResource(R.string.g5_try), Modifier.padding(bottom = 10.dp)); FlowChips(TRY_QUERIES.keys.toList()) { val q = TRY_QUERIES.getValue(it); input = q; submit(q) } } }
+            itemsIndexed(results, key = { _, p -> p.id }) { i, p ->
+                val shareBody = stringResource(R.string.g5_search_share, p.name, p.category, p.distanceKm.toString()); val shareTitle = stringResource(R.string.g5_share_name, p.name)
+                Box(Modifier.padding(start = Gutter, end = Gutter, top = if (i > 0) 12.dp else 0.dp)) {
+                    ResultSection(p, vm.trustFor(p), followed = p.id in s.followedProviders, cart = s.cart, onFollow = { vm.followProvider(p.id) }, onOpen = { tab -> onProvider(p.id, tab) }, onAdd = { idx, d -> vm.cartAdd(p.id, idx, d) }, onRequest = { onRequest(p.id) },
+                        onEnquiry = { onChatWith(p.name, p.category) }, onCall = { onCall(p.name, p.phone) },
+                        onShare = { ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, shareBody) }, shareTitle)) })
                 }
-                if (s.query.isNotBlank() && results.isEmpty()) item { Column(Modifier.fillMaxWidth().padding(top = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) { Muted(stringResource(R.string.g5_no_one_offers, s.query), align = TextAlign.Center); TextButton(onClick = { submit("post a request for ${s.query}") }) { Text(stringResource(R.string.g5_ask_nearby)) } } }
             }
+            if (s.query.isNotBlank() && results.isEmpty()) item { Column(Modifier.fillMaxWidth().padding(top = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) { Muted(stringResource(R.string.g5_no_one_offers, s.query), align = TextAlign.Center); TextButton(onClick = { submit("post a request for ${s.query}") }) { Text(stringResource(R.string.g5_ask_nearby)) } } }
         }
     }
         if (cartCount > 0) DarkButton(pluralStringResource(R.plurals.g5_view_cart, cartCount, cartCount), Modifier.align(Alignment.BottomCenter).padding(Gutter), onClick = onCart)

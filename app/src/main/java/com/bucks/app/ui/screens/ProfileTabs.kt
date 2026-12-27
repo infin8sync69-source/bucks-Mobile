@@ -39,16 +39,39 @@ import kotlinx.serialization.json.jsonPrimitive
 private fun JsonObject.text(k: String) = this[k]?.jsonPrimitive?.contentOrNull.orEmpty()
 internal fun humanBytes(n: Long) = when { n >= 1_048_576 -> "%.1f MB".format(n / 1_048_576.0); n >= 1024 -> "${n / 1024} KB"; else -> "$n B" }
 
-/** Photos and videos from my posts, three to a row; tap for full size or to play. */
+private fun isVisualMedia(path: String, mime: String): Boolean {
+    if (mime.startsWith("video/", true) || mime.startsWith("image/", true)) return true
+    if (mime.isNotBlank()) return false
+    val ext = path.substringAfterLast('.', "").lowercase()
+    return ext in setOf("jpg", "jpeg", "png", "webp", "heic", "gif", "mp4", "mov")
+}
+
+private fun isVideoMedia(path: String, mime: String): Boolean =
+    mime.startsWith("video/", true) || path.endsWith(".mp4", true) || path.endsWith(".mov", true)
+
+/** Photos and videos from posts, three to a row; tap for full size or to play. */
 @Composable
-fun MyMediaTab(vm: BucksViewModel) {
+fun MyMediaTab(vm: BucksViewModel, personId: String? = null) {
     val me = vm.social.me ?: return
-    var posts by remember { mutableStateOf<List<PostRow>?>(null) }; var failed by remember { mutableStateOf(false) }
-    LaunchedEffect(me.id) { posts = runCatching { Backend.myPosts(me.id) }.onFailure { failed = true }.getOrNull() }
-    val items = posts.orEmpty().flatMap { p -> p.media.mapNotNull { m -> (m as? JsonObject)?.let { o -> o.text("path").takeIf { it.isNotBlank() }?.let { path -> path to o.text("mime") } } } }
+    val targetId = personId ?: me.id
+    var rawMedia by remember(targetId) { mutableStateOf<List<Pair<String, String>>?>(null) }
+    var failed by remember(targetId) { mutableStateOf(false) }
+    LaunchedEffect(targetId) {
+        runCatching {
+            val mediaArr = if (personId == null || personId == me.id) {
+                Backend.myPosts(targetId).flatMap { it.media }
+            } else {
+                BackendSafety.postsBy(targetId).flatMap { it.media }
+            }
+            mediaArr.mapNotNull { m ->
+                (m as? JsonObject)?.let { o -> o.text("path").takeIf { it.isNotBlank() }?.let { path -> path to o.text("mime") } }
+            }
+        }.onSuccess { rawMedia = it; failed = false }.onFailure { failed = true }
+    }
+    val items = rawMedia.orEmpty().filter { (path, mime) -> isVisualMedia(path, mime) }
     var open by remember { mutableStateOf<Int?>(null) }
     when {
-        posts == null && !failed -> CenteredLoading()
+        rawMedia == null && !failed -> CenteredLoading()
         failed -> Muted(stringResource(R.string.g5_media_load_failed), Modifier.padding(Gutter))
         items.isEmpty() -> Column(Modifier.padding(Gutter)) { Text(stringResource(R.string.g5_media_empty_title), style = MaterialTheme.typography.titleMedium); Muted(stringResource(R.string.g5_media_empty), Modifier.padding(top = 4.dp)) }
         else -> Column(Modifier.padding(horizontal = Gutter, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -56,7 +79,7 @@ fun MyMediaTab(vm: BucksViewModel) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     row.forEach { (idx, item) ->
                         val (path, mime) = item
-                        val video = mime.startsWith("video/") || path.endsWith(".mp4", true)
+                        val video = isVideoMedia(path, mime)
                         Box(Modifier.weight(1f).aspectRatio(1f).clip(MaterialTheme.shapes.small).clickable { open = idx }, contentAlignment = Alignment.Center) {
                             if (video) { Box(Modifier.fillMaxSize().background(Color.Black)); Icon(Icons.Rounded.PlayArrow, stringResource(R.string.g5_cd_video), Modifier.size(36.dp), tint = Color.White) }
                             else SignedImage(vm, "posts", path, Modifier.fillMaxSize())
@@ -67,8 +90,59 @@ fun MyMediaTab(vm: BucksViewModel) {
             }
         }
     }
-    // All my post photos and videos in one swipeable viewer, opened on the one tapped.
-    open?.let { i -> com.bucks.app.ui.MediaViewer(vm, items.map { (path, mime) -> com.bucks.app.ui.ViewerMedia.Stored("posts", path, if (mime.startsWith("video/") || path.endsWith(".mp4", true)) "video/mp4" else mime.ifBlank { "image/jpeg" }) }, start = i) { open = null } }
+    open?.let { i -> com.bucks.app.ui.MediaViewer(vm, items.map { (path, mime) -> com.bucks.app.ui.ViewerMedia.Stored("posts", path, if (isVideoMedia(path, mime)) "video/mp4" else mime.ifBlank { "image/jpeg" }) }, start = i) { open = null } }
+}
+
+/** Non-visual files/documents attached to posts (matches iOS AccountMediaTab part .files). */
+@Composable
+fun MyFilesTab(vm: BucksViewModel, personId: String? = null) {
+    val me = vm.social.me ?: return
+    val targetId = personId ?: me.id
+    var rawMedia by remember(targetId) { mutableStateOf<List<Pair<String, String>>?>(null) }
+    var failed by remember(targetId) { mutableStateOf(false) }
+    LaunchedEffect(targetId) {
+        runCatching {
+            val mediaArr = if (personId == null || personId == me.id) {
+                Backend.myPosts(targetId).flatMap { it.media }
+            } else {
+                BackendSafety.postsBy(targetId).flatMap { it.media }
+            }
+            mediaArr.mapNotNull { m ->
+                (m as? JsonObject)?.let { o -> o.text("path").takeIf { it.isNotBlank() }?.let { path -> path to o.text("mime") } }
+            }
+        }.onSuccess { rawMedia = it; failed = false }.onFailure { failed = true }
+    }
+    val files = rawMedia.orEmpty().filter { (path, mime) -> !isVisualMedia(path, mime) }
+    PostFilesList(vm, files, loading = rawMedia == null && !failed, failed = failed)
+}
+
+/** Shared list for non-visual post file attachments on person, business, and skill Files tabs. */
+@Composable
+fun PostFilesList(vm: BucksViewModel, files: List<Pair<String, String>>, loading: Boolean = false, failed: Boolean = false, emptyHint: String? = null) {
+    var open by remember { mutableStateOf<Pair<String, String>?>(null) }
+    when {
+        loading -> CenteredLoading()
+        failed -> Muted(stringResource(R.string.g5_media_load_failed), Modifier.padding(Gutter))
+        files.isEmpty() -> Column(Modifier.padding(Gutter)) {
+            Text(stringResource(R.string.gl_tab_files), style = MaterialTheme.typography.titleMedium)
+            Muted(emptyHint ?: stringResource(R.string.gl_files_empty), Modifier.padding(top = 4.dp))
+        }
+        else -> Column(Modifier.padding(bottom = 12.dp)) {
+            files.forEach { (path, mime) ->
+                val name = path.substringAfterLast('/')
+                ListRow(
+                    name,
+                    mime.ifBlank { null },
+                    leading = { Avatar(icon = if (mime.equals("application/pdf", true)) Icons.Rounded.PictureAsPdf else Icons.Rounded.Description, size = 40) },
+                    onClick = { open = path to mime },
+                )
+                Divider()
+            }
+        }
+    }
+    open?.let { (path, mime) ->
+        com.bucks.app.ui.MediaViewer(vm, listOf(com.bucks.app.ui.ViewerMedia.Stored("posts", path, mime.ifBlank { "application/octet-stream" })), start = 0) { open = null }
+    }
 }
 
 /** Recommendations: locals I recommended, reviews I gave, and how many people recommended my own listings. */

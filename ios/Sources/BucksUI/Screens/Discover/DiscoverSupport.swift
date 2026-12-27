@@ -44,11 +44,18 @@ struct RemotePhoto<Placeholder: View>: View {
         if let url {
             CachedImage(url: url) { phase in
                 switch phase {
-                case .success(let image): image.resizable().aspectRatio(contentMode: contentMode)
+                case .success(let image):
+                    if contentMode == .fill {
+                        Color.clear.overlay { image.resizable().aspectRatio(contentMode: .fill) }.clipped()
+                    } else {
+                        image.resizable().aspectRatio(contentMode: contentMode)
+                    }
                 case .failure: placeholder()
                 default: BucksColor.surfaceContainerHigh
                 }
             }
+            .clipped()
+            .contentShape(Rectangle())
         } else { placeholder() }
     }
 }
@@ -61,7 +68,7 @@ struct ListingPhoto: View {
     var body: some View {
         if let url {
             RemotePhoto(url: url) { Avatar(initials: initials(title), size: size) }
-                .frame(width: size, height: size).background(BucksColor.surfaceContainerHigh).clipShape(Circle())
+                .frame(width: size, height: size).background(BucksColor.surfaceContainerHigh).clipShape(Circle()).contentShape(Circle())
         } else { Avatar(initials: initials(title), size: size) }
     }
 }

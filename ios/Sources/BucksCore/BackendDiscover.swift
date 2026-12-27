@@ -31,6 +31,14 @@ extension Backend {
         return try await rpcList("search_listings", params)
     }
     public func listing(_ id: String) async throws -> ListingRow? { try await selectOne("listings", filters: [.eq("id", id)]) }
+    /// The person who owns a listing (`listing_owner` RPC).
+    public func listingOwner(_ listingId: String) async throws -> OwnerRow? {
+        let rows: [OwnerRow] = try await rpcList("listing_owner", ["p_listing": listingId]); return rows.first
+    }
+    /// Other live pages owned by the same person (for the owner sheet).
+    public func livePagesOf(_ ownerId: String) async throws -> [ListingRow] {
+        try await select("listings", filters: [.eq("owner_id", ownerId), .eq("status", "LIVE")])
+    }
     /// Opens (or reuses) my chat with the people who run a listing.
     public func startListingChat(_ listingId: String) async throws -> String { try await rpc("start_listing_chat", ["p_listing": listingId]) }
 
@@ -96,5 +104,22 @@ extension Backend {
     /// A chat line, as `Backend.send` on Android (used for the request a profile button sends before opening the chat).
     func discoverSend(conversation: String, me: String, body: String) async throws {
         try await insertVoid("messages", ["conversation_id": conversation, "sender_id": me, "body": body])
+    }
+
+    // MARK: places maps miss (places.sql: Bucks pages, areas, dropped pins, India Post localities & pincodes)
+
+    private struct PlaceRow: Decodable {
+        var source: String
+        var id: String?
+        var name: String
+        var detail: String?
+        var lat: Double
+        var lng: Double
+    }
+
+    /// Bucks pages, areas, dropped pins, and India Post pincode/locality matches near `near` (matching BackendDiscover.kt).
+    public func searchPlaces(_ q: String, near: LatLng) async throws -> [MapServices.PlaceHit] {
+        let rows: [PlaceRow] = try await rpcList("search_places", ["q": q, "lat": near.lat, "lng": near.lng, "lim": 10])
+        return rows.map { MapServices.PlaceHit(name: $0.name, detail: $0.detail ?? "", at: LatLng($0.lat, $0.lng), source: $0.source) }
     }
 }

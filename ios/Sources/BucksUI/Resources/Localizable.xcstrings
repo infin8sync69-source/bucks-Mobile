@@ -1,0 +1,111 @@
+{
+  "sourceLanguage": "en",
+  "version": "1.0",
+  "strings": {
+    "Accept": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Accept" } },
+        "hi": { "stringUnit": { "state": "translated", "value": "स्वीकार करें" } },
+        "kn": { "stringUnit": { "state": "translated", "value": "ಸ್ವೀಕರಿಸಿ" } }
+      }
+    },
+    "Accept / Deliver": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Accept / Deliver" } },
+        "hi": { "stringUnit": { "state": "translated", "value": "स्वीकार / डिलीवरी" } },
+        "kn": { "stringUnit": { "state": "translated", "value": "ಸ್ವೀಕರಿಸಿ / ವಿತರಣೆ" } }
+      }
+    },
+    "Reject": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Reject" } },
+        "hi": { "stringUnit": { "state": "translated", "value": "अस्वीकार करें" } },
+        "kn": { "stringUnit": { "state": "translated", "value": "ತಿರಸ್ಕರಿಸಿ" } }
+      }
+    },
+    "Call customer": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Call customer" } },
+        "hi": { "stringUnit": { "state": "translated", "value": "ग्राहक को कॉल करें" } },
+        "kn": { "stringUnit": { "state": "translated", "value": "ಗ್ರಾಹಕರಿಗೆ ಕರೆ ಮಾಡಿ" } }
+      }
+    },
+    "Having a problem?": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Having a problem?" } },
+        "hi": { "stringUnit": { "state": "translated", "value": "कोई समस्या है?" } },
+        "kn": { "stringUnit": { "state": "translated", "value": "ಸಮಸ್ಯೆ ಇದೆಯೇ?" } }
+      }
+    },
+    "Need help?": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Need help?" } },
+        "hi": { "stringUnit": { "state": "translated", "value": "मदद चाहिए?" } },
+        "kn": { "stringUnit": { "state": "translated", "value": "ಸಹಾಯ ಬೇಕೇ?" } }
+      }
+    },
+    "More order options": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "More order options" } },
+        "hi": { "stringUnit": { "state": "translated", "value": "अधिक ऑर्डर विकल्प" } },
+        "kn": { "stringUnit": { "state": "translated", "value": "ಇನ್ನಷ್ಟು ಆರ್ಡರ್ ಆಯ್ಕೆಗಳು" } }
+      }
+    },
+    "Orders": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Orders" } },
+        "hi": { "stringUnit": { "state": "translated", "value": "ऑर्डर" } },
+        "kn": { "stringUnit": { "state": "translated", "value": "ಆರ್ಡರ್‌ಗಳು" } }
+      }
+    },
+    "Cart": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Cart" } },
+        "hi": { "stringUnit": { "state": "translated", "value": "कार्ट" } },
+        "kn": { "stringUnit": { "state": "translated", "value": "ಕಾರ್ಟ್" } }
+      }
+    },
+    "Undo": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Undo" } },
+        "hi": { "stringUnit": { "state": "translated", "value": "पूर्ववत करें" } },
+        "kn": { "stringUnit": { "state": "translated", "value": "ರದ್ದುಗೊಳಿಸಿ" } }
+      }
+    },
+    "Search this area": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Search this area" } },
+        "hi": { "stringUnit": { "state": "translated", "value": "इस क्षेत्र में खोजें" } },
+        "kn": { "stringUnit": { "state": "translated", "value": "ಈ ಪ್ರದೇಶದಲ್ಲಿ ಹುಡುಕಿ" } }
+      }
+    },
+    "Delivered · end trip": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Delivered · end trip" } },
+        "hi": { "stringUnit": { "state": "translated", "value": "डिलीवर हुआ · यात्रा समाप्त करें" } },
+        "kn": { "stringUnit": { "state": "translated", "value": "ವಿತರಿಸಲಾಗಿದೆ · ಪ್ರಯಾಣ ಮುಗಿಸಿ" } }
+      }
+    },
+    "I've arrived": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "I've arrived" } },
+        "hi": { "stringUnit": { "state": "translated", "value": "मैं पहुँच गया हूँ" } },
+        "kn": { "stringUnit": { "state": "translated", "value": "ನಾನು ತಲುಪಿದ್ದೇನೆ" } }
+      }
+    },
+    "Confirm PIN": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Confirm PIN" } },
+        "hi": { "stringUnit": { "state": "translated", "value": "पिन की पुष्टि करें" } },
+        "kn": { "stringUnit": { "state": "translated", "value": "PIN ದೃಢೀಕರಿಸಿ" } }
+      }
+    },
+    "Pro licence": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Pro licence" } },
+        "hi": { "stringUnit": { "state": "translated", "value": "प्रो लाइसेंस" } },
+        "kn": { "stringUnit": { "state": "translated", "value": "ಪ್ರೊ ಪರವಾನಗಿ" } }
+      }
+    }
+  }
+}

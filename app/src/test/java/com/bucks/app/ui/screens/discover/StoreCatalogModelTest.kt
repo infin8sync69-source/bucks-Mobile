@@ -1,6 +1,7 @@
 package com.bucks.app.ui.screens.discover
 
 import com.bucks.app.data.ItemRow
+import com.bucks.app.data.MediaPhoto
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
@@ -54,5 +55,27 @@ class StoreCatalogModelTest {
         listOf("Glass Bottle", "500 ml", "OIL-500ML", "Kachi Ghani Co", "cold-pressed", "Extraction", "Wooden Ghani").forEach { token ->
             assertTrue("Expected '$token' inside search blob '$blob'", blob.contains(token))
         }
+    }
+
+    @Test fun photosOfFallsBackAndSizedUrlPreservesFragments() {
+        val item = ItemRow(
+            listingId = "L1",
+            name = "Lamp",
+            price = 999,
+            photoUrl = "L1/fallback.jpg",
+            photos = listOf(MediaPhoto("  "), MediaPhoto("https://cdn.shopify.com/s/files/1/0635/a.jpg?width=1200&v=2#main")),
+        )
+        assertEquals(
+            listOf("https://cdn.shopify.com/s/files/1/0635/a.jpg?width=1200&v=2#main", "L1/fallback.jpg"),
+            photosOf(item),
+        )
+        assertEquals(
+            "https://cdn.shopify.com/s/files/1/0635/a.jpg?v=2&width=400#main",
+            sizedUrl(photosOf(item).first(), 400, "https://x.supabase.co"),
+        )
+        assertEquals(
+            "https://x.supabase.co/storage/v1/object/public/listing-media/L1/fallback.jpg",
+            sizedUrl("L1/fallback.jpg", 400, "https://x.supabase.co"),
+        )
     }
 }

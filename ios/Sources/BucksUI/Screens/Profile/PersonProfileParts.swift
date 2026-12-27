@@ -50,7 +50,7 @@ struct PersonRecommendationsTab: View {
                     ListRow(l?.title ?? "A page", subtitle: [up ? "Recommends" : "Doesn't recommend", r.comment.trimmingCharacters(in: .whitespaces).isEmpty ? nil : r.comment, accountAgo(r.createdAt)]
                                 .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "),
                             onTap: l.map { x in { router.push(.listing(x.id)) } },
-                            leading: { RowIcon(up ? "arrowshape.up.fill" : "arrowshape.down.fill") })
+                            leading: { RowIcon(up ? "arrow.up" : "arrow.down") })
                     BucksDivider()
                 }
             } else if failed {

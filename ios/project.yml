@@ -14,6 +14,9 @@ packages:
   Firebase:
     url: https://github.com/firebase/firebase-ios-sdk
     from: 11.0.0
+  LiveKit:
+    url: https://github.com/livekit/client-sdk-swift.git
+    from: 2.5.0
 targets:
   Bucks:
     type: application
@@ -30,8 +33,6 @@ targets:
         product: BucksCore
       - package: Bucks
         product: BucksUI
-      - package: Bucks
-        product: BucksUILegacy
       - package: Firebase
         product: FirebaseAuth
       - package: Firebase
@@ -40,6 +41,8 @@ targets:
         product: FirebaseAppCheck
       - package: Firebase
         product: FirebaseCrashlytics
+      - package: LiveKit
+        product: LiveKit
     # Crashlytics needs each release's dSYM to turn crash addresses into file and line. Only Release builds with GoogleService-Info.plist
     # upload (the release workflow); other builds skip it. Firebase's script reads files outside the declared inputs, hence no sandbox.
     postBuildScripts:
@@ -78,13 +81,13 @@ targets:
         UILaunchScreen:
           UIColorName: AccentColor
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
-        UIBackgroundModes: [location, remote-notification]
+        UIBackgroundModes: [location, remote-notification, voip]
         SupabaseURL: $(SUPABASE_URL)
         SupabaseAnonKey: $(SUPABASE_ANON_KEY)
         NSLocationWhenInUseUsageDescription: Bucks uses your location to find your pick-up point and nearby riders. Drivers who are online share it so riders can see them arrive.
         NSLocationAlwaysAndWhenInUseUsageDescription: Online drivers share their location in the background so riders can follow the trip.
         NSCameraUsageDescription: Bucks uses the camera to take photos and videos for posts, Moments and messages, and to scan recommendation codes.
-        NSMicrophoneUsageDescription: Bucks uses the microphone for voice commands and for the sound in videos you record.
+        NSMicrophoneUsageDescription: Bucks uses the microphone for audio/video calls and for the sound in videos you record.
         NSSpeechRecognitionUsageDescription: Bucks turns what you say into a search or command.
         NSPhotoLibraryUsageDescription: Bucks reads the photos and videos you choose, such as a vehicle document, a post or your UPI QR code.
         NSPhotoLibraryAddUsageDescription: Bucks saves photos and videos you choose to keep to your gallery.

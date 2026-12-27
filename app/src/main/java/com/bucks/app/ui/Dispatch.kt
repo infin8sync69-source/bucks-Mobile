@@ -100,13 +100,14 @@ class Dispatch(private val scope: CoroutineScope, private val social: Social, pr
     private var rideJob: Job? = null; private var noDriverJob: Job? = null
     private var rideDriver: TaskDriverRow? = null; private var ridePhone: String? = null
 
-    /** Reloads the picker's list for [kind] around [at]. A failed read keeps the last list (the map still shows drivers). */
-    suspend fun loadRideOptions(at: LatLng, kind: VehicleKind) {
+    /** Reloads the picker's list around [at]. Null [kind] fetches all nearby online vehicles (bike, auto, cab). */
+    suspend fun loadRideOptions(at: LatLng, kind: VehicleKind? = null) {
         val rows = runCatching { Backend.rideOptions(at, kind) }.getOrNull() ?: return
-        rideOptions = rows.filter { it.vehicle == kind }
+        rideOptions = if (kind == null) rows else rows.filter { it.vehicle == kind }
         picks = picks.intersect(rideOptions.map { it.pick }.toSet())
     }
     fun togglePick(pick: String) { picks = if (pick in picks) picks - pick else picks + pick }
+    fun selectOnly(pick: String) { picks = setOf(pick) }
     fun clearPicks() { picks = emptySet() }
     /** The ticked drivers, in list order (nearest first). */
     val pickedOptions: List<RideOption> get() = rideOptions.filter { it.pick in picks }
@@ -120,6 +121,23 @@ class Dispatch(private val scope: CoroutineScope, private val social: Social, pr
                 _ride.value?.takeIf { it.id == r.id }?.let { _ride.value = it.copy(picked = 0) }
                 startNoDriverTimer(r.id, 0); refreshRide(r.id)
             } finally { widening = false } }
+    }
+
+    /** Voluntary customer tip while searching or after no driver accepted: increases fare and restarts ringing. */
+    fun boostRide(add: Int) {
+        val r = _ride.value ?: return
+        if (r.status != RideStatus.SEARCHING && r.status != RideStatus.NO_DRIVER) return
+        if (widening) return
+        go {
+            widening = true
+            try {
+                val t = ResilienceBackend.boostRide(r.id, add)
+                _ride.value?.takeIf { it.id == r.id }?.let { _ride.value = it.copy(fare = t.fare, status = RideStatus.SEARCHING, picked = 0) }
+                startNoDriverTimer(r.id, 0); refreshRide(r.id)
+                toast("Added +₹$add — ringing drivers nearby again.")
+            } catch (e: Exception) { toast(resilienceErr(e, "Could not add boost.")) }
+            finally { widening = false }
+        }
     }
 
     /** Books an auto or cab: creates the task, then follows it. Bikes carry goods only. The fare and distance shown afterwards are the server's (contract C3).
@@ -317,8 +335,8 @@ class Dispatch(private val scope: CoroutineScope, private val social: Social, pr
         val items = geo.orderItems ?: 0
         val dr = DriverRide(t.id, DriverRideStatus.RINGING, who?.name?.ifBlank { null } ?: Str.get(R.string.g5_customer), Trust(who?.trustUp ?: 0, who?.trustDown ?: 0),
             pickupAt = if (delivery) t.pickupLabel.ifBlank { Str.get(R.string.g5_the_shop) }.let { if (items > 0) Str.plural(R.plurals.g5_pickup_items, items, it, items) else it } else t.pickupLabel.ifBlank { Str.get(R.string.g5_pickup_point) },
-            dropAt = t.dropLabel.ifBlank { Str.get(R.string.g5_drop_point) }, km = t.km, fare = t.fare, pin = "", secondsLeft = 15, pickupKm = round1(Geo.distanceKm(me, geo.pickup)),
-            kind = vehicle?.kind?.let { kindOf(it) } ?: kindOf(t.vehicleKind), driver = me, pickup = geo.pickup, drop = geo.drop, customerPhone = "")
+            dropAt = t.dropLabel.ifBlank { Str.get(R.string.g5_drop_point) }, km = t.km, fare = t.fare, pin = "", secondsLeft = 30, pickupKm = round1(Geo.distanceKm(me, geo.pickup)),
+            kind = vehicle?.kind?.let { kindOf(it) } ?: kindOf(t.vehicleKind), driver = me, pickup = geo.pickup, drop = geo.drop, customerPhone = "", isDelivery = delivery)
         _driverRide.value = dr
         startCountdown()
     }
@@ -336,6 +354,34 @@ class Dispatch(private val scope: CoroutineScope, private val social: Social, pr
     fun driverDecline() { val cur = _driverRide.value?.takeIf { it.status == DriverRideStatus.RINGING } ?: return
         countdownJob?.cancel(); passed += cur.id; _driverRide.value = null; toast(Str.get(R.string.g5_passed))
         go { runCatching { Backend.passTask(cur.id, false) }; nudges.trySend(Unit) } }
+
+    /** Lists all live waiting tasks this driver can claim right now, ignoring the 30s local popup pass list. */
+    suspend fun openJobs(): List<TaskRow> =
+        if (!enabled || !online || !social.hereKnown) emptyList()
+        else runCatching { Backend.openTasksNear(here) }.getOrDefault(emptyList())
+
+    /** Claims a waiting delivery or ride directly from the Available Deliveries sheet. */
+    fun acceptOpenJob(t: TaskRow, onDone: (Boolean) -> Unit = {}) {
+        if (busy) return
+        passed.remove(t.id)
+        go {
+            busy = true
+            try {
+                when (val res = claim(t.id)) {
+                    Claim.Won -> {
+                        val geo = runCatching { Backend.taskGeo(t.id) }.getOrNull()
+                        if (geo != null) restoreDriverTrip(geo)
+                        else ringTask(t)
+                        toast(Str.get(if (t.type == "DELIVERY") R.string.g5_claim_won_delivery else R.string.g5_claim_won_ride))
+                        onDone(true)
+                    }
+                    Claim.Taken -> { toast(Str.get(R.string.g5_claim_taken)); onDone(false) }
+                    Claim.Unreachable -> { toast(Str.get(R.string.g5_cant_reach)); onDone(false) }
+                    is Claim.Refused -> { toast(res.message); onDone(false) }
+                }
+            } finally { busy = false }
+        }
+    }
 
     private sealed interface Claim { data object Won : Claim; data object Taken : Claim; data object Unreachable : Claim; class Refused(val message: String) : Claim }
     private fun ownedByMe(t: TaskGeoRow) = t.driverId == social.me?.id && t.status in setOf("MATCHED", "ARRIVED", "IN_PROGRESS")
@@ -454,6 +500,45 @@ class Dispatch(private val scope: CoroutineScope, private val social: Social, pr
     fun rateRider(vote: Int, comment: String, reason: String?) { val id = _driverRide.value?.id ?: return
         go { Backend.rateRider(id, vote, comment, if (vote < 0) reason else null) } }
     fun closeTrip() { stopDriverTask(); _driverRide.value = null; nudges.trySend(Unit) }
+    /** Penalty-free driver exit after waiting 5 min at pickup on a ride (logged as MISSED, not CANCELLED cap). */
+    fun riderNoShow(done: (Boolean) -> Unit = {}) {
+        val d = _driverRide.value ?: run { done(false); return }
+        if (handingBack || busy) return
+        driverGen++
+        scope.launch {
+            handingBack = true
+            try { ResilienceBackend.riderNoShowCancel(d.id); stopDriverTask(); passed += d.id; _driverRide.value = null; nudges.trySend(Unit); toast("Cancelled as customer no-show."); done(true) }
+            catch (e: CancellationException) { throw e }
+            catch (e: Exception) { toast(resilienceErr(e, "Wait 5 minutes at pickup first.")); done(false) }
+            finally { handingBack = false }
+        }
+    }
+    /** Penalty-free delivery release after waiting 10 min at the shop (re-queues to other riders). */
+    fun shopDelayRelease(done: (Boolean) -> Unit = {}) {
+        val d = _driverRide.value ?: run { done(false); return }
+        if (handingBack || busy) return
+        driverGen++
+        scope.launch {
+            handingBack = true
+            try { ResilienceBackend.shopDelayRelease(d.id); stopDriverTask(); passed += d.id; _driverRide.value = null; nudges.trySend(Unit); toast("Released due to shop delay."); done(true) }
+            catch (e: CancellationException) { throw e }
+            catch (e: Exception) { toast(resilienceErr(e, "Wait 10 minutes at the shop first.")); done(false) }
+            finally { handingBack = false }
+        }
+    }
+    /** Mark an in-progress delivery failed when customer cannot be reached at drop. */
+    fun markDeliveryFailed(reason: String = "Customer unreachable", done: (Boolean) -> Unit = {}) {
+        val d = _driverRide.value ?: run { done(false); return }
+        if (handingBack || busy) return
+        driverGen++
+        scope.launch {
+            handingBack = true
+            try { ResilienceBackend.markDeliveryFailed(d.id, reason); stopDriverTask(); passed += d.id; _driverRide.value = null; nudges.trySend(Unit); toast("Marked failed — shop alerted to arrange return."); done(true) }
+            catch (e: CancellationException) { throw e }
+            catch (e: Exception) { toast(resilienceErr(e, "Could not mark delivery failed.")); done(false) }
+            finally { handingBack = false }
+        }
+    }
     /** Hands the request back so it rings other drivers. Allowed from the way to the pick-up and at the pick-up, not once the PIN is in. [reason] is a CancelReasons.driver code; [done] says whether it happened. */
     fun driverCancel(reason: String?, note: String = "", done: (Boolean) -> Unit = {}) { val d = _driverRide.value ?: run { done(true); return }
         if (d.status == DriverRideStatus.RINGING) { driverDecline(); done(true); return }

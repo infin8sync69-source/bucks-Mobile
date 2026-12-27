@@ -3,6 +3,7 @@ package com.bucks.app.ui.screens.commerce
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import com.bucks.app.R
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
@@ -29,6 +30,7 @@ import com.bucks.app.data.listingPoint
 import com.bucks.app.ui.BucksViewModel
 import com.bucks.app.ui.Commerce
 import com.bucks.app.ui.components.*
+import com.bucks.app.ui.theme.accent
 
 /**
  * The cart, one card per store. Each store becomes its own order with its own delivery (its own rider, fee and payment), so the
@@ -47,6 +49,13 @@ fun CloudCartScreen(vm: BucksViewModel, onBack: () -> Unit, onPlaced: (List<Stri
     val ctx = androidx.compose.ui.platform.LocalContext.current; val scope = rememberCoroutineScope()
     var dropLabel by rememberSaveable { mutableStateOf(social.me?.area ?: "") }
     var confirmClear by remember { mutableStateOf(false) }
+    var removedUndo by remember { mutableStateOf<Triple<com.bucks.app.data.ListingRow, com.bucks.app.data.ItemRow, Int>?>(null) }
+    LaunchedEffect(removedUndo) {
+        if (removedUndo != null) {
+            kotlinx.coroutines.delay(5_000L)
+            removedUndo = null
+        }
+    }
     val ids = stores.map { it.listing.id }
     val points = remember { mutableStateMapOf<String, LatLng>() }
     LaunchedEffect(ids) {
@@ -58,11 +67,21 @@ fun CloudCartScreen(vm: BucksViewModel, onBack: () -> Unit, onPlaced: (List<Stri
     // Today's prices and stock, once each time the cart opens.
     LaunchedEffect(Unit) { commerce.refreshCart() }
     DisposableEffect(Unit) { onDispose { commerce.clearCartNotes() } }
-    // The drop point: where the phone is, or a saved address pinned for deliveries (order home from the office).
+    // Require a saved full delivery address (preferred/selected address, using its GPS pin when set, else phone GPS).
     var dropAddrId by rememberSaveable { mutableStateOf<String?>(null) }
-    val pinned = commerce.addresses.filter { it.pin != null }
-    val dropAddr = pinned.firstOrNull { it.id == dropAddrId } ?: if (s.me == null) pinned.firstOrNull { it.isDefault } ?: pinned.firstOrNull() else null
+    val savedAddresses = commerce.addresses
+    val dropAddr = savedAddresses.firstOrNull { it.id == dropAddrId }
+        ?: savedAddresses.firstOrNull { it.isDefault }
+        ?: savedAddresses.firstOrNull()
     val here = dropAddr?.pin ?: s.me
+    fun fullDropText(a: AddressRow): String = listOfNotNull(
+        a.name.takeIf { it.isNotBlank() }?.let { n -> if (a.phone.isNotBlank()) "$n (${a.phone})" else n },
+        a.oneLine.takeIf { it.isNotBlank() }
+    ).joinToString(" · ").take(120)
+    LaunchedEffect(dropAddr?.id, dropAddr?.oneLine) {
+        val a = dropAddr ?: return@LaunchedEffect
+        dropLabel = fullDropText(a)
+    }
     // A shop is "near" when it is inside its own delivery radius (5 km when it hasn't set one); farther away only shipping works.
     // Until the position or the shop's location is known, treat it as near so the usual options show.
     fun near(st: Commerce.StoreCart): Boolean { val at = points[st.listing.id]; if (here == null || at == null) return true
@@ -128,56 +147,73 @@ fun CloudCartScreen(vm: BucksViewModel, onBack: () -> Unit, onPlaced: (List<Stri
                                     Muted(listOfNotNull(rupees(l.item.price), l.item.unit.ifBlank { null }).joinToString(" · "))
                                 }
                                 AddStepper(l.qty) { d -> commerce.add(shop, l.item, d) }
-                                IconButton({ l.item.id?.let { commerce.remove(it) } }, Modifier.size(48.dp)) { Icon(Icons.Rounded.Close, stringResource(R.string.g7_cd_cart_remove, l.item.name), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+                                IconButton({ l.item.id?.let { removedUndo = Triple(shop, l.item, l.qty); commerce.remove(it) } }, Modifier.size(48.dp)) { Icon(Icons.Rounded.Close, stringResource(R.string.g7_cd_cart_remove, l.item.name), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
                                 Text(rupees(l.amount), style = MaterialTheme.typography.titleSmall, modifier = Modifier.widthIn(min = 56.dp), textAlign = TextAlign.End)
                             }
                         }
                         Divider()
                         Row(Modifier.padding(top = 8.dp)) { Text(stringResource(R.string.g7_cart_items_from, shop.title), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f)); Text(rupees(st.amount), style = MaterialTheme.typography.titleLarge) }
                     }
-                    Label(stringResource(R.string.g7_cart_how))
-                    if (blocked(st)) Notice(stringResource(R.string.g7_cart_too_far, shop.title), Modifier.padding(bottom = 8.dp))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (ships(st)) Chip(stringResource(R.string.g7_cart_mode_ship), selected = mode == "SHIP", icon = Icons.Rounded.LocalShipping) { modes[shop.id] = "SHIP" }
-                        if (near(st)) {
-                            Chip(stringResource(R.string.g7_cart_mode_marketplace), selected = mode == "MARKETPLACE", icon = Icons.Rounded.TwoWheeler) { modes[shop.id] = "MARKETPLACE" }
-                            if (hasRiders[shop.id] == true) Chip(stringResource(R.string.g7_cart_mode_store_rider), selected = mode == "STORE_RIDER", icon = Icons.Rounded.Storefront) { modes[shop.id] = "STORE_RIDER" }
-                            Chip(stringResource(R.string.g7_cart_mode_pickup), selected = mode == "PICKUP", icon = Icons.Rounded.DirectionsWalk) { modes[shop.id] = "PICKUP" }
+                    if (blocked(st)) Notice(stringResource(R.string.g7_cart_too_far, shop.title), Modifier.padding(top = 10.dp))
+                    val modeTitle = when (mode) {
+                        "SHIP" -> stringResource(R.string.g7_cart_mode_ship)
+                        "STORE_RIDER" -> stringResource(R.string.g7_cart_mode_store_rider)
+                        "PICKUP" -> stringResource(R.string.g7_cart_mode_pickup)
+                        else -> stringResource(R.string.g7_cart_mode_marketplace)
+                    }
+                    val modeSub = when {
+                        mode == "SHIP" -> if (shipFee(st) == 0) stringResource(R.string.g7_cart_ship_free) else stringResource(R.string.g7_cart_ship_fee, rupees(shipFee(st)))
+                        mode == "PICKUP" -> shop.area.ifBlank { "No delivery fee" }
+                        freeDelivery -> "Free delivery"
+                        else -> localFee(st)?.let { "${rupees(it)} delivery" } ?: "Fee calculated at checkout"
+                    }
+                    val modeIcon = when (mode) { "SHIP" -> Icons.Rounded.LocalShipping; "PICKUP" -> Icons.Rounded.DirectionsWalk; "STORE_RIDER" -> Icons.Rounded.Storefront; else -> Icons.Rounded.TwoWheeler }
+                    var showModeSheet by remember { mutableStateOf(false) }
+                    var showPaySheet by remember { mutableStateOf(false) }
+                    Surface(
+                        Modifier.fillMaxWidth().padding(top = 12.dp),
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    ) {
+                        Column {
+                            ListItem(
+                                headlineContent = { Text(modeTitle, style = MaterialTheme.typography.titleSmall) },
+                                supportingContent = { Text(modeSub, style = MaterialTheme.typography.bodySmall) },
+                                leadingContent = { Icon(modeIcon, null, tint = MaterialTheme.colorScheme.primary) },
+                                trailingContent = { Text("Change", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge) },
+                                modifier = Modifier.clickable { showModeSheet = true }
+                            )
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            ListItem(
+                                headlineContent = { Text(if (payment == "COD") "Cash on delivery" else "Pay online (UPI)", style = MaterialTheme.typography.titleSmall) },
+                                supportingContent = { Text(if (payment == "COD") "Pay cash on arrival" else "GPay, PhonePe, Paytm · 0% fee", style = MaterialTheme.typography.bodySmall) },
+                                leadingContent = { Icon(if (payment == "COD") Icons.Rounded.Payments else Icons.Rounded.QrCode2, null, tint = MaterialTheme.colorScheme.primary) },
+                                trailingContent = { if (codAllowed) Text("Change", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge) else null },
+                                modifier = Modifier.then(if (codAllowed) Modifier.clickable { showPaySheet = true } else Modifier)
+                            )
                         }
                     }
-                    Notice(when {
-                        mode == "SHIP" -> listOfNotNull(
-                            if (shipFee(st) == 0) stringResource(R.string.g7_cart_ship_free) else if (num(st, "free_ship_above") > 0) stringResource(R.string.g7_cart_ship_fee_free_above, rupees(shipFee(st)), rupees(num(st, "free_ship_above"))) else stringResource(R.string.g7_cart_ship_fee, rupees(shipFee(st))),
-                            (shop.details["dispatch_days"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.takeIf { it.isNotBlank() }?.let { stringResource(R.string.g7_cart_ships_in_days, it) },
-                            stringResource(R.string.g7_cart_ship_accept, shop.title)).joinToString(" ")
-                        mode == "PICKUP" -> if (shop.area.isBlank()) stringResource(R.string.g7_cart_pickup_note, shop.title) else stringResource(R.string.g7_cart_pickup_note_area, shop.title, shop.area)
-                        freeDelivery -> stringResource(R.string.g7_cart_free_delivery, shop.title)
-                        mode == "STORE_RIDER" -> localFee(st)?.let { stringResource(R.string.g7_cart_store_rider_fee, rupees(it), shop.title) } ?: stringResource(R.string.g7_cart_store_rider_nofee, shop.title)
-                        else -> localFee(st)?.let { stringResource(R.string.g7_cart_rider_fee, rupees(it)) } ?: stringResource(R.string.g7_cart_rider_nofee)
-                    }, Modifier.padding(top = 12.dp, bottom = 12.dp))
-                    // The shop's own delivery-time promise, for the local delivery modes (shipping has its own "ships in").
-                    if (mode in setOf("MARKETPLACE", "STORE_RIDER")) com.bucks.app.ui.DeliveryTimes.summary(shop.details)?.let { Muted(stringResource(R.string.g7_dtime_cart, shop.title, it), Modifier.padding(bottom = 10.dp)) }
-                    // Nobody online to carry it right now: say so before the order is placed and offer what works. Inviting delivery
-                    // agents is the shop's job, so the buyer isn't offered it here (QA BUG-027).
+                    if (showModeSheet) CartOptionSheet("How do you want it?", { showModeSheet = false }) {
+                        if (ships(st)) CartChoiceRow(Icons.Rounded.LocalShipping, stringResource(R.string.g7_cart_mode_ship), if (shipFee(st) == 0) stringResource(R.string.g7_cart_ship_free) else stringResource(R.string.g7_cart_ship_fee, rupees(shipFee(st))), mode == "SHIP") { modes[shop.id] = "SHIP"; showModeSheet = false }
+                        if (near(st)) {
+                            CartChoiceRow(Icons.Rounded.TwoWheeler, stringResource(R.string.g7_cart_mode_marketplace), if (freeDelivery) "Free delivery" else localFee(st)?.let { "${rupees(it)} · paid to rider at door" } ?: "Fee calculated from drop pin", mode == "MARKETPLACE") { modes[shop.id] = "MARKETPLACE"; showModeSheet = false }
+                            if (hasRiders[shop.id] == true) CartChoiceRow(Icons.Rounded.Storefront, stringResource(R.string.g7_cart_mode_store_rider), if (freeDelivery) "Free delivery" else localFee(st)?.let { "${rupees(it)} · with order" } ?: "Shop's own rider", mode == "STORE_RIDER") { modes[shop.id] = "STORE_RIDER"; showModeSheet = false }
+                            CartChoiceRow(Icons.Rounded.DirectionsWalk, stringResource(R.string.g7_cart_mode_pickup), "No delivery fee · collect when ready", mode == "PICKUP") { modes[shop.id] = "PICKUP"; showModeSheet = false }
+                        }
+                    }
+                    if (showPaySheet && codAllowed) CartOptionSheet("Pay ${shop.title} with", { showPaySheet = false }) {
+                        CartChoiceRow(Icons.Rounded.QrCode2, "Pay online (UPI)", "GPay, PhonePe, Paytm or BHIM · 0% fee", payment == "UPI") { payments[shop.id] = "UPI"; showPaySheet = false }
+                        CartChoiceRow(Icons.Rounded.Payments, "Cash on delivery (COD)", "Pay cash when your order arrives", payment == "COD") { payments[shop.id] = "COD"; showPaySheet = false }
+                    }
+                    // Keep only actionable warnings visible by default.
                     noRiderWarning(shop.title, mode, near(st), riderIds[shop.id], agents[shop.id], commerce.deliveryRadiusLabel)?.let { w ->
-                        Notice(w, Modifier.padding(bottom = 12.dp))
+                        Notice(w, Modifier.padding(top = 10.dp))
                     }
-                    localFee(st)?.takeIf { it > 0 }?.let { f -> Row(Modifier.padding(top = 8.dp)) { Muted(stringResource(R.string.g7_cart_items_plus_delivery, rupees(st.amount), rupees(f)), Modifier.weight(1f)); Text(rupees(st.amount + f), style = MaterialTheme.typography.titleSmall) } }
-                    if (mode == "SHIP") Row(Modifier.padding(top = 8.dp)) { Muted(if (shipFee(st) == 0) stringResource(R.string.g7_cart_items_free_shipping, rupees(st.amount)) else stringResource(R.string.g7_cart_items_plus_shipping, rupees(st.amount), rupees(shipFee(st))), Modifier.weight(1f)); Text(rupees(st.amount + shipFee(st)), style = MaterialTheme.typography.titleSmall) }
-                    Label(stringResource(R.string.g7_cart_pay_with, shop.title))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Chip(stringResource(R.string.g7_cart_pay_upi), selected = payment == "UPI", icon = Icons.Rounded.QrCode2) { payments[shop.id] = "UPI" }
-                        if (codAllowed) Chip(stringResource(R.string.g7_cart_pay_cod), selected = payment == "COD", icon = Icons.Rounded.Payments) { payments[shop.id] = "COD" }
-                    }
-                    Muted(when {
-                        payment == "COD" -> if (mode == "SHIP") stringResource(R.string.g7_cart_cod_courier) else stringResource(R.string.g7_cart_cod_rider)
-                        mode == "MARKETPLACE" && !freeDelivery -> stringResource(R.string.g7_cart_upi_note_rider)
-                        else -> stringResource(R.string.g7_cart_upi_note)
-                    }, Modifier.padding(top = 8.dp))
                     // Each shop is its own cart (QA BUG-062/063): with more than one, any shop can be checked out on its own; the rest stay here.
                     if (stores.size > 1) {
                         val oneTotal = st.amount + if (mode == "SHIP") shipFee(st) else (localFee(st) ?: 0)
-                        val canOne = !commerce.placing && !blocked(st) && (mode !in setOf("MARKETPLACE", "STORE_RIDER") || (dropLabel.isNotBlank() && here != null)) && (mode != "SHIP" || address != null)
+                        val canOne = !commerce.placing && !blocked(st) && (mode !in setOf("MARKETPLACE", "STORE_RIDER") || (dropAddr != null && dropLabel.isNotBlank() && here != null)) && (mode != "SHIP" || address != null)
                         GhostButton(if (commerce.placing) stringResource(R.string.g7_cart_placing) else stringResource(R.string.gl_cart_checkout_one, shop.title, rupees(oneTotal)), Modifier.padding(top = 14.dp), enabled = canOne) {
                             val choice = Commerce.Choice(mode, payment, if (mode == "PICKUP") shop.area else dropLabel, if (mode == "SHIP") address else null)
                             commerce.checkoutAll(mapOf(shop.id to choice), here) { ids -> ids.firstOrNull()?.let(onPlacedOne) }
@@ -191,20 +227,47 @@ fun CloudCartScreen(vm: BucksViewModel, onBack: () -> Unit, onPlaced: (List<Stri
                 AddressCard(address) { addressSheet = true }
                 Spacer(Modifier.height(14.dp))
             }
-            // Delivery needs the phone's real position: it is the rider's drop pin and what each fee is worked out from.
+            // Require the customer's full saved delivery address (name, phone, house/flat no., street, pincode, city, state + pin).
             if (needsDrop) {
-                if (pinned.isNotEmpty()) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (s.me != null) Chip(stringResource(R.string.g7_cart_where_i_am), selected = dropAddr == null, icon = Icons.Rounded.MyLocation) { dropAddrId = null; dropLabel = social.me?.area ?: "" }
-                    pinned.forEach { a -> Chip(a.label.ifBlank { a.line1.take(18) }, selected = dropAddr?.id == a.id, icon = Icons.Rounded.Home) { dropAddrId = a.id; dropLabel = listOf(a.line1, a.line2).filter { it.isNotBlank() }.joinToString(", ").take(120) } }
+                Text(stringResource(R.string.g7_cart_deliver_to), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 6.dp).semantics { heading() })
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    savedAddresses.forEach { a ->
+                        val chipLabel = listOfNotNull(a.label.ifBlank { a.line1.take(18) }, if (a.isDefault) "★" else null).joinToString(" ")
+                        Chip(chipLabel, selected = dropAddr?.id == a.id, icon = Icons.Rounded.Home) {
+                            dropAddrId = a.id; addressId = a.id
+                            dropLabel = fullDropText(a)
+                        }
+                    }
+                    Chip("Add new address", selected = false, icon = Icons.Rounded.AddLocationAlt) {
+                        addressSheet = true
+                    }
                 }
-                BucksField(dropLabel, { dropLabel = it.take(120) }, stringResource(R.string.g7_cart_deliver_to), stringResource(R.string.g7_cart_deliver_to_hint))
+                AddressCard(dropAddr) { addressSheet = true }
+                if (dropAddr != null) {
+                    Spacer(Modifier.height(10.dp))
+                    BucksField(dropLabel, { dropLabel = it.take(120) }, "Delivery note / landmark", "Add flat, floor, or landmark note")
+                } else {
+                    Muted("Please add your full delivery address (name, mobile, house/flat no., street & pincode) to place an order.", Modifier.padding(top = 8.dp, bottom = 10.dp))
+                }
                 if (here == null) Notice(stringResource(R.string.g7_cart_need_location), Modifier.padding(top = 8.dp, bottom = 14.dp))
-                else Muted(if (dropAddr != null) stringResource(R.string.g7_cart_drop_pinned, dropAddr.label.ifBlank { stringResource(R.string.g7_cart_this_address) }) else stringResource(R.string.g7_cart_drop_here), Modifier.padding(top = 6.dp, bottom = 14.dp))
+                else if (dropAddr != null) Muted(
+                    if (dropAddr.pin != null) stringResource(R.string.g7_cart_drop_pinned, dropAddr.label.ifBlank { stringResource(R.string.g7_cart_this_address) })
+                    else stringResource(R.string.cart_no_pin_using_gps),
+                    Modifier.padding(top = 6.dp, bottom = 14.dp)
+                )
             }
             Spacer(Modifier.height(12.dp))
         }
         Surface(shadowElevation = 8.dp, color = MaterialTheme.colorScheme.surface) {
             Column(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 12.dp)) {
+                removedUndo?.let { (uShop, uItem, uQty) ->
+                    Surface(color = MaterialTheme.colorScheme.inverseSurface, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
+                        Row(Modifier.padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("Removed ${uItem.name}", color = MaterialTheme.colorScheme.inverseOnSurface, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f), maxLines = 1)
+                            TextButton({ commerce.add(uShop, uItem, uQty); removedUndo = null }) { Text("Undo", color = MaterialTheme.colorScheme.inversePrimary) }
+                        }
+                    }
+                }
                 // What went wrong last time stays here, next to the button, until the next try (a toast is easy to miss).
                 if (commerce.checkoutErrors.isNotEmpty()) Surface(color = MaterialTheme.colorScheme.errorContainer, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
                     Column(Modifier.padding(12.dp)) {
@@ -222,13 +285,14 @@ fun CloudCartScreen(vm: BucksViewModel, onBack: () -> Unit, onPlaced: (List<Stri
                 when {
                     commerce.placing -> {}
                     farShop != null -> Muted(stringResource(R.string.g7_cart_too_far, farShop.listing.title), Modifier.padding(bottom = 8.dp))
+                    needsDrop && dropAddr == null -> SmallButton("Add full delivery address", Modifier.padding(bottom = 10.dp), tonal = true) { addressSheet = true }
                     needsDrop && here == null -> LocationNeeded(vm, stringResource(R.string.g7_cart_need_location), Modifier.padding(bottom = 10.dp))
                     needsDrop && dropLabel.isBlank() -> Muted(stringResource(R.string.g7_cart_why_drop), Modifier.padding(bottom = 8.dp))
                     needsAddress && address == null -> Muted(stringResource(R.string.g7_cart_why_address), Modifier.padding(bottom = 8.dp))
                 }
                 PrimaryButton(if (commerce.placing) stringResource(R.string.g7_cart_placing) else if (stores.size == 1) stringResource(R.string.g7_cart_place_one, total) else pluralStringResource(R.plurals.g7_cart_place_n, stores.size, stores.size, total),
-                    enabled = !commerce.placing && stores.none { blocked(it) } && (!needsDrop || (dropLabel.isNotBlank() && here != null)) && (!needsAddress || address != null)) {
-                    val choices = stores.associate { st -> st.listing.id to Commerce.Choice(modeOf(st), paymentOf(st), if (modeOf(st) == "PICKUP") st.listing.area else dropLabel, if (modeOf(st) == "SHIP") address else null) }
+                    enabled = !commerce.placing && stores.none { blocked(it) } && (!needsDrop || (dropAddr != null && dropLabel.isNotBlank() && here != null)) && (!needsAddress || address != null)) {
+                    val choices = stores.associate { st -> st.listing.id to Commerce.Choice(modeOf(st), paymentOf(st), if (modeOf(st) == "PICKUP") st.listing.area else dropLabel, if (modeOf(st) == "SHIP") address else dropAddr) }
                     commerce.checkoutAll(choices, here, onPlaced)
                 }
                 Muted(if (stores.size > 1) stringResource(R.string.g7_cart_accept_multi) else if (modeOf(stores.first()) == "SHIP") stringResource(R.string.g7_cart_accept_24h, stores.first().listing.title) else stringResource(R.string.g7_cart_accept_5m, stores.first().listing.title),
@@ -236,7 +300,10 @@ fun CloudCartScreen(vm: BucksViewModel, onBack: () -> Unit, onPlaced: (List<Stri
             }
         }
     }
-    if (addressSheet) AddressSheet(vm, address?.id, startNew = addressList.isEmpty(), onPick = { a -> addressId = a.id }, onDismiss = { addressSheet = false })
+    if (addressSheet) AddressSheet(vm, (dropAddr ?: address)?.id, startNew = addressList.isEmpty(), onPick = { a ->
+        addressId = a.id; dropAddrId = a.id
+        dropLabel = fullDropText(a)
+    }, onDismiss = { addressSheet = false })
     if (confirmClear) AlertDialog(onDismissRequest = { confirmClear = false }, title = { Text(stringResource(R.string.g7_cart_empty_title)) }, text = { Text(if (stores.size > 1) pluralStringResource(R.plurals.g7_cart_empty_all, stores.size, stores.size) else stringResource(R.string.g7_cart_empty_from, stores.firstOrNull()?.listing?.title ?: stringResource(R.string.g7_cart_this_shop))) },
         confirmButton = { TextButton({ confirmClear = false; commerce.clear() }) { Text(stringResource(R.string.g7_cart_empty_it), color = MaterialTheme.colorScheme.error) } }, dismissButton = { TextButton({ confirmClear = false }) { Text(stringResource(R.string.g7_cart_keep)) } })
 }
@@ -254,6 +321,66 @@ private fun noRiderWarning(shop: String, mode: String, near: Boolean, riderIds: 
             else stringResource(R.string.g7_rd_cart_none, radius, shop) + " " + stringResource(R.string.g7_rd_cart_use_pickup)
         "STORE_RIDER" -> if (riderIds == null || riderIds.any { it in agents }) null else stringResource(R.string.g7_rd_cart_store_offline, shop)
         else -> null
+    }
+}
+
+@Composable
+private fun V1PayMethodCard(
+    title: String,
+    subtitle: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+        color = if (selected) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surface,
+        border = androidx.compose.foundation.BorderStroke(
+            if (selected) 1.5.dp else 1.dp,
+            if (selected) MaterialTheme.accent.colour else MaterialTheme.colorScheme.outlineVariant
+        ),
+        onClick = onClick
+    ) {
+        Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, null, tint = if (selected) MaterialTheme.accent.colour else MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                Text(title, style = MaterialTheme.typography.titleSmall)
+                Muted(subtitle)
+            }
+            RadioButton(selected = selected, onClick = null)
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CartOptionSheet(title: String, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    ModalBottomSheet(onDismissRequest = onDismiss, dragHandle = { SheetCloseHandle(onDismiss) }) {
+        Column(Modifier.padding(horizontal = Gutter).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(bottom = 4.dp))
+            content()
+        }
+    }
+}
+
+@Composable
+private fun CartChoiceRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, subtitle: String, selected: Boolean, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
+        color = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f) else MaterialTheme.colorScheme.surface,
+        border = androidx.compose.foundation.BorderStroke(if (selected) 1.5.dp else 1.dp, if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, null, tint = MaterialTheme.colorScheme.primary)
+            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                Text(title, style = MaterialTheme.typography.titleSmall)
+                Muted(subtitle)
+            }
+            RadioButton(selected = selected, onClick = null)
+        }
     }
 }
 

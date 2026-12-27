@@ -136,4 +136,4 @@ select pg_temp.as_user('fc');
 select pg_temp.check('someone else''s fleet is empty for me', not exists (select 1 from fleet_vehicles()) and not exists (select 1 from fleet_payouts()));
 
 \echo '== 7. today''s rides are untouched'
-select 'a truck ride through request_ride -> ' || pg_temp.expect_fail('select request_ride(''TRUCK'', 12.97, 77.59, '''', 13.0, 77.6, '''', 5, 0)', 'auto or a cab');
+select 'a truck ride through request_ride -> ' || pg_temp.expect_fail('select request_ride(''TRUCK'', 12.97, 77.59, '''', 13.0, 77.6, '''', 5, 0)', 'bike, auto, or cab');

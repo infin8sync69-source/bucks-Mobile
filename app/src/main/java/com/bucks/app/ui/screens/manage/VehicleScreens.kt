@@ -26,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.bucks.app.data.Picked
@@ -70,7 +71,13 @@ fun VehiclesScreen(vm: BucksViewModel, onBack: () -> Unit, onEdit: (id: String?)
                             Column(Modifier.weight(1f).padding(start = 14.dp)) {
                                 Text(v.model.ifBlank { vehicleKindLabel(v.kind) }, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Muted(stringResource(R.string.g5_acct_amount_status, vehicleKindLabel(v.kind), v.plate))
-                                Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) { StatusPill(v); if (!owner) PillGrey(stringResource(R.string.g5_veh_driver)) }
+                                Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    StatusPill(v)
+                                    if (!owner) PillGrey(stringResource(R.string.g5_veh_driver))
+                                    if (v.basePrice != null || v.perKmPrice != null) {
+                                        PillGrey("₹${v.basePrice ?: 0} + ₹${v.perKmPrice ?: 0}/km")
+                                    }
+                                }
                             }
                         }
                         Muted(when (v.status) {
@@ -102,7 +109,7 @@ fun VehiclesScreen(vm: BucksViewModel, onBack: () -> Unit, onEdit: (id: String?)
 
 /** Add or edit a vehicle; documents go to the private docs bucket under my folder. Only the owner can save. */
 @Composable
-fun VehicleEditScreen(vm: BucksViewModel, id: String?, onBack: () -> Unit) {
+fun VehicleEditScreen(vm: BucksViewModel, id: String?, onBack: () -> Unit, initialKind: String? = null) {
     val m = vm.myListings
     LaunchedEffect(Unit) { if (!m.loaded) m.refresh() }
     val existing = id?.let { m.vehicle(it) }
@@ -116,22 +123,24 @@ fun VehicleEditScreen(vm: BucksViewModel, id: String?, onBack: () -> Unit) {
             else CenteredLoading() }
         return
     }
-    key(existing?.id) { VehicleForm(vm, existing, onBack) }
+    key(existing?.id ?: initialKind) { VehicleForm(vm, existing, initialKind, onBack) }
 }
 
 @Composable
-private fun VehicleForm(vm: BucksViewModel, existing: VehicleRow?, onBack: () -> Unit) {
+private fun VehicleForm(vm: BucksViewModel, existing: VehicleRow?, initialKind: String?, onBack: () -> Unit) {
     val m = vm.myListings; val ctx = LocalContext.current
-    var kind by remember { mutableStateOf(existing?.kind ?: "") }
+    var kind by remember { mutableStateOf(existing?.kind ?: initialKind ?: "") }
     var model by remember { mutableStateOf(existing?.model ?: "") }
     var plate by remember { mutableStateOf(existing?.plate ?: "") }
+    var basePrice by remember { mutableStateOf(existing?.basePrice?.toString() ?: if (initialKind == "BIKE") "20" else "") }
+    var perKmPrice by remember { mutableStateOf(existing?.perKmPrice?.toString() ?: if (initialKind == "BIKE") "8" else "") }
     /** The documents the form opened with; Save deletes the files among these that the owner removed, nothing else. */
     val before = remember { m.vehicleDocs[existing?.id].orEmpty() }
     val kept = remember { mutableStateListOf<VehicleDoc>().apply { addAll(before) } }
     val added = remember { mutableStateMapOf<String, Picked>() }
     var pickingFor by remember { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
-    val wizard = existing == null && GlassUi.on
+    val wizard = existing == null
     var step by rememberSaveable { mutableIntStateOf(1) }
     val owner = existing == null || existing.ownerId == m.me?.id
     BackHandler(enabled = wizard && step == 2) { step = 1 }
@@ -149,18 +158,29 @@ private fun VehicleForm(vm: BucksViewModel, existing: VehicleRow?, onBack: () ->
     }
     fun pickDoc(k: String) { pickingFor = k; picker.launch(arrayOf("image/*", "application/pdf")) }
 
+    fun parseRates(): Pair<Int?, Int?>? {
+        if (kind.isBlank()) return null to null
+        val b = basePrice.trim().takeIf { it.isNotEmpty() }?.toIntOrNull()
+        val k = perKmPrice.trim().takeIf { it.isNotEmpty() }?.toIntOrNull()
+        if (basePrice.isNotBlank() && (b == null || b !in 0..5000)) { vm.toast(Str.get(R.string.veh_rate_base_err)); return null }
+        if (perKmPrice.isNotBlank() && (k == null || k !in 0..500)) { vm.toast(Str.get(R.string.veh_rate_km_err)); return null }
+        return b to k
+    }
+
     fun save() {
         val p = plate.trim().uppercase().replace(" ", "")
         if (kind.isBlank()) { vm.toast(Str.get(R.string.g5_veh_pick_type)); return }
         if (p.length < 6) { vm.toast(Str.get(R.string.g5_veh_plate_short)); return }
-        if (existing == null) m.addVehicle(kind, model.trim(), p, added.map { it.key to it.value }) { onBack() }
-        else m.updateVehicle(existing.id, kind, model.trim(), p, before, kept.toList(), added.map { it.key to it.value }) { onBack() }
+        val rates = parseRates() ?: return
+        if (existing == null) m.addVehicle(kind, model.trim(), p, added.map { it.key to it.value }, rates.first, rates.second) { onBack() }
+        else m.updateVehicle(existing.id, kind, model.trim(), p, before, kept.toList(), added.map { it.key to it.value }, rates.first, rates.second) { onBack() }
     }
 
     fun nextStep() {
         val p = plate.trim().uppercase().replace(" ", "")
         if (kind.isBlank()) { vm.toast(Str.get(R.string.g5_veh_pick_type)); return }
         if (p.length < 6) { vm.toast(Str.get(R.string.g5_veh_plate_short)); return }
+        if (parseRates() == null) return
         step = 2
     }
 
@@ -187,7 +207,11 @@ private fun VehicleForm(vm: BucksViewModel, existing: VehicleRow?, onBack: () ->
                             value = kind.ifBlank { null },
                             options = allKinds,
                             optionLabel = { k -> VEHICLE_KINDS.firstOrNull { it.first == k }?.second ?: vehicleKindLabel(k) },
-                            onPick = { kind = it },
+                            onPick = { picked ->
+                                kind = picked
+                                if (basePrice.isBlank()) basePrice = "20"
+                                if (perKmPrice.isBlank()) perKmPrice = "8"
+                            },
                             placeholder = stringResource(R.string.g5_veh_type)
                         )
                     } else {
@@ -207,12 +231,29 @@ private fun VehicleForm(vm: BucksViewModel, existing: VehicleRow?, onBack: () ->
                             VehicleArtwork(kind, width = 80.dp, height = 56.dp)
                             Column(Modifier.padding(start = 12.dp)) {
                                 Text(vehicleKindLabel(kind), style = MaterialTheme.typography.titleSmall)
-                                Muted(stringResource(if (kind == "BIKE") R.string.g5_veh_ready_deliveries else R.string.g5_veh_ready_rides))
+                                Muted(stringResource(R.string.g5_veh_ready_deliveries))
                             }
                         }
                     }
                     BucksField(model, { if (owner) model = it.take(60) }, stringResource(R.string.g5_veh_model), stringResource(R.string.g5_veh_model_hint), readOnly = !owner)
                     BucksField(plate, { if (owner) plate = it.uppercase().filter { c -> c.isLetterOrDigit() }.take(12) }, stringResource(R.string.g5_veh_plate), "KA05AB1234", readOnly = !owner, keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.Characters))
+                    if (owner && plate.isNotBlank() && plate.length < 6) {
+                        Muted("Enter at least 6 characters (e.g. KA05AB1234).", Modifier.padding(bottom = 8.dp))
+                    }
+                    if (kind.isNotBlank()) {
+                        SectionTitle(stringResource(R.string.veh_rate_title), Modifier.padding(top = 8.dp, bottom = 4.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Column(Modifier.weight(1f)) {
+                                BucksField(basePrice, { if (owner) basePrice = it.filter { c -> c.isDigit() }.take(4) }, stringResource(R.string.veh_rate_base), "20", readOnly = !owner, keyboard = KeyboardOptions(keyboardType = KeyboardType.Number))
+                            }
+                            Column(Modifier.weight(1f)) {
+                                BucksField(perKmPrice, { if (owner) perKmPrice = it.filter { c -> c.isDigit() }.take(3) }, stringResource(R.string.veh_rate_km), "8", readOnly = !owner, keyboard = KeyboardOptions(keyboardType = KeyboardType.Number))
+                            }
+                        }
+                        val b = basePrice.toIntOrNull() ?: 0
+                        val k = perKmPrice.toIntOrNull() ?: 0
+                        Muted(stringResource(R.string.veh_rate_hint, b + k * 2, b + k * 3), Modifier.padding(bottom = 10.dp))
+                    }
                 }
                 if (!wizard || step == 2) {
                     val kinds = vehicleDocKinds(kind.ifBlank { "CAB" })

@@ -19,7 +19,7 @@ struct BucksIdCard: View {
                     }
                     VStack(spacing: 14) {
                         QRBox(text: BucksQr.forBucksId(me.shortCode), side: 200, label: "Bucks ID QR code", padding: 8, bordered: false)
-                        Text(BucksIdCode.pretty(me.shortCode)).font(.system(size: 28, weight: .heavy)).tracking(2).foregroundStyle(BucksColor.onSurface)
+                        Text(BucksIdCode.pretty(me.shortCode)).font(.bucks(.headlineMedium).weight(.heavy)).tracking(2).foregroundStyle(BucksColor.onSurface)
                     }.frame(maxWidth: .infinity).padding(.top, 16)
                     HStack(spacing: 8) {
                         SmallButton("Copy", tonal: true) { copyToClipboard(me.shortCode); session.toast("Bucks ID copied.") }.frame(maxWidth: .infinity)

@@ -153,10 +153,19 @@ struct ChatScreen: View {
         // The name at the top opens the other person's profile.
         case "DIRECT":
             ChatTopBar(title: title, subtitle: inboxRow?.otherId != nil ? "Tap for profile" : nil, onBack: { router.pop() },
-                       onTitle: inboxRow?.otherId.map { o in { openPerson?(o) } }) { EmptyView() }
+                       onTitle: inboxRow?.otherId.map { o in { openPerson?(o) } }) {
+                if CallCenter.shared.available {
+                    barIcon("phone", "Voice call") { placeCall("AUDIO") }
+                    barIcon("video", "Video call") { placeCall("VIDEO") }
+                }
+            }
         case "LISTING":
             ChatTopBar(title: title, subtitle: customer != nil ? "Customer · about \(listingTitle)" : listingId != nil ? "Shop or pro · tap to open" : nil, onBack: { router.pop() },
                        onTitle: listingId.map { l in { router.push(.listing(l)) } }) {
+                if CallCenter.shared.available {
+                    barIcon("phone", "Voice call") { placeCall("AUDIO") }
+                    barIcon("video", "Video call") { placeCall("VIDEO") }
+                }
                 if let l = listingId { barIcon("storefront", "Open listing") { router.push(.listing(l)) } }
                 barIcon("person.2", "People in this chat") { showMembers = true }
             }
@@ -166,9 +175,12 @@ struct ChatScreen: View {
             }
         }
     }
+    private func placeCall(_ callKind: String) {
+        Task { await CallCenter.shared.start(conversationId: id, peerName: title, kind: callKind) { session.toast($0) } }
+    }
     private func barIcon(_ symbol: String, _ label: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) { Image(systemName: symbol).font(.system(size: 20)).foregroundStyle(BucksColor.onSurface).frame(width: 44, height: 44).contentShape(Rectangle()) }
-            .buttonStyle(.plain).accessibilityLabel(label)
+            .buttonStyle(.plain).disabled(CallCenter.shared.starting && (label == "Voice call" || label == "Video call")).accessibilityLabel(label)
     }
 
     // MARK: messages
@@ -190,14 +202,20 @@ struct ChatScreen: View {
                             case .unread: UnreadDivider()
                             case .msg(let m, let first, let last):
                                 let mine = m.senderId == meId
-                                let original = m.replyTo.flatMap { byId[$0] }
-                                MessageBubble(m: m, mine: mine, first: first, last: last, showSender: kind != "DIRECT" && first, sender: session.social.nameOf(m.senderId),
-                                              tick: mine ? tickFor(m.createdAt, receipts) : nil, group: kind != "DIRECT",
-                                              quote: m.replyTo.map { _ in ReplyPreview(sender: original.map(senderLabel) ?? "", text: original.map(messageSummary) ?? "Original message not loaded", thumb: original.flatMap(replyThumb)) },
-                                              onQuote: original.map { o in { jump(to: o.id, proxy) } }, highlighted: flash == m.id,
-                                              onSender: { openPerson?(m.senderId) }, onLongPress: { if m.deletedAt == nil { actionsFor = m } },
-                                              onReply: m.deletedAt == nil ? { startReply(m) } : nil, onOpen: open)
-                                    .id(m.id).padding(.top, first ? 6 : 2)
+                                let att = m.deletedAt == nil ? ChatAttachment(m.attachment) : nil
+                                if let att, att.isCall {
+                                    CallCardBubble(att: att, mine: mine, createdAt: m.createdAt, canCallBack: CallCenter.shared.available && (kind == "DIRECT" || kind == "LISTING"), onCallBack: { placeCall(att.callKind) })
+                                        .id(m.id).padding(.top, first ? 6 : 2)
+                                } else {
+                                    let original = m.replyTo.flatMap { byId[$0] }
+                                    MessageBubble(m: m, mine: mine, first: first, last: last, showSender: kind != "DIRECT" && first, sender: session.social.nameOf(m.senderId),
+                                                  tick: mine ? tickFor(m.createdAt, receipts) : nil, group: kind != "DIRECT",
+                                                  quote: m.replyTo.map { _ in ReplyPreview(sender: original.map(senderLabel) ?? "", text: original.map(messageSummary) ?? "Original message not loaded", thumb: original.flatMap(replyThumb)) },
+                                                  onQuote: original.map { o in { jump(to: o.id, proxy) } }, highlighted: flash == m.id,
+                                                  onSender: { openPerson?(m.senderId) }, onLongPress: { if m.deletedAt == nil { actionsFor = m } },
+                                                  onReply: m.deletedAt == nil ? { startReply(m) } : nil, onOpen: open)
+                                        .id(m.id).padding(.top, first ? 6 : 2)
+                                }
                             }
                         }
                         // Seen while the newest message is on screen: new ones then scroll into view on their own.

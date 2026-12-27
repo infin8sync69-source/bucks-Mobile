@@ -47,6 +47,11 @@ public final class Prefs {
     /// "Help improve Bucks": search logging for the learning loop (SearchLog). On by default, as on Android; off for under-18s on the server.
     public private(set) var shareUsage: Bool
     public private(set) var language: String
+    /// On-device MRU search history (never uploaded, max 8 keywords).
+    public private(set) var recentSearches: [String]
+
+    private static let maxSearchHistory = 8
+    private static let maxSearchLen = 40
 
     @ObservationIgnored private let defaults: UserDefaults
 
@@ -63,6 +68,39 @@ public final class Prefs {
         dataSaver = defaults.bool(forKey: "dataSaver")
         shareUsage = defaults.object(forKey: "shareUsage") as? Bool ?? true
         language = defaults.string(forKey: "language") ?? "en"
+        recentSearches = (defaults.stringArray(forKey: "recent_searches") ?? [])
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { $0.count >= 2 }
+            .prefix(Self.maxSearchHistory)
+            .map { $0 }
+    }
+
+    /// Records an intentionally submitted search keyword (on-device only, case-insensitive MRU, max 8).
+    public func recordSearch(_ raw: String) {
+        let collapsed = raw
+            .components(separatedBy: .whitespacesAndNewlines)
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+        let clean = String(collapsed.prefix(Self.maxSearchLen))
+        guard clean.count >= 2 else { return }
+        var next = [clean]
+        for item in recentSearches where item.lowercased() != clean.lowercased() {
+            next.append(item)
+        }
+        next = Array(next.prefix(Self.maxSearchHistory))
+        recentSearches = next
+        defaults.set(next, forKey: "recent_searches")
+    }
+
+    public func removeSearch(_ keyword: String) {
+        let next = recentSearches.filter { $0.lowercased() != keyword.lowercased() }
+        recentSearches = next
+        defaults.set(next, forKey: "recent_searches")
+    }
+
+    public func clearSearches() {
+        recentSearches = []
+        defaults.removeObject(forKey: "recent_searches")
     }
 
     public func chooseTheme(_ t: Theme) { theme = t; defaults.set(t.rawValue, forKey: "theme") }

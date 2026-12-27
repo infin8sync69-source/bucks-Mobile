@@ -12,13 +12,13 @@ struct DiscoverListingCard: View {
 
     init(hit: SearchHit, onTap: (() -> Void)? = nil) {
         card = Model(id: hit.id, kind: hit.kind, title: hit.title, category: hit.category, area: hit.area, online: hit.online, photoUrl: hit.photoUrl, distanceM: hit.distanceM,
-                     ships: hit.details.str("ships_india") == "true" || hit.details["ships_india"]?.bool == true, trust: Trust(up: hit.trustUp, down: hit.trustDown), line: Self.kindLine(kind: hit.kind, details: hit.details, category: hit.category, description: hit.description, matchedItem: hit.matchedItem, minPrice: hit.minPrice))
+                     ships: hit.details.str("ships_india") == "true" || hit.details["ships_india"]?.bool == true, trust: Trust(up: hit.trustUp, down: hit.trustDown), line: Self.kindLine(kind: hit.kind, details: hit.details, category: hit.category, description: hit.description, matchedItem: hit.matchedItem, matchedPrice: hit.matchedPrice, minPrice: hit.minPrice))
         self.onTap = onTap
     }
     /// From a full listing row (no distance or price known).
     init(listing l: ListingRow, onTap: (() -> Void)? = nil) {
         card = Model(id: l.id, kind: l.kind, title: l.title, category: l.category, area: l.area, online: l.online, photoUrl: l.photoUrl, distanceM: nil, ships: false,
-                     trust: Trust(up: l.trustUp, down: l.trustDown), line: Self.kindLine(kind: l.kind, details: l.details, category: l.category, description: l.description, matchedItem: nil, minPrice: nil))
+                     trust: Trust(up: l.trustUp, down: l.trustDown), line: Self.kindLine(kind: l.kind, details: l.details, category: l.category, description: l.description, matchedItem: nil, matchedPrice: nil, minPrice: nil))
         self.onTap = onTap
     }
 
@@ -53,10 +53,13 @@ struct DiscoverListingCard: View {
     /// The kind-specific line of a result card. For a shop, matched_item is the product whose name matched the query while
     /// min_price is the cheapest in-stock product of the whole shop (search_listings), so the two are never joined as one price:
     /// "Sells Sugar · products from ₹5", not "Sugar · from ₹5".
-    static func kindLine(kind: String, details: JSONValue, category: String, description: String, matchedItem: String?, minPrice: Int?) -> String {
+    static func kindLine(kind: String, details: JSONValue, category: String, description: String, matchedItem: String?, matchedPrice: Int? = nil, minPrice: Int?) -> String {
         switch kind {
         case "BUSINESS":
-            if let m = matchedItem { return "Sells \(m)" + (minPrice.map { " · products from ₹\($0)" } ?? "") }
+            if let m = matchedItem {
+                if let p = matchedPrice, p > 0 { return "\(m) · ₹\(p)" }
+                return "Sells \(m)" + (minPrice.map { " · products from ₹\($0)" } ?? "")
+            }
             if let p = minPrice { return "Products from ₹\(p)" }
             return "No products listed yet · message to ask"
         case "SKILL": return [matchedItem, proRate(details, minPrice: minPrice)].compactMap { $0 }.joined(separator: " · ")

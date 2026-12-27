@@ -149,7 +149,7 @@ struct FeedTab: View {
         if p.posts.isEmpty {
             Muted(p.mine ? "No posts yet. Post as \(p.listing.title) from the feed." : "\(p.listing.title) hasn't posted yet. Sync to see their posts in your feed when they do.").padding(Gutter).frame(maxWidth: .infinity, alignment: .leading)
         } else {
-            VStack(spacing: 0) { ForEach(p.posts) { post in ListingPost(post: post, title: p.listing.title); BucksDivider() } }
+            VStack(spacing: 0) { ForEach(p.posts) { post in ListingPost(post: post, listingId: p.listing.id, title: p.listing.title); BucksDivider() } }
         }
     }
 }
@@ -157,6 +157,7 @@ struct FeedTab: View {
 /// A listing's post, laid out like the feed: who and when, text, the first photo, and its counts.
 private struct ListingPost: View {
     let post: PostRow
+    let listingId: String
     let title: String
     @Environment(AppSession.self) private var session
     var body: some View {
@@ -164,9 +165,18 @@ private struct ListingPost: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
                 Avatar(initials: initials(title).isEmpty ? "?" : initials(title), size: 40)
+                    .opensListing(listingId, title: title)
                 VStack(alignment: .leading, spacing: 0) {
                     Text(title).bucks(.titleMedium).foregroundStyle(BucksColor.onSurface)
-                    Muted([who == "…" ? nil : who, discoverAgo(post.createdAt)].compactMap { $0 }.joined(separator: " · "))
+                        .opensListing(listingId, title: title)
+                    HStack(spacing: 4) {
+                        if who != "…" && !who.isEmpty {
+                            Text("by \(who)").bucks(.labelSmall).foregroundStyle(BucksColor.primary)
+                                .opensProfile(post.authorId, name: who)
+                            Muted("·")
+                        }
+                        Muted(discoverAgo(post.createdAt))
+                    }
                 }
             }
             if !post.body.isEmpty { Text(post.body).bucks(.bodyMedium).foregroundStyle(BucksColor.onSurface).padding(.top, 10) }
@@ -343,7 +353,7 @@ struct ReviewsTab: View {
                     VStack(alignment: .trailing, spacing: 4) {
                         // Arrow shape plus words, in ink: green stays for verified, red for SOS.
                         HStack(spacing: 4) {
-                            Image(systemName: up ? "arrowshape.up.fill" : "arrowshape.down.fill").font(.system(size: 12, weight: .semibold)).accessibilityHidden(true)
+                            Image(systemName: up ? "arrow.up" : "arrow.down").font(.system(size: 11, weight: .heavy)).accessibilityHidden(true)
                             Text(up ? "Recommends" : "Doesn't recommend").font(.bucks(.labelSmall)).fontWeight(.bold)
                         }
                         .foregroundStyle(BucksColor.onSurface).padding(.horizontal, 9).padding(.vertical, 4).background(Capsule().fill(BucksColor.surfaceVariant))
@@ -376,7 +386,10 @@ struct GalleryTab: View {
                     ForEach(start..<min(start + 3, g.count), id: \.self) { i in
                         Button { openMedia?(.gallery(photos: g, start: i, title: listing.title)) } label: {
                             Color.clear.aspectRatio(1, contentMode: .fit).overlay { RemotePhoto(url: URL(string: g[i].url)) { Color.clear } }
-                                .background(BucksColor.surfaceContainer).clipShape(RoundedRectangle(cornerRadius: BucksRadius.small, style: .continuous))
+                                .clipped()
+                                .background(BucksColor.surfaceContainer)
+                                .clipShape(RoundedRectangle(cornerRadius: BucksRadius.small, style: .continuous))
+                                .contentShape(RoundedRectangle(cornerRadius: BucksRadius.small, style: .continuous))
                         }.buttonStyle(.plain).accessibilityLabel(g[i].caption.isEmpty ? "Photo \(i + 1)" : g[i].caption)
                     }
                     ForEach(0..<(3 - min(3, g.count - start)), id: \.self) { _ in Color.clear.frame(maxWidth: .infinity) }

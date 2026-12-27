@@ -7,6 +7,7 @@ struct LoginScreen: View {
     @Environment(AppSession.self) private var session
     @Environment(\.dismiss) private var dismiss
     @State private var phone = ""
+    @State private var phoneError: String?
 
     var body: some View {
         ContentColumn {
@@ -23,8 +24,12 @@ struct LoginScreen: View {
                             Text(CountryInfo.india.dialCode).bucks(.bodyLarge).foregroundStyle(BucksColor.onSurface)
                                 .accessibilityLabel("\(CountryInfo.india.name), \(CountryInfo.india.dialCode)")
                                 .frame(width: 80, height: 56)
-                                .overlay(RoundedRectangle(cornerRadius: BucksRadius.medium, style: .continuous).strokeBorder(BucksColor.outline, lineWidth: 1))
+                                .overlay(RoundedRectangle(cornerRadius: BucksRadius.medium, style: .continuous).strokeBorder(phoneError != nil ? BucksColor.error : BucksColor.outline, lineWidth: 1))
                             BucksField($phone, placeholder: "98765 43210", keyboard: .phone).padding(.bottom, -14)
+                        }
+                        if let phoneError {
+                            Text(phoneError).bucks(.bodySmall).foregroundStyle(BucksColor.error).padding(.top, 6)
+                                .accessibilityAddTraits(.updatesFrequently)
                         }
                         PrimaryButton("Send code") { send() }.padding(.top, 20)
                         Muted("Next you'll be asked to agree to the Terms and Privacy Policy.", align: .center)
@@ -37,10 +42,12 @@ struct LoginScreen: View {
         .bucksBackground().bucksHideNavigationBar()
         .onChange(of: phone) { _, v in
             let f = String(v.filter(\.isNumber).prefix(10)); if f != v { phone = f }
+            if phoneError != nil && f.count == 10 { phoneError = nil }
         }
     }
 
     private func send() {
-        if phone.count < 10 { session.toast("Enter a 10-digit number") } else { session.tempPhone = phone; onSent() }
+        if phone.count < 10 { phoneError = "Enter a valid 10-digit mobile number." }
+        else { phoneError = nil; session.tempPhone = phone; onSent() }
     }
 }

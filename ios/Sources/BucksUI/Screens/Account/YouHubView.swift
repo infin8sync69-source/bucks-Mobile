@@ -12,7 +12,6 @@ struct YouHubView: View {
     var onSettings: () -> Void
 
     @State private var licences: [LicenceRow] = []
-    @State private var pickingType = false
     @State private var logoutAsk = false
 
     private var name: String {
@@ -79,22 +78,8 @@ struct YouHubView: View {
         .task(id: session.me?.id) {
             guard session.me != nil else { return }
             if session.listings.listings.isEmpty && session.listings.vehicles.isEmpty { session.listings.refresh() }
+            await session.refreshProStatus()
             licences = (try? await Backend.shared.myLicences()) ?? licences
-        }
-        .sheet(isPresented: $pickingType) {
-            PageTypePickerSheet(
-                selected: nil,
-                onPick: { t in
-                    pickingType = false
-                    router.push(.listingEdit(id: nil, kind: "BUSINESS", service: t.service, type: t.key))
-                },
-                onPickSkill: {
-                    pickingType = false
-                    router.push(.listingEdit(id: nil, kind: "SKILL", service: nil))
-                },
-                onDismiss: { pickingType = false }
-            )
-            .presentationDetents([.large]).presentationDragIndicator(.visible)
         }
         .bucksConfirm(isPresented: $logoutAsk, title: "Log out?", message: "You can sign back in any time with your mobile number.", confirmTitle: "Log out") {
             Task { await session.logout() }
@@ -112,15 +97,24 @@ struct YouHubView: View {
     private func idCard(_ me: ProfileRow) -> some View {
         let info = BucksIdCardInfo.of(me.idIssuedAt)
         let expired = info?.expired == true
+        let pro = session.proAccess
         let statusText: String = {
+            if pro.paidActive { return "Bucks Pro · Active" }
+            if pro.subscriptionRequired { return "100 orders · Notice" }
             if let lic = primaryLicence { return "\(lic.planLabel) · \(lic.state.capitalized)" }
             if expired { return "Expired" }
             if info?.renewable == true { return "Renew soon" }
             return "Active"
         }()
-        let validText = primaryLicence.map { LicenceRow.day($0.validTill) } ?? info?.validTill ?? "–"
-        let sub = primaryLicence.map { "\($0.planLabel) · \(area.isEmpty ? "Bucks Pro" : area)" }
-            ?? (area.isEmpty ? "Bucks ID" : area)
+        let validText: String = {
+            if pro.paidActive, let till = session.proStatus?.validTill { return LicenceRow.day(till) }
+            return primaryLicence.map { LicenceRow.day($0.validTill) } ?? info?.validTill ?? "–"
+        }()
+        let sub: String = {
+            if pro.paidActive { return "Bucks Pro · \(area.isEmpty ? "Active" : area)" }
+            return primaryLicence.map { "\($0.planLabel) · \(area.isEmpty ? "Bucks Pro" : area)" }
+                ?? (area.isEmpty ? "Bucks ID" : area)
+        }()
 
         return VStack(alignment: .leading, spacing: BucksSpace.m) {
                 HStack(alignment: .top, spacing: 12) {
@@ -140,11 +134,11 @@ struct YouHubView: View {
                 HStack(spacing: 20) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("BUCKS PRO ID").font(.bucks(.labelSmall)).tracking(0.8).foregroundStyle(Color.white.opacity(0.62))
-                        Text(BucksIdCode.pretty(me.shortCode)).font(.system(size: 14, weight: .bold, design: .monospaced)).foregroundStyle(.white)
+                        Text(BucksIdCode.pretty(me.shortCode)).font(.bucks(.titleSmall)).monospaced().foregroundStyle(.white)
                     }
                     VStack(alignment: .leading, spacing: 2) {
                         Text("VALID UNTIL").font(.bucks(.labelSmall)).tracking(0.8).foregroundStyle(Color.white.opacity(0.62))
-                        Text(validText).font(.system(size: 14, weight: .bold)).foregroundStyle(.white)
+                        Text(validText).font(.bucks(.titleSmall)).fontWeight(.bold).foregroundStyle(.white)
                     }
                     Spacer(minLength: 0)
                 }
@@ -174,21 +168,32 @@ struct YouHubView: View {
             .onTapGesture { router.push(.bucksId) }
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Bucks Pro ID card for \(name)")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityHint("Opens your Bucks ID and QR")
     }
 
     private var quickTiles: some View {
-        HStack(spacing: 10) {
-            quickTile("square.grid.2x2", "My listings") { router.push(.myListings) }
-            quickTile("bag", "Orders") { router.push(.myOrders) }
-            quickTile("qrcode", "Payment QR") { router.push(.paymentQr) }
+        let openCount = activityItems(session).count
+        return VStack(spacing: 10) {
+            HStack(spacing: 10) {
+                quickTile("storefront", "My Business") { router.push(.myListings) }
+                quickTile("bicycle", "Vehicle Hub") { router.push(.vehicles) }
+            }
+            HStack(spacing: 10) {
+                quickTile("bag", openCount > 0 ? "Activity (\(openCount))" : "Activity", action: onActivity)
+                quickTile("qrcode", "Payment QR", subtitle: "Receive UPI") { router.push(.paymentQr) }
+            }
         }
     }
 
-    private func quickTile(_ icon: String, _ title: String, action: @escaping () -> Void) -> some View {
+    private func quickTile(_ icon: String, _ title: String, subtitle: String? = nil, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: subtitle == nil ? 10 : 4) {
                 Image(systemName: icon).font(.system(size: 18, weight: .semibold)).foregroundStyle(BucksColor.onSurface)
                 Text(title).font(.bucks(.labelLarge)).fontWeight(.semibold).foregroundStyle(BucksColor.onSurface).lineLimit(1)
+                if let subtitle {
+                    Text(subtitle).font(.bucks(.labelSmall)).foregroundStyle(BucksColor.onSurfaceVariant).lineLimit(1)
+                }
             }
             .padding(14)
             .frame(maxWidth: .infinity, minHeight: 78, alignment: .leading)
@@ -199,30 +204,36 @@ struct YouHubView: View {
     }
 
     private var earnCard: some View {
-        BucksCard {
+        let pro = session.proAccess
+        return BucksCard {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
-                    Text("Earn with 0% commission").font(.bucks(.titleMedium)).fontWeight(.bold).foregroundStyle(BucksColor.onSurface)
+                    Text(pro.subscriptionRequired ? "\(pro.freeOrdersLimit) orders milestone" : "Earn with 0% commission")
+                        .font(.bucks(.titleMedium)).fontWeight(.bold).foregroundStyle(BucksColor.onSurface)
                     Spacer(minLength: 8)
-                    Text("Suggested")
+                    Text(pro.subscriptionRequired ? "Notice" : "Suggested")
                         .font(.bucks(.labelSmall)).fontWeight(.bold)
-                        .foregroundStyle(BucksColor.good)
+                        .foregroundStyle(pro.subscriptionRequired ? BucksColor.warn : BucksColor.good)
                         .padding(.horizontal, 10).padding(.vertical, 4)
-                        .background(Capsule().fill(BucksColor.goodTint))
+                        .background(Capsule().fill(pro.subscriptionRequired ? BucksColor.warnTint : BucksColor.goodTint))
                 }
-                Text("Launch a Pro profile, local storefront, or skills page.")
+                Text(
+                    pro.subscriptionRequired
+                        ? "You have completed \(pro.ordersUsed) orders on Bucks. Your Bucks Pro milestone notification applies from here."
+                        : "Create a business page for your products or services in under a minute."
+                )
                     .font(.bucks(.bodySmall)).foregroundStyle(BucksColor.onSurfaceVariant)
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
                         Button { router.push(.proOnboard) } label: {
-                            Text("Onboard to Pro")
+                            Text("Create business")
                                 .font(.bucks(.labelMedium)).fontWeight(.bold)
                                 .foregroundStyle(BucksColor.onPrimary)
                                 .padding(.horizontal, 14).frame(minHeight: 38)
                                 .background(Capsule().fill(BucksColor.primary))
                         }.buttonStyle(.plain)
-                        earnChip("Create business or org") { pickingType = true }
-                        earnChip("Add skills") { router.push(.listingEdit(id: nil, kind: "SKILL", service: nil)) }
+                        earnChip("Products") { router.push(.listingEdit(id: nil, kind: "BUSINESS", service: "SHOPPING", type: "RETAIL_SHOP")) }
+                        earnChip("Services") { router.push(.listingEdit(id: nil, kind: "BUSINESS", service: "LOCAL_SERVICES", type: "LOCAL_SERVICE")) }
                     }
                     .padding(.top, 4)
                 }
@@ -243,27 +254,19 @@ struct YouHubView: View {
 
     private var menuList: some View {
         VStack(spacing: 0) {
-            hubRow("Pro License & status", badge: primaryLicence?.planLabel, badgeGood: true) { router.push(.bucksId) }
+            if onboarded {
+                hubRow("Create a business", badge: "Products & Services") { router.push(.proOnboard) }
+                BucksDivider()
+            }
+            hubRow("Attach vehicle", badge: "Delivery · Rides") { router.push(.vehicleEdit(nil)) }
             BucksDivider()
-            hubRow("Add a vehicle") { router.push(.vehicleEdit(nil)) }
-            BucksDivider()
-            hubRow("Add your skills") { router.push(.listingEdit(id: nil, kind: "SKILL", service: nil)) }
-            BucksDivider()
-            hubRow("Create business or org", badge: "IT, Schools, Shops") { pickingType = true }
+            hubRow("Pro licence & status", badge: primaryLicence?.planLabel, badgeGood: true) { router.push(.bucksId) }
             BucksDivider()
             hubRow("Jobs and applications") { router.push(.myApplications) }
             BucksDivider()
             hubRow("Invites", count: session.listings.pendingCount) { router.push(.invites) }
             BucksDivider()
             hubRow("Recommend a local") { router.push(.recommendScan) }
-            if Features.shared.isOn(.fleet) {
-                BucksDivider()
-                hubRow("Fleet dashboard") { router.push(.fleet) }
-                BucksDivider()
-                hubRow("Vehicle jobs") { router.push(.vehicleJobs) }
-            }
-            BucksDivider()
-            hubRow("Activity (rides & orders)", action: onActivity)
         }
         .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(BucksColor.surface))
         .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(BucksColor.outlineVariant, lineWidth: 1))

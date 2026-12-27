@@ -20,22 +20,26 @@ $$;
 -- Drivers who could take a ride from this point now: online with a fresh heartbeat, an active profile and vehicle of the kind,
 -- inside the ride radius, not the rider, and not already on a trip.
 create or replace function public.ride_free_drivers(p_rider uuid, p_kind text, p_lat double precision, p_lng double precision)
-returns table (profile_id uuid, kind text, model text, plate text, up integer, down integer, distance_m double precision)
+returns table (profile_id uuid, kind text, model text, plate text, up integer, down integer, distance_m double precision, base_price integer, per_km_price integer)
 language sql stable security definer set search_path = public, extensions as $$
-  select p.profile_id, p.kind, v.model, v.plate, coalesce(l.trust_up, 0), coalesce(l.trust_down, 0), st_distance(p.location, geo(p_lat, p_lng))
+  select p.profile_id, p.kind, v.model, v.plate,
+         coalesce(l.trust_up, 0), coalesce(l.trust_down, 0),
+         st_distance(p.location, geo(p_lat, p_lng)),
+         coalesce(v.base_price, round(dispatch_cfg('fare_base', 20))::int),
+         coalesce(v.per_km_price, round(dispatch_cfg('fare_' || lower(p.kind) || '_per_km', case p.kind when 'BIKE' then 8 when 'AUTO' then 12 else 18 end))::int)
   from driver_presence p
   join profiles pr on pr.id = p.profile_id and pr.status = 'ACTIVE'
   join vehicles v on v.id = p.vehicle_id and v.status = 'ACTIVE'
   left join lateral (select trust_up, trust_down from listings x where x.owner_id = p.profile_id and x.kind = 'DRIVER' order by x.created_at limit 1) l on true
   where p.online and p.location is not null
-    and p.kind in ('AUTO', 'CAB') and (p_kind is null or p.kind = p_kind)
+    and p.kind in ('BIKE', 'AUTO', 'CAB') and (p_kind is null or p.kind = p_kind)
     and p.updated_at > now() - make_interval(secs => dispatch_cfg('claim_fresh_seconds', 180)::double precision)
     and p.profile_id is distinct from p_rider
     and st_dwithin(p.location, geo(p_lat, p_lng), coalesce(setting('ride_radius_m'), 5000))
     and not exists (select 1 from tasks t where t.driver_id = p.profile_id and t.status in ('MATCHED', 'ARRIVED', 'IN_PROGRESS'))
 $$;
 
--- What the rider's picker lists: nearest first, at most 30. p_kind null lists autos and cabs together.
+-- What the rider's picker lists: nearest first, at most 30. p_kind null lists bikes, autos and cabs together.
 create or replace function public.ride_options(p_lat double precision, p_lng double precision, p_kind text default null)
 returns table (pick uuid, kind text, model text, plate text, up integer, down integer, distance_m integer, base integer, per_km integer)
 language plpgsql volatile security definer set search_path = public, extensions as $$
@@ -43,14 +47,14 @@ language plpgsql volatile security definer set search_path = public, extensions 
 declare my uuid := me();
 begin
   if my is null then raise exception 'not signed in'; end if;
-  if p_kind is not null and p_kind not in ('AUTO', 'CAB') then raise exception 'choose an auto or a cab'; end if;
+  if p_kind is not null and p_kind not in ('BIKE', 'AUTO', 'CAB') then raise exception 'choose a bike, auto, or cab'; end if;
   if p_lat is null or p_lng is null or not (p_lat between -90 and 90 and p_lng between -180 and 180) then raise exception 'that location is not valid'; end if;
   perform rate_hit('drivers_map');
   return query
   select ride_pick_id(d.profile_id, my, now()), d.kind, d.model, '••' || right(d.plate, 4), d.up, d.down,
          (greatest(round(d.distance_m / 100.0), 1) * 100)::int,
-         round(dispatch_cfg('fare_base', 20))::int,
-         round(dispatch_cfg('fare_' || lower(d.kind) || '_per_km', case d.kind when 'AUTO' then 12 else 18 end))::int
+         d.base_price,
+         d.per_km_price
   from ride_free_drivers(my, p_kind, p_lat, p_lng) d
   order by d.distance_m
   limit 30;
