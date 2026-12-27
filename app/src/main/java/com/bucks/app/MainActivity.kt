@@ -26,6 +26,7 @@ class MainActivity : AppCompatActivity(), PaymentResultWithDataListener {
     private val vm: BucksViewModel by viewModels { BucksViewModel.Factory((application as BucksApp).repository) }
     /** Screen a tapped notification asked for ("chat/<id>", "cloud-order/<id>", ...). BucksAppUi opens it once the person is signed in, then clears it. */
     private var startRoute by mutableStateOf<String?>(null)
+    private var startAutoAnswer by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()   // purple launch field (Theme.Bucks.Starting), then Theme.Bucks
@@ -33,16 +34,29 @@ class MainActivity : AppCompatActivity(), PaymentResultWithDataListener {
         runCatching { Checkout.preload(applicationContext) }
         enableEdgeToEdge()
         // Only a fresh launch takes the route from the intent; after a rotation the screen is already where it should be.
-        if (savedInstanceState == null) startRoute = Push.routeFrom(intent)
+        if (savedInstanceState == null) {
+            startRoute = Push.routeFrom(intent)
+            startAutoAnswer = Push.autoAnswerFrom(intent)
+        }
         // One app shell, the super-app layout: Home (map, search) · Feed · Services · For you · Profile, with the Bucks Pro menu.
-        setContent { BucksAppUi(vm, startRoute = startRoute, onStartRouteHandled = { startRoute = null }) }
+        setContent {
+            BucksAppUi(
+                vm,
+                startRoute = startRoute,
+                startAutoAnswer = startAutoAnswer,
+                onStartRouteHandled = { startRoute = null; startAutoAnswer = false }
+            )
+        }
     }
 
     /** A notification tapped while the app is already open (the tap intent carries FLAG_ACTIVITY_SINGLE_TOP). */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        Push.routeFrom(intent)?.let { startRoute = it }
+        Push.routeFrom(intent)?.let {
+            startRoute = it
+            startAutoAnswer = Push.autoAnswerFrom(intent)
+        }
     }
 
     override fun onPaymentSuccess(razorpayPaymentID: String?, paymentData: PaymentData?) {

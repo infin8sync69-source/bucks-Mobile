@@ -12,7 +12,7 @@
 
 type Row = Record<string, any>;
 type Op = "INSERT" | "UPDATE" | "DELETE";
-type Kind = "messages" | "orders" | "order_ring" | "tasks" | "ride" | "call" | "social";
+type Kind = "messages" | "orders" | "order_ring" | "tasks" | "ride" | "call" | "call_cancel" | "social";
 // orders / tasks: my businesses' new orders and the trips I drive; my_orders / my_trips: orders I place and rides or
 // deliveries I book. Same keys and labels as NOTIFY_KEYS in the app (ui/screens/SettingsScreens.kt).
 type NotifyKey = "messages" | "sync_requests" | "moments" | "comments" | "orders" | "tasks" | "my_orders" | "my_trips" | "offers" | "safety";
@@ -27,6 +27,8 @@ interface Note {
   urgent?: boolean;
   /** Same tag replaces the previous one on the phone (FCM collapse key). */
   tag?: string;
+  /** Silent control push for Android data handlers only (never sent as an iOS APNs alert). */
+  androidOnly?: boolean;
 }
 interface ServiceAccount { project_id: string; client_email: string; private_key: string; token_uri?: string }
 
@@ -127,9 +129,21 @@ async function forCall(c: Row, old: Row | null): Promise<Note[]> {
     }];
   }
   if (old?.status === "RINGING" && c.status === "MISSED") {
+    return [
+      {
+        to: c.callee_id, key: "messages", type: "call_cancel", urgent: true, androidOnly: true, tag: `call-cancel-${c.id}`,
+        title: "", body: "", route: `call/${c.id}`,
+      },
+      {
+        to: c.callee_id, key: "messages", type: "messages", tag: `call-${c.id}`,
+        title: `Missed ${kindLow}`, body: `From ${caller}. Tap to call back.`, route: `chat/${c.conversation_id}`,
+      },
+    ];
+  }
+  if (old?.status === "RINGING" && ["ENDED", "DECLINED", "ANSWERED"].includes(String(c.status))) {
     return [{
-      to: c.callee_id, key: "messages", type: "messages", tag: `call-${c.id}`,
-      title: `Missed ${kindLow}`, body: `From ${caller}. Tap to call back.`, route: `chat/${c.conversation_id}`,
+      to: c.callee_id, key: "messages", type: "call_cancel", urgent: true, androidOnly: true, tag: `call-cancel-${c.id}`,
+      title: "", body: "", route: `call/${c.id}`,
     }];
   }
   return [];
@@ -472,7 +486,7 @@ async function sendOne(sa: ServiceAccount, bearer: string, token: string, platfo
   const message = {
     token,
     ...(platform === "ios" ? { apns: apnsFor(n, quiet) } : {}),
-    android: { priority: quiet ? "normal" : "high", ttl: n.type === "call" ? "45s" : n.type === "ride" ? "120s" : n.type === "order_ring" ? "300s" : n.type === "tasks" ? "900s" : "86400s", ...(n.tag ? { collapse_key: n.tag } : {}) },
+    android: { priority: quiet ? "normal" : "high", ttl: n.type === "call_cancel" ? "30s" : n.type === "call" ? "45s" : n.type === "ride" ? "120s" : n.type === "order_ring" ? "300s" : n.type === "tasks" ? "900s" : "86400s", ...(n.tag ? { collapse_key: n.tag } : {}) },
     data: { type: n.type, title: n.title, body: n.body, route: n.route, quiet: quiet ? "true" : "false" },
   };
   const r = await fetch(`https://fcm.googleapis.com/v1/projects/${sa.project_id}/messages:send`, {
@@ -503,8 +517,9 @@ async function deliver(notes: Note[]): Promise<Row> {
   const jobs: { token: string; platform: string; note: Note; quiet: boolean }[] = [];
   for (const n of wanted) {
     const quiet = !n.urgent && inQuietHours(settings.get(n.to));
-    for (const t of tokens) if (t.profile_id === n.to) jobs.push({ token: t.token, platform: t.platform, note: n, quiet });
+    for (const t of tokens) if (t.profile_id === n.to && (!n.androidOnly || t.platform === "android")) jobs.push({ token: t.token, platform: t.platform, note: n, quiet });
   }
+  if (jobs.length === 0) return { recipients: people.length, phones: 0, sent: 0 };
   let sent = 0, failed = 0, apnsKey = 0;
   const gone: string[] = [];
   for (let i = 0; i < jobs.length; i += BATCH) {

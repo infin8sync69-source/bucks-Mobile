@@ -65,6 +65,7 @@ data class ActiveCall(
     val row: CallRow,
     val peerName: String,
     val incoming: Boolean,
+    val autoAnswer: Boolean = false,
 )
 
 /** Global call holder so CloudChatScreen and BucksAppUi share one live call state cleanly. */
@@ -91,7 +92,10 @@ fun LiveKitCallScreen(
     val audioMgr = remember { ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
 
     var status by remember(call.row.id) { mutableStateOf(call.row.status) }
-    var acceptedLocally by remember(call.row.id) { mutableStateOf(!call.incoming) }
+    var acceptedLocally by remember(call.row.id) { mutableStateOf(!call.incoming || call.autoAnswer) }
+    LaunchedEffect(call.row.id, call.incoming, acceptedLocally) {
+        if (call.incoming && acceptedLocally) com.bucks.app.data.Push.cancelCall(ctx, call.row.id)
+    }
     var answeredOnServer by remember(call.row.id) { mutableStateOf(call.row.status == "ANSWERED") }
     var finished by remember(call.row.id) { mutableStateOf(false) }
     var released by remember(call.row.id) { mutableStateOf(false) }

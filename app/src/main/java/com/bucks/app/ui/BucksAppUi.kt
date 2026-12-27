@@ -77,7 +77,7 @@ private val RIDE_STAGES = setOf(Routes.SEARCHING, Routes.DRIVER_FOUND, Routes.IN
 private val TAB_ROUTES = mapOf(BottomTab.HOME to Routes.HOME, BottomTab.FEED to Routes.FEED, BottomTab.SERVICES to Routes.SERVICES, BottomTab.RECOMMENDED to Routes.RECOMMENDED, BottomTab.ACCOUNT to "account")
 
 @Composable
-fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, onStartRouteHandled: () -> Unit = {}) {
+fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, startAutoAnswer: Boolean = false, onStartRouteHandled: () -> Unit = {}) {
     val sysDark = isSystemInDarkTheme()
     val dark = when (Prefs.theme) { Prefs.Theme.LIGHT -> false; Prefs.Theme.DARK -> true; else -> sysDark }
     BucksTheme(dark = dark, textScale = Prefs.textSize.scale, accent = Prefs.accent) {
@@ -175,15 +175,17 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, onStartRouteHandl
             route.startsWith("order/") -> nav.navigate(route) { popUpTo(Routes.CART) { inclusive = true } }
             else -> nav.navigate(route) } } }
         // A tapped notification asked for a screen: open it once the person is signed in, then forget it (Push.safeRoute already vetted it).
-        LaunchedEffect(startRoute, s.user != null) { val r = startRoute ?: return@LaunchedEffect; if (s.user == null) return@LaunchedEffect
+        LaunchedEffect(startRoute, startAutoAnswer, s.user != null, vm.social.me?.id) { val r = startRoute ?: return@LaunchedEffect; if (s.user == null) return@LaunchedEffect
             if (r.startsWith("call/")) {
+                if (vm.social.me == null) return@LaunchedEffect
                 val cid = r.removePrefix("call/").trim()
+                com.bucks.app.data.Push.cancelCall(ctx, cid)
                 val row = com.bucks.app.data.Backend.fetchCall(cid)
                 if (row != null) {
                     if (row.status == "RINGING" && row.calleeId == vm.social.me?.id && com.bucks.app.ui.calls.CallController.active == null) {
                         vm.social.namesFor(listOf(row.callerId))
                         com.bucks.app.ui.calls.CallController.active =
-                            com.bucks.app.ui.calls.ActiveCall(row, peerName = vm.social.nameOf(row.callerId), incoming = true)
+                            com.bucks.app.ui.calls.ActiveCall(row, peerName = vm.social.nameOf(row.callerId), incoming = true, autoAnswer = startAutoAnswer)
                     } else {
                         runCatching { nav.navigate("chat/${row.conversationId}") { launchSingleTop = true } }
                     }

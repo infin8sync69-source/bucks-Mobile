@@ -5,6 +5,7 @@ import android.annotation.SuppressLint
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -13,6 +14,7 @@ import android.media.RingtoneManager
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.Person
 import androidx.core.content.ContextCompat
 import com.bucks.app.MainActivity
 import com.google.firebase.auth.FirebaseAuth
@@ -42,13 +44,37 @@ class BucksMessagingService : FirebaseMessagingService() {
         // offline, when neither the server nor FCM could be told), so it is not shown.
         if (FirebaseAuth.getInstance().currentUser == null) return
         val d = message.data
+        val type = d["type"] ?: "social"
+        if (type == "call_cancel") {
+            val cid = Push.safeRoute(d["route"])?.removePrefix("call/")?.trim().orEmpty()
+            if (cid.isNotEmpty()) Push.cancelCall(this, cid)
+            return
+        }
         val title = d["title"] ?: message.notification?.title ?: return
         val body = d["body"] ?: message.notification?.body ?: ""
-        Push.show(this, type = d["type"] ?: "social", title = title, body = body, route = Push.safeRoute(d["route"]), quiet = d["quiet"] == "true")
+        Push.show(this, type = type, title = title, body = body, route = Push.safeRoute(d["route"]), quiet = d["quiet"] == "true")
         // A chat message reached this phone: the sender's second tick. FCM runs this on its own background thread and waits for it,
         // so a short blocking call is fine; the app need not be open.
-        if (d["type"] == "messages" && Backend.enabled) runCatching { kotlinx.coroutines.runBlocking { kotlinx.coroutines.withTimeout(8_000) { Backend.markChatsDelivered() } } }
-        Push.arrivals.tryEmit(d["type"] ?: "social")
+        if (type == "messages" && Backend.enabled) runCatching { kotlinx.coroutines.runBlocking { kotlinx.coroutines.withTimeout(8_000) { Backend.markChatsDelivered() } } }
+        Push.arrivals.tryEmit(type)
+    }
+}
+
+/** Handles Decline directly from an incoming call notification without opening the app. */
+class CallActionReceiver : BroadcastReceiver() {
+    override fun onReceive(ctx: Context, intent: Intent) {
+        if (intent.action != Push.ACTION_CALL_DECLINE) return
+        val callId = intent.getStringExtra(Push.EXTRA_CALL_ID)?.takeIf { it.isNotBlank() } ?: return
+        Push.cancelCall(ctx, callId)
+        if (!Backend.enabled || FirebaseAuth.getInstance().currentUser == null) return
+        val pending = goAsync()
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                withTimeoutOrNull(6_000) { runCatching { Backend.endCall(callId, "DECLINED") } }
+            } finally {
+                pending.finish()
+            }
+        }
     }
 }
 
@@ -60,16 +86,22 @@ class BucksMessagingService : FirebaseMessagingService() {
 object Push {
     /** Intent extra a tapped notification carries; MainActivity reads it and BucksAppUi navigates there once. */
     const val EXTRA_ROUTE = "route"
+    /** Set on the Answer action of an incoming call notification so tapping Answer connects immediately. */
+    const val EXTRA_AUTO_ANSWER = "auto_answer"
+    const val EXTRA_CALL_ID = "call_id"
+    const val ACTION_CALL_DECLINE = "com.bucks.app.CALL_DECLINE"
     const val CH_MESSAGES = "bucks_messages"
     const val CH_ORDERS = "bucks_orders"
     /** Actionable new, assigned, or reminded shop orders: loud ringtone on ringer volume (delivery, pickup, ship). */
     const val CH_ORDER_RING = "bucks_order_ring"
     /** The old channel for rides and deliveries: it carried the phone ringtone, which rang for the customer instead of the driver. Deleted on start. */
     private const val CH_TASKS_OLD = "bucks_tasks"
+    /** Previous call channel id; deleted on upgrade so muted/downgraded channels reset cleanly with call_ring.wav. */
+    private const val CH_CALLS_OLD = "bucks_calls"
     /** Updates on my own trips and orders (rider found, rider here): the normal notification sound. */
     const val CH_TRIPS = "bucks_trips"
     /** Incoming 1:1 voice and video calls: distinct ringtone on the ringer volume, high priority. */
-    const val CH_CALLS = "bucks_calls"
+    const val CH_CALLS = "bucks_calls_v2"
     /** A new request for the driver: the Bucks ride-request tune, looped by the vibration, on the ringer volume. */
     const val CH_RIDE = "bucks_ride_request"
     const val CH_SOCIAL = "bucks_social"
@@ -90,6 +122,7 @@ object Push {
     fun ensureChannels(ctx: Context) {
         val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
         nm.deleteNotificationChannel(CH_TASKS_OLD)
+        nm.deleteNotificationChannel(CH_CALLS_OLD)
         val calls = NotificationChannel(CH_CALLS, Str.get(com.bucks.app.R.string.g8_ch_calls), NotificationManager.IMPORTANCE_HIGH).apply {
             description = Str.get(com.bucks.app.R.string.g8_ch_calls_desc)
             setSound(android.net.Uri.parse("android.resource://${ctx.packageName}/${com.bucks.app.R.raw.call_ring}"),
@@ -167,6 +200,9 @@ object Push {
     /** The route from a launch intent, if a notification started or re-opened the app. */
     fun routeFrom(intent: Intent?): String? = safeRoute(intent?.getStringExtra(EXTRA_ROUTE))
 
+    /** True when the user tapped the Answer button on an incoming call heads-up notification. */
+    fun autoAnswerFrom(intent: Intent?): Boolean = intent?.getBooleanExtra(EXTRA_AUTO_ANSWER, false) == true
+
     /** Dismisses an active incoming call notification once answered, declined, or ended. */
     fun cancelCall(ctx: Context, callId: String) {
         NotificationManagerCompat.from(ctx).cancel(("call:call/$callId").hashCode())
@@ -192,19 +228,39 @@ object Push {
             route?.let { putExtra(EXTRA_ROUTE, it) }
         }
         val tap = PendingIntent.getActivity(ctx, id, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        val n = NotificationCompat.Builder(ctx, channel)
-            .setSmallIcon(icon).setColor(0xFF811FF0.toInt()).setContentTitle(title).setContentText(body).setStyle(NotificationCompat.BigTextStyle().bigText(body))
-            .setContentIntent(tap).setAutoCancel(true).setShowWhen(true).setGroup(type)
+        val callId = if (type == "call") route?.removePrefix("call/")?.trim()?.takeIf { it.isNotEmpty() } else null
+        val builder = NotificationCompat.Builder(ctx, channel)
+            .setSmallIcon(icon).setColor(0xFF811FF0.toInt()).setContentTitle(title).setContentText(body)
+            .setContentIntent(tap).setAutoCancel(callId == null).setShowWhen(true).setGroup(type)
             .setPriority(when { quiet -> NotificationCompat.PRIORITY_LOW; type == "tasks" || type == "ride" || type == "order_ring" || type == "call" -> NotificationCompat.PRIORITY_MAX; else -> NotificationCompat.PRIORITY_HIGH })
             .setCategory(when (type) { "ride", "order_ring", "call" -> NotificationCompat.CATEGORY_CALL; "messages" -> NotificationCompat.CATEGORY_MESSAGE; "tasks" -> NotificationCompat.CATEGORY_STATUS; else -> NotificationCompat.CATEGORY_SOCIAL })
-            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setVisibility(if (callId != null || type == "ride" || type == "order_ring") NotificationCompat.VISIBILITY_PUBLIC else NotificationCompat.VISIBILITY_PRIVATE)
             .apply {
+                if (callId != null) {
+                    val caller = Person.Builder().setName(title.ifBlank { "Incoming call" }).setImportant(true).build()
+                    val answerOpen = Intent(ctx, MainActivity::class.java).apply {
+                        action = Intent.ACTION_VIEW
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                        putExtra(EXTRA_ROUTE, "call/$callId")
+                        putExtra(EXTRA_AUTO_ANSWER, true)
+                    }
+                    val answerPi = PendingIntent.getActivity(ctx, id + 1, answerOpen, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+                    val declineIntent = Intent(ctx, CallActionReceiver::class.java).apply {
+                        action = ACTION_CALL_DECLINE
+                        putExtra(EXTRA_CALL_ID, callId)
+                    }
+                    val declinePi = PendingIntent.getBroadcast(ctx, id + 2, declineIntent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+                    setOngoing(true)
+                    setStyle(NotificationCompat.CallStyle.forIncomingCall(caller, declinePi, answerPi))
+                } else {
+                    setStyle(NotificationCompat.BigTextStyle().bigText(body))
+                }
                 if (!quiet) setDefaults(if (type == "tasks" || type == "ride" || type == "order_ring" || type == "call") NotificationCompat.DEFAULT_LIGHTS else NotificationCompat.DEFAULT_ALL)
                 if (type == "ride") setTimeoutAfter(120_000L)
                 if (type == "order_ring") setTimeoutAfter(300_000L)
                 if (type == "call") setTimeoutAfter(45_000L)
             }
-            .build()
+        val n = builder.build()
         if (!quiet && (type == "call" || type == "order_ring" || type == "ride")) {
             n.flags = n.flags or android.app.Notification.FLAG_INSISTENT
         }
