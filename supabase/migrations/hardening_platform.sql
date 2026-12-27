@@ -228,13 +228,24 @@ end $$;
 -- array of objects with a string path and mime. Anything else crashes the feed or chat of everyone who loads the row.
 create or replace function public.attachment_ok(j jsonb) returns boolean language sql immutable set search_path = public, extensions as $$
   select j is null or coalesce(
-    jsonb_typeof(j) = 'object'
-    and jsonb_typeof(j -> 'path') = 'string' and length(j ->> 'path') between 1 and 300
-    and jsonb_typeof(j -> 'name') = 'string' and length(j ->> 'name') <= 300
-    and jsonb_typeof(j -> 'mime') = 'string' and length(j ->> 'mime') <= 100
-    and jsonb_typeof(j -> 'size') = 'number'
-    and (jsonb_typeof(j -> 'width') is null or jsonb_typeof(j -> 'width') = 'number')
-    and (jsonb_typeof(j -> 'height') is null or jsonb_typeof(j -> 'height') = 'number'), false)
+    (
+      jsonb_typeof(j) = 'object'
+      and jsonb_typeof(j -> 'path') = 'string' and length(j ->> 'path') between 1 and 300
+      and jsonb_typeof(j -> 'name') = 'string' and length(j ->> 'name') <= 300
+      and jsonb_typeof(j -> 'mime') = 'string' and length(j ->> 'mime') <= 100
+      and jsonb_typeof(j -> 'size') = 'number'
+      and (jsonb_typeof(j -> 'width') is null or jsonb_typeof(j -> 'width') = 'number')
+      and (jsonb_typeof(j -> 'height') is null or jsonb_typeof(j -> 'height') = 'number')
+    )
+    or (
+      jsonb_typeof(j) = 'object'
+      and j ->> 'type' = 'call'
+      and jsonb_typeof(j -> 'call_id') = 'string' and length(j ->> 'call_id') between 1 and 80
+      and (j ->> 'kind') in ('AUDIO', 'VIDEO')
+      and (j ->> 'status') in ('ENDED', 'MISSED', 'DECLINED', 'BUSY')
+      and case when jsonb_typeof(j -> 'duration_sec') = 'number' then (j ->> 'duration_sec')::numeric >= 0 else false end
+      and jsonb_typeof(j -> 'caller_id') = 'string' and length(j ->> 'caller_id') between 1 and 80
+    ), false)
 $$;
 create or replace function public.post_media_ok(j jsonb) returns boolean language sql immutable set search_path = public, extensions as $$
   select case when jsonb_typeof(j) <> 'array' then false
