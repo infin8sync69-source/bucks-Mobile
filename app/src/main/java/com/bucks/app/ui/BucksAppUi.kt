@@ -216,6 +216,8 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, onStartRouteHandl
                 updateNeeded = com.bucks.app.data.VersionGate.checkUpdateNeeded()
             }
         }
+        // Global foreground flag (shared by incoming call & pending order ring pollers).
+        val appFg = com.bucks.app.data.AppLife.foreground.collectAsState().value
         var pendingShopOrders by remember { mutableStateOf<List<com.bucks.app.data.PendingShopOrder>>(emptyList()) }
         val snoozedOrderUntil = remember { mutableStateMapOf<String, Long>() }
         LaunchedEffect(vm.social.me?.id, appFg) {
@@ -234,7 +236,6 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, onStartRouteHandl
             }
         }
         // Global Realtime listener for incoming 1:1 LiveKit voice/video calls (+ foreground poll fallback if Realtime drops).
-        val appFg = com.bucks.app.data.AppLife.foreground.collectAsState().value
         LaunchedEffect(vm.social.me?.id, appFg) {
             val myId = vm.social.me?.id ?: return@LaunchedEffect
             var delayMs = 5_000L
