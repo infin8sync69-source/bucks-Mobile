@@ -46,8 +46,12 @@ class BucksMessagingService : FirebaseMessagingService() {
         val d = message.data
         val type = d["type"] ?: "social"
         if (type == "call_cancel") {
-            val cid = Push.safeRoute(d["route"])?.removePrefix("call/")?.trim().orEmpty()
-            if (cid.isNotEmpty()) Push.cancelCall(this, cid)
+            val safe = Push.safeRoute(d["route"])
+            val cid = safe?.removePrefix("call/")?.removePrefix("room/")?.trim().orEmpty()
+            if (cid.isNotEmpty()) {
+                Push.cancelCall(this, cid)
+                Push.cancelRoomCall(this, cid)
+            }
             return
         }
         val title = d["title"] ?: message.notification?.title ?: return
@@ -60,17 +64,23 @@ class BucksMessagingService : FirebaseMessagingService() {
     }
 }
 
-/** Handles Decline directly from an incoming call notification without opening the app. */
+/** Handles Decline directly from an incoming call or group-call notification without opening the app. */
 class CallActionReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
         if (intent.action != Push.ACTION_CALL_DECLINE) return
         val callId = intent.getStringExtra(Push.EXTRA_CALL_ID)?.takeIf { it.isNotBlank() } ?: return
-        Push.cancelCall(ctx, callId)
+        val isRoom = intent.getBooleanExtra(Push.EXTRA_IS_ROOM, false)
+        if (isRoom) Push.cancelRoomCall(ctx, callId) else Push.cancelCall(ctx, callId)
         if (!Backend.enabled || FirebaseAuth.getInstance().currentUser == null) return
         val pending = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                withTimeoutOrNull(6_000) { runCatching { Backend.endCall(callId, "DECLINED") } }
+                withTimeoutOrNull(6_000) {
+                    runCatching {
+                        if (isRoom) Backend.respondCallRoom(callId, "DECLINED")
+                        else Backend.endCall(callId, "DECLINED")
+                    }
+                }
             } finally {
                 pending.finish()
             }
@@ -89,6 +99,7 @@ object Push {
     /** Set on the Answer action of an incoming call notification so tapping Answer connects immediately. */
     const val EXTRA_AUTO_ANSWER = "auto_answer"
     const val EXTRA_CALL_ID = "call_id"
+    const val EXTRA_IS_ROOM = "is_room"
     const val ACTION_CALL_DECLINE = "com.bucks.app.CALL_DECLINE"
     const val CH_MESSAGES = "bucks_messages"
     const val CH_ORDERS = "bucks_orders"
@@ -190,7 +201,7 @@ object Push {
     fun safeRoute(route: String?): String? {
         val r = route?.trim()?.takeIf { it.isNotBlank() && it.length <= 200 && !it.contains('\n') } ?: return null
         val exact = setOf("home", "feed", "sync", "messages", "invites", "my/orders", "my/applications", "my/listings", "jobs-near", "bucks-id")
-        val prefixes = listOf("call/", "chat/", "cloud-order/", "orders-for/", "delivery/", "moments/", "l/", "listing/", "job/", "jobs-of/", "members/", "studio/", "listing-docs/", "doc-requests/", "post/", "page_sync/", "booking/")
+        val prefixes = listOf("call/", "room/", "chat/", "cloud-order/", "orders-for/", "delivery/", "moments/", "l/", "listing/", "job/", "jobs-of/", "members/", "studio/", "listing-docs/", "doc-requests/", "post/", "page_sync/", "booking/")
         return if (r in exact || prefixes.any { r.startsWith(it) && r.length > it.length }) r else null
     }
 
@@ -206,6 +217,11 @@ object Push {
     /** Dismisses an active incoming call notification once answered, declined, or ended. */
     fun cancelCall(ctx: Context, callId: String) {
         NotificationManagerCompat.from(ctx).cancel(("call:call/$callId").hashCode())
+    }
+
+    /** Dismisses an active group/3-way room invite notification. */
+    fun cancelRoomCall(ctx: Context, roomId: String) {
+        NotificationManagerCompat.from(ctx).cancel(("call:room/$roomId").hashCode())
     }
 
     /** True while the in-app order ring banner is actively ringing on screen (avoids duplicate notification sound). */
@@ -228,7 +244,9 @@ object Push {
             route?.let { putExtra(EXTRA_ROUTE, it) }
         }
         val tap = PendingIntent.getActivity(ctx, id, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        val callId = if (type == "call") route?.removePrefix("call/")?.trim()?.takeIf { it.isNotEmpty() } else null
+        val isRoomCall = type == "call" && route?.startsWith("room/") == true
+        val callId = if (type == "call") route?.removePrefix("call/")?.removePrefix("room/")?.trim()?.takeIf { it.isNotEmpty() } else null
+        val callRoute = if (isRoomCall) "room/$callId" else "call/$callId"
         val builder = NotificationCompat.Builder(ctx, channel)
             .setSmallIcon(icon).setColor(0xFF811FF0.toInt()).setContentTitle(title).setContentText(body)
             .setContentIntent(tap).setAutoCancel(callId == null).setShowWhen(true).setGroup(type)
@@ -241,16 +259,18 @@ object Push {
                     val answerOpen = Intent(ctx, MainActivity::class.java).apply {
                         action = Intent.ACTION_VIEW
                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-                        putExtra(EXTRA_ROUTE, "call/$callId")
+                        putExtra(EXTRA_ROUTE, callRoute)
                         putExtra(EXTRA_AUTO_ANSWER, true)
                     }
                     val answerPi = PendingIntent.getActivity(ctx, id + 1, answerOpen, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
                     val declineIntent = Intent(ctx, CallActionReceiver::class.java).apply {
                         action = ACTION_CALL_DECLINE
                         putExtra(EXTRA_CALL_ID, callId)
+                        putExtra(EXTRA_IS_ROOM, isRoomCall)
                     }
                     val declinePi = PendingIntent.getBroadcast(ctx, id + 2, declineIntent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
                     setOngoing(true)
+                    setFullScreenIntent(tap, true)
                     setStyle(NotificationCompat.CallStyle.forIncomingCall(caller, declinePi, answerPi))
                 } else {
                     setStyle(NotificationCompat.BigTextStyle().bigText(body))

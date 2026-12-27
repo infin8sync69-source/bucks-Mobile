@@ -173,6 +173,26 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     /// A tapped notification opens its screen once the person is signed in (PushRouting). Incoming `call/` pushes open CallCenter directly.
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         let route = response.notification.request.content.userInfo["route"] as? String
+        if let safe = Push.safeRoute(route), safe.hasPrefix("room/") {
+            let rid = String(safe.dropFirst(5))
+            if let rm: CallRoomRow = try? await Backend.shared.selectOne("call_rooms", columns: "*", filters: [.eq("id", rid)]), rm.status != "ENDED" {
+                let synth = CallRow(
+                    id: rm.sourceCallId ?? rm.id,
+                    conversationId: rm.conversationId ?? "",
+                    callerId: rm.hostId,
+                    calleeId: Backend.shared.uid ?? "",
+                    kind: rm.kind,
+                    roomName: rm.roomName,
+                    status: "RINGING"
+                )
+                await MainActor.run {
+                    if CallCenter.shared.available && CallCenter.shared.active == nil {
+                        CallCenter.shared.active = ActiveCall(row: synth, peerName: rm.title.isEmpty ? "Group call" : rm.title, incoming: true, roomId: rm.id)
+                    }
+                }
+                return
+            }
+        }
         if let safe = Push.safeRoute(route), safe.hasPrefix("call/") {
             let cid = String(safe.dropFirst(5))
             if let row = await Backend.shared.fetchCall(id: cid) {

@@ -73,6 +73,7 @@ async function plan(ev: DbEvent): Promise<Note[]> {
   switch (ev.table) {
     case "messages": return ev.type === "INSERT" ? await forMessage(r) : [];
     case "calls": return await forCall(r, ev.old_record ?? null);
+    case "call_participants": return await forCallParticipant(r, ev.old_record ?? null);
     case "orders": return ev.type === "INSERT" ? await forNewOrder(r) : ev.type === "UPDATE" ? await forOrderStatus(r) : [];
     case "tasks": return ev.type === "UPDATE" ? await forTaskStatus(r, ev.old_record ?? null) : ev.type === "INSERT" ? await ringDrivers(r, []) : [];
     case "syncs": return ev.type === "INSERT" ? await forSyncRequest(r) : ev.type === "UPDATE" ? await forSyncAccepted(r, ev.old_record ?? null) : [];
@@ -144,6 +145,27 @@ async function forCall(c: Row, old: Row | null): Promise<Note[]> {
     return [{
       to: c.callee_id, key: "messages", type: "call_cancel", urgent: true, androidOnly: true, tag: `call-cancel-${c.id}`,
       title: "", body: "", route: `call/${c.id}`,
+    }];
+  }
+  return [];
+}
+
+async function forCallParticipant(p: Row, old: Row | null): Promise<Note[]> {
+  if (!p.profile_id || !p.room_id || p.profile_id === p.invited_by) return [];
+  if (p.state === "INVITED" && (!old || old.state !== "INVITED")) {
+    const rm = await one<{ title: string; kind: string; mode: string; status: string }>("call_rooms", `id=eq.${p.room_id}&select=title,kind,mode,status`);
+    if (!rm || rm.status === "ENDED") return [];
+    const who = nameOf(await names([p.invited_by]), p.invited_by);
+    const kindLow = rm.kind === "VIDEO" ? "video call" : "voice call";
+    return [{
+      to: p.profile_id, key: "messages", type: "call", urgent: true, tag: `room-${p.room_id}`,
+      title: rm.title || who, body: `${who} invited you to a ${kindLow}`, route: `room/${p.room_id}`,
+    }];
+  }
+  if (old?.state === "INVITED" && ["LEFT", "DECLINED", "REMOVED", "JOINED"].includes(String(p.state))) {
+    return [{
+      to: p.profile_id, key: "messages", type: "call_cancel", urgent: true, androidOnly: true, tag: `room-cancel-${p.room_id}`,
+      title: "", body: "", route: `room/${p.room_id}`,
     }];
   }
   return [];

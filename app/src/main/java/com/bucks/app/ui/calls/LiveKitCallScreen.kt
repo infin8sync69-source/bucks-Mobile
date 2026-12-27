@@ -44,12 +44,17 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import com.bucks.app.data.Backend
 import com.bucks.app.data.CallRow
+import com.bucks.app.data.InboxRow
 import com.bucks.app.data.MessageRow
 import com.bucks.app.data.answerCall
 import com.bucks.app.data.endCall
 import com.bucks.app.data.fetchCall
+import com.bucks.app.data.fetchCallRoomToken
 import com.bucks.app.data.fetchCallToken
+import com.bucks.app.data.inviteToCallRoom
 import com.bucks.app.data.liveCallUpdates
+import com.bucks.app.data.promoteCallToRoom
+import com.bucks.app.data.respondCallRoom
 import com.bucks.app.ui.BucksViewModel
 import com.bucks.app.ui.components.Avatar
 import com.bucks.app.ui.components.initials
@@ -66,12 +71,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/** Active call session shared across BucksAppUi (started from chat or received via Realtime). */
+/** Active 1:1 or multi-party call session shared across BucksAppUi (started from chat or received via Realtime/push). */
 data class ActiveCall(
     val row: CallRow,
     val peerName: String,
     val incoming: Boolean,
     val autoAnswer: Boolean = false,
+    val roomId: String? = null,
 )
 
 /** Global call holder so CloudChatScreen and BucksAppUi share one live call state cleanly. */
@@ -118,8 +124,10 @@ fun LiveKitCallScreen(
     var retryTick by remember(call.row.id) { mutableIntStateOf(0) }
     var confirmEnd by remember(call.row.id) { mutableStateOf(false) }
     var showChat by remember(call.row.id) { mutableStateOf(false) }
+    var showAddPeer by remember(call.row.id) { mutableStateOf(false) }
     var hasUnreadChat by remember(call.row.id) { mutableStateOf(false) }
     val myId = if (call.incoming) call.row.calleeId else call.row.callerId
+    val peerId = if (call.incoming) call.row.callerId else call.row.calleeId
     val hostView = LocalView.current
 
     val room: Room = remember(call.row.id) { LiveKit.create(ctx.applicationContext) }
@@ -127,6 +135,7 @@ fun LiveKitCallScreen(
     fun releaseLocal() {
         if (released) return
         released = true
+        com.bucks.app.data.CallForegroundService.stop(ctx)
         runCatching { room.disconnect() }
         runCatching { room.release() }
         runCatching {
@@ -159,11 +168,16 @@ fun LiveKitCallScreen(
         if (finished) return
         finished = true
         com.bucks.app.data.Push.cancelCall(ctx, call.row.id)
+        call.roomId?.let { com.bucks.app.data.Push.cancelRoomCall(ctx, it) }
         releaseLocal()
         onClose()
         val callId = call.row.id
+        val rid = call.roomId
         CoroutineScope(Dispatchers.IO).launch {
-            runCatching { Backend.endCall(callId, endStatus) }
+            runCatching {
+                if (rid != null) Backend.respondCallRoom(rid, if (endStatus == "DECLINED") "DECLINED" else "LEFT")
+                else Backend.endCall(callId, endStatus)
+            }
         }
     }
 
@@ -256,25 +270,30 @@ fun LiveKitCallScreen(
         }
     }
 
-    // Track remote updates for this call (hangup, decline, answer) + fallback poll if Realtime drops.
-    LaunchedEffect(call.row.id) {
+    // Track remote updates for this 1:1 call (hangup, decline, answer) + fallback poll if Realtime drops.
+    LaunchedEffect(call.row.id, call.roomId) {
+        if (call.roomId != null) return@LaunchedEffect
         while (!finished) {
             delay(2_500)
             if (finished) break
             Backend.fetchCall(call.row.id)?.let { applyRemoteStatus(it.status) }
         }
     }
-    DisposableEffect(call.row.id) {
-        val (ch, flow) = Backend.liveCallUpdates(call.row.id)
-        val job = scope.launch {
-            runCatching {
-                flow.collect { upd -> applyRemoteStatus(upd.status) }
+    DisposableEffect(call.row.id, call.roomId) {
+        if (call.roomId != null) {
+            onDispose { releaseLocal() }
+        } else {
+            val (ch, flow) = Backend.liveCallUpdates(call.row.id)
+            val job = scope.launch {
+                runCatching {
+                    flow.collect { upd -> applyRemoteStatus(upd.status) }
+                }
             }
-        }
-        onDispose {
-            job.cancel()
-            Backend.releaseChannel(ch)
-            releaseLocal()
+            onDispose {
+                job.cancel()
+                Backend.releaseChannel(ch)
+                releaseLocal()
+            }
         }
     }
 
@@ -337,11 +356,20 @@ fun LiveKitCallScreen(
         }
         runCatching {
             if (retryTick > 0 && !connected) runCatching { room.disconnect() }
-            if (call.incoming && !answeredOnServer) {
-                Backend.answerCall(call.row.id)
-                answeredOnServer = true
+            val tok = if (call.roomId != null) {
+                if (!answeredOnServer) {
+                    Backend.respondCallRoom(call.roomId, "JOINED")
+                    answeredOnServer = true
+                    status = "ANSWERED"
+                }
+                Backend.fetchCallRoomToken(call.roomId)
+            } else {
+                if (call.incoming && !answeredOnServer) {
+                    Backend.answerCall(call.row.id)
+                    answeredOnServer = true
+                }
+                Backend.fetchCallToken(call.row.id)
             }
-            val tok = Backend.fetchCallToken(call.row.id)
             audioMgr.mode = AudioManager.MODE_IN_COMMUNICATION
             audioMgr.isSpeakerphoneOn = speaker
             room.connect(tok.url, tok.token)
@@ -364,6 +392,7 @@ fun LiveKitCallScreen(
     // Duration timer ticks only once the callee actually answers and the media room is connected.
     LaunchedEffect(inTalk) {
         if (!inTalk) { secs = 0; return@LaunchedEffect }
+        com.bucks.app.data.CallForegroundService.start(ctx, call.row.id, call.peerName)
         while (true) {
             delay(1000)
             secs++
@@ -510,6 +539,25 @@ fun LiveKitCallScreen(
                 }
             }
 
+            // Seamless mid-call "+ Add" button (promotes active 1:1 call to a multi-party room without dropping anyone).
+            if (inTalk) {
+                Surface(
+                    onClick = { showAddPeer = true },
+                    shape = CircleShape,
+                    color = Color.White.copy(alpha = 0.16f),
+                    modifier = Modifier.align(Alignment.TopStart).statusBarsPadding().padding(top = if (remoteVideo != null) 70.dp else 16.dp, start = 16.dp)
+                ) {
+                    Row(
+                        Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(Icons.Rounded.PersonAdd, "Add person", Modifier.size(16.dp), tint = Color.White)
+                        Text("Add", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold), color = Color.White)
+                    }
+                }
+            }
+
             // Picture-in-Picture local video preview
             if (camOn && localVideo != null) {
                 Box(
@@ -630,6 +678,19 @@ fun LiveKitCallScreen(
             }
         }
     }
+    if (showAddPeer) {
+        AddParticipantSheet(
+            callId = call.row.id,
+            roomId = call.roomId,
+            excludeIds = setOf(myId, peerId),
+            onAdded = { name ->
+                showAddPeer = false
+                vm.toast("Ringing $name into this call…")
+            },
+            onError = { msg -> vm.toast(msg) },
+            onDismiss = { showAddPeer = false }
+        )
+    }
     if (showChat) {
         InCallChatSheet(
             conversationId = call.row.conversationId,
@@ -652,6 +713,73 @@ fun LiveKitCallScreen(
                 TextButton(onClick = { confirmEnd = false }) { Text("Keep talking") }
             }
         )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AddParticipantSheet(
+    callId: String,
+    roomId: String?,
+    excludeIds: Set<String>,
+    onAdded: (String) -> Unit,
+    onError: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var people by remember { mutableStateOf<List<InboxRow>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    var inviting by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(Unit) {
+        runCatching { Backend.inbox() }
+            .onSuccess { list ->
+                people = list.filter { it.kind == "DIRECT" && it.otherId != null && it.otherId !in excludeIds }
+            }
+        loading = false
+    }
+
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp)) {
+            Text("Add someone to this call", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
+            Text("They'll join this same room without dropping the call.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(12.dp))
+            when {
+                loading -> Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                people.isEmpty() -> Text("No other direct contacts found yet.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 20.dp))
+                else -> LazyColumn(Modifier.fillMaxWidth().heightIn(max = 320.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(people, key = { it.conversationId }) { row ->
+                        val pid = row.otherId ?: return@items
+                        val name = row.otherName?.takeIf { it.isNotBlank() } ?: "Bucks contact"
+                        Surface(
+                            onClick = {
+                                if (inviting != null) return@Surface
+                                inviting = pid
+                                scope.launch {
+                                    runCatching {
+                                        if (roomId != null) Backend.inviteToCallRoom(roomId, listOf(pid))
+                                        else Backend.promoteCallToRoom(callId, listOf(pid))
+                                    }
+                                        .onSuccess { onAdded(name) }
+                                        .onFailure { e -> onError(e.message ?: "Could not add $name.") }
+                                    inviting = null
+                                }
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant
+                        ) {
+                            Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Avatar(initials(name), size = 40)
+                                Text(name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                                if (inviting == pid) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                                else Icon(Icons.Rounded.PersonAdd, "Invite")
+                            }
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+        }
     }
 }
 

@@ -89,6 +89,8 @@ files=(
   migrations/catalogue_csv_bulk.sql
   migrations/delivery_2wheeler_pricing.sql
   migrations/calls.sql
+  migrations/group_calls.sql
+  migrations/e2ee_keys.sql
   migrations/pro_razorpay.sql
   migrations/business_alerts.sql
   migrations/pro_single_plan.sql

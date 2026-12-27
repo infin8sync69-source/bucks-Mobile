@@ -82,17 +82,19 @@ public struct CallToken: Codable, Equatable, Sendable {
     private enum K: String, CodingKey { case url, token, room, kind }
 }
 
-/// Active 1:1 call session presented over either UI shell.
+/// Active 1:1 or multi-party call session presented over either UI shell.
 public struct ActiveCall: Identifiable, Equatable, Sendable {
     public var row: CallRow
     public var peerName: String
     public var incoming: Bool
-    public var id: String { row.id }
+    public var roomId: String?
+    public var id: String { roomId ?? row.id }
 
-    public init(row: CallRow, peerName: String, incoming: Bool) {
+    public init(row: CallRow, peerName: String, incoming: Bool, roomId: String? = nil) {
         self.row = row
         self.peerName = peerName
         self.incoming = incoming
+        self.roomId = roomId
     }
 }
 

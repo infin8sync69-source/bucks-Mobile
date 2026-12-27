@@ -17,6 +17,8 @@ struct LiveKitCallScreen: View {
     @StateObject private var model: LiveKitCallModel
     @State private var confirmEnd = false
     @State private var showChat = false
+    @State private var showAddPeer = false
+    @State private var addNotice: String?
 
     init(call: ActiveCall, onClose: @escaping () -> Void) {
         self.call = call
@@ -57,6 +59,32 @@ struct LiveKitCallScreen: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
 
+            if model.inTalk {
+                Button { showAddPeer = true } label: {
+                    Label("Add", systemImage: "person.badge.plus")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 7)
+                        .background(Capsule().fill(.white.opacity(0.18)))
+                }
+                .buttonStyle(.plain)
+                .padding(.top, model.remoteVideo != nil ? 64 : 16)
+                .padding(.leading, 16)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            }
+
+            if let notice = addNotice {
+                Text(notice)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(Capsule().fill(Color(red: 0.086, green: 0.639, blue: 0.290).opacity(0.88)))
+                    .padding(.top, 16)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            }
+
             if model.camOn, let local = model.localVideo {
                 SwiftUIVideoView(local, layoutMode: .fill)
                     .frame(width: 104, height: 148)
@@ -89,6 +117,22 @@ struct LiveKitCallScreen: View {
                 conversationId: call.row.conversationId,
                 myId: call.incoming ? call.row.calleeId : call.row.callerId,
                 peerName: call.peerName
+            )
+            .presentationDetents([.medium, .large])
+        }
+        .sheet(isPresented: $showAddPeer) {
+            AddParticipantSheet(
+                callId: call.row.id,
+                roomId: call.roomId,
+                excludeIds: [call.row.callerId, call.row.calleeId],
+                onAdded: { name in
+                    showAddPeer = false
+                    addNotice = "Ringing \(name) into this call…"
+                    Task {
+                        try? await Task.sleep(for: .seconds(3))
+                        addNotice = nil
+                    }
+                }
             )
             .presentationDetents([.medium, .large])
         }
@@ -445,10 +489,15 @@ private final class LiveKitCallModel: ObservableObject {
         guard !finished else { return }
         finished = true
         let callId = call.row.id
+        let roomId = call.roomId
         cleanupLocalOnly()
         onClose()
         Task.detached {
-            _ = try? await Backend.shared.endCall(callId: callId, status: endStatus)
+            if let roomId {
+                _ = try? await Backend.shared.respondCallRoom(roomId: roomId, state: endStatus == "DECLINED" ? "DECLINED" : "LEFT")
+            } else {
+                _ = try? await Backend.shared.endCall(callId: callId, status: endStatus)
+            }
         }
     }
 
@@ -492,6 +541,7 @@ private final class LiveKitCallModel: ObservableObject {
     private func listenForRemoteUpdates() {
         updatesTask?.cancel()
         pollTask?.cancel()
+        guard call.roomId == nil else { return }
         let callId = call.row.id
         updatesTask = Task { [weak self] in
             for await upd in Backend.shared.liveCallUpdates(callId: callId) {
@@ -541,11 +591,21 @@ private final class LiveKitCallModel: ObservableObject {
                     self.delegateProxy = nil
                     await oldRoom.disconnect()
                 }
-                if self.call.incoming && !self.answeredOnServer {
-                    _ = try await Backend.shared.answerCall(callId: self.call.row.id)
-                    self.answeredOnServer = true
+                let tok: CallToken
+                if let roomId = self.call.roomId {
+                    if !self.answeredOnServer {
+                        _ = try await Backend.shared.respondCallRoom(roomId: roomId, state: "JOINED")
+                        self.answeredOnServer = true
+                        self.status = "ANSWERED"
+                    }
+                    tok = try await Backend.shared.fetchCallRoomToken(roomId: roomId)
+                } else {
+                    if self.call.incoming && !self.answeredOnServer {
+                        _ = try await Backend.shared.answerCall(callId: self.call.row.id)
+                        self.answeredOnServer = true
+                    }
+                    tok = try await Backend.shared.fetchCallToken(callId: self.call.row.id)
                 }
-                let tok = try await Backend.shared.fetchCallToken(callId: self.call.row.id)
                 guard !Task.isCancelled, !self.finished else { return }
 
                 let proxy = RoomDelegateProxy(
@@ -684,6 +744,77 @@ private final class RoomDelegateProxy: RoomDelegate, @unchecked Sendable {
             }
         default:
             break
+        }
+    }
+}
+
+private struct AddParticipantSheet: View {
+    let callId: String
+    let roomId: String?
+    let excludeIds: Set<String>
+    let onAdded: (String) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var people: [InboxRow] = []
+    @State private var loading = true
+    @State private var inviting: String?
+    @State private var errText: String?
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if loading {
+                    ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if people.isEmpty {
+                    Text("No other direct contacts found yet.")
+                        .foregroundStyle(.secondary)
+                        .padding()
+                } else {
+                    List(people) { row in
+                        let pid = row.otherId ?? ""
+                        let name = (row.otherName?.isEmpty == false) ? row.otherName! : "Bucks contact"
+                        Button {
+                            guard inviting == nil, !pid.isEmpty else { return }
+                            inviting = pid
+                            errText = nil
+                            Task {
+                                do {
+                                    if let roomId {
+                                        _ = try await Backend.shared.inviteToCallRoom(roomId: roomId, invitees: [pid])
+                                    } else {
+                                        _ = try await Backend.shared.promoteCallToRoom(callId: callId, invitees: [pid])
+                                    }
+                                    onAdded(name)
+                                } catch {
+                                    errText = friendlyError(error)
+                                }
+                                inviting = nil
+                            }
+                        } label: {
+                            HStack {
+                                Text(name).font(.body)
+                                Spacer()
+                                if inviting == pid { ProgressView() }
+                                else { Image(systemName: "person.badge.plus").foregroundStyle(Color(red: 0.506, green: 0.122, blue: 0.941)) }
+                            }
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Add to call")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
+            .safeAreaInset(edge: .bottom) {
+                if let errText {
+                    Text(errText).font(.caption).foregroundStyle(.red).padding(8)
+                }
+            }
+        }
+        .task {
+            if let list = try? await Backend.shared.inbox() {
+                people = list.filter { $0.kind == "DIRECT" && $0.otherId != nil && !excludeIds.contains($0.otherId!) }
+            }
+            loading = false
         }
     }
 }

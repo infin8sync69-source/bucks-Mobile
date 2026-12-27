@@ -5,9 +5,9 @@
 //          SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY (injected automatically by Supabase)
 //          Optional FIREBASE_PROJECT_ID (defaults to gen-lang-client-0213345088)
 //
-// Accepts POST { call_id: string } with Header `Authorization: Bearer <firebase-id-token>`.
-// Verifies the caller's Firebase ID token, confirms they are caller_id or callee_id of the call row
-// and that the call is RINGING/ANSWERED, then returns { url, token, room, kind }.
+// Accepts POST { call_id?: string, room_id?: string } with Header `Authorization: Bearer <firebase-id-token>`.
+// Verifies the caller's Firebase ID token, confirms membership/state (1:1 calls or multi-party call_rooms),
+// then returns { url, token, room, kind, role }.
 
 type Jwk = JsonWebKey & { kid?: string };
 
@@ -61,7 +61,12 @@ async function verifyFirebaseToken(token: string): Promise<{ uid: string; sub: s
   return { uid: payload.sub, sub: payload.sub };
 }
 
-async function signLiveKitJwt(identity: string, name: string, room: string): Promise<string> {
+async function signLiveKitJwt(
+  identity: string,
+  name: string,
+  room: string,
+  opts: { canPublish?: boolean; roomAdmin?: boolean } = {}
+): Promise<string> {
   const now = Math.floor(Date.now() / 1000);
   const header = { alg: "HS256", typ: "JWT" };
   const payload = {
@@ -73,9 +78,10 @@ async function signLiveKitJwt(identity: string, name: string, room: string): Pro
     video: {
       roomJoin: true,
       room,
-      canPublish: true,
+      canPublish: opts.canPublish ?? true,
       canSubscribe: true,
       canPublishData: true,
+      ...(opts.roomAdmin ? { roomAdmin: true } : {}),
     },
   };
   const body = `${b64u(enc.encode(JSON.stringify(header)))}.${b64u(enc.encode(JSON.stringify(payload)))}`;
@@ -98,8 +104,10 @@ Deno.serve(async (req) => {
     if (!fb) return json({ error: "missing token" }, 401);
     const { uid } = await verifyFirebaseToken(fb);
 
-    const { call_id } = await req.json() as { call_id?: string };
-    if (!call_id || typeof call_id !== "string") return json({ error: "call_id required" }, 400);
+    const { call_id, room_id } = await req.json() as { call_id?: string; room_id?: string };
+    if ((!call_id || typeof call_id !== "string") && (!room_id || typeof room_id !== "string")) {
+      return json({ error: "call_id or room_id required" }, 400);
+    }
 
     const restHeaders = { apikey: SERVICE_KEY, Authorization: `Bearer ${SERVICE_KEY}` };
     const pRes = await fetch(`${SUPABASE_URL}/rest/v1/profiles?auth_uid=eq.${encodeURIComponent(uid)}&select=id,name&limit=1`, { headers: restHeaders });
@@ -107,14 +115,36 @@ Deno.serve(async (req) => {
     const me = profiles[0];
     if (!me) return json({ error: "profile not found" }, 403);
 
-    const cRes = await fetch(`${SUPABASE_URL}/rest/v1/calls?id=eq.${encodeURIComponent(call_id)}&select=id,caller_id,callee_id,room_name,kind,status&limit=1`, { headers: restHeaders });
+    if (room_id && typeof room_id === "string") {
+      const rRes = await fetch(`${SUPABASE_URL}/rest/v1/call_rooms?id=eq.${encodeURIComponent(room_id)}&select=id,host_id,room_name,kind,status,waiting_room&limit=1`, { headers: restHeaders });
+      const rooms = (await rRes.json()) as Array<{ id: string; host_id: string; room_name: string; kind: string; status: string; waiting_room: boolean }>;
+      const rm = rooms[0];
+      if (!rm) return json({ error: "call room not found" }, 404);
+      if (rm.status === "ENDED") return json({ error: "call has ended" }, 409);
+
+      const cpRes = await fetch(`${SUPABASE_URL}/rest/v1/call_participants?room_id=eq.${encodeURIComponent(room_id)}&profile_id=eq.${encodeURIComponent(me.id)}&select=role,state&limit=1`, { headers: restHeaders });
+      const cps = (await cpRes.json()) as Array<{ role: string; state: string }>;
+      const cp = cps[0];
+      const isHost = rm.host_id === me.id;
+      if (!cp && !isHost) return json({ error: "not invited to this call" }, 403);
+      if (cp?.state === "REMOVED" || cp?.state === "WAITING" || cp?.state === "DECLINED") {
+        return json({ error: cp.state === "WAITING" ? "waiting for host to admit you" : "access denied" }, 403);
+      }
+      const role = isHost ? "HOST" : (cp?.role ?? "SPEAKER");
+      const canPublish = role !== "LISTENER";
+      const roomAdmin = role === "HOST" || role === "COHOST";
+      const token = await signLiveKitJwt(me.id, me.name || "Bucks user", rm.room_name, { canPublish, roomAdmin });
+      return json({ url: LIVEKIT_URL, token, room: rm.room_name, kind: rm.kind, role });
+    }
+
+    const cRes = await fetch(`${SUPABASE_URL}/rest/v1/calls?id=eq.${encodeURIComponent(call_id!)}&select=id,caller_id,callee_id,room_name,kind,status&limit=1`, { headers: restHeaders });
     const calls = (await cRes.json()) as Array<{ id: string; caller_id: string; callee_id: string; room_name: string; kind: string; status: string }>;
     const call = calls[0];
     if (!call || (call.caller_id !== me.id && call.callee_id !== me.id)) return json({ error: "call not found" }, 404);
     if (call.status !== "RINGING" && call.status !== "ANSWERED") return json({ error: "call has ended" }, 409);
 
     const token = await signLiveKitJwt(me.id, me.name || "Bucks user", call.room_name);
-    return json({ url: LIVEKIT_URL, token, room: call.room_name, kind: call.kind });
+    return json({ url: LIVEKIT_URL, token, room: call.room_name, kind: call.kind, role: "SPEAKER" });
   } catch (e) {
     return json({ error: e instanceof Error ? e.message : "call-token error" }, 401);
   }

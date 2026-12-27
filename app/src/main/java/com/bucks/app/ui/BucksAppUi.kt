@@ -176,6 +176,33 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, startAutoAnswer: 
             else -> nav.navigate(route) } } }
         // A tapped notification asked for a screen: open it once the person is signed in, then forget it (Push.safeRoute already vetted it).
         LaunchedEffect(startRoute, startAutoAnswer, s.user != null, vm.social.me?.id) { val r = startRoute ?: return@LaunchedEffect; if (s.user == null) return@LaunchedEffect
+            if (r.startsWith("room/")) {
+                if (vm.social.me == null) return@LaunchedEffect
+                val rid = r.removePrefix("room/").trim()
+                com.bucks.app.data.Push.cancelRoomCall(ctx, rid)
+                val rm = com.bucks.app.data.Backend.fetchCallRoom(rid)
+                if (rm != null && rm.status != "ENDED" && com.bucks.app.ui.calls.CallController.active == null) {
+                    val synth = com.bucks.app.data.CallRow(
+                        id = rm.sourceCallId ?: rm.id,
+                        conversationId = rm.conversationId.orEmpty(),
+                        callerId = rm.hostId,
+                        calleeId = vm.social.me?.id.orEmpty(),
+                        kind = rm.kind,
+                        roomName = rm.roomName,
+                        status = "RINGING"
+                    )
+                    com.bucks.app.ui.calls.CallController.active =
+                        com.bucks.app.ui.calls.ActiveCall(
+                            row = synth,
+                            peerName = rm.title.ifBlank { "Group call" },
+                            incoming = true,
+                            autoAnswer = startAutoAnswer,
+                            roomId = rm.id
+                        )
+                }
+                onStartRouteHandled()
+                return@LaunchedEffect
+            }
             if (r.startsWith("call/")) {
                 if (vm.social.me == null) return@LaunchedEffect
                 val cid = r.removePrefix("call/").trim()

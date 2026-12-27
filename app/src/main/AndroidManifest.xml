@@ -2,10 +2,11 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
     <!-- No advertising ID: Bucks shows no ads and never links people across apps (Data safety, Families policy). -->
     <uses-permission android:name="com.google.android.gms.permission.AD_ID" tools:node="remove" />
-    <!-- Calls run in-activity and Bucks has no screen sharing: strip unused FGS permissions (incl. livekit-android's merged mediaProjection) so Play only requires location (DriverLocationService). -->
+    <!-- Calls run in-activity and Bucks has no screen sharing: keep microphone FGS for backgrounded active calls, strip camera/mediaProjection. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" tools:node="remove" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" tools:node="remove" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" tools:node="remove" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- The on-device intent model downloads only on Wi-Fi unless the person allows mobile data (ai/IntentModel.kt). -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -45,6 +46,7 @@
         <meta-data android:name="google_analytics_adid_collection_enabled" android:value="false" />
         <meta-data android:name="google_analytics_default_allow_ad_personalization_signals" android:value="false" />
         <service android:name=".data.DriverLocationService" android:foregroundServiceType="location" android:exported="false" />
+        <service android:name=".data.CallForegroundService" android:foregroundServiceType="microphone" android:exported="false" />
         <service android:name="io.livekit.android.room.track.screencapture.ScreenCaptureService" tools:node="remove" />
         <!-- Push notifications (Firebase Cloud Messaging); see data/Push.kt and docs/PUSH_SETUP.md. -->
         <!-- Icon and colour Firebase uses when it shows a notification itself (app in the background). -->
