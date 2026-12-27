@@ -205,6 +205,9 @@ object Push {
                 if (type == "call") setTimeoutAfter(45_000L)
             }
             .build()
+        if (!quiet && (type == "call" || type == "order_ring" || type == "ride")) {
+            n.flags = n.flags or android.app.Notification.FLAG_INSISTENT
+        }
         NotificationManagerCompat.from(ctx).notify(id, n)
     }
 }

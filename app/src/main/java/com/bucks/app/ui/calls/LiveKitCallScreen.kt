@@ -121,7 +121,16 @@ fun LiveKitCallScreen(
 
     fun applyRemoteStatus(next: String) {
         if (finished) return
+        val wasAnswered = status == "ANSWERED"
         status = next
+        if (!wasAnswered && next == "ANSWERED" && !call.incoming) {
+            runCatching {
+                val v = if (Build.VERSION.SDK_INT >= 31) (ctx.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager).defaultVibrator
+                else @Suppress("DEPRECATION") (ctx.getSystemService(Context.VIBRATOR_SERVICE) as Vibrator)
+                if (Build.VERSION.SDK_INT >= 26) v.vibrate(VibrationEffect.createOneShot(80, VibrationEffect.DEFAULT_AMPLITUDE))
+                else @Suppress("DEPRECATION") v.vibrate(80)
+            }
+        }
         if (next in setOf("DECLINED", "MISSED", "ENDED", "BUSY")) {
             finished = true
             com.bucks.app.data.Push.cancelCall(ctx, call.row.id)
@@ -172,10 +181,31 @@ fun LiveKitCallScreen(
         onDispose { runCatching { player?.stop() }; runCatching { player?.release() }; runCatching { buzz?.cancel() } }
     }
 
+    val inTalk = connected && status == "ANSWERED"
+    val callerRinging = !call.incoming && status == "RINGING" && visible && errorMsg == null
+    DisposableEffect(callerRinging) {
+        var rb: MediaPlayer? = null
+        if (callerRinging) {
+            rb = runCatching {
+                MediaPlayer().apply {
+                    setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .build()
+                    )
+                    ctx.resources.openRawResourceFd(com.bucks.app.R.raw.ringback).use { setDataSource(it.fileDescriptor, it.startOffset, it.length) }
+                    isLooping = true; prepare(); start()
+                }
+            }.getOrNull()
+        }
+        onDispose { runCatching { rb?.stop() }; runCatching { rb?.release() } }
+    }
+
     // Intercept hardware Back so users don't navigate behind the full-screen call overlay.
     BackHandler {
         when {
-            connected -> confirmEnd = true
+            inTalk -> confirmEnd = true
             call.incoming && !acceptedLocally -> finish("DECLINED")
             else -> finish("ENDED")
         }
@@ -270,20 +300,20 @@ fun LiveKitCallScreen(
         }
     }
 
-    // Duration timer once connected
-    LaunchedEffect(connected) {
-        if (!connected) return@LaunchedEffect
+    // Duration timer ticks only once the callee actually answers and the media room is connected.
+    LaunchedEffect(inTalk) {
+        if (!inTalk) { secs = 0; return@LaunchedEffect }
         while (true) {
             delay(1000)
             secs++
         }
     }
 
-    // Auto-timeout ringing calls after 45 seconds (paused when showing an error with Retry)
-    LaunchedEffect(call.row.id, connected, acceptedLocally, errorMsg) {
-        if (connected || errorMsg != null) return@LaunchedEffect
+    // Auto-timeout unanswered calls after 45 seconds (paused when showing an error with Retry).
+    LaunchedEffect(call.row.id, inTalk, errorMsg) {
+        if (inTalk || errorMsg != null) return@LaunchedEffect
         delay(45_000)
-        if (!connected && errorMsg == null) finish("MISSED")
+        if (!inTalk && errorMsg == null) finish("MISSED")
     }
 
     Surface(Modifier.fillMaxSize(), color = Color(0xFF0B0B0F)) {
@@ -303,13 +333,34 @@ fun LiveKitCallScreen(
                     Modifier.align(Alignment.Center).padding(horizontal = 32.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
+                    val isRingingState = status == "RINGING" && errorMsg == null
+                    val ringColor = if (call.incoming) Color(0xFF22C55E) else Color(0xFFF59E0B)
                     Box(
-                        Modifier.size(116.dp).clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.06f))
-                            .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape),
+                        Modifier.size(132.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Avatar(initials(call.peerName), size = 92)
+                        if (isRingingState) {
+                            Box(
+                                Modifier.size(132.dp).clip(CircleShape)
+                                    .border(2.dp, ringColor.copy(alpha = 0.55f), CircleShape)
+                            )
+                        }
+                        Box(
+                            Modifier.size(112.dp).clip(CircleShape)
+                                .background(if (inTalk) Color(0xFF16A34A).copy(alpha = 0.16f) else Color.White.copy(alpha = 0.06f))
+                                .border(
+                                    width = if (inTalk || isRingingState) 2.dp else 1.dp,
+                                    color = when {
+                                        inTalk -> Color(0xFF22C55E)
+                                        isRingingState -> ringColor
+                                        else -> Color.White.copy(alpha = 0.14f)
+                                    },
+                                    shape = CircleShape
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Avatar(initials(call.peerName), size = 92)
+                        }
                     }
                     Spacer(Modifier.height(18.dp))
                     Text(
@@ -318,19 +369,40 @@ fun LiveKitCallScreen(
                         color = Color.White,
                         textAlign = TextAlign.Center
                     )
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        when {
-                            errorMsg != null -> errorMsg!!
-                            connected -> "%d:%02d".format(secs / 60, secs % 60)
-                            call.incoming && !acceptedLocally -> if (isVideo) "Incoming video call…" else "Incoming voice call…"
-                            status == "ANSWERED" -> "Connecting…"
-                            else -> if (isVideo) "Video calling…" else "Calling…"
-                        },
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = if (errorMsg != null) Color(0xFFFFB4AB) else Color.White.copy(alpha = 0.78f),
-                        textAlign = TextAlign.Center
-                    )
+                    Spacer(Modifier.height(10.dp))
+                    val pillColor = when {
+                        errorMsg != null -> Color(0xFFB3261E).copy(alpha = 0.35f)
+                        inTalk -> Color(0xFF16A34A).copy(alpha = 0.28f)
+                        status == "RINGING" -> ringColor.copy(alpha = 0.24f)
+                        else -> Color.White.copy(alpha = 0.12f)
+                    }
+                    val dotColor = when {
+                        errorMsg != null -> Color(0xFFFFB4AB)
+                        inTalk -> Color(0xFF4ADE80)
+                        status == "RINGING" -> ringColor
+                        else -> Color.White.copy(alpha = 0.7f)
+                    }
+                    Surface(shape = CircleShape, color = pillColor) {
+                        Row(
+                            Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Box(Modifier.size(8.dp).clip(CircleShape).background(dotColor))
+                            Text(
+                                when {
+                                    errorMsg != null -> errorMsg!!
+                                    inTalk -> "Connected · %d:%02d".format(secs / 60, secs % 60)
+                                    call.incoming && !acceptedLocally -> if (isVideo) "Incoming video call…" else "Incoming voice call…"
+                                    status == "ANSWERED" -> "Answered · Connecting…"
+                                    else -> "Ringing…"
+                                },
+                                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+                                color = if (errorMsg != null) Color(0xFFFFB4AB) else Color.White,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
                     if (errorMsg != null) {
                         Spacer(Modifier.height(14.dp))
                         FilledTonalButton(
@@ -347,8 +419,8 @@ fun LiveKitCallScreen(
                             Spacer(Modifier.width(8.dp))
                             Text(if (!permsGranted) "Grant permission" else "Try again")
                         }
-                    } else if (connected) {
-                        Spacer(Modifier.height(6.dp))
+                    } else if (inTalk) {
+                        Spacer(Modifier.height(8.dp))
                         Text(
                             "Encrypted via LiveKit · Bucks",
                             style = MaterialTheme.typography.labelSmall,
@@ -362,7 +434,7 @@ fun LiveKitCallScreen(
                     Modifier.align(Alignment.TopStart).statusBarsPadding().padding(20.dp)
                 ) {
                     Text(call.peerName, style = MaterialTheme.typography.titleMedium, color = Color.White)
-                    Text("%d:%02d".format(secs / 60, secs % 60), style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.8f))
+                    Text(if (inTalk) "Connected · %d:%02d".format(secs / 60, secs % 60) else "Ringing…", style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.8f))
                 }
             }
 

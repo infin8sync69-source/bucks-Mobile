@@ -47,7 +47,7 @@ struct LiveKitCallScreen: View {
                     Text(call.peerName)
                         .font(.headline.weight(.semibold))
                         .foregroundStyle(.white)
-                    Text(model.durationText)
+                    Text(model.inTalk ? "Connected · \(model.durationText)" : model.statusText)
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(.white.opacity(0.82))
                 }
@@ -86,12 +86,27 @@ struct LiveKitCallScreen: View {
     }
 
     private var centerIdentity: some View {
-        VStack(spacing: 16) {
+        let isRinging = model.status == "RINGING" && model.errorMsg == nil
+        let ringColor = call.incoming ? Color(red: 0.133, green: 0.773, blue: 0.369) : Color(red: 0.961, green: 0.620, blue: 0.043)
+        let dotColor: Color = model.errorMsg != nil
+            ? Color(red: 1.0, green: 0.706, blue: 0.671)
+            : model.inTalk ? Color(red: 0.290, green: 0.871, blue: 0.502)
+            : isRinging ? ringColor : .white.opacity(0.75)
+        let pillBg: Color = model.errorMsg != nil
+            ? Color(red: 0.702, green: 0.149, blue: 0.118).opacity(0.35)
+            : model.inTalk ? Color(red: 0.086, green: 0.639, blue: 0.290).opacity(0.28)
+            : isRinging ? ringColor.opacity(0.24) : .white.opacity(0.12)
+        return VStack(spacing: 16) {
             ZStack {
+                if isRinging {
+                    Circle()
+                        .strokeBorder(ringColor.opacity(0.55), lineWidth: 2)
+                        .frame(width: 134, height: 134)
+                }
                 Circle()
-                    .fill(.white.opacity(0.06))
-                    .frame(width: 116, height: 116)
-                    .overlay(Circle().strokeBorder(.white.opacity(0.14), lineWidth: 1))
+                    .fill(model.inTalk ? Color(red: 0.086, green: 0.639, blue: 0.290).opacity(0.16) : .white.opacity(0.06))
+                    .frame(width: 112, height: 112)
+                    .overlay(Circle().strokeBorder(model.inTalk ? Color(red: 0.133, green: 0.773, blue: 0.369) : isRinging ? ringColor : .white.opacity(0.14), lineWidth: model.inTalk || isRinging ? 2 : 1))
                 Circle()
                     .fill(Color(red: 0.506, green: 0.122, blue: 0.941))
                     .frame(width: 92, height: 92)
@@ -105,10 +120,16 @@ struct LiveKitCallScreen: View {
                 .foregroundStyle(.white)
                 .multilineTextAlignment(.center)
 
-            Text(model.statusText)
-                .font(.body)
-                .foregroundStyle(model.errorMsg != nil ? Color(red: 1.0, green: 0.706, blue: 0.671) : .white.opacity(0.78))
-                .multilineTextAlignment(.center)
+            HStack(spacing: 8) {
+                Circle().fill(dotColor).frame(width: 8, height: 8)
+                Text(model.statusText)
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(model.errorMsg != nil ? Color(red: 1.0, green: 0.706, blue: 0.671) : .white)
+                    .multilineTextAlignment(.center)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 6)
+            .background(Capsule().fill(pillBg))
 
             if model.errorMsg != nil {
                 Button {
@@ -123,7 +144,7 @@ struct LiveKitCallScreen: View {
                 }
                 .buttonStyle(.plain)
                 .padding(.top, 4)
-            } else if model.connected {
+            } else if model.inTalk {
                 Text("Encrypted via LiveKit · Bucks")
                     .font(.caption2)
                     .foregroundStyle(.white.opacity(0.52))
@@ -178,7 +199,7 @@ struct LiveKitCallScreen: View {
                 }
 
                 callButton(symbol: "phone.down.fill", label: "End", bg: Color(red: 0.863, green: 0.149, blue: 0.149), fg: .white, big: true) {
-                    if model.connected { confirmEnd = true } else { model.finish("ENDED") }
+                    if model.inTalk { confirmEnd = true } else { model.finish("ENDED") }
                 }
             }
         }
@@ -234,6 +255,7 @@ private final class LiveKitCallModel: ObservableObject {
     private var timerTask: Task<Void, Never>?
     private var timeoutTask: Task<Void, Never>?
     private var ringPlayer: AVAudioPlayer?
+    private var ringbackPlayer: AVAudioPlayer?
     private var ringBuzzTask: Task<Void, Never>?
     private var started = false
     private var finished = false
@@ -254,12 +276,14 @@ private final class LiveKitCallModel: ObservableObject {
         String(format: "%d:%02d", secs / 60, secs % 60)
     }
 
+    var inTalk: Bool { connected && status == "ANSWERED" }
+
     var statusText: String {
         if let errorMsg { return errorMsg }
-        if connected { return durationText }
+        if inTalk { return "Connected · \(durationText)" }
         if call.incoming && !acceptedLocally { return isVideo ? "Incoming video call…" : "Incoming voice call…" }
-        if status == "ANSWERED" { return "Connecting…" }
-        return isVideo ? "Video calling…" : "Calling…"
+        if status == "ANSWERED" { return "Answered · Connecting…" }
+        return "Ringing…"
     }
 
     func start() {
@@ -268,10 +292,31 @@ private final class LiveKitCallModel: ObservableObject {
         listenForRemoteUpdates()
         scheduleTimeout()
         if acceptedLocally {
+            if !call.incoming && status == "RINGING" { startRingback() }
             beginConnect()
         } else {
             startRinging()
         }
+    }
+
+    private func startRingback() {
+        guard ringbackPlayer == nil, !finished, status == "RINGING" else { return }
+        guard let url = Bundle.main.url(forResource: "ringback", withExtension: "wav") else { return }
+        let av = AVAudioSession.sharedInstance()
+        try? av.setCategory(.playAndRecord, mode: .voiceChat, options: [.allowBluetooth, .defaultToSpeaker])
+        try? av.setActive(true)
+        if !speaker { try? av.overrideOutputAudioPort(.none) }
+        let p = try? AVAudioPlayer(contentsOf: url)
+        p?.numberOfLoops = -1
+        p?.volume = 0.85
+        p?.prepareToPlay()
+        p?.play()
+        ringbackPlayer = p
+    }
+
+    private func stopRingback() {
+        ringbackPlayer?.stop()
+        ringbackPlayer = nil
     }
 
     func accept() {
@@ -368,6 +413,7 @@ private final class LiveKitCallModel: ObservableObject {
 
     func cleanupLocalOnly() {
         stopRinging()
+        stopRingback()
         updatesTask?.cancel(); updatesTask = nil
         pollTask?.cancel(); pollTask = nil
         connectTask?.cancel(); connectTask = nil
@@ -384,7 +430,15 @@ private final class LiveKitCallModel: ObservableObject {
 
     private func applyRemoteStatus(_ next: String) {
         guard !finished else { return }
+        let wasAnswered = status == "ANSWERED"
         status = next
+        if next == "ANSWERED" {
+            stopRingback()
+            if !wasAnswered && !call.incoming {
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+            }
+            syncTalkState()
+        }
         if ["DECLINED", "MISSED", "ENDED", "BUSY"].contains(next) {
             finished = true
             cleanupLocalOnly()
@@ -420,7 +474,7 @@ private final class LiveKitCallModel: ObservableObject {
         timeoutTask?.cancel()
         timeoutTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(45))
-            guard let self, !self.finished, !self.connected, self.errorMsg == nil else { return }
+            guard let self, !self.finished, !self.inTalk, self.errorMsg == nil else { return }
             self.finish("MISSED")
         }
     }
@@ -497,8 +551,13 @@ private final class LiveKitCallModel: ObservableObject {
     private func markConnected() {
         guard !connected else { return }
         connected = true
+        syncTalkState()
+    }
+
+    private func syncTalkState() {
+        guard inTalk, timerTask == nil else { return }
+        stopRingback()
         timeoutTask?.cancel(); timeoutTask = nil
-        timerTask?.cancel()
         timerTask = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(1))
