@@ -16,6 +16,7 @@ struct LiveKitCallScreen: View {
 
     @StateObject private var model: LiveKitCallModel
     @State private var confirmEnd = false
+    @State private var showChat = false
 
     init(call: ActiveCall, onClose: @escaping () -> Void) {
         self.call = call
@@ -47,16 +48,16 @@ struct LiveKitCallScreen: View {
                     Text(call.peerName)
                         .font(.headline.weight(.semibold))
                         .foregroundStyle(.white)
-                    Text(model.inTalk ? "Connected · \(model.durationText)" : model.statusText)
+                    Text(model.reconnecting ? "Reconnecting…" : (model.inTalk ? "Connected · \(model.durationText)" : model.statusText))
                         .font(.caption.monospacedDigit())
-                        .foregroundStyle(.white.opacity(0.82))
+                        .foregroundStyle(model.reconnecting ? Color(red: 0.984, green: 0.749, blue: 0.141) : .white.opacity(0.82))
                 }
                 .padding(.horizontal, 20)
                 .padding(.top, 16)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
 
-            if isVideo && model.camOn, let local = model.localVideo {
+            if model.camOn, let local = model.localVideo {
                 SwiftUIVideoView(local, layoutMode: .fill)
                     .frame(width: 104, height: 148)
                     .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
@@ -83,6 +84,14 @@ struct LiveKitCallScreen: View {
         } message: {
             Text("You are currently in a call with \(call.peerName).")
         }
+        .sheet(isPresented: $showChat) {
+            InCallChatSheet(
+                conversationId: call.row.conversationId,
+                myId: call.incoming ? call.row.calleeId : call.row.callerId,
+                peerName: call.peerName
+            )
+            .presentationDetents([.medium, .large])
+        }
     }
 
     private var centerIdentity: some View {
@@ -90,10 +99,12 @@ struct LiveKitCallScreen: View {
         let ringColor = call.incoming ? Color(red: 0.133, green: 0.773, blue: 0.369) : Color(red: 0.961, green: 0.620, blue: 0.043)
         let dotColor: Color = model.errorMsg != nil
             ? Color(red: 1.0, green: 0.706, blue: 0.671)
+            : model.reconnecting ? Color(red: 0.984, green: 0.749, blue: 0.141)
             : model.inTalk ? Color(red: 0.290, green: 0.871, blue: 0.502)
             : isRinging ? ringColor : .white.opacity(0.75)
         let pillBg: Color = model.errorMsg != nil
             ? Color(red: 0.702, green: 0.149, blue: 0.118).opacity(0.35)
+            : model.reconnecting ? Color(red: 0.961, green: 0.620, blue: 0.043).opacity(0.28)
             : model.inTalk ? Color(red: 0.086, green: 0.639, blue: 0.290).opacity(0.28)
             : isRinging ? ringColor.opacity(0.24) : .white.opacity(0.12)
         return VStack(spacing: 16) {
@@ -166,7 +177,7 @@ struct LiveKitCallScreen: View {
             }
         } else {
             VStack(spacing: 22) {
-                HStack(spacing: 18) {
+                HStack(spacing: 14) {
                     callButton(
                         symbol: model.muted ? "mic.slash.fill" : "mic.fill",
                         label: model.muted ? "Unmute" : "Mute",
@@ -181,14 +192,21 @@ struct LiveKitCallScreen: View {
                         fg: model.speaker ? .black : .white
                     ) { model.toggleSpeaker() }
 
-                    if isVideo {
-                        callButton(
-                            symbol: model.camOn ? "video.fill" : "video.slash.fill",
-                            label: model.camOn ? "Cam off" : "Cam on",
-                            bg: !model.camOn ? .white : .white.opacity(0.16),
-                            fg: !model.camOn ? .black : .white
-                        ) { model.toggleCamera() }
+                    callButton(
+                        symbol: model.camOn ? "video.fill" : "video.slash.fill",
+                        label: model.camOn ? "Cam off" : "Video",
+                        bg: model.camOn ? .white : .white.opacity(0.16),
+                        fg: model.camOn ? .black : .white
+                    ) { model.toggleCamera() }
 
+                    callButton(
+                        symbol: "bubble.left.fill",
+                        label: "Chat",
+                        bg: showChat ? .white : .white.opacity(0.16),
+                        fg: showChat ? .black : .white
+                    ) { showChat = true }
+
+                    if model.camOn {
                         callButton(
                             symbol: "arrow.triangle.2.circlepath.camera.fill",
                             label: "Flip",
@@ -240,6 +258,7 @@ private final class LiveKitCallModel: ObservableObject {
     @Published var errorMsg: String?
     @Published var permsDenied = false
     @Published var connected = false
+    @Published var reconnecting = false
     @Published var muted = false
     @Published var speaker: Bool
     @Published var camOn: Bool
@@ -280,6 +299,7 @@ private final class LiveKitCallModel: ObservableObject {
 
     var statusText: String {
         if let errorMsg { return errorMsg }
+        if reconnecting { return "Reconnecting…" }
         if inTalk { return "Connected · \(durationText)" }
         if call.incoming && !acceptedLocally { return isVideo ? "Incoming video call…" : "Incoming voice call…" }
         if status == "ANSWERED" { return "Answered · Connecting…" }
@@ -379,13 +399,28 @@ private final class LiveKitCallModel: ObservableObject {
         let next = !speaker
         speaker = next
         applySpeaker(next)
+        updateDeviceSensors()
     }
 
     func toggleCamera() {
         let next = !camOn
-        camOn = next
         Task { [weak self] in
             guard let self, let room = self.room else { return }
+            if next {
+                let ok: Bool
+                switch AVCaptureDevice.authorizationStatus(for: .video) {
+                case .authorized: ok = true
+                case .notDetermined: ok = await AVCaptureDevice.requestAccess(for: .video)
+                default: ok = false
+                }
+                guard ok else { return }
+            }
+            self.camOn = next
+            if next && !self.speaker {
+                self.speaker = true
+                self.applySpeaker(true)
+            }
+            self.updateDeviceSensors()
             try? await room.localParticipant.setCamera(enabled: next)
             if next {
                 self.localVideo = room.localParticipant.localVideoTracks.first(where: { $0.source == .camera })?.track as? LocalVideoTrack
@@ -393,6 +428,12 @@ private final class LiveKitCallModel: ObservableObject {
                 self.localVideo = nil
             }
         }
+    }
+
+    private func updateDeviceSensors() {
+        let videoActive = camOn || remoteVideo != nil
+        UIApplication.shared.isIdleTimerDisabled = videoActive
+        UIDevice.current.isProximityMonitoringEnabled = inTalk && !videoActive && !speaker
     }
 
     func flipCamera() {
@@ -414,6 +455,8 @@ private final class LiveKitCallModel: ObservableObject {
     func cleanupLocalOnly() {
         stopRinging()
         stopRingback()
+        UIApplication.shared.isIdleTimerDisabled = false
+        UIDevice.current.isProximityMonitoringEnabled = false
         updatesTask?.cancel(); updatesTask = nil
         pollTask?.cancel(); pollTask = nil
         connectTask?.cancel(); connectTask = nil
@@ -506,13 +549,15 @@ private final class LiveKitCallModel: ObservableObject {
                 guard !Task.isCancelled, !self.finished else { return }
 
                 let proxy = RoomDelegateProxy(
-                    onVideoSubscribed: { [weak self] track in self?.remoteVideo = track },
+                    onVideoSubscribed: { [weak self] track in self?.remoteVideo = track; self?.updateDeviceSensors() },
                     onVideoUnsubscribed: { [weak self] track in
-                        if self?.remoteVideo?.sid == track.sid { self?.remoteVideo = nil }
+                        if self?.remoteVideo?.sid == track.sid { self?.remoteVideo = nil; self?.updateDeviceSensors() }
                     },
                     onConnected: { [weak self] in self?.markConnected() },
+                    onReconnecting: { [weak self] in self?.reconnecting = true },
                     onDisconnected: { [weak self] in
                         guard let self, self.connected, !self.finished else { return }
+                        self.reconnecting = false
                         self.finish("ENDED")
                     }
                 )
@@ -549,13 +594,16 @@ private final class LiveKitCallModel: ObservableObject {
     }
 
     private func markConnected() {
-        guard !connected else { return }
-        connected = true
+        reconnecting = false
+        if !connected { connected = true }
         syncTalkState()
+        updateDeviceSensors()
     }
 
     private func syncTalkState() {
-        guard inTalk, timerTask == nil else { return }
+        guard inTalk else { return }
+        updateDeviceSensors()
+        guard timerTask == nil else { return }
         stopRingback()
         timeoutTask?.cancel(); timeoutTask = nil
         timerTask = Task { [weak self] in
@@ -597,17 +645,20 @@ private final class RoomDelegateProxy: RoomDelegate, @unchecked Sendable {
     let onVideoSubscribed: @MainActor (VideoTrack) -> Void
     let onVideoUnsubscribed: @MainActor (VideoTrack) -> Void
     let onConnected: @MainActor () -> Void
+    let onReconnecting: @MainActor () -> Void
     let onDisconnected: @MainActor () -> Void
 
     init(
         onVideoSubscribed: @escaping @MainActor (VideoTrack) -> Void,
         onVideoUnsubscribed: @escaping @MainActor (VideoTrack) -> Void,
         onConnected: @escaping @MainActor () -> Void,
+        onReconnecting: @escaping @MainActor () -> Void,
         onDisconnected: @escaping @MainActor () -> Void
     ) {
         self.onVideoSubscribed = onVideoSubscribed
         self.onVideoUnsubscribed = onVideoUnsubscribed
         self.onConnected = onConnected
+        self.onReconnecting = onReconnecting
         self.onDisconnected = onDisconnected
     }
 
@@ -625,12 +676,108 @@ private final class RoomDelegateProxy: RoomDelegate, @unchecked Sendable {
         switch connectionState {
         case .connected:
             Task { @MainActor in onConnected() }
+        case .reconnecting:
+            Task { @MainActor in onReconnecting() }
         case .disconnected:
             if oldConnectionState == .connected || oldConnectionState == .reconnecting {
                 Task { @MainActor in onDisconnected() }
             }
         default:
             break
+        }
+    }
+}
+
+private struct InCallChatSheet: View {
+    let conversationId: String
+    let myId: String
+    let peerName: String
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var rows: [MessageRow] = []
+    @State private var draft = ""
+    @State private var sending = false
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        LazyVStack(spacing: 8) {
+                            ForEach(rows) { m in
+                                let mine = m.senderId == myId
+                                HStack {
+                                    if mine { Spacer(minLength: 48) }
+                                    Text(m.body.isEmpty ? "Attachment" : m.body)
+                                        .font(.subheadline)
+                                        .foregroundStyle(mine ? .white : .primary)
+                                        .padding(.horizontal, 12)
+                                        .padding(.vertical, 8)
+                                        .background(
+                                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                                .fill(mine ? Color(red: 0.506, green: 0.122, blue: 0.941) : Color(.secondarySystemBackground))
+                                        )
+                                    if !mine { Spacer(minLength: 48) }
+                                }
+                                .id(m.id)
+                            }
+                        }
+                        .padding(14)
+                    }
+                    .onChange(of: rows.count) { _, _ in
+                        if let last = rows.last?.id { withAnimation { proxy.scrollTo(last, anchor: .bottom) } }
+                    }
+                }
+                Divider()
+                HStack(spacing: 8) {
+                    TextField("Send message, PIN or address…", text: $draft)
+                        .textFieldStyle(.roundedBorder)
+                        .submitLabel(.send)
+                        .onSubmit { sendDraft() }
+                    Button { sendDraft() } label: {
+                        Image(systemName: "paperplane.fill")
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .frame(width: 36, height: 36)
+                            .background(Circle().fill(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? Color.gray : Color(red: 0.506, green: 0.122, blue: 0.941)))
+                    }
+                    .disabled(sending || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+            }
+            .navigationTitle("Chat with \(peerName)")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } }
+            }
+        }
+        .task(id: conversationId) {
+            while !Task.isCancelled {
+                await load()
+                try? await Task.sleep(for: .seconds(3))
+            }
+        }
+    }
+
+    private func load() async {
+        guard let list = try? await Backend.shared.messages(conversationId, limit: 40) else { return }
+        rows = list.filter { m in
+            guard m.deletedAt == nil else { return false }
+            if case let .object(obj) = m.attachment, obj["type"]?.string == "call" { return false }
+            return true
+        }
+    }
+
+    private func sendDraft() {
+        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, !sending else { return }
+        draft = ""
+        sending = true
+        Task {
+            _ = try? await Backend.shared.send(conversationId, me: myId, body: text)
+            sending = false
+            await load()
         }
     }
 }

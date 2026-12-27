@@ -7,6 +7,7 @@ import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.MediaPlayer
 import android.os.Build
+import android.os.PowerManager
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -19,6 +20,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -32,6 +36,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -39,6 +44,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import com.bucks.app.data.Backend
 import com.bucks.app.data.CallRow
+import com.bucks.app.data.MessageRow
 import com.bucks.app.data.answerCall
 import com.bucks.app.data.endCall
 import com.bucks.app.data.fetchCall
@@ -80,6 +86,7 @@ object CallController {
  * - Outgoing ringing state with 45s auto-timeout.
  * - Connected state with remote & PiP local video, mute, speaker, camera toggle, camera flip, and hang up.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LiveKitCallScreen(
     vm: BucksViewModel,
@@ -101,6 +108,7 @@ fun LiveKitCallScreen(
     var released by remember(call.row.id) { mutableStateOf(false) }
     var errorMsg by remember(call.row.id) { mutableStateOf<String?>(null) }
     var connected by remember(call.row.id) { mutableStateOf(false) }
+    var reconnecting by remember(call.row.id) { mutableStateOf(false) }
     var muted by remember(call.row.id) { mutableStateOf(false) }
     var speaker by remember(call.row.id) { mutableStateOf(isVideo) }
     var camOn by remember(call.row.id) { mutableStateOf(isVideo) }
@@ -109,6 +117,10 @@ fun LiveKitCallScreen(
     var localVideo by remember(call.row.id) { mutableStateOf<LocalVideoTrack?>(null) }
     var retryTick by remember(call.row.id) { mutableIntStateOf(0) }
     var confirmEnd by remember(call.row.id) { mutableStateOf(false) }
+    var showChat by remember(call.row.id) { mutableStateOf(false) }
+    var hasUnreadChat by remember(call.row.id) { mutableStateOf(false) }
+    val myId = if (call.incoming) call.row.calleeId else call.row.callerId
+    val hostView = LocalView.current
 
     val room: Room = remember(call.row.id) { LiveKit.create(ctx.applicationContext) }
 
@@ -187,6 +199,35 @@ fun LiveKitCallScreen(
 
     val inTalk = connected && status == "ANSWERED"
     val callerRinging = !call.incoming && status == "RINGING" && visible && errorMsg == null
+    // Keep screen awake during video calls and turn screen off near the ear on voice earpiece calls.
+    DisposableEffect(camOn, remoteVideo != null) {
+        val prev = hostView.keepScreenOn
+        if (camOn || remoteVideo != null) hostView.keepScreenOn = true
+        onDispose { hostView.keepScreenOn = prev }
+    }
+    DisposableEffect(inTalk, speaker, camOn, remoteVideo != null) {
+        var wl: PowerManager.WakeLock? = null
+        if (inTalk && !speaker && !camOn && remoteVideo == null) {
+            wl = runCatching {
+                val pm = ctx.getSystemService(Context.POWER_SERVICE) as PowerManager
+                pm.newWakeLock(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK, "bucks:call-proximity")
+                    .apply { setReferenceCounted(false); acquire(2 * 60 * 60 * 1000L) }
+            }.getOrNull()
+        }
+        onDispose { runCatching { if (wl?.isHeld == true) wl.release() } }
+    }
+    // Lightweight unread ping for in-call chat drawer.
+    DisposableEffect(call.row.conversationId) {
+        val (ch, flow) = Backend.liveMessages(call.row.conversationId)
+        val job = scope.launch {
+            runCatching {
+                flow.collect { msg ->
+                    if (msg.senderId != myId && !showChat) hasUnreadChat = true
+                }
+            }
+        }
+        onDispose { job.cancel(); Backend.releaseChannel(ch) }
+    }
     DisposableEffect(callerRinging) {
         var rb: MediaPlayer? = null
         if (callerRinging) {
@@ -249,6 +290,19 @@ fun LiveKitCallScreen(
         permsGranted = res.values.all { it }
         if (!permsGranted) errorMsg = "Microphone${if (isVideo) " and camera" else ""} permission is required for calls."
     }
+    val camPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            camOn = true
+            speaker = true
+            audioMgr.isSpeakerphoneOn = true
+            scope.launch {
+                runCatching {
+                    room.localParticipant.setCameraEnabled(true)
+                    localVideo = room.localParticipant.getTrackPublication(Track.Source.CAMERA)?.track as? LocalVideoTrack
+                }
+            }
+        }
+    }
 
     // Connect LiveKit room once accepted and permissions granted
     LaunchedEffect(call.row.id, acceptedLocally, permsGranted, retryTick) {
@@ -269,8 +323,11 @@ fun LiveKitCallScreen(
                         is RoomEvent.TrackUnsubscribed -> {
                             if (ev.track == remoteVideo) remoteVideo = null
                         }
-                        is RoomEvent.Connected -> connected = true
+                        is RoomEvent.Connected -> { connected = true; reconnecting = false }
+                        is RoomEvent.Reconnecting -> reconnecting = true
+                        is RoomEvent.Reconnected -> reconnecting = false
                         is RoomEvent.Disconnected -> {
+                            reconnecting = false
                             if (connected) finish("ENDED")
                         }
                         else -> {}
@@ -376,12 +433,14 @@ fun LiveKitCallScreen(
                     Spacer(Modifier.height(10.dp))
                     val pillColor = when {
                         errorMsg != null -> Color(0xFFB3261E).copy(alpha = 0.35f)
+                        reconnecting -> Color(0xFFF59E0B).copy(alpha = 0.28f)
                         inTalk -> Color(0xFF16A34A).copy(alpha = 0.28f)
                         status == "RINGING" -> ringColor.copy(alpha = 0.24f)
                         else -> Color.White.copy(alpha = 0.12f)
                     }
                     val dotColor = when {
                         errorMsg != null -> Color(0xFFFFB4AB)
+                        reconnecting -> Color(0xFFFBBF24)
                         inTalk -> Color(0xFF4ADE80)
                         status == "RINGING" -> ringColor
                         else -> Color.White.copy(alpha = 0.7f)
@@ -396,6 +455,7 @@ fun LiveKitCallScreen(
                             Text(
                                 when {
                                     errorMsg != null -> errorMsg!!
+                                    reconnecting -> "Reconnecting…"
                                     inTalk -> "Connected · %d:%02d".format(secs / 60, secs % 60)
                                     call.incoming && !acceptedLocally -> if (isVideo) "Incoming video call…" else "Incoming voice call…"
                                     status == "ANSWERED" -> "Answered · Connecting…"
@@ -438,12 +498,20 @@ fun LiveKitCallScreen(
                     Modifier.align(Alignment.TopStart).statusBarsPadding().padding(20.dp)
                 ) {
                     Text(call.peerName, style = MaterialTheme.typography.titleMedium, color = Color.White)
-                    Text(if (inTalk) "Connected · %d:%02d".format(secs / 60, secs % 60) else "Ringing…", style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.8f))
+                    Text(
+                        when {
+                            reconnecting -> "Reconnecting…"
+                            inTalk -> "Connected · %d:%02d".format(secs / 60, secs % 60)
+                            else -> "Ringing…"
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (reconnecting) Color(0xFFFBBF24) else Color.White.copy(alpha = 0.8f)
+                    )
                 }
             }
 
             // Picture-in-Picture local video preview
-            if (isVideo && camOn && localVideo != null) {
+            if (camOn && localVideo != null) {
                 Box(
                     Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 20.dp, end = 16.dp)
                         .size(width = 104.dp, height = 148.dp)
@@ -481,7 +549,7 @@ fun LiveKitCallScreen(
                         }
                     }
                 } else {
-                    Row(horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
                         CallRoundAction(
                             icon = if (muted) Icons.Rounded.MicOff else Icons.Rounded.Mic,
                             label = if (muted) "Unmute" else "Mute",
@@ -501,24 +569,46 @@ fun LiveKitCallScreen(
                             speaker = !speaker
                             audioMgr.isSpeakerphoneOn = speaker
                         }
-                        if (isVideo) {
-                            CallRoundAction(
-                                icon = if (camOn) Icons.Rounded.Videocam else Icons.Rounded.VideocamOff,
-                                label = if (camOn) "Camera off" else "Camera on",
-                                container = if (!camOn) Color.White else Color.White.copy(alpha = 0.16f),
-                                content = if (!camOn) Color.Black else Color.White
-                            ) {
-                                val next = !camOn
+                        CallRoundAction(
+                            icon = if (camOn) Icons.Rounded.Videocam else Icons.Rounded.VideocamOff,
+                            label = if (camOn) "Cam off" else "Video",
+                            container = if (camOn) Color.White else Color.White.copy(alpha = 0.16f),
+                            content = if (camOn) Color.Black else Color.White
+                        ) {
+                            val next = !camOn
+                            if (next && ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+                                camPermLauncher.launch(Manifest.permission.CAMERA)
+                            } else {
                                 camOn = next
+                                if (next && !speaker) { speaker = true; audioMgr.isSpeakerphoneOn = true }
                                 scope.launch {
                                     runCatching {
                                         room.localParticipant.setCameraEnabled(next)
-                                        if (next) {
-                                            localVideo = room.localParticipant.getTrackPublication(Track.Source.CAMERA)?.track as? LocalVideoTrack
-                                        }
+                                        localVideo = if (next) {
+                                            room.localParticipant.getTrackPublication(Track.Source.CAMERA)?.track as? LocalVideoTrack
+                                        } else null
                                     }
                                 }
                             }
+                        }
+                        Box {
+                            CallRoundAction(
+                                icon = Icons.Rounded.ChatBubbleOutline,
+                                label = "Chat",
+                                container = if (showChat) Color.White else Color.White.copy(alpha = 0.16f),
+                                content = if (showChat) Color.Black else Color.White
+                            ) {
+                                hasUnreadChat = false
+                                showChat = true
+                            }
+                            if (hasUnreadChat) {
+                                Box(
+                                    Modifier.align(Alignment.TopEnd).padding(top = 2.dp, end = 6.dp)
+                                        .size(10.dp).clip(CircleShape).background(Color(0xFF22C55E))
+                                )
+                            }
+                        }
+                        if (camOn) {
                             CallRoundAction(
                                 icon = Icons.Rounded.Cameraswitch,
                                 label = "Flip",
@@ -535,10 +625,18 @@ fun LiveKitCallScreen(
                         container = Color(0xFFDC2626),
                         content = Color.White,
                         big = true
-                    ) { finish("ENDED") }
+                    ) { if (inTalk) confirmEnd = true else finish("ENDED") }
                 }
             }
         }
+    }
+    if (showChat) {
+        InCallChatSheet(
+            conversationId = call.row.conversationId,
+            myId = myId,
+            peerName = call.peerName,
+            onDismiss = { showChat = false }
+        )
     }
     if (confirmEnd) {
         AlertDialog(
@@ -554,6 +652,94 @@ fun LiveKitCallScreen(
                 TextButton(onClick = { confirmEnd = false }) { Text("Keep talking") }
             }
         )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun InCallChatSheet(
+    conversationId: String,
+    myId: String,
+    peerName: String,
+    onDismiss: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var rows by remember(conversationId) { mutableStateOf<List<MessageRow>>(emptyList()) }
+    var draft by remember(conversationId) { mutableStateOf("") }
+    var sending by remember(conversationId) { mutableStateOf(false) }
+    val listState = rememberLazyListState()
+
+    suspend fun load() {
+        runCatching { Backend.messages(conversationId, limit = 40) }
+            .onSuccess { list ->
+                rows = list.filter { it.deletedAt == null && it.attachment?.get("type")?.toString() != "\"call\"" }
+            }
+    }
+
+    LaunchedEffect(conversationId) {
+        load()
+        while (true) {
+            delay(3_000)
+            load()
+        }
+    }
+    LaunchedEffect(rows.size) {
+        if (rows.isNotEmpty()) listState.animateScrollToItem(rows.lastIndex)
+    }
+
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.fillMaxWidth().fillMaxHeight(0.62f).navigationBarsPadding().padding(horizontal = 16.dp)) {
+            Text("Chat with $peerName", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
+            Spacer(Modifier.height(10.dp))
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(rows, key = { it.id }) { m ->
+                    val mine = m.senderId == myId
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (mine) Color(0xFF811FF0) else MaterialTheme.colorScheme.surfaceVariant
+                        ) {
+                            Text(
+                                m.body.ifBlank { "Attachment" },
+                                color = if (mine) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                            )
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = draft,
+                    onValueChange = { draft = it },
+                    placeholder = { Text("Send message, PIN or address…") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+                FilledIconButton(
+                    enabled = draft.isNotBlank() && !sending,
+                    onClick = {
+                        val text = draft.trim()
+                        if (text.isEmpty()) return@FilledIconButton
+                        draft = ""
+                        sending = true
+                        scope.launch {
+                            runCatching { Backend.send(conversationId, myId, text) }
+                            sending = false
+                            load()
+                        }
+                    }
+                ) {
+                    Icon(Icons.Rounded.Send, "Send")
+                }
+            }
+        }
     }
 }
 

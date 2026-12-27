@@ -27,11 +27,25 @@ grant select, insert, update, delete on public.device_tokens to authenticated;
 -- (a plain upsert could not, because row-level security hides the old owner's row).
 create or replace function public.register_device_token(p_token text, p_platform text default 'android') returns void
 language plpgsql security definer set search_path = public, extensions as $$
+declare
+  v_me uuid := me();
+  v_plat text := coalesce(nullif(trim(p_platform), ''), 'android');
 begin
-  if me() is null then raise exception 'not signed in'; end if;
+  if v_me is null then raise exception 'not signed in'; end if;
   if coalesce(trim(p_token), '') = '' then raise exception 'empty device token'; end if;
-  insert into device_tokens (token, profile_id, platform) values (trim(p_token), me(), coalesce(nullif(trim(p_platform), ''), 'android'))
+  insert into device_tokens (token, profile_id, platform) values (trim(p_token), v_me, v_plat)
   on conflict (token) do update set profile_id = excluded.profile_id, platform = excluded.platform, updated_at = now();
+  -- Prune stale reinstall/dev tokens (>60d old) and keep at most 5 active tokens per platform per account.
+  delete from device_tokens
+   where profile_id = v_me
+     and (
+       updated_at < now() - interval '60 days'
+       or (platform = v_plat and token not in (
+         select token from device_tokens
+          where profile_id = v_me and platform = v_plat
+          order by updated_at desc limit 5
+       ))
+     );
 end $$;
 
 -- Sign-out: forget this phone so the next person who signs in here does not get my notifications.
