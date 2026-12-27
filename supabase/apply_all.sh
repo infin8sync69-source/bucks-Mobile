@@ -95,6 +95,7 @@ files=(
   migrations/business_alerts.sql
   migrations/pro_single_plan.sql
   migrations/marketplace_resilience.sql
+  migrations/order_ring_alerts.sql
 )
 
 case "${1:-}" in
