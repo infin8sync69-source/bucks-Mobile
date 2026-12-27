@@ -33,7 +33,7 @@ begin
   perform set_config('request.jwt.claims', json_build_object('sub', 'e2_alice')::text, true);
   insert into public.listings (kind, owner_id, title, category, area, location, status)
   values ('BUSINESS', v_a, 'E2 Shop', 'Grocery', 'Madikeri', geo(12.4244, 75.7382), 'LIVE') returning id into v_listing;
-  insert into public.listing_members (listing_id, profile_id, role) values (v_listing, v_a, 'OWNER');
+  insert into public.listing_members (listing_id, profile_id, role) values (v_listing, v_a, 'OWNER') on conflict do nothing;
   perform set_config('request.jwt.claims', json_build_object('sub', 'e2_bob')::text, true);
   v_conv_l := public.start_listing_chat(v_listing);
   begin

@@ -170,7 +170,7 @@ begin
     left(coalesce(nullif(btrim(p_title), ''), nullif(conv_title, ''), case when m = 'THREE_WAY' then 'Order call' else 'Group call' end), 80),
     'LIVE',
     coalesce(p_waiting_room, false),
-    substr(replace(public.uuid_v7()::text, '-', ''), 1, 10),
+    substr(replace(gen_random_uuid()::text, '-', ''), 1, 10),
     case when m = 'STAGE' then 100 when m = 'THREE_WAY' then 6 else 12 end
   )
   returning * into r;
@@ -211,7 +211,7 @@ begin
       c.kind,
       'Group call',
       'LIVE',
-      substr(replace(public.uuid_v7()::text, '-', ''), 1, 10),
+      substr(replace(gen_random_uuid()::text, '-', ''), 1, 10),
       12
     )
     on conflict (room_name) do update set status = 'LIVE'
