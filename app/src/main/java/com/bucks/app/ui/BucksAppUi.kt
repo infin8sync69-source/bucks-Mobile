@@ -338,6 +338,9 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, startAutoAnswer: 
         // The end of sign-up: the one-time sync suggestions (glass UI, cloud builds), else Home.
         fun afterSignUp() = if (vm.social.enabled && !com.bucks.app.data.Prefs.syncSuggestSeen) Routes.SYNC_SUGGEST else Routes.HOME
         val tabBarState = remember { TabBarState() }
+        val focusMgr = androidx.compose.ui.platform.LocalFocusManager.current
+        val kbCtrl = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+        val imeOpen = WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
         fun tab(t: BottomTab) { nav.navigate(TAB_ROUTES[t]!!) { popUpTo(Routes.HOME) { inclusive = t == BottomTab.HOME }; launchSingleTop = true } }
         // A request ringing for me (I'm online as a driver): play the driver tune and bring Home, where the accept card is, to the front.
         val ringing = s.driverRide?.status == com.bucks.app.data.DriverRideStatus.RINGING
@@ -360,7 +363,7 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, startAutoAnswer: 
         Box(Modifier.fillMaxSize()) {
             // The welcome screen is purple edge to edge, including behind the status and navigation bars.
             CompositionLocalProvider(LocalTabBar provides tabBarState, LocalViewerIsMinor provides vm.safety.isMinor) {
-            Scaffold(containerColor = if (current == Routes.SPLASH) com.bucks.app.ui.theme.Purple else MaterialTheme.colorScheme.surface, snackbarHost = { SnackbarHost(snack) { d -> Snackbar(d, shape = MaterialTheme.shapes.medium, containerColor = MaterialTheme.colorScheme.inverseSurface, contentColor = MaterialTheme.colorScheme.inverseOnSurface, modifier = Modifier.padding(horizontal = 4.dp)) } }, bottomBar = { if (showBottomBar && !tabBarState.hidden) BucksBottomBar(currentTab) { tab(it) } }) { pad ->
+            Scaffold(containerColor = if (current == Routes.SPLASH) com.bucks.app.ui.theme.Purple else MaterialTheme.colorScheme.surface, snackbarHost = { SnackbarHost(snack) { d -> Snackbar(d, shape = MaterialTheme.shapes.medium, containerColor = MaterialTheme.colorScheme.inverseSurface, contentColor = MaterialTheme.colorScheme.inverseOnSurface, modifier = Modifier.padding(horizontal = 4.dp)) } }, bottomBar = { if (showBottomBar && !tabBarState.hidden && !imeOpen) BucksBottomBar(currentTab) { tab(it) } }) { pad ->
                 // On Home the tab bar floats over the map and its sheet (Android Home board): the content runs to the bottom edge and Home
                 // leaves room through LocalTabBarInset. Every other tab keeps its content above the bar.
                 val applied = if (floatBar) PaddingValues(top = pad.calculateTopPadding()) else pad
@@ -380,9 +383,8 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, startAutoAnswer: 
                                 Text("Update available ($ver) for the latest fixes.", Modifier.weight(1f).padding(start = 10.dp), color = MaterialTheme.colorScheme.onPrimaryContainer, style = MaterialTheme.typography.bodySmall)
                                 IconButton({ updateDismissed = true }, Modifier.size(36.dp)) { Icon(Icons.Rounded.Close, "Dismiss update notice", Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer) }
                             }
-                        // Every screen but Home (its map and sheet handle the keyboard themselves) ends above the keyboard, so a field near the
-                        // bottom is never behind it (QA BUG-049). Screens that already pad for it get nothing extra: the inset is consumed here.
-                        Box(Modifier.weight(1f).fillMaxWidth().then(if (current == Routes.HOME) Modifier else Modifier.imePadding())) {
+                        // Every screen ends above the keyboard (nested imePadding() calls consume the inset so nothing double-pads).
+                        Box(Modifier.weight(1f).fillMaxWidth().imePadding()) {
                         NavHost(nav, startDestination = startDest,
                             enterTransition = { fadeIn(tween(220)) + slideInVertically(tween(260, easing = FastOutSlowInEasing)) { it / 20 } }, exitTransition = { fadeOut(tween(140)) },
                             popEnterTransition = { fadeIn(tween(200)) }, popExitTransition = { fadeOut(tween(160)) + slideOutVertically(tween(220, easing = FastOutSlowInEasing)) { it / 20 } }) {
@@ -621,6 +623,24 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, startAutoAnswer: 
                                     onSnooze = { snoozedOrderUntil[ringOrder.id] = nowMs + 30_000L },
                                     modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 8.dp),
                                 )
+                            }
+                        }
+                        if (imeOpen && !current.startsWith("chat/") && com.bucks.app.ui.calls.CallController.active == null) {
+                            Surface(
+                                onClick = { focusMgr.clearFocus(); kbCtrl?.hide() },
+                                shape = androidx.compose.foundation.shape.CircleShape,
+                                color = MaterialTheme.colorScheme.inverseSurface.copy(alpha = 0.92f),
+                                shadowElevation = 4.dp,
+                                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = 8.dp)
+                            ) {
+                                Row(
+                                    Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Icon(Icons.Rounded.KeyboardHide, "Hide keyboard", Modifier.size(16.dp), tint = MaterialTheme.colorScheme.inverseOnSurface)
+                                    Text("Done", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.inverseOnSurface)
+                                }
                             }
                         }
                         if (s.call != null) CallOverlay(vm)

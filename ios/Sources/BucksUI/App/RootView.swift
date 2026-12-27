@@ -43,6 +43,17 @@ public struct RootView: View {
         .bucksToasts(toasts)
         .preferredColorScheme(Prefs.shared.colorScheme)
         .dynamicTypeSize(Prefs.shared.dynamicTypeSize)
+        .scrollDismissesKeyboard(.interactively)
+        #if os(iOS)
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("Done") {
+                    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                }
+            }
+        }
+        #endif
         .task {
             BucksFonts.register()
             session.toastHandler = { [toasts] in toasts.show($0) }
@@ -98,6 +109,7 @@ struct MainStack: View {
     @State private var notifHelp: RingAlert.Problem?
     @State private var viewingMedia: MediaRequest?
     @State private var updateNeeded: String?
+    @State private var keyboardOpen = false
     @State private var updateDismissed = false
 
     private struct RideKey: Equatable { var id: String?; var status: RideStatus? }
@@ -135,7 +147,7 @@ struct MainStack: View {
                     tabRoot.tabBarSpace(!onTrip).navigationDestination(for: Route.self) { destination($0) }
                 }
             }
-            if showBottomBar {
+            if showBottomBar && !keyboardOpen {
                 BucksBottomBar(current: currentTab) { router.select($0) }
                     .frame(maxHeight: .infinity, alignment: .bottom)
                     .ignoresSafeArea(.keyboard, edges: .bottom)
@@ -153,6 +165,14 @@ struct MainStack: View {
             )
             if showIntro { BrandIntro { showIntro = false; IntroState.pending = false }.transition(.opacity) }
         }
+        #if os(iOS)
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+            keyboardOpen = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+            keyboardOpen = false
+        }
+        #endif
         .environment(\.openBucksMenu, { router.select(.account, accountTab: "hub") })
         // The cart next to Messages in every top bar (cloud builds), with the piece count across every shop in it.
         .environment(\.bucksCartAction, session.cloud ? CartAction(count: session.commerce.count) { if router.path.last != .cart { router.push(.cart) } } : nil)

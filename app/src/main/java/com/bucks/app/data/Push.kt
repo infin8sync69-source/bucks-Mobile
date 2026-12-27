@@ -56,6 +56,14 @@ class BucksMessagingService : FirebaseMessagingService() {
         }
         val title = d["title"] ?: message.notification?.title ?: return
         val body = d["body"] ?: message.notification?.body ?: ""
+        if (type == "call") {
+            runCatching {
+                val pm = getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
+                @Suppress("DEPRECATION")
+                pm.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK or android.os.PowerManager.ACQUIRE_CAUSES_WAKEUP, "bucks:incoming-call")
+                    .apply { setReferenceCounted(false); acquire(6_000L) }
+            }
+        }
         Push.show(this, type = type, title = title, body = body, route = Push.safeRoute(d["route"]), quiet = d["quiet"] == "true")
         // A chat message reached this phone: the sender's second tick. FCM runs this on its own background thread and waits for it,
         // so a short blocking call is fine; the app need not be open.
@@ -107,12 +115,13 @@ object Push {
     const val CH_ORDER_RING = "bucks_order_ring"
     /** The old channel for rides and deliveries: it carried the phone ringtone, which rang for the customer instead of the driver. Deleted on start. */
     private const val CH_TASKS_OLD = "bucks_tasks"
-    /** Previous call channel id; deleted on upgrade so muted/downgraded channels reset cleanly with call_ring.wav. */
+    /** Previous call channel ids; deleted on upgrade so muted/downgraded channels reset cleanly with the louder 20s call_ring.wav. */
     private const val CH_CALLS_OLD = "bucks_calls"
+    private const val CH_CALLS_V2_OLD = "bucks_calls_v2"
     /** Updates on my own trips and orders (rider found, rider here): the normal notification sound. */
     const val CH_TRIPS = "bucks_trips"
-    /** Incoming 1:1 voice and video calls: distinct ringtone on the ringer volume, high priority. */
-    const val CH_CALLS = "bucks_calls_v2"
+    /** Incoming 1:1 and group voice/video calls: louder 20s melodic ringtone on the ringer volume, high priority. */
+    const val CH_CALLS = "bucks_calls_v3"
     /** A new request for the driver: the Bucks ride-request tune, looped by the vibration, on the ringer volume. */
     const val CH_RIDE = "bucks_ride_request"
     const val CH_SOCIAL = "bucks_social"
@@ -134,6 +143,7 @@ object Push {
         val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
         nm.deleteNotificationChannel(CH_TASKS_OLD)
         nm.deleteNotificationChannel(CH_CALLS_OLD)
+        nm.deleteNotificationChannel(CH_CALLS_V2_OLD)
         val calls = NotificationChannel(CH_CALLS, Str.get(com.bucks.app.R.string.g8_ch_calls), NotificationManager.IMPORTANCE_HIGH).apply {
             description = Str.get(com.bucks.app.R.string.g8_ch_calls_desc)
             setSound(android.net.Uri.parse("android.resource://${ctx.packageName}/${com.bucks.app.R.raw.call_ring}"),
@@ -270,8 +280,17 @@ object Push {
                     }
                     val declinePi = PendingIntent.getBroadcast(ctx, id + 2, declineIntent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
                     setOngoing(true)
-                    setFullScreenIntent(tap, true)
-                    setStyle(NotificationCompat.CallStyle.forIncomingCall(caller, declinePi, answerPi))
+                    val nm = ctx.getSystemService(NotificationManager::class.java)
+                    val canFull = Build.VERSION.SDK_INT < 34 || (nm?.canUseFullScreenIntent() == true)
+                    if (canFull) runCatching { setFullScreenIntent(tap, true) }
+                    val styled = runCatching {
+                        setStyle(NotificationCompat.CallStyle.forIncomingCall(caller, declinePi, answerPi))
+                    }.isSuccess
+                    if (!styled) {
+                        setStyle(NotificationCompat.BigTextStyle().bigText(body))
+                        addAction(android.R.drawable.ic_menu_close_clear_cancel, "Decline", declinePi)
+                        addAction(android.R.drawable.ic_menu_call, "Answer", answerPi)
+                    }
                 } else {
                     setStyle(NotificationCompat.BigTextStyle().bigText(body))
                 }
