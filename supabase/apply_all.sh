@@ -104,6 +104,7 @@ files=(
   migrations/referral_engine.sql
   migrations/invite_by_ref.sql
   migrations/order_issue_resolve.sql
+  migrations/agent_catalogue.sql
 )
 
 case "${1:-}" in

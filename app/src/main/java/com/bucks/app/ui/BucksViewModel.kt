@@ -407,8 +407,15 @@ class BucksViewModel(val repo: BucksRepository) : ViewModel() {
         if (!quota.consented) { note(AgentMessage(false, Str.get(R.string.ai_needs_consent), cards = listOf(AgentCard(Str.get(R.string.ai_cloud_title), Str.get(R.string.ai_needs_consent_detail), Str.get(R.string.ai_turn_on), AgentAction.Open(Routes.AI_CONSENT))))); return null }
         if (!quota.canAsk(route)) { if (route == com.bucks.app.ai.CloudRoute.REASON) note(quotaOut(quota)); return null }
         val here = mePos
+        val cartSummary = if (commerce.count > 0) "${commerce.count} items totaling ₹${commerce.subtotal}" else ""
+        val extraCtx = buildMap {
+            put("active_role", "CONSUMER")
+            if (cartSummary.isNotBlank()) put("cart_summary", cartSummary)
+            commerce.myOrders.firstOrNull()?.id?.let { put("last_order_id", it) }
+            s.agent.lastOrNull { !it.mine }?.text?.take(120)?.let { put("pending_slot_prompt", it) }
+        }
         // The reply streams into the panel ([UiState.streaming]) and is replaced by the finished message below.
-        val answer = try { cloud.ask(q, route, spoken, s.user?.area, here.lat, here.lng, s.pending?.title, s.voiceLang) { t -> _s.update { it.copy(streaming = t) } } }
+        val answer = try { cloud.ask(q, route, spoken, s.user?.area, here.lat, here.lng, s.pending?.title, s.voiceLang, extraCtx) { t -> _s.update { it.copy(streaming = t) } } }
                      finally { _s.update { it.copy(streaming = null) } }
         val r = answer ?: return null
         val tier = if (r.route == "lite") "gemini" else "claude"
@@ -418,10 +425,12 @@ class BucksViewModel(val repo: BucksRepository) : ViewModel() {
             note(quotaOut(quota.copy(remaining = 0), gemini = true))
         return when (r.status) {
             "ok" -> {
+                val extra = r.action?.let { executeExtraConsumerTool(it, r.text) }
+                if (extra != null) return extra.first.copy(tier = tier, actions = extra.first.actions.ifEmpty { r.choices }) to extra.second
                 val a = r.action?.takeIf { it.tool != Tools.CONFIRM && IntentRouter.accept(it, null) }
                     ?.let { it.copy(args = it.args.mapValues { (k, v) -> if (Tools.required[it.tool]?.get(k) != null) v.trim().uppercase() else v.trim() }) }
                 if (a != null) { val (m, then) = execute(a, q); (if (r.text.isNotBlank()) m.copy(text = r.text + "\n\n" + m.text) else m).copy(tier = tier) to then }
-                else AgentMessage(false, r.text.ifBlank { Str.get(R.string.g8_agent_not_understood) }, tier = tier, cards = r.cards.map { c ->
+                else AgentMessage(false, r.text.ifBlank { Str.get(R.string.g8_agent_not_understood) }, actions = r.choices, tier = tier, cards = r.cards.map { c ->
                     AgentCard(c.title, c.detail, Str.get(R.string.g8_open), if (social.enabled) AgentAction.Open(Routes.listing(c.id)) else AgentAction.OpenProvider(c.id)) }) to null
             }
             "blocked" -> AgentMessage(false, r.text.ifBlank { Str.get(R.string.ai_cant_help) }, tier = tier) to null
@@ -432,6 +441,33 @@ class BucksViewModel(val repo: BucksRepository) : ViewModel() {
     }
     private fun quotaOut(q: com.bucks.app.ai.CloudQuota, gemini: Boolean = false) = AgentMessage(false, if (gemini) Str.get(R.string.ai_quota_out_gemini, q.limit) else Str.get(R.string.ai_quota_out, q.limit),
         cards = if (q.pro) emptyList() else listOf(AgentCard(Str.get(R.string.ai_upgrade_title), Str.get(R.string.ai_upgrade_detail, 50), Str.get(R.string.ai_upgrade_cta), AgentAction.Open(upgradeRoute))))
+
+    /** Routes extra consumer tools proposed by Gemini Flash lite without ever auto-confirming T2 money writes. */
+    private fun executeExtraConsumerTool(i: ParsedIntent, cloudText: String): Pair<AgentMessage, (() -> Unit)?>? {
+        fun msg(defaultText: String, route: String?, cta: String = "Open"): AgentMessage =
+            AgentMessage(
+                mine = false,
+                text = cloudText.ifBlank { defaultText },
+                cards = if (route != null) listOf(AgentCard(cta, defaultText, cta, AgentAction.Open(route))) else emptyList(),
+            )
+        return when (i.tool) {
+            "set_location" -> msg("Pick or confirm your location on the map.", Routes.DESTINATION, "Set location") to null
+            "save_named_address" -> msg("Save your ${i.args["label"]?.ifBlank { "preferred" } ?: "preferred"} address.", Routes.DESTINATION, "Open map") to null
+            "add_to_cart" -> {
+                val q = i.args["query"]?.trim().orEmpty()
+                msg(if (q.isNotBlank()) "Browse \"$q\" and tap Add to cart." else "Browse shops to add items.", Routes.SEARCH, "Search") to {
+                    if (q.isNotBlank()) { _s.update { it.copy(query = q) } }; navTo(Routes.SEARCH)
+                }
+            }
+            "stage_checkout" -> msg("Review your cart and tap Place order to confirm.", if (social.enabled) Routes.CLOUD_CART else Routes.CART, "Review cart") to null
+            "reorder_last" -> msg("Open your past orders to repeat an order at live prices.", if (social.enabled) Routes.MY_ORDERS else Routes.ACTIVITY, "My orders") to null
+            "check_order_status" -> msg("Check live status of your orders.", if (social.enabled) Routes.MY_ORDERS else Routes.ACTIVITY, "View orders") to null
+            "order_issue_action" -> msg("Open your order to report or resolve an issue.", if (social.enabled) Routes.MY_ORDERS else Routes.ACTIVITY, "Open orders") to null
+            "want_notify_alert" -> msg("Search for \"${i.args["query"].orEmpty().ifBlank { "this item" }}\" and tap Notify me.", Routes.SEARCH, "Open search") to null
+            "send_contextual_invite" -> msg("Share an invite link for missing shops or drivers.", Routes.REFERRALS, "Invite") to null
+            else -> null
+        }
+    }
     fun agentSend(text: String) = submitQuery(text)
     /** From the Home search bar: ask the assistant and open its panel, where the reply arrives (read aloud when [spoken]). */
     fun askAssistant(q: String, spoken: Boolean = false) { navTo(Routes.ASSISTANT); submitQuery(q, spoken = spoken, panel = true) }
