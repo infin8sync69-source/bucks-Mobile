@@ -428,7 +428,7 @@ private fun YouHubQrSheet(
                     Image(bar.asImageBitmap(), stringResource(R.string.g8_cd_bucks_id_barcode), Modifier.fillMaxWidth().height(54.dp), contentScale = ContentScale.FillBounds, filterQuality = FilterQuality.None)
                 }
                 Text(pretty(me.shortCode), style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace))
-                Muted("Show this QR or barcode so someone nearby can scan and sync with you.", textAlign = TextAlign.Center)
+                Muted("Show this QR or barcode so someone nearby can scan and sync with you.", align = TextAlign.Center)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     SmallButton(stringResource(R.string.g8_copy_id), Modifier.weight(1f), tonal = true) {
                         (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Bucks ID", me.shortCode))
@@ -443,7 +443,7 @@ private fun YouHubQrSheet(
                 ) {
                     Icon(Icons.Rounded.QrCodeScanner, null, Modifier.size(42.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
                 }
-                Muted("Scan a friend's Bucks ID QR or barcode to sync instantly.", textAlign = TextAlign.Center)
+                Muted("Scan a friend's Bucks ID QR or barcode to sync instantly.", align = TextAlign.Center)
                 PrimaryButton("Open scanner", Modifier.fillMaxWidth()) {
                     scanQr(
                         ctx,
