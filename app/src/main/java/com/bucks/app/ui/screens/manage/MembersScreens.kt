@@ -74,7 +74,7 @@ fun MembersScreen(vm: BucksViewModel, listingId: String? = null, vehicleId: Stri
                 SectionTitle(if (vehicleMode) stringResource(R.string.g8_invite_driver) else stringResource(R.string.g8_invite_someone), Modifier.padding(top = 24.dp, bottom = 4.dp))
                 Muted(stringResource(R.string.g8_invite_how), Modifier.padding(bottom = 10.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(code, { code = it.uppercase().filter { c -> c.isLetterOrDigit() }.take(8) }, placeholder = { Text("H6VF YWYF") }, modifier = Modifier.weight(1f), shape = MaterialTheme.shapes.medium, singleLine = true,
+                    OutlinedTextField(code, { code = it.uppercase().filter { c -> c.isLetterOrDigit() }.take(8) }, placeholder = { Text("Bucks ID") }, modifier = Modifier.weight(1f), shape = MaterialTheme.shapes.medium, singleLine = true,
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters))
                     Spacer(Modifier.width(8.dp))
                     FilledTonalIconButton(onClick = { scanQr(ctx, onResult = { raw -> when (val s = BucksQr.parse(raw)) { is BucksQr.Scanned.BucksId -> code = s.code; else -> vm.toast(notBucksId) } }, onError = { vm.toast(it) }) }) { Icon(Icons.Rounded.QrCodeScanner, stringResource(R.string.g8_cd_scan_bucks_id)) }

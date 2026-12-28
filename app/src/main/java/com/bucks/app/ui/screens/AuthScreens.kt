@@ -91,11 +91,11 @@ fun LoginScreen(vm: BucksViewModel, onSent: () -> Unit, onSignedIn: () -> Unit, 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField("+91", {}, readOnly = true, modifier = Modifier.width(80.dp), shape = MaterialTheme.shapes.medium)
                     Spacer(Modifier.width(10.dp))
-                    OutlinedTextField(phone, { phone = it.filter { ch -> ch.isDigit() }.take(10) }, placeholder = { Text("98765 43210") }, modifier = Modifier.weight(1f), shape = MaterialTheme.shapes.medium, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone))
+                    OutlinedTextField(phone, { phone = it.filter { ch -> ch.isDigit() }.take(10) }, placeholder = { Text("Mobile number") }, modifier = Modifier.weight(1f), shape = MaterialTheme.shapes.medium, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone))
                 }
                 PrimaryButton(stringResource(R.string.g8_send_code), Modifier.padding(top = 20.dp)) { if (phone.length < 10) showToast(tenDigits) else { vm.setPhone(phone); onSent() } }
             } else {
-                BucksField(email, { email = it }, stringResource(R.string.g8_email), "you@example.com", keyboard = KeyboardOptions(keyboardType = KeyboardType.Email))
+                BucksField(email, { email = it }, stringResource(R.string.g8_email), "Email address", keyboard = KeyboardOptions(keyboardType = KeyboardType.Email))
                 PasswordField(password, { password = it }, stringResource(R.string.g8_password), stringResource(R.string.g8_your_password))
                 PrimaryButton(stringResource(R.string.g8_sign_in), Modifier.padding(top = 6.dp)) { if (vm.signInEmail(email, password)) { if (vm.isLoggedIn) onSignedIn() else onSent() } }
                 TextButton(onClick = { showToast(resetSent) }, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text(stringResource(R.string.g8_forgot_password)) }
@@ -119,7 +119,7 @@ fun SignUpEmailScreen(vm: BucksViewModel, onBack: () -> Unit, onCreated: () -> U
         Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp)) {
             Headline(stringResource(R.string.g8_create_account))
             Muted(stringResource(R.string.g8_signup_sub), Modifier.padding(top = 8.dp, bottom = 24.dp))
-            BucksField(email, { email = it }, stringResource(R.string.g8_email), "you@example.com", keyboard = KeyboardOptions(keyboardType = KeyboardType.Email))
+            BucksField(email, { email = it }, stringResource(R.string.g8_email), "Email address", keyboard = KeyboardOptions(keyboardType = KeyboardType.Email))
             PasswordField(pw, { pw = it }, stringResource(R.string.g8_password))
             PasswordField(confirm, { confirm = it }, stringResource(R.string.g8_confirm_password), stringResource(R.string.g8_type_again))
             PrimaryButton(stringResource(R.string.g8_continue)) { if (vm.signUpEmail(email, pw, confirm)) onCreated() }

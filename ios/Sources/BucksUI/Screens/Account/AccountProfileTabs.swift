@@ -159,13 +159,82 @@ struct AccountRecommendationsTab: View {
     }
 }
 
-/// Public/shared showcase documents for a business or skill page's Files tab (matches Android ShowcaseDocsSection).
+/// Business Documents tab: onboarding documents (owner-only visibility toggles: Public / On request / Private)
+/// plus the public/on-request documents visitors can view or request access to.
+struct BusinessDocsTab: View {
+    let listingId: String
+    let isOwner: Bool
+    @Environment(AppSession.self) private var session
+    @State private var uploaded: [UploadedListingDoc] = []
+    @State private var busyId: String?
+    @State private var refreshTick = 0
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if isOwner && !uploaded.isEmpty {
+                SectionTitle("Uploaded during setup").padding(.horizontal, Gutter).padding(.top, 12)
+                Muted("Choose who can view each business document on your profile. Everything stays private until you share it.")
+                    .padding(.horizontal, Gutter)
+                ForEach(uploaded) { doc in
+                    BucksCard {
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack(alignment: .top, spacing: 10) {
+                                RowIcon("doc.text")
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(doc.label).bucks(.titleSmall).foregroundStyle(BucksColor.onSurface)
+                                    let meta = [doc.status.capitalized, doc.number.isEmpty ? nil : doc.number].compactMap { $0 }.joined(separator: " · ")
+                                    Muted(meta, maxLines: 1)
+                                }.frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            if doc.sensitive {
+                                Muted("Personal ID / sensitive document — keep Private unless required.")
+                                    .foregroundStyle(BucksColor.warn)
+                            }
+                            HStack(spacing: 8) {
+                                visChip(doc, value: "PUBLIC", label: "Public")
+                                visChip(doc, value: "ON_REQUEST", label: "On request")
+                                visChip(doc, value: "PRIVATE", label: "Private")
+                            }
+                        }
+                    }.padding(.horizontal, Gutter)
+                }
+            }
+            ShowcaseDocsList(listingId: listingId, refreshTick: refreshTick)
+        }
+        .task(id: "\(listingId)-\(isOwner)-\(refreshTick)") {
+            guard isOwner else { return }
+            uploaded = (try? await Backend.shared.myListingUploadedDocs(listingId: listingId)) ?? []
+        }
+    }
+
+    private func visChip(_ doc: UploadedListingDoc, value: String, label: String) -> some View {
+        let on = doc.visibility == value
+        return BucksChip(label, selected: on) {
+            guard busyId == nil, !on else { return }
+            busyId = doc.id
+            Task {
+                defer { busyId = nil }
+                do {
+                    try await Backend.shared.publishListingDoc(listingDocId: doc.id, visibility: value)
+                    refreshTick += 1
+                    session.toast(value == "PUBLIC" ? "Now public on your profile." : (value == "ON_REQUEST" ? "Set to view on request." : "Hidden (private)."))
+                } catch {
+                    session.toast(friendlyError(error))
+                }
+            }
+        }
+    }
+}
+
+/// Public/shared showcase documents for a business or skill page's Documents/Files tab (matches Android ShowcaseDocsSection).
 struct ShowcaseDocsList: View {
     let listingId: String
+    var refreshTick: Int = 0
     @Environment(\.openMedia) private var openMedia
     @Environment(AppSession.self) private var session
     @State private var docs: [ShowcaseDoc]?
     @State private var failed = false
+    @State private var requestingId: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -177,21 +246,45 @@ struct ShowcaseDocsList: View {
                             RowIcon(d.isPdf ? "doc.richtext" : "doc.text")
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(d.title).bucks(.titleSmall).foregroundStyle(BucksColor.onSurface)
-                                let meta = [d.issuer.isEmpty ? nil : d.issuer, d.number.isEmpty ? nil : d.number, d.bucksChecked ? "Checked by Bucks" : nil].compactMap { $0 }.joined(separator: " · ")
+                                let vis = d.visibility == "PUBLIC" ? "Public" : (d.visibility == "PRIVATE" ? "Private" : "On request")
+                                let meta = [vis, d.issuer.isEmpty ? nil : d.issuer, d.number.isEmpty ? nil : d.number, d.bucksChecked ? "Checked by Bucks" : nil].compactMap { $0 }.joined(separator: " · ")
                                 if !meta.isEmpty { Muted(meta, maxLines: 2) }
                             }.frame(maxWidth: .infinity, alignment: .leading)
-                            if d.canOpen { Image(systemName: "chevron.right").foregroundStyle(BucksColor.onSurfaceVariant) }
-                            else { Image(systemName: "lock").foregroundStyle(BucksColor.onSurfaceVariant).accessibilityLabel("Locked") }
+                            if d.canOpen {
+                                Image(systemName: "chevron.right").foregroundStyle(BucksColor.onSurfaceVariant)
+                            } else if d.visibility == "ON_REQUEST" {
+                                SmallButton(requestingId == d.id ? "Sending…" : "Request", tonal: true, enabled: requestingId == nil) {
+                                    requestAccess(d)
+                                }
+                            } else {
+                                Image(systemName: "lock").foregroundStyle(BucksColor.onSurfaceVariant).accessibilityLabel("Locked")
+                            }
                         }
                     }.padding(.horizontal, Gutter)
                 }
             } else if failed {
                 Muted("Couldn't load documents right now.").padding(.horizontal, Gutter).padding(.top, 12)
+            } else if docs != nil {
+                Muted("No public or requestable documents shared yet.").padding(.horizontal, Gutter).padding(.top, 12)
             }
         }
-        .task(id: listingId) {
+        .task(id: "\(listingId)-\(refreshTick)") {
             do { docs = try await Backend.shared.showcaseDocs(listingId: listingId); failed = false }
             catch { failed = true }
+        }
+    }
+
+    private func requestAccess(_ d: ShowcaseDoc) {
+        requestingId = d.id
+        Task {
+            defer { requestingId = nil }
+            do {
+                let st = try await Backend.shared.requestDocAccess(docId: d.id)
+                session.toast(st == "APPROVED" ? "Access granted — tap to view." : "Access request sent to the business.")
+                docs = try? await Backend.shared.showcaseDocs(listingId: listingId)
+            } catch {
+                session.toast(friendlyError(error))
+            }
         }
     }
 

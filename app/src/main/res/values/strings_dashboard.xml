@@ -74,7 +74,7 @@
     <string name="ride_full_addr_hint">Local drivers know landmarks best. Your map pin sets the KM fare.</string>
     <string name="ride_addr_house">House / Flat / Shop / Building</string>
     <string name="ride_addr_street">Street / Ward / Village / Area</string>
-    <string name="ride_addr_landmark">Landmark (e.g. Opp. Govt School)</string>
+    <string name="ride_addr_landmark">Landmark</string>
     <string name="ride_addr_pincode">Pincode (optional)</string>
     <string name="ride_addr_phone">Contact phone (optional)</string>
     <string name="ride_save_for_commute">Save for daily commute</string>

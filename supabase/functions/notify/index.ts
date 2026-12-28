@@ -394,6 +394,7 @@ const NOTE_META: Record<string, { key: NotifyKey; type: Kind; urgent?: boolean }
   BOOKING_COMPLETED: { key: "my_trips", type: "tasks", urgent: true },
   BOOKING_CANCELLED: { key: "tasks", type: "tasks", urgent: true },
   ORDER_REMIND: { key: "orders", type: "order_ring", urgent: true },
+  ORDER_READY: { key: "tasks", type: "ride", urgent: true },
   ORDER_RESILIENCE: { key: "my_orders", type: "orders", urgent: true },
   LISTING_PAUSED: { key: "orders", type: "orders", urgent: true },
   RIDE_WAVE: { key: "tasks", type: "ride", urgent: true },
@@ -508,7 +509,7 @@ async function sendOne(sa: ServiceAccount, bearer: string, token: string, platfo
   const message = {
     token,
     ...(platform === "ios" ? { apns: apnsFor(n, quiet) } : {}),
-    android: { priority: quiet ? "normal" : "high", ttl: n.type === "call_cancel" ? "30s" : n.type === "call" ? "45s" : n.type === "ride" ? "120s" : n.type === "order_ring" ? "300s" : n.type === "tasks" ? "900s" : "86400s", ...(n.tag ? { collapse_key: n.tag } : {}) },
+    android: { priority: quiet ? "normal" : "high", direct_boot_ok: !quiet && ["call", "ride", "order_ring"].includes(n.type), ttl: n.type === "call_cancel" ? "30s" : n.type === "call" ? "45s" : n.type === "ride" ? "120s" : n.type === "order_ring" ? "300s" : n.type === "tasks" ? "900s" : "86400s", ...(n.tag ? { collapse_key: n.tag } : {}) },
     data: { type: n.type, title: n.title, body: n.body, route: n.route, quiet: quiet ? "true" : "false" },
   };
   const r = await fetch(`https://fcm.googleapis.com/v1/projects/${sa.project_id}/messages:send`, {

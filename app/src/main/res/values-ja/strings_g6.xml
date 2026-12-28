@@ -71,10 +71,8 @@
     <string name="g6_contact_private">これはあなただけが見られます。%1$s さんには通知されず、Bucks のプロフィールも変わりません。</string>
     <string name="g6_contact_pick_phonebook">電話帳から選ぶ</string>
     <string name="g6_contact_phones">携帯番号</string>
-    <string name="g6_contact_phones_hint">98450 12345、080 2222 3333</string>
-    <string name="g6_contact_emails">メール</string>
-    <string name="g6_contact_emails_hint">name@example.com</string>
-    <string name="g6_contact_org">所属</string>
+<string name="g6_contact_emails">メール</string>
+<string name="g6_contact_org">所属</string>
     <string name="g6_contact_org_hint">Bala Electricals</string>
     <string name="g6_contact_role">役職</string>
     <string name="g6_contact_role_hint">オーナー</string>
@@ -121,8 +119,7 @@
     <string name="g6_listing_model">車種</string>
     <string name="g6_listing_model_hint">例：Honda City</string>
     <string name="g6_listing_plate">ナンバープレート</string>
-    <string name="g6_listing_plate_hint">例：KA00XX0000</string>
-    <string name="g6_listing_mode">掲載モード</string>
+<string name="g6_listing_mode">掲載モード</string>
     <string name="g6_listing_mode_hint">モードを選択</string>
     <string name="g6_listing_upload_docs">書類をアップロード</string>
     <string name="g6_listing_docs_needed">車検証（登録証明書）、保険、運転免許証。</string>

@@ -118,7 +118,7 @@ struct PeoplePicker: View {
                 LazyVStack(spacing: 0) {
                     ForEach(shown) { p in
                         ListRow(p.name, subtitle: p.area.isEmpty ? BucksIdCode.pretty(p.shortCode) : p.area, onTap: { onToggle(p.id) },
-                                leading: { Avatar(initials: initials(p.name), size: 40) }, trailing: { ChatCheckmark(on: selected.contains(p.id)) })
+                                leading: { Avatar(initials: initials(p.name), size: 40, photoUrl: p.photoUrl) }, trailing: { ChatCheckmark(on: selected.contains(p.id)) })
                         BucksDivider()
                     }
                 }

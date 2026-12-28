@@ -108,7 +108,7 @@ struct MomentViewerScreen: View {
             }
             HStack(spacing: 0) {
                 HStack(spacing: 0) {
-                Avatar(initials: initials(name.isEmpty ? "?" : name), size: 32)
+                Avatar(initials: initials(name.isEmpty ? "?" : name), size: 32, photoUrl: session.social.photoOf(m.authorId))
                 VStack(alignment: .leading, spacing: 0) {
                     Text(name).bucks(.titleSmall).foregroundStyle(.white)
                     Text([feedAgo(m.createdAt), isVideo ? "Video" : nil].compactMap { $0 }.joined(separator: " · ")).bucks(.labelSmall).foregroundStyle(.white.opacity(0.7))
@@ -137,7 +137,7 @@ struct MomentViewerScreen: View {
                 Text(m.caption).bucks(.bodyLarge).foregroundStyle(.white).padding(.bottom, 10).allowsHitTesting(false)
             }
             if mine {
-                Button { Task { viewers = (try? await feed.momentViewers(m.id)) ?? [] } } label: {
+                Button { Task { let list = (try? await feed.momentViewers(m.id)) ?? []; await session.social.namesFor(list.map(\.viewerId)); viewers = list } } label: {
                     HStack(spacing: 0) { Image(systemName: "eye"); Text("  Seen by") }.bucksFont(.labelLarge).foregroundStyle(.white).frame(minHeight: 44)
                 }.buttonStyle(.plain)
             } else {
@@ -183,7 +183,7 @@ struct MomentViewerScreen: View {
                 ForEach(Array(list.prefix(30).enumerated()), id: \.offset) { _, v in
                     HStack(spacing: 0) {
                         HStack(spacing: 0) {
-                            Avatar(initials: initials(v.name), size: 32)
+                            Avatar(initials: initials(v.name), size: 32, photoUrl: session.social.photoOf(v.viewerId))
                             Text(v.name).bucks(.bodyLarge).foregroundStyle(BucksColor.onSurface).padding(.leading, 10)
                         }.opensProfile(v.viewerId, name: v.name).frame(maxWidth: .infinity, alignment: .leading)
                         Text(v.reaction ?? "").bucks(.bodyLarge)

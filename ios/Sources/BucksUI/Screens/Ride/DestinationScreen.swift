@@ -354,17 +354,17 @@ struct FullLocalAddressSheet: View {
                     .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(BucksColor.surfaceContainer))
                     .padding(.bottom, 14)
 
-                    BucksField($house, label: "House / flat / shop / building no.", placeholder: "e.g. #14, 2nd floor, Lakshmi Nilaya")
-                    BucksField($street, label: "Street / lane / estate / village", placeholder: "e.g. 3rd Cross, Temple Road")
-                    BucksField($landmark, label: "Landmark (helps local drivers)", placeholder: "e.g. Opposite Govt School / near bus stop")
-                    BucksField($area, label: "Town / locality", placeholder: "e.g. Pollibetta, Virajpet")
+                    BucksField($house, label: "House / flat / shop / building no.", placeholder: "House or building number")
+                    BucksField($street, label: "Street / lane / estate / village", placeholder: "Street or locality")
+                    BucksField($landmark, label: "Landmark (helps local drivers)", placeholder: "Landmark")
+                    BucksField($area, label: "Town / locality", placeholder: "Town or locality")
                     BucksField(Binding(get: { pincode }, set: { pincode = String($0.filter(\.isNumber).prefix(6)) }), label: "Pincode (optional)", placeholder: "571215", keyboard: .number)
                     if session.cloud && session.me != nil {
                         Toggle("Save to my address book for future rides & orders", isOn: $saveForLater)
                             .font(.bucks(.bodySmall)).tint(BucksColor.primary).padding(.top, 6)
                         if saveForLater {
-                            BucksField($label, label: "Label", placeholder: "Home / Work / Shop")
-                            BucksField(Binding(get: { phone }, set: { phone = String($0.filter(\.isNumber).prefix(10)) }), label: "10-digit mobile for this address", placeholder: "9876543210", keyboard: .phone)
+                            BucksField($label, label: "Label", placeholder: "Label")
+                            BucksField(Binding(get: { phone }, set: { phone = String($0.filter(\.isNumber).prefix(10)) }), label: "10-digit mobile for this address", placeholder: "Mobile number", keyboard: .phone)
                         }
                     }
 

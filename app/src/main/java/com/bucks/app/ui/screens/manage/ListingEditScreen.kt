@@ -63,7 +63,7 @@ fun ListingEditScreen(vm: BucksViewModel, kind: String, id: String?, onBack: () 
 }
 
 /** A sample name for the page-name field, by group. */
-private fun pageNamePlaceholder(t: PageType) = when (t.group) { "SHOPS" -> "Sri Lakshmi Stores"; "LOCAL_SERVICES" -> "Glow Family Salon"; "COMPANIES" -> "Nimbus Software"; "COMMUNITY" -> "Sunrise Foundation"; else -> "St Mary's School" }
+private fun pageNamePlaceholder(t: PageType) = when (t.group) { "SHOPS" -> "Business name"; "LOCAL_SERVICES" -> "Business name"; "COMPANIES" -> "Company name"; "COMMUNITY" -> "Organisation name"; else -> "Institution name" }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -325,7 +325,7 @@ private fun ListingForm(vm: BucksViewModel, kind: String, existing: ListingRow?,
                         if (category in RESIDENTIAL_TYPES || category in setOf("Office", "Shop", "Commercial space")) { Label(stringResource(R.string.g4_le_furnishing)); ChipRow(FURNISHING, furnishing.ifBlank { null }, Modifier.padding(bottom = 14.dp)) { furnishing = if (furnishing == it) "" else it } }
                         if (mode != "SELL") BucksField(availableFrom, { availableFrom = it.take(40) }, stringResource(R.string.g4_le_available_from), stringResource(R.string.g4_le_available_from_hint))
                         BucksField(description, { description = it.take(600) }, stringResource(R.string.g4_le_description), stringResource(R.string.g4_le_description_hint), singleLine = false, minLines = 3)
-                        BucksField(area, setArea, stringResource(R.string.g4_le_area_locality), "Jayanagar 4th Block")
+                        BucksField(area, setArea, stringResource(R.string.g4_le_area_locality), "Area / locality")
                         Muted(stringResource(R.string.g4_le_more_photos), Modifier.padding(bottom = 10.dp))
                     }
                     else -> {
@@ -342,7 +342,7 @@ private fun ListingForm(vm: BucksViewModel, kind: String, existing: ListingRow?,
                             VehicleArtwork(vehicleKind, width = 72.dp, height = 50.dp)
                             Muted(if (vehicleKind == "BIKE") stringResource(R.string.g4_le_bike_note) else stringResource(R.string.g4_le_passenger_note), Modifier.padding(start = 12.dp))
                         }
-                        BucksField(model, { model = it.take(60) }, stringResource(R.string.g4_le_vehicle_model), "Bajaj RE, Maruti Dzire")
+                        BucksField(model, { model = it.take(60) }, stringResource(R.string.g4_le_vehicle_model), "Vehicle model")
                         Label(stringResource(R.string.g4_le_languages)); FlowChips(LANGUAGES, languages) { languages = if (it in languages) languages - it else languages + it }
                         Spacer(Modifier.height(14.dp))
                         BucksField(description, { description = it.take(600) }, stringResource(R.string.g4_le_about_you), stringResource(R.string.g4_le_about_you_hint), singleLine = false, minLines = 3)

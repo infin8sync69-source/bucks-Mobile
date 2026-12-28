@@ -1,4 +1,8 @@
 import SwiftUI
+import PhotosUI
+#if canImport(AudioToolbox)
+import AudioToolbox
+#endif
 import BucksCore
 
 /// Driver's active trip: to pick-up → PIN → drop → payment → rate customer.
@@ -22,10 +26,17 @@ private struct TripBody: View {
     @State private var failedAsk = false
     @State private var showProblem = false
     @State private var meta: TaskResilienceMeta?
+    @State private var brief: DeliveryBrief?
+    @State private var lastOrderStatus = ""
+    @State private var checkedItems: Set<Int> = []
+    @State private var p1Busy = false
+    @State private var proofUploaded = false
+    @State private var proofPick: PhotosPickerItem?
+    @State private var nowDate = Date()
     @State private var road = DriverRoadRoute()
 
     private var d: Dispatch { session.dispatch }
-    private var delivery: Bool { dr.kind == .bike }
+    private var delivery: Bool { dr.isDelivery }
     private var working: Bool { d.busy || d.handingBack }
 
     private var me: LatLng { dr.driver ?? Geo.center }
@@ -59,6 +70,35 @@ private struct TripBody: View {
                       confirmTitle: "Yes, mark failed", cancelTitle: "Cancel", destructive: true) { Task { await d.markDeliveryFailed() } }
         .task(id: "\(dr.id)-\(dr.status)") {
             if d.enabled { meta = await Backend.shared.taskMeta(taskId: dr.id) }
+            guard d.enabled, delivery else { return }
+            while !Task.isCancelled && (dr.status == .toPickup || dr.status == .arrived || dr.status == .inRide) {
+                if let b = await Backend.shared.deliveryTaskBrief(taskId: dr.id) {
+                    if !lastOrderStatus.isEmpty && lastOrderStatus != "READY" && b.orderStatus == "READY" {
+                        #if canImport(AudioToolbox)
+                        AudioServicesPlaySystemSound(1007)
+                        #endif
+                        #if os(iOS)
+                        UINotificationFeedbackGenerator().notificationOccurred(.success)
+                        #endif
+                        session.toast("Order #\(b.orderCode) is packed & ready at the counter!")
+                    }
+                    lastOrderStatus = b.orderStatus
+                    brief = b
+                    if let p = b.proofPhotoUrl, !p.isEmpty { proofUploaded = true }
+                }
+                try? await Task.sleep(nanoseconds: 8_000_000_000)
+            }
+        }
+        .task(id: dr.status == .arrived) {
+            guard dr.status == .arrived else { return }
+            while !Task.isCancelled {
+                nowDate = Date()
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+            }
+        }
+        .onChange(of: proofPick) { _, item in
+            guard let item, !p1Busy else { return }
+            Task { await uploadProof(item) }
         }
         .sheet(isPresented: $showProblem) { problemSheet }
         // Handing back needs a reason (release_task): the customer or shop hears why, and it counts against the driver's record.
@@ -136,9 +176,75 @@ private struct TripBody: View {
     }
 
     private func noPhone() { session.toast("The customer's number isn't available yet. Try again in a moment.") }
-    private func messageBar() -> some View {
-        MessageBar(hint: "Message your customer", onCall: { dr.customerPhone.isEmpty ? noPhone() : driverDial(dr.customerPhone) },
-                   onMessage: { dr.customerPhone.isEmpty ? noPhone() : driverSMS(dr.customerPhone) })
+    private func messageBar(party: String = "AUTO") -> some View {
+        let hint = (delivery && party == "SHOP") ? "Call / chat shop" : "Message your customer"
+        return MessageBar(
+            hint: hint,
+            onCall: {
+                if d.enabled && delivery && CallCenter.shared.available { startMaskedCall(party: party) }
+                else { dr.customerPhone.isEmpty ? noPhone() : driverDial(dr.customerPhone) }
+            },
+            onMessage: {
+                if d.enabled && delivery { openMaskedChat(party: party) }
+                else { dr.customerPhone.isEmpty ? noPhone() : driverSMS(dr.customerPhone) }
+            }
+        )
+    }
+    private func startMaskedCall(party: String) {
+        guard !p1Busy else { return }
+        p1Busy = true
+        Task {
+            defer { p1Busy = false }
+            do {
+                let chat = try await Backend.shared.ensureTaskChat(taskId: dr.id, party: party)
+                let label = chat.peerName.isEmpty ? (party == "SHOP" ? "Shop" : dr.customer) : chat.peerName
+                await CallCenter.shared.start(conversationId: chat.conversationId, peerName: label, kind: "AUDIO") { session.toast($0) }
+            } catch {
+                if dr.customerPhone.isEmpty { session.toast(friendlyError(error)) } else { driverDial(dr.customerPhone) }
+            }
+        }
+    }
+    private func openMaskedChat(party: String) {
+        guard !p1Busy else { return }
+        p1Busy = true
+        Task {
+            defer { p1Busy = false }
+            do {
+                let chat = try await Backend.shared.ensureTaskChat(taskId: dr.id, party: party)
+                router.push(.chat(chat.conversationId))
+            } catch {
+                if dr.customerPhone.isEmpty { session.toast(friendlyError(error)) } else { driverSMS(dr.customerPhone) }
+            }
+        }
+    }
+    private func uploadProof(_ item: PhotosPickerItem) async {
+        guard let meId = session.me?.id else { session.toast("Sign in again to upload proof."); return }
+        p1Busy = true
+        defer { p1Busy = false; proofPick = nil }
+        do {
+            guard let raw = try await item.loadTransferable(type: Data.self), !raw.isEmpty else {
+                session.toast("Could not read that photo.")
+                return
+            }
+            let orderKey = (brief?.orderId.isEmpty == false ? brief!.orderId : dr.id)
+            let path = "\(meId)/\(orderKey)_\(UUID().uuidString.replacingOccurrences(of: "-", with: "")).jpg"
+            try await Backend.shared.upload(bucket: "delivery-proofs", path: path, data: raw, contentType: "image/jpeg")
+            try await Backend.shared.submitDeliveryProof(taskId: dr.id, photoPath: path)
+            proofUploaded = true
+            brief?.proofPhotoUrl = path
+            session.toast("Doorstep photo saved.")
+        } catch {
+            session.toast(friendlyError(error))
+        }
+    }
+    private func shopWaitSeconds(_ b: DeliveryBrief) -> Int {
+        guard let iso = b.arrivedAt else { return b.shopWaitS }
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let dt = f.date(from: iso) { return max(0, Int(nowDate.timeIntervalSince(dt))) }
+        f.formatOptions = [.withInternetDateTime]
+        if let dt = f.date(from: iso) { return max(0, Int(nowDate.timeIntervalSince(dt))) }
+        return b.shopWaitS
     }
     private func textButton(_ title: String, tint: Color = BucksColor.primary, enabled: Bool = true, _ action: @escaping () -> Void) -> some View {
         Button(action: action) { Text(title).bucks(.labelLarge).foregroundStyle(enabled ? tint : tint.opacity(0.4)).padding(.horizontal, 12).frame(minHeight: 44).contentShape(Rectangle()) }
@@ -155,8 +261,16 @@ private struct TripBody: View {
                 Muted("Order for \(dr.customer)\(rest.trimmingCharacters(in: .whitespaces).isEmpty ? "" : " · \(rest)")").padding(.top, 2)
             }
             HStack(spacing: 20) { Muted("\(mins) min"); Muted("\(delivery ? "Shop" : "Pickup"): \(km)") }.padding(.top, 4).padding(.bottom, 10)
+            if delivery, let b = brief {
+                HStack(spacing: 8) {
+                    if b.orderStatus == "READY" { BrandPill("READY AT COUNTER") } else { PillWarn("PREPARING") }
+                    PillGrey("#\(b.orderCode)")
+                    Spacer()
+                    PillGrey(b.isPrepaid ? "PREPAID" : "COD ₹\(b.collectAmount)")
+                }.padding(.bottom, 8)
+            }
             if let note = meta?.locationNote, !note.isEmpty { Notice("Landmark: \(note)").padding(.bottom, 10) }
-            messageBar()
+            messageBar(party: delivery ? "SHOP" : "CUSTOMER")
             HStack {
                 textButton(delivery ? "Cancel delivery" : "Cancel ride", tint: BucksColor.error, enabled: !working) { cancel = true }
                 Spacer()
@@ -169,9 +283,44 @@ private struct TripBody: View {
         let left = max(pinTries - dr.pinAttempts, 0)
         return VStack(spacing: 0) {
             Text(delivery ? "Enter the pickup PIN" : "Enter customer's PIN").bucks(.titleMedium).foregroundStyle(BucksColor.onSurface)
+            if delivery, let b = brief {
+                let waitS = shopWaitSeconds(b)
+                let canRelease = waitS >= b.shopDelayWaitS
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        if b.orderStatus == "READY" { BrandPill("READY AT COUNTER") } else { PillWarn("PREPARING") }
+                        Spacer()
+                        Muted(String(format: "Waiting %d:%02d", waitS / 60, waitS % 60))
+                    }
+                    if !b.items.isEmpty {
+                        Text("Order #\(b.orderCode) checklist").bucks(.labelLarge).foregroundStyle(BucksColor.onSurface)
+                        ForEach(Array(b.items.enumerated()), id: \.offset) { idx, it in
+                            let ok = checkedItems.contains(idx)
+                            Button {
+                                if ok { checkedItems.remove(idx) } else { checkedItems.insert(idx) }
+                            } label: {
+                                HStack(spacing: 8) {
+                                    Image(systemName: ok ? "checkmark.square.fill" : "square")
+                                        .foregroundStyle(ok ? BucksColor.good : BucksColor.onSurfaceVariant)
+                                    Text("\(it.qty)× \(it.name)").bucks(.bodySmall).foregroundStyle(BucksColor.onSurface)
+                                    Spacer()
+                                }.padding(.vertical, 3)
+                            }.buttonStyle(.plain)
+                        }
+                    }
+                    if canRelease {
+                        textButton("Release penalty-free (10+ min wait)", tint: BucksColor.error, enabled: !working) {
+                            Task { await d.shopDelayRelease() }
+                        }
+                    }
+                }
+                .padding(12)
+                .background(RoundedRectangle(cornerRadius: 16).fill(BucksColor.surfaceContainer))
+                .padding(.top, 10)
+            }
             // No auto-submit on the fourth digit: a typo would cost one of the five tries. "Confirm PIN" sends it, as Android's keyboard Done / button do.
             PinBoxes(value: Binding(get: { pin }, set: { if !dr.pinLocked { pin = $0 } }))
-                .padding(.top, 20).padding(.bottom, 8)
+                .padding(.top, 16).padding(.bottom, 8)
             // Wrong PINs keep the boxes filled and count down; the fifth locks the trip (the server says so) and only a hand-back is left.
             if dr.pinAttempts > 0 {
                 Text(dr.pinLocked ? "Too many wrong PINs. This trip is locked: hand it back so another driver can take it." : "That PIN didn't match. \(left) \(left == 1 ? "try" : "tries") left.")
@@ -179,7 +328,7 @@ private struct TripBody: View {
                     .accessibilityAddTraits(.updatesFrequently)
             }
             Muted(delivery ? "Call the customer for their 4-digit PIN before you leave the shop; it confirms you have their order." : "Ask the customer to read out the 4-digit PIN on their screen.", align: .center).padding(.bottom, 14)
-            messageBar()
+            messageBar(party: delivery ? "SHOP" : "CUSTOMER")
             DarkButton(d.busy ? "Checking…" : "Confirm PIN", enabled: pin.count == 4 && !working && !dr.pinLocked) { d.driverNext(pin: pin) }.padding(.top, 14)
             textButton("Having a problem?", tint: BucksColor.onSurfaceVariant, enabled: !working) { showProblem = true }.padding(.top, 6)
         }
@@ -189,9 +338,43 @@ private struct TripBody: View {
         VStack(spacing: 0) {
             Text(dr.customer).bucks(.titleMedium).foregroundStyle(BucksColor.onSurface)
             Muted(dr.progress >= 1 ? "Arrived at destination" : "On the way to \(dr.dropAt)").padding(.top, 4)
-            if let note = meta?.locationNote, !note.isEmpty { Notice("Landmark: \(note)").padding(.top, 6) }
-            Muted(dr.progress >= 1 ? "Dropping off" : "\(String(format: "%.1f", (1 - dr.progress) * dr.km)) km left").padding(.bottom, 14)
-            messageBar().padding(.bottom, 14)
+            if delivery, let b = brief {
+                let hm = b.handoverMode == "LEAVE_AT_DOOR" ? "Leave at door" : (b.handoverMode == "SECURITY" ? "Give to security" : "Hand to customer")
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(b.isPrepaid ? "PREPAID — ₹0 to collect" : "COLLECT ₹\(b.collectAmount) CASH / UPI")
+                        .bucks(.titleSmall).foregroundStyle(b.isPrepaid ? BucksColor.good : BucksColor.onSurface)
+                    Muted("\(hm) · \(b.ringBell ? "Ring bell" : "Silent — do not ring bell")")
+                    if !b.locationNote.isEmpty { Muted("Landmark: \(b.locationNote)") }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(12)
+                .background(RoundedRectangle(cornerRadius: 16).fill(b.isPrepaid ? BucksColor.good.opacity(0.12) : BucksColor.secondaryContainer))
+                .padding(.vertical, 8)
+            } else if let note = meta?.locationNote, !note.isEmpty {
+                Notice("Landmark: \(note)").padding(.top, 6)
+            }
+            Muted(dr.progress >= 1 ? "Dropping off" : "\(String(format: "%.1f", (1 - dr.progress) * dr.km)) km left").padding(.bottom, 10)
+            messageBar(party: "CUSTOMER").padding(.bottom, 10)
+            if d.enabled && delivery {
+                HStack(spacing: 8) {
+                    SmallButton(p1Busy ? "Sending…" : "I'm outside", tonal: true, enabled: !p1Busy) {
+                        p1Busy = true
+                        Task {
+                            defer { p1Busy = false }
+                            do { try await Backend.shared.pingCustomerOutside(taskId: dr.id); session.toast("Customer alerted that you're outside!") }
+                            catch { session.toast(friendlyError(error)) }
+                        }
+                    }.frame(maxWidth: .infinity)
+                    PhotosPicker(selection: $proofPick, matching: .images) {
+                        Text(proofUploaded ? "Proof saved ✓" : "Photo proof")
+                            .bucks(.labelLarge)
+                            .foregroundStyle(proofUploaded ? BucksColor.onPrimary : BucksColor.onSurface)
+                            .frame(maxWidth: .infinity, minHeight: 42)
+                            .background(Capsule().fill(proofUploaded ? BucksColor.primary : BucksColor.surfaceContainerHigh))
+                    }
+                    .disabled(p1Busy)
+                }.padding(.bottom, 10)
+            }
             DarkButton(working ? "Working…" : (delivery ? "Delivered · end trip" : "End ride"), enabled: !working) { endAsk = true }
             if d.enabled && delivery {
                 textButton("Having a problem?", tint: BucksColor.onSurfaceVariant, enabled: !working) { showProblem = true }.padding(.top, 6)

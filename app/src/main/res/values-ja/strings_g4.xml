@@ -553,8 +553,7 @@
     <string name="g4_le_vehicle_no_docs">車両と機器は書類なしで公開できます。</string>
     <string name="g4_le_you_want_to">目的</string>
     <string name="g4_le_title">タイトル</string>
-    <string name="g4_le_title_hint_vehicle">Honda Activa 2019、ワンオーナー</string>
-    <string name="g4_le_title_hint_plot">カナカプラ通り近くの 30x40 の土地</string>
+<string name="g4_le_title_hint_plot">カナカプラ通り近くの 30x40 の土地</string>
     <string name="g4_le_title_hint_shop">11 番メイン通りの 1 階店舗</string>
     <string name="g4_le_title_hint_flat">4 番ブロックの 2BHK アパート、東向き</string>
     <string name="g4_le_price">価格（%1$s）</string>

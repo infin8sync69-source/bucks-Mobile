@@ -553,8 +553,7 @@
     <string name="g4_le_vehicle_no_docs">车辆和设备上线不需要证件。</string>
     <string name="g4_le_you_want_to">你想要</string>
     <string name="g4_le_title">标题</string>
-    <string name="g4_le_title_hint_vehicle">Honda Activa 2019，一手车主</string>
-    <string name="g4_le_title_hint_plot">Kanakapura 路附近 30x40 地块</string>
+<string name="g4_le_title_hint_plot">Kanakapura 路附近 30x40 地块</string>
     <string name="g4_le_title_hint_shop">11 号主路一楼商铺</string>
     <string name="g4_le_title_hint_flat">4 区两室一厅公寓，朝东</string>
     <string name="g4_le_price">价格（%1$s）</string>

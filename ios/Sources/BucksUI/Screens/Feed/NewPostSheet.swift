@@ -1,26 +1,44 @@
 import SwiftUI
 import BucksCore
+import UniformTypeIdentifiers
 
-/// The post composer (NewPostSheet): text, who can see it, up to four photos or one video, Post.
+/// The post composer (NewPostSheet): draft auto-save, post as Personal or live Business/Skill page,
+/// up to 10 attachments (1 MP4 video up to 30 MB, up to 3 PDFs), audience selector, Post.
 struct NewPostForm: View {
     @Environment(AppSession.self) private var session
     var showTitle = true
     let onDone: () -> Void
 
-    @State private var text = ""
-    @State private var visibility = "LOCAL"
+    @State private var text = UserDefaults.standard.string(forKey: "bucks.postDraft.body") ?? ""
+    @State private var visibility = UserDefaults.standard.string(forKey: "bucks.postDraft.vis") ?? "LOCAL"
+    @State private var asListingId: String?
     @State private var photos: [Picked] = []
     @State private var pickGallery = false
+    @State private var pickPdf = false
     @State private var takePhoto = false
     @State private var recordVideo = false
 
+    private var myPages: [ListingRow] {
+        session.listings.listings.filter { $0.status == "LIVE" && ($0.kind == "BUSINESS" || $0.kind == "SKILL") }
+    }
     private var busy: Bool { session.feed.busy }
     private var canPost: Bool { !busy && (!text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !photos.isEmpty) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if showTitle { Text("New post").bucks(.titleLarge).foregroundStyle(BucksColor.onSurface) }
-            BucksField($text, placeholder: "Ask for a recommendation, share a deal, thank a provider", singleLine: false, minLines: 4).padding(.top, 14)
+            if !myPages.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        BucksChip("Personal", selected: asListingId == nil) { asListingId = nil }
+                        ForEach(myPages) { pg in
+                            BucksChip(String(pg.title.prefix(20)), selected: asListingId == pg.id) { asListingId = pg.id }
+                        }
+                    }
+                }
+                .padding(.top, 10)
+            }
+            BucksField($text, placeholder: "Share an update", singleLine: false, minLines: 4).padding(.top, 12)
             FieldLabel("Who can see it")
             HStack(spacing: 6) {
                 ForEach([("LOCAL", "Nearby"), ("SYNCED", "Synced only"), ("PUBLIC", "Everyone")], id: \.0) { k, l in BucksChip(l, selected: visibility == k) { visibility = k } }
@@ -48,8 +66,15 @@ struct NewPostForm: View {
                                                     }.padding(4)
                                                 }
                                             }
+                                        } else if p.mime == "application/pdf" {
+                                            VStack(spacing: 4) {
+                                                Image(systemName: "doc.richtext").font(.system(size: 22)).foregroundStyle(BucksColor.primary)
+                                                Text("PDF").bucks(.labelSmall).foregroundStyle(BucksColor.onSurface)
+                                            }
+                                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                            .background(BucksColor.surfaceContainer)
                                         } else if let img = Image(data: p.data) {
-                                            img.resizable().scaledToFill()
+                                            Color.clear.overlay { img.resizable().scaledToFill() }.clipped()
                                         } else {
                                             BucksColor.surfaceContainer
                                         }
@@ -73,45 +98,64 @@ struct NewPostForm: View {
                 }
                 .padding(.top, 12)
             }
-            HStack(spacing: 6) {
-                SmallButton("Camera", tonal: true) { takePhoto = true }
-                SmallButton("Record", tonal: true) { recordVideo = true }
-                SmallButton(photos.isEmpty ? "Gallery" : "\(photos.count) attached", tonal: true) { pickGallery = true }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    SmallButton("Camera", tonal: true) { takePhoto = true }
+                    SmallButton("Record", tonal: true) { recordVideo = true }
+                    SmallButton(photos.isEmpty ? "Gallery" : "\(photos.count) attached", tonal: true) { pickGallery = true }
+                    SmallButton("PDF", tonal: true) { pickPdf = true }
+                }
             }.padding(.top, 12)
             PrimaryButton(busy ? "Posting…" : "Post", enabled: canPost) {
                 let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
                 let area = session.user?.area.split(separator: ",").first.map(String.init) ?? ""
-                let media = photos, vis = visibility
-                Task { await session.feed.post(body: body, media: media, visibility: vis, area: area) }
+                let media = photos, vis = visibility, lid = asListingId
+                UserDefaults.standard.removeObject(forKey: "bucks.postDraft.body")
+                UserDefaults.standard.removeObject(forKey: "bucks.postDraft.vis")
+                Task { await session.feed.post(body: body, media: media, visibility: vis, area: area, listingId: lid) }
                 onDone()
             }.padding(.top, 14)
         }
-        .bucksPhotoPicker(isPresented: $pickGallery, maxCount: 4, allowVideo: true) { picked in addPicked(picked) }
+        .onChange(of: text) { _, v in UserDefaults.standard.set(v, forKey: "bucks.postDraft.body") }
+        .onChange(of: visibility) { _, v in UserDefaults.standard.set(v, forKey: "bucks.postDraft.vis") }
+        .bucksPhotoPicker(isPresented: $pickGallery, maxCount: 10, allowVideo: true) { picked in addPicked(picked) }
+        .fileImporter(isPresented: $pickPdf, allowedContentTypes: [.pdf], allowsMultipleSelection: true) { result in
+            guard case .success(let urls) = result else { return }
+            let room = max(0, 3 - photos.filter { $0.mime == "application/pdf" }.count)
+            guard room > 0 else { session.toast("Up to 3 PDF files per post."); return }
+            for u in urls.prefix(room) {
+                let scoped = u.startAccessingSecurityScopedResource()
+                defer { if scoped { u.stopAccessingSecurityScopedResource() } }
+                guard let data = try? Data(contentsOf: u) else { continue }
+                if data.count > 15 * 1024 * 1024 { session.toast("PDF must be under 15 MB."); continue }
+                if photos.count < 10 { photos.append(Picked(data: data, name: u.lastPathComponent, mime: "application/pdf")) }
+            }
+        }
         .bucksCapture(isPresented: $takePhoto, video: false, onCaptured: { addCaptured($0) }, onError: { session.toast($0) })
         .bucksCapture(isPresented: $recordVideo, video: true, maxVideoBytes: FeedStore.maxPostVideoBytes, onCaptured: { addCaptured($0) }, onError: { session.toast($0) })
     }
 
-    /// Photos and MP4 videos (one video at most, up to 15 MB: the posts bucket's limit).
+    /// Up to 10 attachments; one MP4 video at most, up to 30 MB (post_creation_p1.sql).
     private func addPicked(_ picked: [Picked]) {
-        var videos = 0, skipped = 0
+        var videos = photos.filter(\.isVideo).count, skipped = 0
         var kept: [Picked] = []
         for f in picked {
             if f.isVideo {
                 if f.mime != "video/mp4" { session.toast("Only MP4 videos can be posted. Phone camera videos are MP4."); continue }
                 videos += 1
                 if videos > 1 { skipped += 1; continue }
-                if f.data.count > FeedStore.maxPostVideoBytes { session.toast("That video is over 15 MB. Pick a shorter one, or share it as a Moment (up to 30 MB)."); continue }
+                if f.data.count > FeedStore.maxPostVideoBytes { session.toast("That video is over 30 MB. Pick a shorter one."); continue }
             }
             kept.append(f)
         }
-        photos = kept
+        photos = Array((photos + kept).prefix(10))
         if skipped > 0 { session.toast("One video per post.") }
     }
 
     private func addCaptured(_ f: Picked) {
-        if photos.count >= 4 { session.toast("Up to 4 attachments per post."); return }
+        if photos.count >= 10 { session.toast("Up to 10 attachments per post."); return }
         if f.isVideo && photos.contains(where: \.isVideo) { session.toast("One video per post."); return }
-        if f.isVideo && f.data.count > FeedStore.maxPostVideoBytes { session.toast("That video is over 15 MB. Record a shorter one, or share it as a Moment (up to 30 MB)."); return }
+        if f.isVideo && f.data.count > FeedStore.maxPostVideoBytes { session.toast("That video is over 30 MB. Record a shorter one."); return }
         photos.append(f)
     }
 }

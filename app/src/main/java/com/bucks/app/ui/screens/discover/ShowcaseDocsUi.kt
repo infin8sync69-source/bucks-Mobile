@@ -49,6 +49,7 @@ import androidx.compose.ui.window.SecureFlagPolicy
 import com.bucks.app.data.*
 import com.bucks.app.ui.BucksViewModel
 import com.bucks.app.ui.components.*
+import com.bucks.app.ui.theme.status
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -102,6 +103,71 @@ internal fun DocButton(text: String, onClick: () -> Unit, modifier: Modifier = M
 @Composable
 fun rememberShowcaseCount(listingId: String): State<Int?> = produceState<Int?>(null, listingId) {
     value = try { Backend.showcaseDocs(listingId).size } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
+}
+
+/**
+ * Documents uploaded during business setup (owner/admin only): lets the business choose whether each
+ * uploaded compliance document is PUBLIC, ON_REQUEST (locked until approved), or PRIVATE (default).
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun BusinessUploadedDocsSection(vm: BucksViewModel, listingId: String, onChanged: () -> Unit = {}) {
+    val scope = rememberCoroutineScope()
+    var docs by remember(listingId) { mutableStateOf<List<UploadedListingDoc>>(emptyList()) }
+    var busyId by remember(listingId) { mutableStateOf<String?>(null) }
+    var reload by remember(listingId) { mutableIntStateOf(0) }
+    LaunchedEffect(listingId, reload) {
+        docs = runCatching { Backend.myListingUploadedDocs(listingId) }.getOrDefault(emptyList())
+    }
+    if (docs.isEmpty()) return
+    Column(Modifier.fillMaxWidth().padding(horizontal = Gutter).padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Uploaded during setup", style = MaterialTheme.typography.titleMedium)
+        Muted("Choose who can view each business document on your profile. Everything stays private until you share it.")
+        docs.forEach { doc ->
+            BucksCard(padding = 14) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.Description, null, tint = MaterialTheme.colorScheme.primary)
+                        Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                            Text(doc.label, style = MaterialTheme.typography.titleSmall)
+                            Muted(listOfNotNull(doc.status.lowercase().replaceFirstChar { it.uppercase() }, doc.number.takeIf { it.isNotBlank() }).joinToString(" · "))
+                        }
+                    }
+                    if (doc.sensitive) {
+                        Text(
+                            "Personal ID / sensitive document — keep Private unless required.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.status.warn
+                        )
+                    }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("PUBLIC" to "Public", "ON_REQUEST" to "On request", "PRIVATE" to "Private").forEach { (code, label) ->
+                            val on = doc.visibility == code
+                            FilterChip(
+                                selected = on,
+                                enabled = busyId == null,
+                                onClick = {
+                                    if (on || busyId != null) return@FilterChip
+                                    busyId = doc.id
+                                    scope.launch {
+                                        runCatching { Backend.publishListingDoc(doc.id, code) }
+                                            .onSuccess {
+                                                reload++
+                                                onChanged()
+                                                vm.toast(when (code) { "PUBLIC" -> "Now public on your profile."; "ON_REQUEST" -> "Set to view on request."; else -> "Hidden (private)." })
+                                            }
+                                            .onFailure { vm.toast(friendly(it)) }
+                                        busyId = null
+                                    }
+                                },
+                                label = { Text(label) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 /**

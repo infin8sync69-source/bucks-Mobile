@@ -70,7 +70,7 @@ fun SyncScreen(vm: BucksViewModel, onBack: () -> Unit, onOpenChat: (String) -> U
         Column(Modifier.verticalScroll(rememberScrollState()).padding(Gutter)) {
             Label(stringResource(R.string.g7_id_bucks_id))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(code, { code = it.uppercase().filter { c -> c.isLetterOrDigit() }.take(8) }, placeholder = { Text("H6VF YWYF") }, modifier = Modifier.weight(1f), shape = MaterialTheme.shapes.medium, singleLine = true,
+                OutlinedTextField(code, { code = it.uppercase().filter { c -> c.isLetterOrDigit() }.take(8) }, placeholder = { Text("Bucks ID") }, modifier = Modifier.weight(1f), shape = MaterialTheme.shapes.medium, singleLine = true,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters), visualTransformation = androidx.compose.ui.text.input.VisualTransformation.None)
                 Spacer(Modifier.width(8.dp))
                 FilledTonalIconButton(onClick = { scanQr(ctx, onResult = { raw -> when (val s = BucksQr.parse(raw)) { is BucksQr.Scanned.BucksId -> social.syncWithCode(s.code); else -> vm.toast(Str.get(R.string.g7_id_not_code)) } }, onError = { vm.toast(it) }) }) { Icon(Icons.Rounded.QrCodeScanner, stringResource(R.string.g7_cd_id_scan)) }

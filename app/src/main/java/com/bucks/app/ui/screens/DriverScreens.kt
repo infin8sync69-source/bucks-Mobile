@@ -47,8 +47,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import android.media.RingtoneManager
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import com.bucks.app.data.*
+import com.bucks.app.ui.calls.ActiveCall
+import com.bucks.app.ui.calls.CallController
 import com.bucks.app.ui.BucksViewModel
 import com.bucks.app.ui.PIN_TRIES
 import com.bucks.app.ui.isCash
@@ -268,13 +275,92 @@ private fun qr(text: String, size: Int = 512): Bitmap { val m = QRCodeWriter().e
 fun DriverTripScreen(vm: BucksViewModel, onChatWith: (String, String) -> Unit, onCall: (String, String) -> Unit) {
     val s by vm.state.collectAsState(); val dr = s.driverRide ?: return
     val ctx = LocalContext.current; val cloud = vm.dispatch.enabled
+    val scope = rememberCoroutineScope()
     var pin by remember(dr.id) { mutableStateOf("") }; var cash by remember(dr.id) { mutableStateOf(false) }; var stars by remember(dr.id) { mutableIntStateOf(0) }; var rateNote by remember(dr.id) { mutableStateOf("") }; var rateReason by remember(dr.id) { mutableStateOf<String?>(null) }
     var cancel by remember { mutableStateOf(false) }; var endAsk by remember { mutableStateOf(false) }; var failedAsk by remember { mutableStateOf(false) }; var showProblem by remember { mutableStateOf(false) }
     var meta by remember(dr.id) { mutableStateOf<com.bucks.app.data.TaskResilienceMeta?>(null) }
-    LaunchedEffect(dr.id, dr.status) { if (cloud) meta = com.bucks.app.data.ResilienceBackend.taskMeta(dr.id) }
+    var brief by remember(dr.id) { mutableStateOf<com.bucks.app.data.DeliveryBrief?>(null) }
+    var lastOrderStatus by remember(dr.id) { mutableStateOf("") }
+    var checkedItems by remember(dr.id) { mutableStateOf<Set<Int>>(emptySet()) }
+    var p1Busy by remember(dr.id) { mutableStateOf(false) }
+    var proofUploaded by remember(dr.id) { mutableStateOf(false) }
+    var nowMs by remember(dr.id) { mutableLongStateOf(System.currentTimeMillis()) }
+    val delivery = dr.isDelivery
+    val proofPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri == null || p1Busy) return@rememberLauncherForActivityResult
+        val meId = vm.social.me?.id ?: run { vm.toast("Sign in again to upload proof."); return@rememberLauncherForActivityResult }
+        val picked = Upload.read(ctx, uri) ?: run { vm.toast("Could not read that photo."); return@rememberLauncherForActivityResult }
+        val orderKey = brief?.orderId?.takeIf { it.isNotBlank() } ?: dr.id
+        val path = "$meId/${orderKey}_${picked.objectName()}"
+        p1Busy = true
+        scope.launch {
+            runCatching {
+                Backend.upload("delivery-proofs", path, picked.bytes)
+                ResilienceBackend.submitDeliveryProof(dr.id, path)
+            }.onSuccess {
+                proofUploaded = true
+                brief = brief?.copy(proofPhotoUrl = path)
+                vm.toast("Doorstep photo saved.")
+            }.onFailure { vm.toast(resilienceErr(it, "Could not upload proof photo.")) }
+            p1Busy = false
+        }
+    }
+    LaunchedEffect(dr.id, dr.status) {
+        if (!cloud) return@LaunchedEffect
+        meta = com.bucks.app.data.ResilienceBackend.taskMeta(dr.id)
+        if (!delivery) return@LaunchedEffect
+        while (dr.status in setOf(DriverRideStatus.TO_PICKUP, DriverRideStatus.ARRIVED, DriverRideStatus.IN_RIDE)) {
+            val b = ResilienceBackend.deliveryTaskBrief(dr.id)
+            if (b != null) {
+                if (lastOrderStatus.isNotBlank() && lastOrderStatus != "READY" && b.orderStatus == "READY") {
+                    runCatching {
+                        val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+                        RingtoneManager.getRingtone(ctx, uri)?.play()
+                    }
+                    vm.toast("Order #${b.orderCode} is packed & ready at the counter!")
+                }
+                lastOrderStatus = b.orderStatus
+                brief = b
+                if (!b.proofPhotoUrl.isNullOrBlank()) proofUploaded = true
+            }
+            delay(8_000)
+        }
+    }
+    LaunchedEffect(dr.id, dr.status == DriverRideStatus.ARRIVED) {
+        if (dr.status != DriverRideStatus.ARRIVED) return@LaunchedEffect
+        while (true) { nowMs = System.currentTimeMillis(); delay(1_000) }
+    }
+    fun startMaskedCall(party: String) {
+        if (!cloud || p1Busy) return
+        p1Busy = true
+        scope.launch {
+            runCatching {
+                val chat = ResilienceBackend.ensureTaskChat(dr.id, party)
+                val callRow = Backend.startCall(chat.conversationId, "AUDIO")
+                CallController.active = ActiveCall(callRow, peerName = chat.peerName.ifBlank { if (party == "SHOP") "Shop" else dr.customer }, incoming = false)
+            }.onFailure {
+                if (dr.customerPhone.isBlank()) vm.toast(resilienceErr(it, Str.get(R.string.g7_drv_no_phone)))
+                else dial(ctx, dr.customerPhone)
+            }
+            p1Busy = false
+        }
+    }
+    fun openMaskedChat(party: String) {
+        if (!cloud || p1Busy) return
+        p1Busy = true
+        scope.launch {
+            runCatching {
+                val chat = ResilienceBackend.ensureTaskChat(dr.id, party)
+                vm.open(Routes.chat(chat.conversationId))
+            }.onFailure {
+                if (dr.customerPhone.isBlank()) vm.toast(resilienceErr(it, Str.get(R.string.g7_drv_no_phone)))
+                else sms(ctx, dr.customerPhone)
+            }
+            p1Busy = false
+        }
+    }
     // With cloud dispatch the server checks the PIN; the field clears once the trip has really started, so a wrong PIN stays for a retry.
     LaunchedEffect(dr.status) { if (dr.status == DriverRideStatus.IN_RIDE) pin = "" }
-    val delivery = dr.isDelivery
     val noPhone = { vm.toast(Str.get(R.string.g7_drv_no_phone)) }
     val me = dr.driver ?: Geo.CENTER; val pickup = dr.pickup ?: me; val drop = dr.drop ?: me
     fun lerp(a: LatLng, b: LatLng, t: Float) = LatLng(a.lat + (b.lat - a.lat) * t, a.lng + (b.lng - a.lng) * t)
@@ -323,21 +409,63 @@ fun DriverTripScreen(vm: BucksViewModel, onChatWith: (String, String) -> Unit, o
                     DriverRideStatus.TO_PICKUP -> {
                         Text(if (delivery) stringResource(R.string.g7_drv_delivery_for, dr.pickupAt.substringBefore(" · ")) else dr.customer, style = MaterialTheme.typography.titleMedium)
                         if (delivery) Muted(dr.pickupAt.substringAfter(" · ", "").let { if (it.isBlank()) stringResource(R.string.g7_drv_order_for, dr.customer) else stringResource(R.string.g7_drv_order_for_detail, dr.customer, it) }, Modifier.padding(top = 2.dp))
-                        Row(Modifier.padding(top = 4.dp, bottom = 14.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) { Muted(stringResource(R.string.g7_drv_minutes, maxOf(1, ((1 - dr.progress) * dr.pickupKm * 4).toInt()))); Muted(if (delivery) stringResource(R.string.g7_drv_shop_dist, metres(dr.pickupKm * (1 - dr.progress))) else stringResource(R.string.g7_drv_pickup_dist, metres(dr.pickupKm * (1 - dr.progress)))) }
+                        Row(Modifier.padding(top = 4.dp, bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) { Muted(stringResource(R.string.g7_drv_minutes, maxOf(1, ((1 - dr.progress) * dr.pickupKm * 4).toInt()))); Muted(if (delivery) stringResource(R.string.g7_drv_shop_dist, metres(dr.pickupKm * (1 - dr.progress))) else stringResource(R.string.g7_drv_pickup_dist, metres(dr.pickupKm * (1 - dr.progress)))) }
+                        if (delivery) brief?.let { b ->
+                            Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                if (b.orderStatus == "READY") BrandPill("READY AT COUNTER") else PillWarn("PREPARING")
+                                PillGrey("#${b.orderCode}")
+                                Spacer(Modifier.weight(1f))
+                                PillGrey(if (b.isPrepaid) "PREPAID" else "COD ₹${b.collectAmount}")
+                            }
+                        }
                         meta?.locationNote?.takeIf { it.isNotBlank() }?.let { note -> Notice("Landmark: $note", Modifier.padding(bottom = 10.dp)) }
-                        MessageBar(if (delivery) "Call / chat shop" else stringResource(R.string.g7_drv_message_customer), onCall = { if (cloud) { if (dr.customerPhone.isBlank()) noPhone() else dial(ctx, dr.customerPhone) } else onCall(dr.customer, "+91 98450 00000") }) { if (cloud) { if (dr.customerPhone.isBlank()) noPhone() else sms(ctx, dr.customerPhone) } else onChatWith(dr.customer, "Customer") }
+                        MessageBar(if (delivery) "Call / chat shop" else stringResource(R.string.g7_drv_message_customer), onCall = { if (cloud && delivery) startMaskedCall("SHOP") else if (cloud) { if (dr.customerPhone.isBlank()) noPhone() else dial(ctx, dr.customerPhone) } else onCall(dr.customer, "+91 98450 00000") }) { if (cloud && delivery) openMaskedChat("SHOP") else if (cloud) { if (dr.customerPhone.isBlank()) noPhone() else sms(ctx, dr.customerPhone) } else onChatWith(dr.customer, "Customer") }
                         Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) { TextButton({ cancel = true }, enabled = !working) { Text(if (delivery) stringResource(R.string.g7_drv_cancel_delivery) else stringResource(R.string.g7_drv_cancel_ride), color = MaterialTheme.colorScheme.error) }; TextButton({ vm.driverNext() }, enabled = !working) { Text(if (working) stringResource(R.string.g7_drv_working) else if (delivery) stringResource(R.string.g7_drv_at_shop) else stringResource(R.string.g7_drv_arrived)) } }
                     }
                     DriverRideStatus.ARRIVED -> {
                         val left = (PIN_TRIES - dr.pinAttempts).coerceAtLeast(0)
                         Text(if (delivery) stringResource(R.string.g7_drv_enter_pickup_pin) else stringResource(R.string.g7_drv_enter_customer_pin), style = MaterialTheme.typography.titleMedium)
-                        PinBoxes(pin, Modifier.padding(top = 20.dp, bottom = 8.dp), onDone = { if (pin.length == 4 && !dr.pinLocked && vm.driverNext(pin) && !cloud) pin = "" }) { if (!dr.pinLocked) pin = it }
+                        if (delivery) brief?.let { b ->
+                            val arrivedMs = b.arrivedAt?.let { runCatching { java.time.OffsetDateTime.parse(it).toInstant().toEpochMilli() }.getOrNull() }
+                            val waitS = if (arrivedMs != null) ((nowMs - arrivedMs) / 1000L).toInt().coerceAtLeast(0) else b.shopWaitS
+                            val canRelease = waitS >= b.shopDelayWaitS
+                            Surface(Modifier.fillMaxWidth().padding(top = 10.dp), shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
+                                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                        if (b.orderStatus == "READY") BrandPill("READY AT COUNTER") else PillWarn("PREPARING")
+                                        Spacer(Modifier.weight(1f))
+                                        Muted("Waiting %d:%02d".format(waitS / 60, waitS % 60))
+                                    }
+                                    if (b.items.isNotEmpty()) {
+                                        Text("Order #${b.orderCode} checklist", style = MaterialTheme.typography.labelLarge)
+                                        b.items.forEachIndexed { idx, it ->
+                                            val ok = idx in checkedItems
+                                            Row(
+                                                Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+                                                    .clickable { checkedItems = if (ok) checkedItems - idx else checkedItems + idx }
+                                                    .padding(vertical = 4.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Icon(if (ok) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank, null, Modifier.size(20.dp), tint = if (ok) MaterialTheme.status.good else MaterialTheme.colorScheme.onSurfaceVariant)
+                                                Text("${it.qty}× ${it.name}", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 8.dp))
+                                            }
+                                        }
+                                    }
+                                    if (canRelease) {
+                                        TextButton({ vm.dispatch.shopDelayRelease() }, enabled = !working) {
+                                            Text("Release penalty-free (10+ min wait)", color = MaterialTheme.colorScheme.error)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        PinBoxes(pin, Modifier.padding(top = 16.dp, bottom = 8.dp), onDone = { if (pin.length == 4 && !dr.pinLocked && vm.driverNext(pin) && !cloud) pin = "" }) { if (!dr.pinLocked) pin = it }
                         // Wrong PINs keep the boxes filled and count down; the fifth locks the trip (the server says so) and only a hand-back is left.
                         if (cloud && dr.pinAttempts > 0) Text(if (dr.pinLocked) stringResource(R.string.g7_drv_pin_locked) else pluralStringResource(R.plurals.g7_drv_pin_wrong, left, left),
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center, modifier = Modifier.padding(bottom = 8.dp).semantics { liveRegion = LiveRegionMode.Polite })
                         Muted(when { cloud && delivery -> stringResource(R.string.g7_drv_pin_hint_delivery)
                                      cloud -> stringResource(R.string.g7_drv_pin_hint_cloud); vm.demoTools -> "Demo build: the customer's PIN is ${dr.pin}"; else -> stringResource(R.string.g7_drv_pin_hint) }, Modifier.padding(bottom = 14.dp))
-                        if (cloud) MessageBar(stringResource(R.string.g7_drv_message_customer), onCall = { if (dr.customerPhone.isBlank()) noPhone() else dial(ctx, dr.customerPhone) }) { if (dr.customerPhone.isBlank()) noPhone() else sms(ctx, dr.customerPhone) }
+                        if (cloud) MessageBar(if (delivery) "Call / chat shop" else stringResource(R.string.g7_drv_message_customer), onCall = { if (delivery) startMaskedCall("SHOP") else if (dr.customerPhone.isBlank()) noPhone() else dial(ctx, dr.customerPhone) }) { if (delivery) openMaskedChat("SHOP") else if (dr.customerPhone.isBlank()) noPhone() else sms(ctx, dr.customerPhone) }
                         DarkButton(if (vm.dispatch.busy) stringResource(R.string.g7_drv_checking) else stringResource(R.string.g7_drv_confirm_pin), Modifier.padding(top = if (cloud) 14.dp else 0.dp), enabled = pin.length == 4 && !working && !dr.pinLocked) { if (vm.driverNext(pin) && !cloud) pin = "" }
                         TextButton({ showProblem = true }, Modifier.padding(top = 6.dp).heightIn(min = 48.dp), enabled = !working) {
                             Text("Having a problem?", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -346,9 +474,33 @@ fun DriverTripScreen(vm: BucksViewModel, onChatWith: (String, String) -> Unit, o
                     DriverRideStatus.IN_RIDE -> {
                         Text(dr.customer, style = MaterialTheme.typography.titleMedium)
                         Muted(if (dr.progress >= 1f) stringResource(R.string.g7_drv_at_destination) else stringResource(R.string.g7_drv_on_way_to, dr.dropAt), Modifier.padding(top = 4.dp))
-                        meta?.locationNote?.takeIf { it.isNotBlank() }?.let { note -> Notice("Landmark: $note", Modifier.padding(top = 6.dp)) }
-                        Muted(if (dr.progress >= 1f) stringResource(R.string.g7_drv_dropping_off) else stringResource(R.string.g7_drv_km_left, "%.1f".format((1 - dr.progress) * dr.km)), Modifier.padding(bottom = 14.dp))
-                        if (cloud) Box(Modifier.padding(bottom = 14.dp)) { MessageBar(stringResource(R.string.g7_drv_message_customer), onCall = { if (dr.customerPhone.isBlank()) noPhone() else dial(ctx, dr.customerPhone) }) { if (dr.customerPhone.isBlank()) noPhone() else sms(ctx, dr.customerPhone) } }
+                        if (delivery) brief?.let { b ->
+                            Surface(Modifier.fillMaxWidth().padding(vertical = 8.dp), shape = RoundedCornerShape(16.dp), color = if (b.isPrepaid) MaterialTheme.status.good.copy(alpha = 0.12f) else MaterialTheme.colorScheme.secondaryContainer) {
+                                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(if (b.isPrepaid) "PREPAID — ₹0 to collect" else "COLLECT ₹${b.collectAmount} CASH / UPI", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = if (b.isPrepaid) MaterialTheme.status.good else MaterialTheme.colorScheme.onSecondaryContainer)
+                                    val hm = when (b.handoverMode) { "LEAVE_AT_DOOR" -> "Leave at door"; "SECURITY" -> "Give to security"; else -> "Hand to customer" }
+                                    Muted("$hm · ${if (b.ringBell) "Ring bell" else "Silent — do not ring bell"}")
+                                    if (b.locationNote.isNotBlank()) Muted("Landmark: ${b.locationNote}")
+                                }
+                            }
+                        } ?: meta?.locationNote?.takeIf { it.isNotBlank() }?.let { note -> Notice("Landmark: $note", Modifier.padding(top = 6.dp)) }
+                        else meta?.locationNote?.takeIf { it.isNotBlank() }?.let { note -> Notice("Landmark: $note", Modifier.padding(top = 6.dp)) }
+                        Muted(if (dr.progress >= 1f) stringResource(R.string.g7_drv_dropping_off) else stringResource(R.string.g7_drv_km_left, "%.1f".format((1 - dr.progress) * dr.km)), Modifier.padding(bottom = 10.dp))
+                        if (cloud) Box(Modifier.padding(bottom = 10.dp)) { MessageBar(stringResource(R.string.g7_drv_message_customer), onCall = { if (delivery) startMaskedCall("CUSTOMER") else if (dr.customerPhone.isBlank()) noPhone() else dial(ctx, dr.customerPhone) }) { if (delivery) openMaskedChat("CUSTOMER") else if (dr.customerPhone.isBlank()) noPhone() else sms(ctx, dr.customerPhone) } }
+                        if (cloud && delivery) Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SmallButton(if (p1Busy) "Sending…" else "I'm outside", Modifier.weight(1f), tonal = true, enabled = !p1Busy) {
+                                p1Busy = true
+                                scope.launch {
+                                    runCatching { ResilienceBackend.pingCustomerOutside(dr.id) }
+                                        .onSuccess { vm.toast("Customer alerted that you're outside!") }
+                                        .onFailure { vm.toast(resilienceErr(it, "Could not ping customer.")) }
+                                    p1Busy = false
+                                }
+                            }
+                            SmallButton(if (proofUploaded) "Proof saved ✓" else "Photo proof", Modifier.weight(1f), tonal = !proofUploaded, enabled = !p1Busy) {
+                                proofPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                            }
+                        }
                         DarkButton(if (working) stringResource(R.string.g7_drv_working) else if (delivery) stringResource(R.string.g7_drv_delivered_end) else stringResource(R.string.g7_drv_end_ride), enabled = !working) { endAsk = true }
                         if (cloud && delivery) TextButton({ showProblem = true }, Modifier.padding(top = 6.dp).heightIn(min = 48.dp), enabled = !working) { Text("Having a problem?", color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     }
@@ -425,7 +577,7 @@ private fun PaymentPanel(vm: BucksViewModel, dr: DriverRide, cash: Boolean, onCa
             Muted(upi, Modifier.padding(top = 6.dp))
         } else Column(Modifier.fillMaxWidth()) {
             Muted(stringResource(R.string.g7_drv_add_upi_id), Modifier.padding(bottom = 8.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) { OutlinedTextField(entry, { entry = it }, placeholder = { Text("name@okaxis") }, singleLine = true, modifier = Modifier.weight(1f), shape = MaterialTheme.shapes.small); Spacer(Modifier.width(8.dp)); SmallButton(stringResource(R.string.g7_drv_save)) { vm.setUpi(entry) } }
+            Row(verticalAlignment = Alignment.CenterVertically) { OutlinedTextField(entry, { entry = it }, placeholder = { Text("UPI ID") }, singleLine = true, modifier = Modifier.weight(1f), shape = MaterialTheme.shapes.small); Spacer(Modifier.width(8.dp)); SmallButton(stringResource(R.string.g7_drv_save)) { vm.setUpi(entry) } }
         }
         Row(Modifier.fillMaxWidth().padding(top = 24.dp).clip(MaterialTheme.shapes.small).border(1.dp, if (cash) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, MaterialTheme.shapes.small).clickable { onCash(!cash) }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Rounded.Payments, null, tint = MaterialTheme.status.good); Text(stringResource(R.string.g7_drv_pay_cash), Modifier.weight(1f).padding(start = 12.dp), style = MaterialTheme.typography.bodyMedium); RadioButton(cash, { onCash(!cash) }) }
@@ -441,7 +593,7 @@ private fun PaymentPanel(vm: BucksViewModel, dr: DriverRide, cash: Boolean, onCa
  */
 @Composable
 private fun CloudPaymentPanel(vm: BucksViewModel, dr: DriverRide, cash: Boolean, onCash: (Boolean) -> Unit) {
-    val link = vm.dispatch.paymentLink; val delivery = dr.kind == VehicleKind.BIKE
+    val link = vm.dispatch.paymentLink; val delivery = dr.isDelivery
     LaunchedEffect(Unit) { if (!vm.dispatch.paymentLinkLoaded) vm.dispatch.refreshPaymentLink() }
     // Deliveries: the amount at the door comes from the order (free delivery = 0, store-rider COD = the whole bill), not the fee.
     var collect by remember(dr.id) { mutableStateOf<Int?>(if (delivery) null else dr.fare) }

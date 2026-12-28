@@ -15,7 +15,7 @@ struct NewGroupScreen: View {
                 BucksTopBar(title: "New group", onBack: { router.pop() })
                 VStack(alignment: .leading, spacing: 0) {
                     VStack(alignment: .leading, spacing: 0) {
-                        BucksField(Binding(get: { title }, set: { title = String($0.prefix(60)) }), label: "Group name", placeholder: "Sunday cricket, 4th Cross neighbours, shop staff")
+                        BucksField(Binding(get: { title }, set: { title = String($0.prefix(60)) }), label: "Group name", placeholder: "Group name")
                         FieldLabel("People")
                         Muted("Only people synced with you can join. Ask the others to sync with you first.").padding(.bottom, 8)
                     }.padding(.horizontal, Gutter)
@@ -86,7 +86,7 @@ struct MembersSheet: View {
                         let name = session.social.nameOf(m.profileId)
                         HStack(spacing: 0) {
                             HStack(spacing: 0) {
-                            Avatar(initials: initials(name.isEmpty ? "?" : name), size: 40)
+                            Avatar(initials: initials(name.isEmpty ? "?" : name), size: 40, photoUrl: session.social.photoOf(m.profileId))
                             VStack(alignment: .leading, spacing: 0) {
                                 Text(m.profileId == meId ? "\(name) (you)" : name).bucks(.titleMedium).foregroundStyle(BucksColor.onSurface).lineLimit(1)
                                 if m.role == "ADMIN" { Muted(group ? "Admin" : "Runs the listing") }
@@ -107,6 +107,7 @@ struct MembersSheet: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(BucksColor.surface.ignoresSafeArea())
         .task { onReload(); if group { session.social.refreshSyncs() } }
+        .task(id: members.map(\.profileId)) { if !members.isEmpty { await session.social.namesFor(members.map(\.profileId)) } }
         .alert("Rename group", isPresented: Binding(get: { rename != nil }, set: { if !$0 { rename = nil } })) {
             TextField("Group name", text: Binding(get: { rename ?? "" }, set: { rename = String($0.prefix(60)) }))
             Button("Cancel", role: .cancel) {}

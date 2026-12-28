@@ -51,16 +51,35 @@ private val RIDE_WORDS = Regex("\\b(auto|cab|taxi|ride|rickshaw|bike|scooter|com
  */
 @Composable
 fun CloudSearchScreen(vm: BucksViewModel, onBack: () -> Unit, onOpenListing: (String) -> Unit, onRide: (VehicleKind) -> Unit, onPlace: () -> Unit = {}) {
-    val d = vm.discover; val s by vm.state.collectAsState()
+    val d = vm.discover; val s by vm.state.collectAsState(); val social = vm.social
+    val openPerson = com.bucks.app.ui.social.LocalOpenPerson.current
     val focus = remember { FocusRequester() }
     var pickArea by remember { mutableStateOf(false) }
+    var people by remember { mutableStateOf<List<com.bucks.app.data.PersonHit>>(emptyList()) }
+    var allPeople by remember { mutableStateOf(false) }
+    var peopleFailed by remember { mutableStateOf(false) }
+    var peopleRetry by remember { mutableIntStateOf(0) }
+    val sentSync = remember { mutableStateMapOf<String, Boolean>() }
     // A query typed on Home or Services arrives through the view model; take it once, then it's ours.
     LaunchedEffect(Unit) {
         val q = vm.s.query.trim()
         if (q.isNotBlank()) { d.query = q; vm.setQuery("") } else runCatching { focus.requestFocus() }
         d.refreshSyncs()
     }
+    LaunchedEffect(social.me?.id) { if (social.me != null) social.refreshSyncs() }
     LaunchedEffect(d.query) { if (d.query.isNotBlank()) delay(300); d.search() }
+    LaunchedEffect(d.query, d.kind, d.service, social.me?.id, peopleRetry) {
+        allPeople = false; peopleFailed = false
+        val t = com.bucks.app.ui.social.peopleQuery(d.query)
+        if (d.kind != KindFilter.ALL || d.service != null || t.length < 2 || social.me == null) { people = emptyList(); return@LaunchedEffect }
+        delay(300)
+        try {
+            val found = com.bucks.app.data.BackendSafety.searchPeople(t)
+            people = found
+            if (found.isNotEmpty()) runCatching { social.namesFor(found.map { it.id }) }
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (_: Throwable) { people = emptyList(); peopleFailed = true }
+    }
     // Places (streets, landmarks, towns) from the map search sit under the same bar; tapping one opens it on the map with directions.
     var places by remember { mutableStateOf<List<com.bucks.app.data.MapServices.PlaceHit>>(emptyList()) }
     LaunchedEffect(d.query) {
@@ -70,6 +89,8 @@ fun CloudSearchScreen(vm: BucksViewModel, onBack: () -> Unit, onOpenListing: (St
         places = com.bucks.app.data.MapServices.search(q, near).filter { near == null || com.bucks.app.data.Geo.distanceKm(near, it.at) <= PLACES_KM }.take(4)
     }
     val wantsRide = d.kind == KindFilter.DRIVERS || RIDE_WORDS.containsMatchIn(d.query)
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
     // List or map (QA BUG-072): on the map every result is a dot, the nearest with a small label; a tap opens its card.
     var onMap by rememberSaveable { mutableStateOf(false) }
     var compareSort by rememberSaveable { mutableStateOf("BEST") }
@@ -100,7 +121,13 @@ fun CloudSearchScreen(vm: BucksViewModel, onBack: () -> Unit, onOpenListing: (St
             KindFilter.entries.forEach { k -> Chip(k.label, selected = d.kind == k && d.service == null, icon = k.icon) { d.useService(null); d.selectKind(k); d.search() } }
         }
         d.service?.let { vm.services.state(it) }?.takeIf { it.delivery && !it.deliveryNow }?.let {
-            Notice(stringResource(R.string.g1_search_no_riders), Modifier.padding(start = Gutter, end = Gutter, top = 10.dp))
+            Column(Modifier.padding(start = Gutter, end = Gutter, top = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Notice(stringResource(R.string.g1_search_no_riders))
+                SmallButton("Invite a delivery rider", tonal = true) {
+                    val area = s.hereLabel?.substringBefore(',') ?: s.user?.area?.substringBefore(',') ?: "you"
+                    com.bucks.app.ui.Invite.share(ctx, scope, com.bucks.app.ui.Invite.deliveryAgent(area))
+                }
+            }
         }
         if (pickArea) AreaSheet(d.area?.first ?: "", s.me, s.hereLabel, onPick = { label, at -> pickArea = false; d.chooseArea(label, at) }) { pickArea = false }
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = Gutter, end = Gutter, top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -128,6 +155,37 @@ fun CloudSearchScreen(vm: BucksViewModel, onBack: () -> Unit, onOpenListing: (St
                 }
                 NearbyVehiclesSearchCard(vm, s.me ?: vm.mePos, autoFilter, onRide)
             }
+            if (peopleFailed || people.isNotEmpty()) {
+                item {
+                    Text(stringResource(R.string.r1_people), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = Gutter, end = Gutter, top = 12.dp, bottom = 6.dp))
+                }
+                if (peopleFailed) item {
+                    LoadFailedBar(kept = false, Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 4.dp)) { peopleRetry++ }
+                } else {
+                    val shownPeople = if (allPeople) people else people.take(3)
+                    items(shownPeople, key = { "person-" + it.id }) { h ->
+                        val st = when {
+                            h.synced || social.synced.any { it.id == h.id } -> "SYNCED"
+                            social.incoming.any { it.id == h.id } -> "INCOMING"
+                            sentSync[h.id] == true -> "SENT"
+                            else -> "NONE"
+                        }
+                        Box(Modifier.padding(start = Gutter, end = Gutter, bottom = 8.dp)) {
+                            com.bucks.app.ui.social.PersonResultCard(
+                                vm, h, st,
+                                onOpen = { com.bucks.app.data.Analytics.log(com.bucks.app.data.Analytics.PEOPLE_RESULT_TAP); openPerson(h.id) },
+                                onSync = { if (st == "INCOMING") social.acceptSync(h.id) else { sentSync[h.id] = true; social.syncWith(h.id, h.name) } },
+                                onMessage = { social.openDirect(h.id) { vm.open(com.bucks.app.ui.nav.Routes.chat(it)) } }
+                            )
+                        }
+                    }
+                    if (!allPeople && people.size > 3) item {
+                        TextButton({ allPeople = true }, Modifier.padding(horizontal = Gutter)) {
+                            Text(pluralStringResource(R.plurals.r1_more_people, people.size - 3, people.size - 3))
+                        }
+                    }
+                }
+            }
             item {
                 Row(Modifier.padding(horizontal = Gutter, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(if (d.query.isBlank()) stringResource(R.string.g1_search_everything) else stringResource(R.string.g1_search_results_for, d.query.trim()), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
@@ -154,7 +212,7 @@ fun CloudSearchScreen(vm: BucksViewModel, onBack: () -> Unit, onOpenListing: (St
                     ) { onOpenListing(h.id) }
                 }
             }
-            if (d.searched && !d.searching && d.results.isEmpty()) item { EmptyResults(vm) }
+            if (d.searched && !d.searching && d.results.isEmpty() && people.isEmpty() && !peopleFailed) item { EmptyResults(vm) }
             if (places.isNotEmpty()) {
                 item { Text(stringResource(R.string.g1_search_places), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = Gutter, vertical = 8.dp)) }
                 items(places, key = { "p" + it.name + it.at.lat + it.at.lng }) { h ->

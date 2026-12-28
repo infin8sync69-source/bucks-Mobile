@@ -56,7 +56,7 @@ struct BookingFormScreen: View {
                 case .goods:
                     GlassSectionLabel("What you're sending")
                     SegmentedControl([(value: "S", label: "Small"), (value: "M", label: "Medium"), (value: "L", label: "Large"), (value: "XL", label: "Very large")], selection: $size)
-                    BucksField($what, label: "What is it?", placeholder: "Sofa and 6 boxes")
+                    BucksField($what, label: "What is it?", placeholder: "Item details")
                     BucksField($weight, label: "About how heavy (kg)", placeholder: "180", keyboard: .number)
                     SettingsToggleRow("Help with loading", on: $loadingHelp)
                 case .people:
@@ -71,7 +71,7 @@ struct BookingFormScreen: View {
                 if later {
                     DatePicker("Date and time", selection: $when, in: Date()...Date().addingTimeInterval(30 * 86400)).font(.bucks(.bodyLarge))
                 }
-                BucksField($notes, label: "Notes for the owner (optional)", placeholder: "Third floor, no lift", singleLine: false, minLines: 2)
+                BucksField($notes, label: "Notes for the owner (optional)", placeholder: "Notes", singleLine: false, minLines: 2)
                 Muted("Each owner sets their own price. You pay the owner directly; Bucks doesn't hold the money.")
             }
             .padding(.horizontal, Gutter).padding(.bottom, 120)

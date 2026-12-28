@@ -199,7 +199,7 @@ extension Studio {
         let hasItems = !(items ?? []).isEmpty
         switch l.kind {
         case "BUSINESS": steps.append(GoLiveStep(title: "Add products", detail: "Put in what you sell with prices, so customers can order.", done: hasItems, required: false, action: "Add", target: "ITEMS"))
-        case "SKILL": steps.append(GoLiveStep(title: "Add services and prices", detail: "\"Tap repair · ₹300 per visit\". People request from this list.", done: hasItems, required: false, action: "Add", target: "ITEMS"))
+        case "SKILL": steps.append(GoLiveStep(title: "Add services and prices", detail: "People request straight from this list.", done: hasItems, required: false, action: "Add", target: "ITEMS"))
         case "DRIVER": steps.append(GoLiveStep(title: "Add your vehicle", detail: "With its RC, insurance and your licence. Bucks checks them before you can go online.", done: hasVehicle, required: true, action: "Open", target: "VEHICLES"))
         default: break
         }

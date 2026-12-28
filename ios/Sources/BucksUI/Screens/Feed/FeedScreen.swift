@@ -6,6 +6,7 @@ import BucksCore
 struct FeedScreen: View {
     @Environment(AppSession.self) private var session
     @Environment(Router.self) private var router
+    @Environment(\.openBucksMenu) private var openMenu
     @State private var compose = false
     @State private var commentsFor: String?
     @State private var muteFor: TrayRow?
@@ -15,7 +16,7 @@ struct FeedScreen: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            GlassHeader(large: "Feed") {
+            GlassHeader(large: "Feed", onPro: openMenu, proDot: session.listings.pendingCount > 0 || session.providerOnline) {
                 GlassIconButton("plus", label: "New post") { compose = true }
             }
             ScrollView {
@@ -164,11 +165,11 @@ private struct MomentRing<Content: View>: View {
     var body: some View {
         ZStack {
             if unseen {
-                Circle().fill(AngularGradient(colors: [BucksColor.primary, Color(hex: 0xFF4D8D), BucksColor.primary], center: .center))
+                RoundedRectangle(cornerRadius: 17, style: .continuous).fill(AngularGradient(colors: [BucksColor.primary, Color(hex: 0xFF4D8D), BucksColor.primary], center: .center))
             } else if has {
-                Circle().fill(BucksColor.outline)
+                RoundedRectangle(cornerRadius: 17, style: .continuous).fill(BucksColor.outline)
             }
-            if unseen || has { Circle().fill(BucksColor.surface).frame(width: 58, height: 58) }
+            if unseen || has { RoundedRectangle(cornerRadius: 15, style: .continuous).fill(BucksColor.surface).frame(width: 58, height: 58) }
             content
         }.frame(width: 64, height: 64)
     }
@@ -188,7 +189,7 @@ struct MutedMomentsSheet: View {
                 } else {
                     ForEach(feed.mutedMoments) { p in
                         HStack(spacing: 0) {
-                            Avatar(initials: initials(p.name), size: 40)
+                            Avatar(initials: initials(p.name), size: 40, photoUrl: p.photoUrl)
                             VStack(alignment: .leading, spacing: 0) {
                                 Text(p.name).bucks(.titleMedium).foregroundStyle(BucksColor.onSurface)
                                 Muted(p.area.isEmpty ? BucksIdCode.pretty(p.shortCode) : p.area)

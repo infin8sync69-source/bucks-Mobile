@@ -26,9 +26,9 @@ struct NewJobScreen: View {
                     VStack(alignment: .leading, spacing: 0) {
                         if editing != nil { Muted("Change the title, the work, the pay or the kind of job. People who already applied keep their application.").padding(.bottom, 14) }
                         else if let listingTitle { Muted("For \(listingTitle). People nearby see it under Jobs and apply with their skill profile.").padding(.bottom, 14) }
-                        BucksField($title, label: "Job title", placeholder: "Delivery driver, Billing staff, Tailor")
+                        BucksField($title, label: "Job title", placeholder: "Job title")
                         BucksField($description, label: "What the work is", placeholder: "Timings, area, what they need to bring (own bike, licence), who to ask for", singleLine: false, minLines: 4)
-                        BucksField($pay, label: "Pay", placeholder: "Rs 15,000/month, Rs 500/day")
+                        BucksField($pay, label: "Pay", placeholder: "Pay")
                         FlowChips(payExamples) { pay = $0 }
                         FieldLabel("Kind of job").padding(.top, 16)
                         FlowChips(JobsStore.types.map(\.label), selected: [JobsStore.typeLabel(type)]) { label in

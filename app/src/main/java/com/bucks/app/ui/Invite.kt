@@ -26,4 +26,13 @@ object Invite {
     /** What to say for a locked service: who we need more of, in plain words. */
     fun forService(label: String, supplyNoun: String) =
         Str.get(R.string.g4_invite_for_service, label, supplyNoun)
+
+    fun deliveryAgent(near: String): String =
+        "Join Bucks as a delivery partner near $near. Keep 100% of your delivery fee (0% commission) and go online whenever you want."
+
+    fun driver(kind: String, near: String): String =
+        "Join Bucks as a $kind driver near $near. Keep 100% of your fare (0% commission) with direct UPI payment."
+
+    fun forMissingQuery(query: String, near: String): String =
+        "People near $near are looking for \"$query\" on Bucks. List your business or service free (0% commission)."
 }

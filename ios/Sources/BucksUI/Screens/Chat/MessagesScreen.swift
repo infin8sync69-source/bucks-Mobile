@@ -102,7 +102,7 @@ struct MessagesScreen: View {
                 if c.kind == "GROUP" { Avatar(systemImage: "person.2.fill") }
                 // In a direct chat the picture opens the person's profile; the rest of the row opens the chat.
                 else if c.kind == "DIRECT", let o = c.otherId { Avatar(initials: initials(name), photoUrl: session.social.photoOf(o)).highPriorityGesture(TapGesture().onEnded { openPerson?(o) }).accessibilityHint("Opens \(name)'s profile") }
-                else { Avatar(initials: initials(name)) }
+                else { Avatar(initials: initials(name), photoUrl: c.otherId.flatMap { session.social.photoOf($0) }) }
                 if c.kind == "LISTING" { Image(systemName: "storefront").font(.system(size: 12)).foregroundStyle(BucksColor.primary).background(Circle().fill(BucksColor.surface)) }
             }
         }, trailing: {

@@ -79,9 +79,9 @@ struct ProEditorSheet: View {
     @ViewBuilder private var fields: some View {
         switch editor {
         case .intro:
-            BucksField($a, label: "Headline", placeholder: "e.g. Electrician · 8 years")
+            BucksField($a, label: "Headline", placeholder: "Headline")
             BucksField($b, label: "About", placeholder: "What you do and what you're good at", singleLine: false, minLines: 4).padding(.top, 12)
-            BucksField($years, label: "Years of experience", placeholder: "e.g. 8", keyboard: .number).padding(.top, 12)
+            BucksField($years, label: "Years of experience", placeholder: "Years", keyboard: .number).padding(.top, 12)
             FieldLabel("Open to").padding(.top, 12)
             FlowLayout(spacing: 8) {
                 ForEach(["WORK", "GIGS", "HIRING"], id: \.self) { k in
@@ -89,7 +89,7 @@ struct ProEditorSheet: View {
                 }
             }
         case .experience:
-            BucksField($a, label: "Title", placeholder: "e.g. Senior electrician")
+            BucksField($a, label: "Title", placeholder: "Title")
             BucksField($b, label: "Company or employer", placeholder: "Optional").padding(.top, 12)
             BucksField($c, label: "Location", placeholder: "Optional").padding(.top, 12)
             monthYear("Started", y: $startY, m: $startM).padding(.top, 12)
@@ -97,7 +97,7 @@ struct ProEditorSheet: View {
             if hasEnd { monthYear("Ended", y: $endY, m: $endM).padding(.top, 8) }
             BucksField($d, label: "What you did", placeholder: "Optional", singleLine: false, minLines: 3).padding(.top, 12)
         case .education:
-            BucksField($a, label: "Course or qualification", placeholder: "e.g. ITI Electrician")
+            BucksField($a, label: "Course or qualification", placeholder: "Qualification")
             BucksField($b, label: "School, college or institute", placeholder: "Optional").padding(.top, 12)
             Toggle("Add years", isOn: $hasStart).tint(BucksColor.primary).padding(.top, 12)
             if hasStart {
@@ -107,12 +107,12 @@ struct ProEditorSheet: View {
             }
             BucksField($c, label: "Grade", placeholder: "Optional").padding(.top, 12)
         case .skill:
-            BucksField($a, label: "Skill", placeholder: "e.g. House wiring")
+            BucksField($a, label: "Skill", placeholder: "Skill")
             FieldLabel("Level").padding(.top, 12)
             HStack(spacing: 8) { ForEach(["BEGINNER", "INTERMEDIATE", "EXPERT"], id: \.self) { k in BucksChip(ProText.level(k), selected: level == k) { level = k } } }
             BucksField($years, label: "Years", placeholder: "Optional", keyboard: .number).padding(.top, 12)
         case .certification:
-            BucksField($a, label: "Name", placeholder: "e.g. Wireman licence")
+            BucksField($a, label: "Name", placeholder: "Certification name")
             BucksField($b, label: "Issued by", placeholder: "Optional").padding(.top, 12)
             Toggle("Add issue date", isOn: $hasStart).tint(BucksColor.primary).padding(.top, 12)
             if hasStart { monthYear("Issued", y: $startY, m: $startM).padding(.top, 8) }

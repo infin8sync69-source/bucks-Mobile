@@ -383,13 +383,11 @@
     <string name="g5_doc_too_big">Les documents peuvent faire jusqu\'à 10 Mo. Prenez une photo plus légère.</string>
     <string name="g5_doc_types">Photos (JPG, PNG) ou PDF uniquement.</string>
     <string name="g5_veh_pick_type">Choisissez le type de véhicule.</string>
-    <string name="g5_veh_plate_short">Saisissez la plaque complète, comme KA05AB1234.</string>
-    <string name="g5_veh_not_owner">Vous conduisez ce véhicule mais n\'en êtes pas propriétaire. Seul le propriétaire peut le modifier.</string>
+<string name="g5_veh_not_owner">Vous conduisez ce véhicule mais n\'en êtes pas propriétaire. Seul le propriétaire peut le modifier.</string>
     <string name="g5_veh_active_warn">Ce véhicule est vérifié et actif. Modifier son type, sa plaque ou ses documents le renvoie en vérification. Il ne pourra pas passer en ligne avant une nouvelle vérification par Bucks.</string>
     <string name="g5_veh_type">Type de véhicule</string>
     <string name="g5_veh_model">Modèle</string>
-    <string name="g5_veh_model_hint">Honda Activa, Bajaj RE, Maruti Dzire</string>
-    <string name="g5_veh_plate">Plaque d\'immatriculation</string>
+<string name="g5_veh_plate">Plaque d\'immatriculation</string>
     <string name="g5_veh_documents">Documents</string>
     <string name="g5_veh_all_required">Tous les documents obligatoires ajoutés</string>
     <string name="g5_veh_n_of_m_required">%1$d obligatoires sur %2$d</string>
@@ -483,8 +481,7 @@
     <string name="g5_f_issuer_hint">KPTCL, RTO Bengaluru</string>
     <string name="g5_f_cert_number">Numéro de licence ou de certificat (facultatif)</string>
     <string name="g5_f_years_exp">Années d\'expérience</string>
-    <string name="g5_f_pay_hint">%1$s par mois ou %2$s par jour</string>
-    <string name="g5_open_to">Ouvert à</string>
+<string name="g5_open_to">Ouvert à</string>
     <string name="g5_vis_title">Qui peut le voir</string>
     <string name="g5_vis_everyone">Tout le monde sur Bucks</string>
     <string name="g5_vis_everyone_sub">Toute personne connectée, sauf celles que vous avez bloquées</string>

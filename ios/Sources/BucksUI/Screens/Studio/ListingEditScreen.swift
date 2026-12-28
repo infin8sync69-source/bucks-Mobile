@@ -293,7 +293,7 @@ private struct ListingForm: View {
             .padding(.bottom, 12)
             BucksField(limited($description, 600), label: orgPage ? "About this page" : "About the business", placeholder: orgPage ? "What your organization offers, focus areas, courses, or capabilities" : "What you sell, what you're known for", singleLine: false, minLines: 3)
             BucksField(limited($hours, 80), label: orgPage ? "Timings / office hours" : "Opening hours", placeholder: orgPage ? "Mon-Fri 9 am - 6 pm" : "9 am - 9 pm, closed Sundays")
-            BucksField(limited($area, 60), label: "Area", placeholder: "Jayanagar")
+            BucksField(limited($area, 60), label: "Area", placeholder: "Area / locality")
         }
         if !wizard || step == 2 {
             if wizard && fix == nil { locationNote.padding(.bottom, 10) }
@@ -301,8 +301,8 @@ private struct ListingForm: View {
             if orgPage {
                 SectionTitle("Contact & registration").padding(.top, 6).padding(.bottom, 4)
                 BucksField(limited($registration, 40), label: "Optional: \(pageType.registrationLabel)", placeholder: pageType.key == "SCHOOL_COLLEGE" ? "CBSE / State board / UDISE code" : "CIN / GSTIN / Udyam / Trust no.")
-                BucksField(limited($website, 120), label: "Website", placeholder: "www.example.org", keyboard: .url)
-                BucksField(limited($email, 120), label: "Contact email", placeholder: "hello@example.org", keyboard: .email)
+                BucksField(limited($website, 120), label: "Website", placeholder: "Website", keyboard: .url)
+                BucksField(limited($email, 120), label: "Contact email", placeholder: "Email address", keyboard: .email)
                 Muted("Website and email appear on your public page. Registration details stay for Bucks document checks.").padding(.bottom, 8)
             } else {
                 SectionTitle("Delivery and payment").padding(.top, 6).padding(.bottom, 4)
@@ -315,7 +315,7 @@ private struct ListingForm: View {
                     }
                 }
                 Muted("How soon you usually deliver after you accept an order. Customers see it on your page and in the cart. Pick one you can keep: with a Bucks delivery agent it also depends on one being free near you. Tap it again to clear it. You can change it any time.").padding(.top, 6).padding(.bottom, 10)
-                BucksField(limited($deliverySlot, DeliveryTime.slotMax), label: "Preferred delivery time (optional)", placeholder: "6 pm to 9 pm, or mornings only")
+                BucksField(limited($deliverySlot, DeliveryTime.slotMax), label: "Preferred delivery time (optional)", placeholder: "Timings")
                 SwitchRow(title: "Cash on delivery", detail: "With your own store drivers, or with the courier on shipped orders. You collect the cash.", isOn: $cod)
                     .task(id: existing?.id) {
                         await session.commerce.loadDeliveryRadius()
@@ -329,7 +329,7 @@ private struct ListingForm: View {
                 SectionTitle("Ship across India").padding(.top, 14).padding(.bottom, 4)
                 SwitchRow(title: "Ship by courier", detail: "Customers anywhere can find you and order. You accept, pack, hand it to a courier and enter the tracking number.", isOn: $ships)
                 if ships {
-                    BucksField(digits($shipFee, 5), label: "Shipping fee (₹)", placeholder: "99, or 0 for free shipping", keyboard: .number)
+                    BucksField(digits($shipFee, 5), label: "Shipping fee (₹)", placeholder: "Shipping fee", keyboard: .number)
                     BucksField(digits($freeAbove, 6), label: "Free shipping above (₹)", placeholder: "1999, or leave empty for none", keyboard: .number)
                     BucksField(limited($dispatchDays, 30), label: "Ships in (days)", placeholder: "2 to 4")
                     Muted("Buyers pay the items and the shipping to you (UPI, or cash on delivery if you turned it on). You have 24 hours to accept each order.").padding(.bottom, 8)
@@ -339,24 +339,24 @@ private struct ListingForm: View {
     }
 
     @ViewBuilder private var skill: some View {
-        BucksField(limited($title, 80), label: "Skill", placeholder: "Plumber, Maths tutor, Wedding photographer")
-        CategoryField(label: "Category or specialty", value: category, placeholder: "IT, tutoring, repairs, design… or type your own") { pickCategory = true }
+        BucksField(limited($title, 80), label: "Skill", placeholder: "Skill or profession")
+        CategoryField(label: "Category or specialty", value: category, placeholder: "Category") { pickCategory = true }
         FieldLabel("Experience"); HStack(spacing: 8) { ForEach(Studio.levels, id: \.self) { l in BucksChip(l, selected: level == l) { level = l } } }
         Spacer().frame(height: 14)
-        BucksField(limited($rate, 60), label: "Rate", placeholder: "₹300 per visit + parts")
+        BucksField(limited($rate, 60), label: "Rate", placeholder: "Rate")
         FieldLabel("Languages you speak"); FlowChips(Studio.languages, selected: languages) { toggleLanguage($0) }
         Spacer().frame(height: 14)
         BucksField(limited($description, 600), label: "About your work", placeholder: "Years of experience, what you specialise in", singleLine: false, minLines: 3)
-        BucksField(limited($area, 60), label: "Area you work in", placeholder: "Jayanagar")
+        BucksField(limited($area, 60), label: "Area you work in", placeholder: "Area / locality")
         CatalogueTabEditor(kind: kind, type: nil, label: $catLabel, kinds: $catKinds)
     }
 
     private var assetTitleHint: String {
         switch category {
-        case "Vehicle": "Honda Activa 2019, single owner"
-        case "Plot / Land": "30x40 plot near Kanakapura Road"
-        case "Shop", "Office", "Commercial space": "Ground-floor shop on 11th Main"
-        default: "2BHK flat in 4th Block, east facing"
+        case "Vehicle": "Vehicle title"
+        case "Plot / Land": "Plot title"
+        case "Shop", "Office", "Commercial space": "Space title"
+        default: "Property title"
         }
     }
 
@@ -411,9 +411,9 @@ private struct ListingForm: View {
             FieldLabel("Furnishing")
             ChipRow(Studio.furnishing, selected: furnishing.isEmpty ? nil : furnishing) { furnishing = furnishing == $0 ? "" : $0 }.padding(.bottom, 14)
         }
-        if mode != "SELL" { BucksField(limited($availableFrom, 40), label: "Available from", placeholder: "Immediately, or 1 November") }
+        if mode != "SELL" { BucksField(limited($availableFrom, 40), label: "Available from", placeholder: "Availability date") }
         BucksField(limited($description, 600), label: "Description", placeholder: "Condition, what's included, nearby landmarks, who it suits", singleLine: false, minLines: 3)
-        BucksField(limited($area, 60), label: "Area / locality", placeholder: "Jayanagar 4th Block")
+        BucksField(limited($area, 60), label: "Area / locality", placeholder: "Area / locality")
         Muted("Add more photos from the listing's Photos tab after saving.").padding(.bottom, 10)
     }
 
@@ -433,11 +433,11 @@ private struct ListingForm: View {
             Muted(vehicleKind == "BIKE" ? "Bikes carry parcels and food, never passengers." : "Rides and deliveries. Add the vehicle itself under Vehicles; it goes online after Bucks checks its documents.")
         }
         .padding(.bottom, 14)
-        BucksField(limited($model, 60), label: "Vehicle model", placeholder: "Bajaj RE, Maruti Dzire")
+        BucksField(limited($model, 60), label: "Vehicle model", placeholder: "Vehicle model")
         FieldLabel("Languages you speak"); FlowChips(Studio.languages, selected: languages) { toggleLanguage($0) }
         Spacer().frame(height: 14)
         BucksField(limited($description, 600), label: "About you", placeholder: "Years driving, areas you know well", singleLine: false, minLines: 3)
-        BucksField(limited($area, 60), label: "Home area", placeholder: "Jayanagar")
+        BucksField(limited($area, 60), label: "Home area", placeholder: "Area / locality")
     }
 
     @ViewBuilder private var locationNote: some View {
@@ -515,7 +515,7 @@ private struct ListingForm: View {
     private func save() {
         let t = kind == "DRIVER" ? driverTitle : title.trimmingCharacters(in: .whitespaces)
         if t.isEmpty {
-            switch kind { case "SKILL": session.toast("Name the skill, like Plumber or Maths tutor."); case "ASSET": session.toast("Give it a title, like 2BHK flat in 4th Block."); default: session.toast(orgPage ? "Add the page or organization name." : "Add the business name.") }
+            switch kind { case "SKILL": session.toast("Enter the skill name."); case "ASSET": session.toast("Enter a title."); default: session.toast(orgPage ? "Add the page or organization name." : "Add the business name.") }
             return
         }
         if kind != "DRIVER" && category.isEmpty { session.toast(kind == "ASSET" ? "Pick what it is: house, flat, shop, vehicle…" : "Pick a category so people can find you."); return }

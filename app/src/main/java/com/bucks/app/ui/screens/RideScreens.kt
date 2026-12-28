@@ -427,8 +427,22 @@ fun ConfirmPickupScreen(vm: BucksViewModel, onBack: () -> Unit, onEnableLocation
     var q by remember { mutableStateOf("") }; var hits by remember { mutableStateOf<List<MapServices.PlaceHit>>(emptyList()) }; var busy by remember { mutableStateOf(false) }
     // chosen: the rider picked a searched place (or came back with a pick-up already set). noFix: the last lookup of where the phone is failed.
     var chosen by remember { mutableStateOf(s.ridePickup != null) }; var noFix by remember { mutableStateOf(false) }
+    var rideReadiness by remember { mutableStateOf<LocalityReadiness?>(null) }
+    var reportedGapFor by remember { mutableStateOf<String?>(null) }
     val waiting = cloud && s.me == null
     LaunchedEffect(Unit) { delay(300); cmds.moveTo(start, 16.0) }
+    LaunchedEffect(cloud, center.lat, center.lng, s.rideKind) {
+        if (!cloud) return@LaunchedEffect
+        delay(350)
+        val lr = ResilienceBackend.localityReadiness(center.lat, center.lng) ?: return@LaunchedEffect
+        rideReadiness = lr
+        val st = lr.rideState(s.rideKind)
+        val picked = vm.dispatch.pickedOptions.any { it.vehicle == s.rideKind }
+        if (!picked && st != "AVAILABLE" && reportedGapFor != "${s.rideKind.name}:${center.lat.toInt()}:${center.lng.toInt()}") {
+            reportedGapFor = "${s.rideKind.name}:${center.lat.toInt()}:${center.lng.toInt()}"
+            ResilienceBackend.reportSupplyGap(s.rideKind.name, center.lat, center.lng)
+        }
+    }
     // The first fix arrived while the pin still sat on the map's default centre: put the pin where the phone is.
     LaunchedEffect(s.me != null) { if (s.me != null) { noFix = false; if (!chosen && s.ridePickup == null) cmds.moveTo(vm.mePos, 16.0) } }
     // The street name under the pin, a moment after the map stops moving.
@@ -489,12 +503,24 @@ fun ConfirmPickupScreen(vm: BucksViewModel, onBack: () -> Unit, onEnableLocation
                 )
                 Muted(if (movedM > 50) stringResource(R.string.g4_ride_pin_moved, com.bucks.app.ui.formatDistance(movedM)) else stringResource(R.string.g4_ride_pin_hint), Modifier.padding(vertical = 8.dp))
                 if (noFix || (waiting && !moved)) LocationNotice(onEnableLocation, Modifier.padding(bottom = 12.dp))
+                val pickedHere = vm.dispatch.pickedOptions.any { it.vehicle == s.rideKind }
+                val rideGapState = if (cloud && !pickedHere) rideReadiness?.rideState(s.rideKind)?.takeIf { it != "AVAILABLE" } else null
+                if (rideGapState != null) {
+                    val gapText = if (rideGapState == "NO_LOCAL_SUPPLY")
+                        "No ${s.rideKind.label.lowercase()} drivers are registered here yet. Invite a driver to unlock rides."
+                    else
+                        "${s.rideKind.label} drivers here are offline right now. Try again shortly or invite another driver."
+                    Notice(gapText, Modifier.padding(bottom = 8.dp))
+                    SmallButton("Invite a ${s.rideKind.label.lowercase()} driver", Modifier.padding(bottom = 10.dp), tonal = true) {
+                        com.bucks.app.ui.Invite.share(ctx, scope, com.bucks.app.ui.Invite.driver(s.rideKind.label.lowercase(), label.ifBlank { "you" }))
+                    }
+                }
                 vm.dispatch.bookError?.let { err ->
                     Surface(color = MaterialTheme.colorScheme.errorContainer, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
                         Text(stringResource(R.string.g4_ride_book_failed, err), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onErrorContainer, modifier = Modifier.padding(12.dp))
                     }
                 }
-                PrimaryButton(if (busy) stringResource(R.string.g4_ride_checking_route) else if (vm.dispatch.bookError != null) stringResource(R.string.g4_try_again) else stringResource(R.string.g4_ride_confirm_pickup), enabled = !busy && !vm.dispatch.busy) {
+                PrimaryButton(if (busy) stringResource(R.string.g4_ride_checking_route) else if (vm.dispatch.bookError != null) stringResource(R.string.g4_try_again) else stringResource(R.string.g4_ride_confirm_pickup), enabled = !busy && !vm.dispatch.busy && rideGapState == null) {
                     scope.launch { busy = true
                         try {
                             var at = center; var name = label
@@ -569,7 +595,7 @@ fun DriverFoundScreen(vm: BucksViewModel, onChatWith: (String, String) -> Unit, 
             Box(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(16.dp)) { SosAction(r.id, vm.cloud) { vm.mePos } } }
         // Trip board: an ink ETA band, then the sheet: plate card with the PIN, the driver with call and message, the route, the fare,
         // Share trip and Cancel. The driver's trust is ↑/↓ (TrustBadge), never stars. No vehicle photo: none is stored for a vehicle.
-        val call: () -> Unit = { if (vm.cloud) { if (d.phone.isBlank()) showToast(noNumber) else dial(ctx, d.phone) } else onCall(d.name, "+91 98450 12345") }
+        val call: () -> Unit = { if (vm.cloud) { if (d.phone.isBlank()) showToast(noNumber) else dial(ctx, d.phone) } else onCall(d.name, "") }
         val message: () -> Unit = { if (vm.cloud) { if (d.phone.isBlank()) showToast(noNumber) else sms(ctx, d.phone) } else onChatWith(d.name, riderWord) }
         val share: () -> Unit = { if (vm.cloud) scope.launch { TripSafety.shareTrip(ctx, r.id, true, tripMsg) { url -> Str.get(R.string.sf_share_msg, d.name, d.model, d.plate, url) } } else showToast(linkCopied) }
         val ink = MaterialTheme.colorScheme.onSurface; val paper = MaterialTheme.colorScheme.surface

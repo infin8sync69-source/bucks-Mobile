@@ -88,8 +88,12 @@ struct ListingProfileScreen: View {
                 AccountMediaTab(posts: p.posts, failed: false, emptyText: "\(l.title) hasn't added photos or videos yet.", part: .visual)
             }
         case "files":
-            ShowcaseDocsList(listingId: l.id)
-            AccountMediaTab(posts: p.posts, failed: false, emptyText: "\(l.title) hasn't shared any files yet.", part: .files)
+            if l.kind == "BUSINESS" {
+                BusinessDocsTab(listingId: l.id, isOwner: p.mine)
+            } else {
+                ShowcaseDocsList(listingId: l.id)
+                AccountMediaTab(posts: p.posts, failed: false, emptyText: "\(l.title) hasn't shared any files yet.", part: .files)
+            }
         case "recommendations": ReviewsTab(profile: p, mine: myDirect) { rateVote = $0 }
         default: FeedTab(profile: p)
         }

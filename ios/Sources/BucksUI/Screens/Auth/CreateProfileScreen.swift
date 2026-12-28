@@ -62,7 +62,7 @@ struct CreateProfileScreen: View {
             Muted("This is what people and providers nearby see.").padding(.top, 8).padding(.bottom, 24)
             Avatar(initials: name.trimmingCharacters(in: .whitespaces).isEmpty ? "?" : initials(name), size: 84)
                 .frame(maxWidth: .infinity).padding(.bottom, 20)
-            BucksField($name, label: "Full name", placeholder: "e.g. Deepa Nair")
+            BucksField($name, label: "Full name", placeholder: "Full name")
             PrimaryButton("Continue") {
                 if name.trimmingCharacters(in: .whitespaces).isEmpty { session.toast("Add your name") } else { step = 2 }
             }
@@ -88,7 +88,7 @@ struct CreateProfileScreen: View {
         VStack(alignment: .leading, spacing: 0) {
             Headline("A little about you")
             Muted("Your reputation starts at zero and grows with reviews. Interests only shape what you see in Discover.").padding(.top, 8).padding(.bottom, 24)
-            BucksField($bio, label: "One line about you (optional)", placeholder: "Product designer, biriyani enthusiast")
+            BucksField($bio, label: "One line about you (optional)", placeholder: "Short bio")
             FieldLabel("Interests")
             FlowChips(interestOptions, selected: Set(interests)) { i in
                 if let at = interests.firstIndex(of: i) { interests.remove(at: at) } else { interests.append(i) }

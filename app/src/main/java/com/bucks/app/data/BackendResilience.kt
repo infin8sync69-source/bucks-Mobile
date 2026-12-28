@@ -74,9 +74,187 @@ data class AutoDeliveryQuote(
     @SerialName("autos_online") val autosOnline: Int = 0,
 )
 
-/** RPC wrappers for supabase/migrations/marketplace_resilience.sql (keep in parity with BackendResilience.swift). */
+@Serializable
+data class DeliveryBriefItem(
+    val name: String = "Item",
+    val qty: Int = 1,
+    val note: String = "",
+)
+
+@Serializable
+data class DeliveryBrief(
+    @SerialName("order_id") val orderId: String = "",
+    @SerialName("order_code") val orderCode: String = "",
+    @SerialName("order_status") val orderStatus: String = "",
+    @SerialName("delivery_mode") val deliveryMode: String = "MARKETPLACE",
+    @SerialName("is_prepaid") val isPrepaid: Boolean = true,
+    @SerialName("collect_amount") val collectAmount: Int = 0,
+    val payment: String = "UPI",
+    val items: List<DeliveryBriefItem> = emptyList(),
+    @SerialName("handover_mode") val handoverMode: String = "HAND_TO_ME",
+    @SerialName("ring_bell") val ringBell: Boolean = true,
+    @SerialName("location_note") val locationNote: String = "",
+    @SerialName("proof_photo_url") val proofPhotoUrl: String? = null,
+    @SerialName("return_status") val returnStatus: String? = null,
+    @SerialName("arrived_at") val arrivedAt: String? = null,
+    @SerialName("shop_wait_s") val shopWaitS: Int = 0,
+    @SerialName("shop_delay_wait_s") val shopDelayWaitS: Int = 600,
+    @SerialName("buyer_unreachable_wait_s") val buyerUnreachableWaitS: Int = 300,
+    @SerialName("buyer_name") val buyerName: String = "",
+    @SerialName("shop_name") val shopName: String = "",
+    @SerialName("listing_id") val listingId: String = "",
+)
+
+@Serializable
+data class TaskChat(
+    @SerialName("conversation_id") val conversationId: String,
+    @SerialName("peer_id") val peerId: String,
+    @SerialName("peer_name") val peerName: String = "",
+    val party: String = "SHOP",
+)
+
+@Serializable
+data class LocalityReadiness(
+    @SerialName("bikes_registered") val bikesRegistered: Int = 0,
+    @SerialName("bikes_online") val bikesOnline: Int = 0,
+    @SerialName("autos_registered") val autosRegistered: Int = 0,
+    @SerialName("autos_online") val autosOnline: Int = 0,
+    @SerialName("cabs_registered") val cabsRegistered: Int = 0,
+    @SerialName("cabs_online") val cabsOnline: Int = 0,
+    @SerialName("delivery_state") val deliveryState: String = "AVAILABLE",
+    @SerialName("bike_ride_state") val bikeRideState: String = "AVAILABLE",
+    @SerialName("auto_ride_state") val autoRideState: String = "AVAILABLE",
+    @SerialName("cab_ride_state") val cabRideState: String = "AVAILABLE",
+    @SerialName("delivery_radius_m") val deliveryRadiusM: Int = 6000,
+) {
+    fun rideState(kind: VehicleKind): String = when (kind) {
+        VehicleKind.BIKE -> bikeRideState
+        VehicleKind.AUTO -> autoRideState
+        VehicleKind.CAB -> cabRideState
+    }
+}
+
+@Serializable
+data class ShopDeliveryReadiness(
+    @SerialName("bikes_registered") val bikesRegistered: Int = 0,
+    @SerialName("bikes_online") val bikesOnline: Int = 0,
+    @SerialName("autos_online") val autosOnline: Int = 0,
+    @SerialName("store_riders_total") val storeRidersTotal: Int = 0,
+    @SerialName("store_riders_online") val storeRidersOnline: Int = 0,
+    @SerialName("marketplace_state") val marketplaceState: String = "AVAILABLE",
+    @SerialName("store_rider_state") val storeRiderState: String = "NO_LOCAL_SUPPLY",
+    @SerialName("ships_india") val shipsIndia: Boolean = false,
+    @SerialName("delivery_radius_m") val deliveryRadiusM: Int = 6000,
+)
+
+@Serializable
+data class InviteLink(
+    val id: String = "",
+    val code: String = "",
+    val role: String = "GENERAL",
+    val area: String = "",
+    val url: String = "",
+)
+
+@Serializable
+data class InviteProgress(
+    val code: String = "",
+    val role: String = "GENERAL",
+    @SerialName("service_key") val serviceKey: String = "",
+    @SerialName("area_label") val areaLabel: String = "",
+    val signups: Int = 0,
+    @SerialName("created_at") val createdAt: String = "",
+)
+
+/** RPC wrappers for supabase/migrations/marketplace_resilience.sql, delivery_p1.sql, locality_readiness.sql, and referral_invites.sql (keep in parity with BackendResilience.swift). */
 object ResilienceBackend {
     private val db get() = Backend.client.postgrest
+
+    suspend fun createInviteLink(role: String, service: String = "", area: String = "", lat: Double? = null, lng: Double? = null, listingId: String? = null): InviteLink? =
+        runCatching {
+            db.rpc("create_invite_link", buildJsonObject {
+                put("p_role", role)
+                put("p_service", service)
+                put("p_area", area)
+                if (lat != null) put("p_lat", lat)
+                if (lng != null) put("p_lng", lng)
+                if (listingId != null) put("p_listing", listingId)
+            }).decodeAs<InviteLink>()
+        }.getOrNull()
+
+    suspend fun claimInvite(code: String): JsonObject =
+        db.rpc("claim_invite", buildJsonObject { put("p_code", code.trim()) }).decodeAs()
+
+    suspend fun myInviteProgress(): List<InviteProgress> =
+        runCatching { db.rpc("my_invite_progress").decodeList<InviteProgress>() }.getOrDefault(emptyList())
+
+    suspend fun localityReadiness(lat: Double, lng: Double): LocalityReadiness? =
+        runCatching {
+            db.rpc("locality_readiness", buildJsonObject {
+                put("p_lat", lat)
+                put("p_lng", lng)
+            }).decodeList<LocalityReadiness>().firstOrNull()
+        }.getOrNull()
+
+    suspend fun shopDeliveryReadiness(listingId: String): ShopDeliveryReadiness? =
+        runCatching {
+            db.rpc("shop_delivery_readiness", buildJsonObject {
+                put("p_listing", listingId)
+            }).decodeList<ShopDeliveryReadiness>().firstOrNull()
+        }.getOrNull()
+
+    suspend fun reportSupplyGap(kind: String, lat: Double, lng: Double) {
+        runCatching {
+            db.rpc("report_supply_gap", buildJsonObject {
+                put("p_kind", kind)
+                put("p_lat", lat)
+                put("p_lng", lng)
+            })
+        }
+    }
+
+    suspend fun deliveryTaskBrief(taskId: String): DeliveryBrief? =
+        runCatching {
+            db.rpc("delivery_task_brief", buildJsonObject { put("p_task", taskId) }).decodeAs<DeliveryBrief>()
+        }.getOrNull()
+
+    suspend fun setDropInstructions(orderId: String, handover: String, ringBell: Boolean, note: String? = null) {
+        db.rpc("set_drop_instructions", buildJsonObject {
+            put("p_order", orderId)
+            put("p_handover", handover)
+            put("p_ring_bell", ringBell)
+            if (note != null) put("p_note", note.trim())
+        })
+    }
+
+    suspend fun pingCustomerOutside(taskId: String) {
+        db.rpc("ping_customer_outside", buildJsonObject { put("p_task", taskId) })
+    }
+
+    suspend fun submitDeliveryProof(taskId: String, photoPath: String) {
+        db.rpc("submit_delivery_proof", buildJsonObject {
+            put("p_task", taskId)
+            put("p_photo_path", photoPath.trim())
+        })
+    }
+
+    suspend fun myOrderReturnPin(orderId: String): String? =
+        runCatching {
+            db.rpc("my_order_return_pin", buildJsonObject { put("p_order", orderId) }).decodeAs<String>()
+        }.getOrNull()?.takeIf { it.length == 4 }
+
+    suspend fun confirmDeliveryReturn(orderId: String, pin: String? = null) {
+        db.rpc("confirm_delivery_return", buildJsonObject {
+            put("p_order", orderId)
+            if (!pin.isNullOrBlank()) put("p_pin", pin.trim())
+        })
+    }
+
+    suspend fun ensureTaskChat(taskId: String, party: String = "AUTO"): TaskChat =
+        db.rpc("ensure_task_chat", buildJsonObject {
+            put("p_task", taskId)
+            put("p_party", party)
+        }).decodeAs()
 
     suspend fun nearbyDeliverySupply(listingId: String): DeliverySupply? =
         db.rpc("nearby_delivery_supply", buildJsonObject { put("p_listing", listingId) })

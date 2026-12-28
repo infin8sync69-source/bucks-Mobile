@@ -342,9 +342,10 @@ public struct Avatar: View {
         face = .icon(systemImage); self.size = size; self.tinted = tinted; self.photoUrl = nil
     }
     public var body: some View {
+        let shape = RoundedRectangle(cornerRadius: size * 0.24, style: .continuous)
         Color.clear
             .frame(width: size, height: size)
-            .background(Circle().fill(tinted ? BucksColor.surfaceVariant : BucksColor.surfaceContainerHigh))
+            .background(shape.fill(tinted ? BucksColor.surfaceVariant : BucksColor.surfaceContainerHigh))
             .overlay {
                 switch face {
                 case .icon(let n): Image(systemName: n).font(.system(size: size * 0.45)).foregroundStyle(tinted ? BucksColor.onPrimaryContainer : BucksColor.onSurfaceVariant)
@@ -360,8 +361,8 @@ public struct Avatar: View {
                     }
                 }
             }
-            .clipShape(Circle())
-            .contentShape(Circle())
+            .clipShape(shape)
+            .contentShape(shape)
             .accessibilityHidden(true)
     }
 }

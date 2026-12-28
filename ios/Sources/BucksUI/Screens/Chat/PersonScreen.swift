@@ -84,6 +84,7 @@ struct PersonScreen: View {
         else { sync = ProfileAction(systemImage: "arrow.triangle.2.circlepath", label: "Sync") { if person != nil { requested = true; social.syncWith(id, name: name) } } }
         var out = [sync,
                    ProfileAction(systemImage: "message", label: "Message") { Task { if let c = await session.chat.openDirect(id) { router.push(.chat(c)) } } },
+                   ProfileAction(systemImage: "sparkles", label: "Moments") { router.push(.moments(id)) },
                    ProfileAction(systemImage: "square.and.arrow.up", label: "Share", share: "\(name) on Bucks" + (person.map { " · Bucks ID \($0.shortCode)" } ?? ""))]
         if hasPro {
             out.append(ProfileAction(systemImage: "briefcase", label: "Pro profile", on: tab == "about") { withAnimation { tab = "about" } })
@@ -136,6 +137,7 @@ func peopleQuery(_ typed: String) -> String {
 /// A person in search results, as a card (ui/social/Discover.kt PersonResultCard): picture, name, Bucks ID, area and people in common,
 /// with the quick actions under it (Sync or its state, Message once synced, Profile). The whole card opens their profile.
 struct PersonResultCard: View {
+    @Environment(AppSession.self) private var session
     let hit: PersonHit
     /// SYNCED, INCOMING, SENT or NONE.
     let state: String
@@ -145,7 +147,7 @@ struct PersonResultCard: View {
         Button(action: onOpen) {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 12) {
-                    Avatar(initials: initials(hit.name.isEmpty ? "?" : hit.name), size: 48)
+                    Avatar(initials: initials(hit.name.isEmpty ? "?" : hit.name), size: 48, photoUrl: session.social.photoOf(hit.id))
                     VStack(alignment: .leading, spacing: 0) {
                         Text(hit.name.isEmpty ? "Bucks ID \(hit.shortCode)" : hit.name).bucks(.titleMedium).foregroundStyle(BucksColor.onSurface).lineLimit(1)
                         Text("Bucks ID \(BucksIdCode.pretty(hit.shortCode))").font(.bucks(.labelMedium)).monospaced().foregroundStyle(BucksColor.primary).lineLimit(1)
@@ -153,6 +155,7 @@ struct PersonResultCard: View {
                         if !sub.isEmpty { Muted(sub, maxLines: 1) }
                     }.frame(maxWidth: .infinity, alignment: .leading)
                 }
+                .task(id: hit.id) { await session.social.namesFor([hit.id]) }
                 HStack(spacing: 8) {
                     switch state {
                     case "SYNCED": QuickAction("bubble.left", "Message", filled: true, action: onMessage)

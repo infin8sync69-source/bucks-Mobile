@@ -80,6 +80,31 @@ object Registries {
     }
 }
 
+/** A compliance document uploaded while creating/verifying the business profile (owner/admin only). */
+@Serializable data class UploadedListingDoc(
+    val id: String,
+    @SerialName("listing_id") val listingId: String = "",
+    @SerialName("doc_type") val docType: String = "",
+    val label: String = "Document",
+    val number: String = "",
+    val status: String = "PENDING",
+    @SerialName("expires_on") val expiresOn: String? = null,
+    val sensitive: Boolean = false,
+    @SerialName("showcase_doc_id") val showcaseDocId: String? = null,
+    val visibility: String = "PRIVATE",
+)
+
+suspend fun Backend.myListingUploadedDocs(listingId: String): List<UploadedListingDoc> =
+    docDb.rpc("my_listing_uploaded_docs", buildJsonObject { put("p_listing", listingId) }).decodeList()
+
+suspend fun Backend.publishListingDoc(listingDocId: String, visibility: String): String? =
+    runCatching {
+        docDb.rpc("publish_listing_doc", buildJsonObject {
+            put("p_listing_doc", listingDocId)
+            put("p_visibility", visibility)
+        }).decodeAs<String>()
+    }.getOrNull()
+
 suspend fun Backend.showcaseDocs(listingId: String): List<ShowcaseDoc> = docDb.rpc("showcase_docs", buildJsonObject { put("p_listing", listingId) }).decodeList()
 
 /** Uploads [bytes] to my folder of the private docs bucket and returns the path to give [addShowcaseDoc]. */

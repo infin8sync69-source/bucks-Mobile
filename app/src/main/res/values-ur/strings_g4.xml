@@ -553,8 +553,7 @@
     <string name="g4_le_vehicle_no_docs">گاڑیوں اور سامان کو لائیو ہونے کے لیے کسی دستاویز کی ضرورت نہیں۔</string>
     <string name="g4_le_you_want_to">آپ چاہتے ہیں</string>
     <string name="g4_le_title">عنوان</string>
-    <string name="g4_le_title_hint_vehicle">Honda Activa 2019، پہلا مالک</string>
-    <string name="g4_le_title_hint_plot">کنک پورہ روڈ کے پاس 30x40 پلاٹ</string>
+<string name="g4_le_title_hint_plot">کنک پورہ روڈ کے پاس 30x40 پلاٹ</string>
     <string name="g4_le_title_hint_shop">11th مین پر گراؤنڈ فلور کی دکان</string>
     <string name="g4_le_title_hint_flat">چوتھے بلاک میں 2BHK فلیٹ، مشرق رخ</string>
     <string name="g4_le_price">قیمت (%1$s)</string>

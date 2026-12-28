@@ -50,6 +50,10 @@ public struct CloudOrderRow: Codable, Hashable, Sendable, Identifiable {
     public var issueNote: String
     public var locationNote: String
     public var resolutionActor: String?
+    public var handoverMode: String
+    public var ringBell: Bool
+    public var proofPhotoUrl: String?
+    public var returnStatus: String?
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: K.self)
         id = try c.decode(String.self, forKey: .id); listingId = try c.decode(String.self, forKey: .listingId); buyerId = try c.decode(String.self, forKey: .buyerId)
@@ -74,11 +78,16 @@ public struct CloudOrderRow: Codable, Hashable, Sendable, Identifiable {
         issueNote = (try? c.decodeIfPresent(String.self, forKey: .issueNote)) ?? ""
         locationNote = (try? c.decodeIfPresent(String.self, forKey: .locationNote)) ?? ""
         resolutionActor = (try? c.decodeIfPresent(String.self, forKey: .resolutionActor)) ?? nil
+        handoverMode = (try? c.decodeIfPresent(String.self, forKey: .handoverMode)) ?? "HAND_TO_ME"
+        ringBell = (try? c.decodeIfPresent(Bool.self, forKey: .ringBell)) ?? true
+        proofPhotoUrl = (try? c.decodeIfPresent(String.self, forKey: .proofPhotoUrl)) ?? nil
+        returnStatus = (try? c.decodeIfPresent(String.self, forKey: .returnStatus)) ?? nil
     }
     private enum K: String, CodingKey {
         case id, listingId, buyerId, lines, subtotal, deliveryFee, feePaidBy, deliveryMode, payment, dropLabel, status, acceptBy, createdAt, cancelledBy
         case shipTo, carrier, trackingNo, trackingUrl, shippedAt, deliveredAt
         case acceptedAt, assignedTo, boostFee, pickupOfferedAt, itemChange, issueFlag, issueNote, locationNote, resolutionActor
+        case handoverMode, ringBell, proofPhotoUrl, returnStatus
     }
 
     public var shipped: Bool { deliveryMode == "SHIP" }

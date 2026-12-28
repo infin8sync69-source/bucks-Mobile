@@ -274,14 +274,10 @@ fun HomeSearchScreen(vm: BucksViewModel, onBack: () -> Unit, onSearchAll: (Strin
 /** Home's top row (Regular glass): You Pro Hub avatar on the start, then Cart + Inbox on the end (no search bar up top). */
 @Composable
 private fun HomeTopBar(vm: BucksViewModel, source: GlassSource?, unread: Int, onYouHub: () -> Unit, onMessages: () -> Unit, modifier: Modifier = Modifier) {
-    val me = vm.social.me; val name = me?.name ?: vm.state.collectAsState().value.user?.name.orEmpty()
+    val s by vm.state.collectAsState()
+    val hasLive = vm.myListings.pendingCount > 0 || vm.myListings.activity.any { it.ordersWaiting > 0 } || s.vehicleOnline || s.driverRide != null
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        GlassSurface(Modifier.size(48.dp).clip(CircleShape).clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = stringResource(R.string.you_title), onClick = onYouHub),
-            tier = GlassTier.REGULAR, shape = CircleShape, source = source) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Avatar(initials(name.ifBlank { "?" }), size = 40, tinted = true, photoUrl = me?.photoUrl)
-            }
-        }
+        ProHubButton(liveDot = hasLive, onClick = onYouHub)
         Spacer(Modifier.weight(1f))
         GlassSurface(tier = GlassTier.REGULAR, shape = RoundedCornerShape(28.dp), source = source) {
             Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -689,16 +685,8 @@ fun HomeScreen(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Surface(
-                    shape = CircleShape,
-                    shadowElevation = 4.dp,
-                    color = MaterialTheme.colorScheme.surface,
-                    modifier = Modifier.size(44.dp).clip(CircleShape).clickable(onClick = onYouHub)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Avatar(initials(name.ifBlank { "?" }), size = 38, tinted = true, photoUrl = me?.photoUrl)
-                    }
-                }
+                val hasLivePro = vm.myListings.pendingCount > 0 || vm.myListings.activity.any { it.ordersWaiting > 0 } || s.vehicleOnline || s.driverRide != null
+                ProHubButton(liveDot = hasLivePro, onClick = onYouHub)
                 Surface(
                     shape = CircleShape,
                     shadowElevation = 4.dp,

@@ -80,12 +80,12 @@ fun YouHubScreen(
         ) {
             GlassBackButton(onBack)
             Text(
-                stringResource(R.string.you_title),
+                "Bucks Pro",
                 style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.weight(1f).padding(start = 12.dp)
             )
-            GlassIconButton(Icons.Outlined.Settings, stringResource(R.string.gl_cd_settings), onClick = onSettings)
+            GlassIconButton(Icons.Rounded.QrCode2, "Bucks ID QR") { onOpen(Routes.BUCKS_ID) }
         }
 
         Column(
@@ -203,6 +203,8 @@ fun YouHubScreen(
             }
 
             HubGroupCard {
+                HubMenuRow("My Pro profile (CV)", badge = "Work & skills") { onOpen(Routes.PRO_PROFILE) }
+                Divider()
                 HubMenuRow(stringResource(R.string.you_row_create_biz), badge = if (isPro) stringResource(R.string.you_row_create_biz_sub) else "PRO") { onOpen(Routes.PRO_ONBOARD) }
                 Divider()
                 HubMenuRow(stringResource(R.string.you_row_attach_bike), badge = if (isPro) stringResource(R.string.you_row_attach_bike_sub) else "PRO") {
@@ -216,20 +218,6 @@ fun YouHubScreen(
                 HubMenuRow(stringResource(R.string.you_row_invites), count = vm.myListings.pendingCount) { onOpen(Routes.INVITES) }
                 Divider()
                 HubMenuRow(stringResource(R.string.you_row_recommend)) { onOpen(Routes.RECOMMEND_SCAN) }
-            }
-
-            HubGroupCard {
-                HubMenuRow(stringResource(R.string.you_row_settings), onClick = onSettings)
-                Divider()
-                HubMenuRow(stringResource(R.string.you_row_help)) { onOpen(Routes.HELP) }
-                Divider()
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = 54.dp).clickable(role = Role.Button, onClick = onLogout).padding(horizontal = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(stringResource(R.string.you_row_logout), style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium), color = MaterialTheme.status.bad, modifier = Modifier.weight(1f))
-                    Icon(Icons.AutoMirrored.Rounded.Logout, null, Modifier.size(18.dp), tint = MaterialTheme.status.bad)
-                }
             }
         }
     }

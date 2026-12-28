@@ -90,6 +90,7 @@ jobs:
           tag_name: build-${{ github.run_number }}
           name: Test build ${{ github.run_number }} (${{ github.ref_name }})
           target_commitish: ${{ github.sha }}
-          prerelease: true
+          prerelease: ${{ github.ref_name != 'main' }}
+          make_latest: ${{ github.ref_name == 'main' && 'true' || 'false' }}
           body_path: notes.md
           files: bucks-pilot-${{ github.run_number }}.apk

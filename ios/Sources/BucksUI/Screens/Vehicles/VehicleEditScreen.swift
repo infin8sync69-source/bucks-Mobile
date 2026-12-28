@@ -185,8 +185,8 @@ private struct VehicleForm: View {
                     .background(RoundedRectangle(cornerRadius: BucksRadius.medium, style: .continuous).fill(BucksColor.surfaceContainer))
                     .padding(.bottom, 14)
                 }
-                BucksField(Binding(get: { model }, set: { if owner { model = String($0.prefix(60)) } }), label: "Model", placeholder: "Honda Activa, Bajaj RE, Maruti Dzire", readOnly: !owner)
-                BucksField(Binding(get: { plate }, set: { if owner { plate = String($0.uppercased().filter { $0.isLetter || $0.isNumber }.prefix(12)) } }), label: "Number plate", placeholder: "KA05AB1234", readOnly: !owner).bucksAutocapCharacters()
+                BucksField(Binding(get: { model }, set: { if owner { model = String($0.prefix(60)) } }), label: "Model", placeholder: "Vehicle model", readOnly: !owner)
+                BucksField(Binding(get: { plate }, set: { if owner { plate = String($0.uppercased().filter { $0.isLetter || $0.isNumber }.prefix(12)) } }), label: "Number plate", placeholder: "Number plate", readOnly: !owner).bucksAutocapCharacters()
                 if owner {
                     HStack(spacing: 10) {
                         BucksField(Binding(get: { basePriceText }, set: { basePriceText = String($0.filter(\.isNumber).prefix(4)) }), label: "Base fare (₹)", placeholder: kind == "CAB" ? "40" : "25", keyboard: .number)
@@ -258,14 +258,14 @@ private struct VehicleForm: View {
     private func nextStep() {
         let p = plate.trimmingCharacters(in: .whitespaces).uppercased().replacingOccurrences(of: " ", with: "")
         if kind.isEmpty { session.toast("Pick the vehicle type."); return }
-        if p.count < 6 { session.toast("Enter the full number plate, like KA05AB1234."); return }
+        if p.count < 6 { session.toast("Enter the full vehicle number plate."); return }
         step = 2
     }
 
     private func save() {
         let p = plate.trimmingCharacters(in: .whitespaces).uppercased().replacingOccurrences(of: " ", with: "")
         if kind.isEmpty { session.toast("Pick the vehicle type."); return }
-        if p.count < 6 { session.toast("Enter the full number plate, like KA05AB1234."); return }
+        if p.count < 6 { session.toast("Enter the full vehicle number plate."); return }
         guard let me = session.me?.id else { return }
         let name = model.trimmingCharacters(in: .whitespaces)
         let bp = Int(basePriceText.trimmingCharacters(in: .whitespaces))

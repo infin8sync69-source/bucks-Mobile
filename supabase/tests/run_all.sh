@@ -40,6 +40,8 @@ update public.settings set value = 0.8 where key = 'ride_min_km_factor';
 update public.settings set value = 1 where key = 'golive_gate';
 -- Pro onboarding gate is enforced in production, but legacy scenario suites test listing & vehicle creation directly.
 insert into public.billing_config (key, value) values ('enforce_pro_gate', 'off') on conflict (key) do update set value = excluded.value;
+-- Hard supply gates (locality_readiness.sql) are enforced in production; legacy suites omit driver fixtures. locality_readiness_scenarios.sql switches it back on.
+update public.settings set value = 0 where key = 'enforce_supply_gates';
 grant select (auth_uid) on public.profiles to authenticated;
 SQL
 

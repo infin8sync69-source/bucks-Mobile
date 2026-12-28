@@ -96,6 +96,11 @@ files=(
   migrations/pro_single_plan.sql
   migrations/marketplace_resilience.sql
   migrations/order_ring_alerts.sql
+  migrations/delivery_p1.sql
+  migrations/business_profile_docs.sql
+  migrations/locality_readiness.sql
+  migrations/post_creation_p1.sql
+  migrations/referral_invites.sql
 )
 
 case "${1:-}" in

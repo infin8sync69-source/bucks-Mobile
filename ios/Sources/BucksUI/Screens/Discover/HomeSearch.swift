@@ -12,10 +12,18 @@ struct PeopleResults: View {
     @State private var people: [PersonHit] = []
     @State private var allPeople = false
     @State private var sent: Set<String> = []
+    @State private var failed = false
+    @State private var retry = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if !people.isEmpty {
+            if failed {
+                HStack(spacing: 10) {
+                    Text("Couldn't load people.").bucks(.bodySmall).foregroundStyle(BucksColor.onSurfaceVariant)
+                    Button("Try again") { retry += 1 }.buttonStyle(.plain).bucksFont(.labelLarge).foregroundStyle(BucksColor.primary)
+                }
+                .padding(.vertical, 6)
+            } else if !people.isEmpty {
                 GlassSectionLabel("People")
                 ForEach(Array((allPeople ? people : Array(people.prefix(3))).enumerated()), id: \.element.id) { i, h in
                     PersonResultCard(hit: h, state: syncState(h), onOpen: { router.push(.person(h.id)) },
@@ -30,7 +38,7 @@ struct PeopleResults: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .task(id: query) { await findPeople() }
+        .task(id: "\(query)|\(session.me?.id ?? "")|\(retry)") { await findPeople() }
     }
 
     private func syncState(_ h: PersonHit) -> String {
@@ -40,13 +48,25 @@ struct PeopleResults: View {
     }
 
     private func findPeople() async {
-        allPeople = false
+        allPeople = false; failed = false
         let t = peopleQuery(query)
         guard t.count >= 2, session.me != nil else { people = []; onLoaded([]); return }
         try? await Task.sleep(nanoseconds: 300_000_000)
         if Task.isCancelled { return }
-        people = (try? await Backend.shared.searchPeople(t)) ?? []
-        onLoaded(people)
-        if people.isEmpty == false { session.social.refreshSyncs() }
+        do {
+            let found = try await Backend.shared.searchPeople(t)
+            if Task.isCancelled { return }
+            people = found
+            onLoaded(found)
+            if !found.isEmpty {
+                await session.social.namesFor(found.map(\.id))
+                session.social.refreshSyncs()
+            }
+        } catch is CancellationError {
+            return
+        } catch {
+            if Task.isCancelled { return }
+            people = []; failed = true; onLoaded([])
+        }
     }
 }

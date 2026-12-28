@@ -201,7 +201,7 @@
     <string name="g7_pin_move_near">Move the map until the pin sits on the place. Near %1$s.</string>
     <string name="g7_pin_move">Move the map until the pin sits on the place.</string>
     <string name="g7_pin_name">Name of the place</string>
-    <string name="g7_pin_name_hint">e.g. Sai Baba Temple, Ward 12</string>
+    <string name="g7_pin_name_hint">Place name</string>
     <string name="g7_pin_saved_note">Saved on Bucks so neighbours can find it too.</string>
     <string name="g7_pin_saving">Saving…</string>
     <string name="g7_pin_use">Use this place</string>
@@ -223,7 +223,7 @@
     <string name="g7_pro_edit_biz">Edit business profile</string>
     <string name="g7_pro_create_biz">Create a business profile</string>
     <string name="g7_pro_biz_name">Business name</string>
-    <string name="g7_pro_biz_name_hint">Sri Lakshmi Stores</string>
+    <string name="g7_pro_biz_name_hint">Business name</string>
     <string name="g7_pro_category">Category</string>
     <string name="g7_pro_reach">Reach</string>
     <string name="g7_pro_local">Local, within 5 km</string>
@@ -239,7 +239,7 @@
     <string name="g7_pro_ph_furniture">Teak dining table</string>
     <string name="g7_pro_ph_electronics">Wireless earbuds</string>
     <string name="g7_pro_ph_item">Item or service</string>
-    <string name="g7_pro_ph_pack">Pack size, e.g. 1 kg</string>
+    <string name="g7_pro_ph_pack">Pack size</string>
     <string name="g7_pro_ph_material">Material and size</string>
     <string name="g7_pro_ph_brand">Brand and warranty</string>
     <string name="g7_pro_ph_detail">Detail (optional)</string>
@@ -296,10 +296,10 @@
     <string name="g7_addr_looking">Looking up the city…</string>
     <string name="g7_addr_err_pincode">Enter a 6-digit pincode.</string>
     <string name="g7_addr_line1">House or flat number and street</string>
-    <string name="g7_addr_line1_hint">e.g. 12, 4th Cross, MG Road</string>
+    <string name="g7_addr_line1_hint">House number and street</string>
     <string name="g7_addr_err_line1">Enter the house or flat number and street.</string>
     <string name="g7_addr_line2">Area or landmark (optional)</string>
-    <string name="g7_addr_line2_hint">e.g. near the park</string>
+    <string name="g7_addr_line2_hint">Area or landmark</string>
     <string name="g7_addr_city">City</string>
     <string name="g7_addr_state">State</string>
     <string name="g7_addr_make_default">Make this my default address</string>
@@ -351,7 +351,7 @@
     <string name="g7_cart_deliver_to">Deliver to</string>
     <string name="g7_cart_why_drop">Add where to deliver above (a house number or a landmark), then place the order.</string>
     <string name="g7_cart_why_address">Add a shipping address above, then place the order.</string>
-    <string name="g7_cart_deliver_to_hint">e.g. 4th block, near the park, 2nd floor</string>
+    <string name="g7_cart_deliver_to_hint">Delivery address</string>
     <string name="g7_cart_need_location">Turn on location for delivery. The driver needs your exact drop point, and the fee is based on it. You can still choose \"I\'ll pick up\".</string>
     <string name="g7_cart_drop_pinned">Drivers come to the spot pinned for %1$s. The label helps them find the door.</string>
     <string name="g7_cart_this_address">this address</string>
@@ -497,7 +497,7 @@
     <string name="g7_dash_image_unreadable">Couldn\'t read that image. Try a JPG or PNG photo.</string>
     <string name="g7_dash_post_as">Post as %1$s</string>
     <string name="g7_dash_post_note">Offers, new stock, finished work. People nearby and everyone synced with you see it in their feed.</string>
-    <string name="g7_dash_post_hint_skill">Just finished a kitchen rewiring in Jayanagar…</string>
+    <string name="g7_dash_post_hint_skill">Write an update</string>
     <string name="g7_dash_post_hint_shop">Fresh stock in today…</string>
     <string name="g7_dash_add_photo">Add photo</string>
     <string name="g7_dash_posting">Posting…</string>

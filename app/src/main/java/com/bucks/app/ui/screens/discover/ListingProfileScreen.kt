@@ -203,17 +203,25 @@ fun ListingProfileScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onO
                     if (l.kind == "BUSINESS" && (p.members >= 2 || p.mine) && type?.tabs?.contains("team") != false) { SectionTitle(stringResource(R.string.g3_lp_stat_team), Modifier.padding(start = Gutter, end = Gutter, top = 8.dp)); TeamTab(vm, p) } }
                 ProfileTab.MEDIA -> GalleryTab(vm, l, p.mine)
                 ProfileTab.FILES -> {
-                    ShowcaseDocsSection(vm, id, p.mine, onManage = { onShowcaseDocs(id) })
-                    val postFiles = p.posts.flatMap { it.media }.mapNotNull { m ->
-                        (m as? JsonObject)?.let { o ->
-                            val path = (o["path"] as? JsonPrimitive)?.content.orEmpty()
-                            val mime = (o["mime"] as? JsonPrimitive)?.content.orEmpty()
-                            val ext = path.substringAfterLast('.', "").lowercase()
-                            val visual = mime.startsWith("image/", true) || mime.startsWith("video/", true) || (mime.isBlank() && ext in setOf("jpg", "jpeg", "png", "webp", "heic", "gif", "mp4", "mov"))
-                            if (path.isNotBlank() && !visual) path to mime else null
-                        }
+                    var docsRefresh by remember(id) { mutableIntStateOf(0) }
+                    if (l.kind == "BUSINESS" && p.mine) {
+                        BusinessUploadedDocsSection(vm, id) { docsRefresh++ }
                     }
-                    com.bucks.app.ui.screens.PostFilesList(vm, postFiles)
+                    key(docsRefresh) {
+                        ShowcaseDocsSection(vm, id, p.mine, onManage = { onShowcaseDocs(id) })
+                    }
+                    if (l.kind != "BUSINESS") {
+                        val postFiles = p.posts.flatMap { it.media }.mapNotNull { m ->
+                            (m as? JsonObject)?.let { o ->
+                                val path = (o["path"] as? JsonPrimitive)?.content.orEmpty()
+                                val mime = (o["mime"] as? JsonPrimitive)?.content.orEmpty()
+                                val ext = path.substringAfterLast('.', "").lowercase()
+                                val visual = mime.startsWith("image/", true) || mime.startsWith("video/", true) || (mime.isBlank() && ext in setOf("jpg", "jpeg", "png", "webp", "heic", "gif", "mp4", "mov"))
+                                if (path.isNotBlank() && !visual) path to mime else null
+                            }
+                        }
+                        com.bucks.app.ui.screens.PostFilesList(vm, postFiles)
+                    }
                 }
                 ProfileTab.PRODUCTS -> StoreProducts(vm, p, onMessage = { message() }, onCart = onCart)
                 ProfileTab.SERVICES -> ServicesTab(vm, p, type, onOpenChat)

@@ -47,6 +47,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -94,12 +95,36 @@ enum class Width { COMPACT, MEDIUM, EXPANDED }
 class CartAction(val count: Int, val open: () -> Unit)
 val LocalCartAction = androidx.compose.runtime.compositionLocalOf<CartAction?> { null }
 
+/** Consistent rounded-square Bucks Pro & Activity Hub emblem shared across all 4 discovery tabs. */
+@Composable
+fun ProHubButton(liveDot: Boolean = false, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Box(
+        modifier.size(44.dp).clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.inverseSurface)
+            .clickable(role = Role.Button, onClickLabel = "Bucks Pro & Activity Hub", onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            "PRO",
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black, letterSpacing = 0.6.sp),
+            color = MaterialTheme.colorScheme.inverseOnSurface,
+            maxLines = 1
+        )
+        if (liveDot) {
+            Box(
+                Modifier.align(Alignment.TopEnd).padding(5.dp).size(8.dp)
+                    .clip(CircleShape).background(MaterialTheme.status.good)
+            )
+        }
+    }
+}
+
 @Composable
 fun BucksTopBar(title: String? = null, onMenu: (() -> Unit)? = null, onBack: (() -> Unit)? = null, unread: Int = 0, onChat: (() -> Unit)? = null, actions: @Composable RowScope.() -> Unit = {}) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         when {
             onBack != null -> Box(Modifier.padding(start = 8.dp, end = 4.dp)) { GlassBackButton(onBack) }
-            onMenu != null -> IconButton(onClick = onMenu) { Icon(Icons.Rounded.Menu, stringResource(R.string.g4_cd_menu), Modifier.size(28.dp)) }
+            onMenu != null -> Box(Modifier.padding(start = 6.dp, end = 6.dp)) { ProHubButton(onClick = onMenu) }
             else -> Spacer(Modifier.width(48.dp))
         }
         if (title == null) Box(Modifier.weight(1f).padding(start = 8.dp)) { BucksWordmark(height = 26.dp) }
@@ -273,8 +298,9 @@ private fun SheetGlass(modifier: Modifier = Modifier, scrollable: Boolean = fals
 
 @Composable
 fun Avatar(text: String? = null, icon: ImageVector? = null, size: Int = 44, tinted: Boolean = true, photoUrl: String? = null) {
-    Box(Modifier.size(size.dp).clip(CircleShape).background(if (tinted) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
-        // The initials stay underneath while the photo loads (and if it can't), so the circle is never blank.
+    val shape = RoundedCornerShape((size * 0.24f).dp)
+    Box(Modifier.size(size.dp).clip(shape).background(if (tinted) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
+        // The initials stay underneath while the photo loads (and if it can't), so the avatar is never blank.
         if (icon != null) Icon(icon, null, tint = if (tinted) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size((size * 0.5).dp))
         else Text(text ?: "?", color = if (tinted) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface, style = if (size >= 64) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleSmall)
         if (!photoUrl.isNullOrBlank()) coil.compose.AsyncImage(photoUrl, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)

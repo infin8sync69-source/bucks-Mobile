@@ -6,7 +6,7 @@ public enum Route: Hashable {
     // Booking and the ride in progress
     case destination, chooseRide, confirmPickup, searching, driverFound, inRide, pay, rateRide
     // Driver and account
-    case vehicles, vehicleEdit(String?), vehicleStats, paymentQr, editProfile, invites, account
+    case vehicles, vehicleEdit(String?), vehicleStats, paymentQr, editProfile, invites, account, proHub, proProfile
     // Discover
     case search, listing(String)
     /// Property listings (ASSET) for a deal (RENT, LEASE, SELL) and an optional property type.

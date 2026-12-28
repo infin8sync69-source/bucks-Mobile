@@ -270,7 +270,7 @@ private struct ApplySheet: View {
                 Muted("\(job.listingTitle) · \(job.pay.allSatisfy(\.isWhitespace) ? "Pay on request" : job.pay)").padding(.top, 2).padding(.bottom, 14)
                 FieldLabel("Apply with")
                 if skills.isEmpty {
-                    Notice("You don't have a skill profile yet. Add one under Menu > Bucks Pro > Create > Skill profile (for example Delivery driver, Tailor, Electrician) so businesses can see your experience and reviews. You can still apply now with a note.")
+                    Notice("You don't have a skill profile yet. Add one under Menu > Bucks Pro > Create > Skill profile so businesses can see your experience and reviews. You can still apply now with a note.")
                 } else {
                     FlowChips(skills.map(\.title), selected: Set(skills.filter { selected.contains($0.id) }.map(\.title))) { title in
                         if let s = skills.first(where: { $0.title == title }) { if selected.contains(s.id) { selected.remove(s.id) } else { selected.insert(s.id) } }

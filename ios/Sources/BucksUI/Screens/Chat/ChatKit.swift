@@ -188,7 +188,7 @@ struct MessageInfoSheet: View {
         ForEach(people) { p in
             let name = session.social.nameOf(p.profileId)
             HStack(spacing: 12) {
-                Avatar(initials: initials(name.isEmpty ? "?" : name), size: 36)
+                Avatar(initials: initials(name.isEmpty ? "?" : name), size: 36, photoUrl: session.social.photoOf(p.profileId))
                 Text(name).bucks(.bodyLarge).foregroundStyle(BucksColor.onSurface).lineLimit(1)
             }.padding(.vertical, 6)
         }

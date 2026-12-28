@@ -15,6 +15,8 @@ struct CloudCartScreen: View {
     /// Per shop: its store riders, and the delivery agents (bikes) online near it now. Missing = not known, and then nothing is said.
     @State private var riderIds: [String: Set<String>] = [:]
     @State private var agents: [String: Set<String>] = [:]
+    @State private var readiness: [String: ShopDeliveryReadiness] = [:]
+    @State private var reportedGapIds: Set<String> = []
     @State private var dropLabel = ""
     @State private var confirmClear = false
     @State private var seeded = false
@@ -64,6 +66,13 @@ struct CloudCartScreen: View {
                 if hasRiders[id] == nil { let r = await commerce.storeRiderIds(id); if let r { riderIds[id] = r }; hasRiders[id] = !(r ?? []).isEmpty }
                 if points[id] == nil, let p = try? await Backend.shared.listingPoint(id) { points[id] = p }
                 if agents[id] == nil, let at = points[id], let a = await commerce.agentsOnlineNear(at) { agents[id] = a }
+                if readiness[id] == nil, let sr = await Backend.shared.shopDeliveryReadiness(listingId: id) {
+                    readiness[id] = sr
+                    if sr.marketplaceState != "AVAILABLE", let at = points[id], !reportedGapIds.contains(id) {
+                        reportedGapIds.insert(id)
+                        await Backend.shared.reportSupplyGap(kind: "DELIVERY", lat: at.lat, lng: at.lng)
+                    }
+                }
             }
             commerce.loadAddresses()
         }
@@ -88,8 +97,12 @@ struct CloudCartScreen: View {
                 Text("How do you want it?").bucks(.titleLarge).foregroundStyle(BucksColor.onSurface).padding(.bottom, 4)
                 if ships(st) { cartOptionRow("truck.box.fill", "Ship to my address", shipFee(st) == 0 ? "Free shipping" : "Shipping \(rupees(shipFee(st)))", selected: mode == "SHIP") { modes[shop.id] = "SHIP"; modeSheetFor = nil } }
                 if near(st) {
-                    cartOptionRow("bicycle", "Delivery by a Bucks driver", freeDelivery ? "Free delivery" : "₹20 + ₹8/km · paid at door", selected: mode == "MARKETPLACE") { modes[shop.id] = "MARKETPLACE"; modeSheetFor = nil }
-                    if hasRiders[shop.id] == true { cartOptionRow("storefront.fill", "Store's own driver", freeDelivery ? "Free delivery" : "₹20 + ₹8/km · with order", selected: mode == "STORE_RIDER") { modes[shop.id] = "STORE_RIDER"; modeSheetFor = nil } }
+                    let mpReason = modeUnavailableReason(st, mode: "MARKETPLACE")
+                    cartOptionRow("bicycle", "Delivery by a Bucks driver", mpReason ?? (freeDelivery ? "Free delivery" : "₹20 + ₹8/km · paid at door"), selected: mode == "MARKETPLACE", enabled: mpReason == nil) { modes[shop.id] = "MARKETPLACE"; modeSheetFor = nil }
+                    if hasRiders[shop.id] == true || (readiness[shop.id]?.storeRidersTotal ?? 0) > 0 {
+                        let srReason = modeUnavailableReason(st, mode: "STORE_RIDER")
+                        cartOptionRow("storefront.fill", "Store's own driver", srReason ?? (freeDelivery ? "Free delivery" : "₹20 + ₹8/km · with order"), selected: mode == "STORE_RIDER", enabled: srReason == nil) { modes[shop.id] = "STORE_RIDER"; modeSheetFor = nil }
+                    }
                     cartOptionRow("figure.walk", "I'll pick up", "No delivery fee · collect when ready", selected: mode == "PICKUP") { modes[shop.id] = "PICKUP"; modeSheetFor = nil }
                 }
                 Spacer(minLength: 0)
@@ -153,13 +166,42 @@ struct CloudCartScreen: View {
         let above = num(st, "free_ship_above")
         return above > 0 && st.amount >= above ? 0 : num(st, "ship_fee")
     }
+    private func modeUnavailableReason(_ st: CommerceStore.StoreCart, mode: String) -> String? {
+        guard near(st), let r = readiness[st.listing.id] else { return nil }
+        let km = max(1, r.deliveryRadiusM / 1000)
+        switch mode {
+        case "MARKETPLACE":
+            if r.marketplaceState == "NO_LOCAL_SUPPLY" { return "No delivery riders registered within \(km) km yet" }
+            if r.marketplaceState == "OFFLINE_NOW" { return "Delivery riders here are offline right now" }
+            return nil
+        case "STORE_RIDER":
+            if r.storeRiderState == "NO_LOCAL_SUPPLY" { return "No store riders assigned yet" }
+            if r.storeRiderState == "OFFLINE_NOW" { return "Store riders are offline right now" }
+            return nil
+        default: return nil
+        }
+    }
+
     private func modeOf(_ st: CommerceStore.StoreCart) -> String {
         let id = st.listing.id
+        let r = readiness[id]
         let m = modes[id] ?? ((!near(st) && ships(st)) ? "SHIP" : "MARKETPLACE")
-        if m == "SHIP" && !ships(st) { return "MARKETPLACE" }
-        if m == "STORE_RIDER" && hasRiders[id] != true { return "MARKETPLACE" }
-        if m != "SHIP" && !near(st) && ships(st) { return "SHIP" }
-        return m
+        let candidate: String
+        if m == "SHIP" && !ships(st) { candidate = "MARKETPLACE" }
+        else if m == "STORE_RIDER" && hasRiders[id] != true && (r?.storeRidersTotal ?? 0) == 0 { candidate = "MARKETPLACE" }
+        else if m != "SHIP" && !near(st) && ships(st) { candidate = "SHIP" }
+        else { candidate = m }
+        if candidate == "MARKETPLACE", near(st), let r, r.marketplaceState != "AVAILABLE" {
+            if r.storeRiderState == "AVAILABLE" { return "STORE_RIDER" }
+            if ships(st) { return "SHIP" }
+            return "PICKUP"
+        }
+        if candidate == "STORE_RIDER", near(st), let r, r.storeRiderState != "AVAILABLE" {
+            if r.marketplaceState == "AVAILABLE" { return "MARKETPLACE" }
+            if ships(st) { return "SHIP" }
+            return "PICKUP"
+        }
+        return candidate
     }
     private func paymentOf(_ st: CommerceStore.StoreCart) -> String {
         let p = payments[st.listing.id] ?? "UPI"
@@ -213,7 +255,7 @@ struct CloudCartScreen: View {
                                 Text(commerce.addresses.isEmpty ? "Add saved address" : "Manage saved addresses").bucks(.labelLarge).foregroundStyle(BucksColor.primary)
                             }
                         }.buttonStyle(.plain).padding(.bottom, 8)
-                        BucksField(Binding(get: { dropLabel }, set: { dropLabel = String($0.prefix(250)) }), label: "Full delivery address (house, street, landmark)", placeholder: "e.g. #14, 2nd floor, near park, 4th block")
+                        BucksField(Binding(get: { dropLabel }, set: { dropLabel = String($0.prefix(250)) }), label: "Full delivery address (house, street, landmark)", placeholder: "Delivery address")
                         if here == nil {
                             Notice("Turn on location to get it delivered. The driver needs your exact drop point, and the fee is worked out from it. You can still choose \"I'll pick up\".").padding(.bottom, 14)
                         } else {
@@ -281,10 +323,10 @@ struct CloudCartScreen: View {
             .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(BucksColor.surface))
             .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(BucksColor.outlineVariant, lineWidth: 1))
             .padding(.top, 12)
-            // Keep only actionable warnings visible by default.
-            if let w = noRiderWarning(shop.title, mode: mode, near: near(st), riderIds: riderIds[shop.id], agents: agents[shop.id]) {
-                Notice(w).padding(.top, 10).padding(.bottom, 4)
-                ShareSmallButton(title: "Invite a delivery agent", text: Invite.shareText(Invite.deliveryAgent(near: shop.area.isEmpty ? shop.title : shop.area)), tonal: true)
+            // Surface real local delivery supply gap even after auto-switching safely to Pick-up.
+            if let gapMsg = modeUnavailableReason(st, mode: "MARKETPLACE") ?? noRiderWarning(shop.title, mode: mode, near: near(st), riderIds: riderIds[shop.id], agents: agents[shop.id]) {
+                Notice("\(gapMsg). Order for pick-up or invite a rider to unlock delivery here.").padding(.top, 10).padding(.bottom, 4)
+                ShareSmallButton(title: "Invite a delivery rider", text: Invite.shareText(Invite.deliveryAgent(near: shop.area.isEmpty ? shop.title : shop.area)), tonal: true)
                     .fixedSize().padding(.bottom, 6)
             }
             // Each shop is its own cart (QA BUG-062/063): with more than one, any shop can be checked out on its own; the rest stay here.
@@ -336,12 +378,12 @@ struct CloudCartScreen: View {
         return "You pay the shop through your UPI app from the order page; the shop's QR is filled in for you."
     }
 
-    private func cartOptionRow(_ icon: String, _ title: String, _ subtitle: String, selected: Bool, action: @escaping () -> Void) -> some View {
+    private func cartOptionRow(_ icon: String, _ title: String, _ subtitle: String, selected: Bool, enabled: Bool = true, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 12) {
-                Image(systemName: icon).font(.system(size: 18)).foregroundStyle(BucksColor.primary).frame(width: 24)
+                Image(systemName: icon).font(.system(size: 18)).foregroundStyle(enabled ? BucksColor.primary : BucksColor.onSurfaceVariant).frame(width: 24)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(title).bucks(.titleSmall).foregroundStyle(BucksColor.onSurface)
+                    Text(title).bucks(.titleSmall).foregroundStyle(enabled ? BucksColor.onSurface : BucksColor.onSurfaceVariant)
                     Muted(subtitle)
                 }.frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: selected ? "largecircle.fill.circle" : "circle").foregroundStyle(selected ? BucksColor.primary : BucksColor.outline)
@@ -349,7 +391,8 @@ struct CloudCartScreen: View {
             .padding(.horizontal, 14).padding(.vertical, 12).frame(minHeight: 52)
             .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(selected ? BucksColor.primary.opacity(0.08) : BucksColor.surface))
             .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(selected ? BucksColor.primary : BucksColor.outlineVariant, lineWidth: selected ? 1.5 : 1))
-        }.buttonStyle(.plain)
+            .opacity(enabled ? 1.0 : 0.55)
+        }.buttonStyle(.plain).disabled(!enabled)
     }
 
     private var footNote: String {
@@ -362,6 +405,7 @@ struct CloudCartScreen: View {
     private var hasFullDrop: Bool { dropLabel.trimmingCharacters(in: .whitespacesAndNewlines).count >= 10 }
     private var canPlace: Bool {
         !commerce.placing && !stores.contains(where: blocked)
+            && !stores.contains(where: { modeUnavailableReason($0, mode: modeOf($0)) != nil })
             && (!needsDrop || (hasFullDrop && here != nil))
             && (!needsAddress || address != nil)
     }
@@ -370,6 +414,7 @@ struct CloudCartScreen: View {
     private func canPlace(_ st: CommerceStore.StoreCart) -> Bool {
         let m = modeOf(st)
         return !commerce.placing && !blocked(st)
+            && modeUnavailableReason(st, mode: m) == nil
             && (!["MARKETPLACE", "STORE_RIDER"].contains(m) || (hasFullDrop && here != nil))
             && (m != "SHIP" || address != nil)
     }

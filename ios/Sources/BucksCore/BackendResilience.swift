@@ -83,8 +83,192 @@ public struct AutoDeliveryQuote: Codable, Hashable, Sendable {
     public var autosOnline: Int
 }
 
-/// RPC wrappers for supabase/migrations/marketplace_resilience.sql (matches BackendResilience.kt).
+public struct DeliveryBriefItem: Codable, Hashable, Sendable, Identifiable {
+    public var name: String
+    public var qty: Int
+    public var note: String
+    public var id: String { "\(qty)x-\(name)-\(note)" }
+
+    public init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: K.self)
+        name = (try? c.decodeIfPresent(String.self, forKey: .name)) ?? "Item"
+        qty = (try? c.decodeIfPresent(Int.self, forKey: .qty)) ?? 1
+        note = (try? c.decodeIfPresent(String.self, forKey: .note)) ?? ""
+    }
+    private enum K: String, CodingKey { case name, qty, note }
+}
+
+public struct DeliveryBrief: Codable, Hashable, Sendable {
+    public var orderId: String
+    public var orderCode: String
+    public var orderStatus: String
+    public var deliveryMode: String
+    public var isPrepaid: Bool
+    public var collectAmount: Int
+    public var payment: String
+    public var items: [DeliveryBriefItem]
+    public var handoverMode: String
+    public var ringBell: Bool
+    public var locationNote: String
+    public var proofPhotoUrl: String?
+    public var returnStatus: String?
+    public var arrivedAt: String?
+    public var shopWaitS: Int
+    public var shopDelayWaitS: Int
+    public var buyerUnreachableWaitS: Int
+    public var buyerName: String
+    public var shopName: String
+    public var listingId: String
+
+    public init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: K.self)
+        orderId = (try? c.decodeIfPresent(String.self, forKey: .orderId)) ?? ""
+        orderCode = (try? c.decodeIfPresent(String.self, forKey: .orderCode)) ?? ""
+        orderStatus = (try? c.decodeIfPresent(String.self, forKey: .orderStatus)) ?? ""
+        deliveryMode = (try? c.decodeIfPresent(String.self, forKey: .deliveryMode)) ?? "MARKETPLACE"
+        isPrepaid = (try? c.decodeIfPresent(Bool.self, forKey: .isPrepaid)) ?? true
+        collectAmount = (try? c.decodeIfPresent(Int.self, forKey: .collectAmount)) ?? 0
+        payment = (try? c.decodeIfPresent(String.self, forKey: .payment)) ?? "UPI"
+        items = (try? c.decodeIfPresent([DeliveryBriefItem].self, forKey: .items)) ?? []
+        handoverMode = (try? c.decodeIfPresent(String.self, forKey: .handoverMode)) ?? "HAND_TO_ME"
+        ringBell = (try? c.decodeIfPresent(Bool.self, forKey: .ringBell)) ?? true
+        locationNote = (try? c.decodeIfPresent(String.self, forKey: .locationNote)) ?? ""
+        proofPhotoUrl = (try? c.decodeIfPresent(String.self, forKey: .proofPhotoUrl)) ?? nil
+        returnStatus = (try? c.decodeIfPresent(String.self, forKey: .returnStatus)) ?? nil
+        arrivedAt = (try? c.decodeIfPresent(String.self, forKey: .arrivedAt)) ?? nil
+        shopWaitS = (try? c.decodeIfPresent(Int.self, forKey: .shopWaitS)) ?? 0
+        shopDelayWaitS = (try? c.decodeIfPresent(Int.self, forKey: .shopDelayWaitS)) ?? 600
+        buyerUnreachableWaitS = (try? c.decodeIfPresent(Int.self, forKey: .buyerUnreachableWaitS)) ?? 300
+        buyerName = (try? c.decodeIfPresent(String.self, forKey: .buyerName)) ?? ""
+        shopName = (try? c.decodeIfPresent(String.self, forKey: .shopName)) ?? ""
+        listingId = (try? c.decodeIfPresent(String.self, forKey: .listingId)) ?? ""
+    }
+    private enum K: String, CodingKey {
+        case orderId, orderCode, orderStatus, deliveryMode, isPrepaid, collectAmount, payment, items
+        case handoverMode, ringBell, locationNote, proofPhotoUrl, returnStatus, arrivedAt
+        case shopWaitS, shopDelayWaitS, buyerUnreachableWaitS, buyerName, shopName, listingId
+    }
+}
+
+public struct TaskChat: Codable, Hashable, Sendable {
+    public var conversationId: String
+    public var peerId: String
+    public var peerName: String
+    public var party: String
+}
+
+public struct LocalityReadiness: Codable, Hashable, Sendable {
+    public var bikesRegistered: Int
+    public var bikesOnline: Int
+    public var autosRegistered: Int
+    public var autosOnline: Int
+    public var cabsRegistered: Int
+    public var cabsOnline: Int
+    public var deliveryState: String
+    public var bikeRideState: String
+    public var autoRideState: String
+    public var cabRideState: String
+    public var deliveryRadiusM: Int
+
+    public func rideState(_ kind: VehicleKind) -> String {
+        switch kind {
+        case .bike: bikeRideState
+        case .auto: autoRideState
+        case .cab: cabRideState
+        }
+    }
+}
+
+public struct ShopDeliveryReadiness: Codable, Hashable, Sendable {
+    public var bikesRegistered: Int
+    public var bikesOnline: Int
+    public var autosOnline: Int
+    public var storeRidersTotal: Int
+    public var storeRidersOnline: Int
+    public var marketplaceState: String
+    public var storeRiderState: String
+    public var shipsIndia: Bool
+    public var deliveryRadiusM: Int
+}
+
+public struct InviteLink: Codable, Hashable, Sendable {
+    public var id: String
+    public var code: String
+    public var role: String
+    public var area: String
+    public var url: String
+}
+
+public struct InviteProgress: Codable, Hashable, Sendable {
+    public var code: String
+    public var role: String
+    public var serviceKey: String
+    public var areaLabel: String
+    public var signups: Int
+    public var createdAt: String
+}
+
+/// RPC wrappers for supabase/migrations/marketplace_resilience.sql, delivery_p1.sql, locality_readiness.sql, and referral_invites.sql (matches BackendResilience.kt).
 extension Backend {
+    public func createInviteLink(role: String, service: String = "", area: String = "", lat: Double? = nil, lng: Double? = nil, listingId: String? = nil) async -> InviteLink? {
+        var params: [String: Any?] = ["p_role": role, "p_service": service, "p_area": area]
+        if let lat { params["p_lat"] = lat }
+        if let lng { params["p_lng"] = lng }
+        if let listingId { params["p_listing"] = listingId }
+        return try? await rpc("create_invite_link", params)
+    }
+
+    public func claimInvite(code: String) async throws {
+        try await rpcVoid("claim_invite", ["p_code": code.trimmingCharacters(in: .whitespacesAndNewlines)])
+    }
+
+    public func myInviteProgress() async -> [InviteProgress] {
+        (try? await rpcList("my_invite_progress")) ?? []
+    }
+    public func localityReadiness(lat: Double, lng: Double) async -> LocalityReadiness? {
+        (try? await rpcList("locality_readiness", ["p_lat": lat, "p_lng": lng]) as [LocalityReadiness])?.first
+    }
+
+    public func shopDeliveryReadiness(listingId: String) async -> ShopDeliveryReadiness? {
+        (try? await rpcList("shop_delivery_readiness", ["p_listing": listingId]) as [ShopDeliveryReadiness])?.first
+    }
+
+    public func reportSupplyGap(kind: String, lat: Double, lng: Double) async {
+        try? await rpcVoid("report_supply_gap", ["p_kind": kind, "p_lat": lat, "p_lng": lng])
+    }
+    public func deliveryTaskBrief(taskId: String) async -> DeliveryBrief? {
+        try? await rpc("delivery_task_brief", ["p_task": taskId])
+    }
+
+    public func setDropInstructions(orderId: String, handover: String, ringBell: Bool, note: String? = nil) async throws {
+        var params: [String: Any?] = ["p_order": orderId, "p_handover": handover, "p_ring_bell": ringBell]
+        if let note { params["p_note"] = note.trimmingCharacters(in: .whitespacesAndNewlines) }
+        try await rpcVoid("set_drop_instructions", params)
+    }
+
+    public func pingCustomerOutside(taskId: String) async throws {
+        try await rpcVoid("ping_customer_outside", ["p_task": taskId])
+    }
+
+    public func submitDeliveryProof(taskId: String, photoPath: String) async throws {
+        try await rpcVoid("submit_delivery_proof", ["p_task": taskId, "p_photo_path": photoPath.trimmingCharacters(in: .whitespacesAndNewlines)])
+    }
+
+    public func myOrderReturnPin(orderId: String) async -> String? {
+        guard let code: String = try? await rpc("my_order_return_pin", ["p_order": orderId]),
+              code.count == 4 else { return nil }
+        return code
+    }
+
+    public func confirmDeliveryReturn(orderId: String, pin: String? = nil) async throws {
+        var params: [String: Any?] = ["p_order": orderId]
+        if let pin, !pin.isEmpty { params["p_pin"] = pin.trimmingCharacters(in: .whitespaces) }
+        try await rpcVoid("confirm_delivery_return", params)
+    }
+
+    public func ensureTaskChat(taskId: String, party: String = "AUTO") async throws -> TaskChat {
+        try await rpc("ensure_task_chat", ["p_task": taskId, "p_party": party])
+    }
     public func nearbyDeliverySupply(listingId: String) async throws -> DeliverySupply? {
         try await rpcList("nearby_delivery_supply", ["p_listing": listingId]).first
     }

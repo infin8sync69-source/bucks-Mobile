@@ -383,13 +383,11 @@
     <string name="g5_doc_too_big">ডকুমেন্ট 10 MB পর্যন্ত হতে পারে। ছোট ছবি তুলুন।</string>
     <string name="g5_doc_types">শুধু ছবি (JPG, PNG) বা PDF।</string>
     <string name="g5_veh_pick_type">গাড়ির ধরন বাছুন।</string>
-    <string name="g5_veh_plate_short">পুরো নম্বর প্লেট লিখুন, যেমন KA05AB1234।</string>
-    <string name="g5_veh_not_owner">আপনি এই গাড়ি চালান কিন্তু মালিক নন। শুধু মালিক এটা বদলাতে পারেন।</string>
+<string name="g5_veh_not_owner">আপনি এই গাড়ি চালান কিন্তু মালিক নন। শুধু মালিক এটা বদলাতে পারেন।</string>
     <string name="g5_veh_active_warn">এই গাড়ি চেক হয়ে চালু আছে। এর ধরন, নম্বর প্লেট বা ডকুমেন্ট বদলালে আবার রিভিউতে যাবে। Bucks আবার চেক না করা পর্যন্ত এটা অনলাইন হতে পারবে না।</string>
     <string name="g5_veh_type">গাড়ির ধরন</string>
     <string name="g5_veh_model">মডেল</string>
-    <string name="g5_veh_model_hint">Honda Activa, Bajaj RE, Maruti Dzire</string>
-    <string name="g5_veh_plate">নম্বর প্লেট</string>
+<string name="g5_veh_plate">নম্বর প্লেট</string>
     <string name="g5_veh_documents">ডকুমেন্ট</string>
     <string name="g5_veh_all_required">সব দরকারি যোগ হয়েছে</string>
     <string name="g5_veh_n_of_m_required">%2$dটার মধ্যে %1$dটা দরকারি</string>
@@ -483,8 +481,7 @@
     <string name="g5_f_issuer_hint">KPTCL, RTO বেঙ্গালুরু</string>
     <string name="g5_f_cert_number">লাইসেন্স বা সার্টিফিকেট নম্বর (ঐচ্ছিক)</string>
     <string name="g5_f_years_exp">কত বছরের অভিজ্ঞতা</string>
-    <string name="g5_f_pay_hint">মাসে %1$s বা দিনে %2$s</string>
-    <string name="g5_open_to">যাতে রাজি</string>
+<string name="g5_open_to">যাতে রাজি</string>
     <string name="g5_vis_title">কারা দেখতে পাবে</string>
     <string name="g5_vis_everyone">Bucks-এর সবাই</string>
     <string name="g5_vis_everyone_sub">সাইন ইন করা যে কেউ, আপনার ব্লক করা মানুষ ছাড়া</string>

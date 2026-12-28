@@ -52,7 +52,10 @@ struct CloudSearchScreen: View {
                 .padding(.horizontal, Gutter).padding(.top, 8).padding(.bottom, 12)
                 toolsRow
                 if let st = d.service.flatMap({ session.services.state($0) }), st.delivery, !st.deliveryNow {
-                    Notice("No Bucks drivers are online near you right now. Order for pickup, or from shops with their own drivers.").padding(.horizontal, Gutter).padding(.top, 10)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Notice("No Bucks drivers are online near you right now. Order for pickup, or from shops with their own drivers.")
+                        ShareSmallButton(title: "Invite a delivery rider", text: Invite.shareText(Invite.deliveryAgent(near: session.hereLabel ?? session.me?.area ?? "you")), tonal: true).fixedSize()
+                    }.padding(.horizontal, Gutter).padding(.top, 10)
                 }
                 // Fixed-height slot so the list doesn't jump while a search runs.
                 ZStack { if d.searching { ProgressView().progressViewStyle(.linear).tint(BucksColor.onSurface) } }
@@ -274,7 +277,7 @@ struct CloudSearchScreen: View {
             default: cardRowIfAny(g)
             }
         }
-        if d.searched && !d.searching && d.results.isEmpty { EmptyResults() }
+        if d.searched && !d.searching && d.results.isEmpty && people.isEmpty { EmptyResults() }
         savedPlaces
     }
 

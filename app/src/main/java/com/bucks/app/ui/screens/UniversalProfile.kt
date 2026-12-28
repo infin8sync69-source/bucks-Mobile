@@ -60,6 +60,19 @@ enum class ProfileKind { PERSON, BUSINESS, SKILL, OTHER }
  */
 @Composable
 fun universalTabs(kind: ProfileKind, products: Boolean = false, services: Boolean = false, jobs: Boolean = false, more: String? = null): List<Pair<String, String>> {
+    if (kind == ProfileKind.BUSINESS) {
+        val tabs = mutableListOf(
+            ProfileTab.FEED to stringResource(R.string.gl_tab_feed),
+            ProfileTab.ABOUT to stringResource(R.string.gl_tab_about),
+            ProfileTab.FILES to "Documents",
+        )
+        if (products) tabs += ProfileTab.PRODUCTS to stringResource(R.string.gl_tab_products)
+        if (services) tabs += ProfileTab.SERVICES to stringResource(R.string.gl_tab_services)
+        if (jobs) tabs += ProfileTab.JOBS to stringResource(R.string.gl_tab_jobs)
+        if (more != null) tabs += ProfileTab.MORE to more
+        tabs += ProfileTab.RECS to stringResource(R.string.gl_tab_recs)
+        return tabs
+    }
     val tabs = mutableListOf(
         ProfileTab.FEED to stringResource(R.string.gl_tab_feed),
         ProfileTab.ABOUT to stringResource(R.string.gl_tab_about),
@@ -67,11 +80,6 @@ fun universalTabs(kind: ProfileKind, products: Boolean = false, services: Boolea
         ProfileTab.FILES to stringResource(R.string.gl_tab_files),
     )
     if (kind == ProfileKind.SKILL) return tabs + listOf(ProfileTab.SERVICES to stringResource(R.string.gl_tab_services), ProfileTab.JOBS to stringResource(R.string.gl_tab_jobs), ProfileTab.RECS to stringResource(R.string.gl_tab_recs))
-    if (kind == ProfileKind.BUSINESS) {
-        if (products) tabs += ProfileTab.PRODUCTS to stringResource(R.string.gl_tab_products)
-        if (services) tabs += ProfileTab.SERVICES to stringResource(R.string.gl_tab_services)
-        if (jobs) tabs += ProfileTab.JOBS to stringResource(R.string.gl_tab_jobs)
-    }
     if (more != null) tabs += ProfileTab.MORE to more
     tabs += ProfileTab.RECS to stringResource(R.string.gl_tab_recs)
     return tabs

@@ -156,9 +156,9 @@ private struct AddressForm: View {
             if looking { hint("Looking up the city…") }
             else if let pinArea { hint("Post office: \(pinArea)") }
             else if tried && !pinOk { hint("Enter a 6-digit pincode.") }
-            BucksField(Binding(get: { line1 }, set: { line1 = String($0.prefix(150)) }), label: "House or flat number and street", placeholder: "e.g. 12, 4th Cross, MG Road")
+            BucksField(Binding(get: { line1 }, set: { line1 = String($0.prefix(150)) }), label: "House or flat number and street", placeholder: "House number and street")
             if tried && line1.trimmingCharacters(in: .whitespaces).count < 3 { hint("Enter the house or flat number and street.") }
-            BucksField(Binding(get: { line2 }, set: { line2 = String($0.prefix(150)) }), label: "Area or landmark", placeholder: "e.g. near the park")
+            BucksField(Binding(get: { line2 }, set: { line2 = String($0.prefix(150)) }), label: "Area or landmark", placeholder: "Area or landmark")
             HStack(spacing: 10) {
                 BucksField(Binding(get: { city }, set: { city = String($0.prefix(60)) }), label: "City")
                 BucksField(Binding(get: { state }, set: { state = String($0.prefix(60)) }), label: "State")
