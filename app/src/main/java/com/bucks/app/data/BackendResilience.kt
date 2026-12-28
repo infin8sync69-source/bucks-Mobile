@@ -166,9 +166,64 @@ data class InviteProgress(
     @SerialName("created_at") val createdAt: String = "",
 )
 
-/** RPC wrappers for supabase/migrations/marketplace_resilience.sql, delivery_p1.sql, locality_readiness.sql, and referral_invites.sql (keep in parity with BackendResilience.swift). */
+@Serializable
+data class ReferralPreview(
+    val valid: Boolean = false,
+    val reason: String? = null,
+    @SerialName("referrer_id") val referrerId: String? = null,
+    @SerialName("display_name") val displayName: String? = null,
+    val area: String = "",
+    val source: String = "",
+    val role: String = "",
+)
+
+@Serializable
+data class ReferralClaimResult(
+    val ok: Boolean = false,
+    @SerialName("already_claimed") val alreadyClaimed: Boolean = false,
+    @SerialName("referrer_id") val referrerId: String? = null,
+    @SerialName("display_name") val displayName: String? = null,
+    val source: String = "",
+    val status: String = "JOINED",
+)
+
+@Serializable
+data class ReferralEntry(
+    @SerialName("display_name") val displayName: String = "Bucks member",
+    val area: String = "",
+    val source: String = "",
+    val status: String = "JOINED",
+    @SerialName("claimed_at") val claimedAt: String = "",
+)
+
+@Serializable
+data class ReferralHub(
+    @SerialName("my_uuid") val myUuid: String = "",
+    @SerialName("my_short_code") val myShortCode: String = "",
+    @SerialName("total_joined") val totalJoined: Int = 0,
+    @SerialName("total_qualified") val totalQualified: Int = 0,
+    @SerialName("can_claim") val canClaim: Boolean = false,
+    @SerialName("already_claimed") val alreadyClaimed: Boolean = false,
+    @SerialName("claimed_by_name") val claimedByName: String? = null,
+    @SerialName("claimed_by_area") val claimedByArea: String? = null,
+    val recent: List<ReferralEntry> = emptyList(),
+)
+
+/** RPC wrappers for supabase/migrations/marketplace_resilience.sql, delivery_p1.sql, locality_readiness.sql, referral_invites.sql, and referral_engine.sql (keep in parity with BackendResilience.swift). */
 object ResilienceBackend {
     private val db get() = Backend.client.postgrest
+
+    suspend fun previewReferral(ref: String): ReferralPreview =
+        db.rpc("preview_referral", buildJsonObject { put("p_ref", ref.trim()) }).decodeAs()
+
+    suspend fun claimReferral(ref: String, source: String = "MANUAL"): ReferralClaimResult =
+        db.rpc("claim_referral", buildJsonObject {
+            put("p_ref", ref.trim())
+            put("p_source", source)
+        }).decodeAs()
+
+    suspend fun myReferralHub(): ReferralHub? =
+        runCatching { db.rpc("my_referral_hub").decodeAs<ReferralHub>() }.getOrNull()
 
     suspend fun createInviteLink(role: String, service: String = "", area: String = "", lat: Double? = null, lng: Double? = null, listingId: String? = null): InviteLink? =
         runCatching {

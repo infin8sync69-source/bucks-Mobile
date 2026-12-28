@@ -208,8 +208,59 @@ public struct InviteProgress: Codable, Hashable, Sendable {
     public var createdAt: String
 }
 
-/// RPC wrappers for supabase/migrations/marketplace_resilience.sql, delivery_p1.sql, locality_readiness.sql, and referral_invites.sql (matches BackendResilience.kt).
+public struct ReferralPreview: Codable, Hashable, Sendable {
+    public var valid: Bool = false
+    public var reason: String? = nil
+    public var referrerId: String? = nil
+    public var displayName: String? = nil
+    public var area: String = ""
+    public var source: String = ""
+    public var role: String = ""
+}
+
+public struct ReferralClaimResult: Codable, Hashable, Sendable {
+    public var ok: Bool = false
+    public var alreadyClaimed: Bool = false
+    public var referrerId: String? = nil
+    public var displayName: String? = nil
+    public var source: String = ""
+    public var status: String = "JOINED"
+}
+
+public struct ReferralEntry: Codable, Hashable, Sendable, Identifiable {
+    public var displayName: String = "Bucks member"
+    public var area: String = ""
+    public var source: String = ""
+    public var status: String = "JOINED"
+    public var claimedAt: String = ""
+    public var id: String { "\(displayName)-\(claimedAt)" }
+}
+
+public struct ReferralHub: Codable, Hashable, Sendable {
+    public var myUuid: String = ""
+    public var myShortCode: String = ""
+    public var totalJoined: Int = 0
+    public var totalQualified: Int = 0
+    public var canClaim: Bool = false
+    public var alreadyClaimed: Bool = false
+    public var claimedByName: String? = nil
+    public var claimedByArea: String? = nil
+    public var recent: [ReferralEntry] = []
+}
+
+/// RPC wrappers for supabase/migrations/marketplace_resilience.sql, delivery_p1.sql, locality_readiness.sql, referral_invites.sql, and referral_engine.sql (matches BackendResilience.kt).
 extension Backend {
+    public func previewReferral(_ ref: String) async throws -> ReferralPreview {
+        try await rpc("preview_referral", ["p_ref": ref.trimmingCharacters(in: .whitespacesAndNewlines)])
+    }
+
+    public func claimReferral(_ ref: String, source: String = "MANUAL") async throws -> ReferralClaimResult {
+        try await rpc("claim_referral", ["p_ref": ref.trimmingCharacters(in: .whitespacesAndNewlines), "p_source": source])
+    }
+
+    public func myReferralHub() async -> ReferralHub? {
+        try? await rpc("my_referral_hub")
+    }
     public func createInviteLink(role: String, service: String = "", area: String = "", lat: Double? = nil, lng: Double? = nil, listingId: String? = nil) async -> InviteLink? {
         var params: [String: Any?] = ["p_role": role, "p_service": service, "p_area": area]
         if let lat { params["p_lat"] = lat }

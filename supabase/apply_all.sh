@@ -101,6 +101,7 @@ files=(
   migrations/locality_readiness.sql
   migrations/post_creation_p1.sql
   migrations/referral_invites.sql
+  migrations/referral_engine.sql
 )
 
 case "${1:-}" in

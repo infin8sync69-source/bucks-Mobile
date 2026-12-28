@@ -35,6 +35,7 @@ object Routes {
         return if (qs.isEmpty()) "edit-vehicle" else "edit-vehicle?" + qs.joinToString("&")
     }
     const val RECOMMEND_SHOW = "recommend/{id}"; fun recommendShow(id: String) = "recommend/${Uri.encode(id)}"; const val RECOMMEND_SCAN = "recommend-scan"
+    const val REFERRALS = "referrals"
     const val MEMBERS = "members/{id}"; fun members(id: String) = "members/${Uri.encode(id)}"; const val INVITES = "invites"
     const val CLOUD_CART = "cloud-cart"; const val CLOUD_ORDER = "cloud-order/{id}"; fun cloudOrder(id: String) = "cloud-order/${Uri.encode(id)}"
     const val MY_ORDERS = "my/orders"; const val VENDOR_ORDERS = "orders-for/{id}"; fun vendorOrders(id: String) = "orders-for/${Uri.encode(id)}"

@@ -314,6 +314,7 @@ struct MainStack: View {
         case .members(let id): MembersScreen(id: id)
         case .recommendShow(let id): RecommendShowScreen(id: id)
         case .recommendScan: RecommendScanScreen()
+        case .referrals: ReferralHubScreen()
         case .listingJobs(let id): ListingJobsScreen(id: id)
         case .job(let id): JobScreen(id: id)
         case .jobNew(let id): NewJobScreen(listingId: id)

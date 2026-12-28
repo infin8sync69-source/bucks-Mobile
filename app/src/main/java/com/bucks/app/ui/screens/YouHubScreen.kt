@@ -217,6 +217,8 @@ fun YouHubScreen(
                 Divider()
                 HubMenuRow(stringResource(R.string.you_row_invites), count = vm.myListings.pendingCount) { onOpen(Routes.INVITES) }
                 Divider()
+                HubMenuRow("Refer & invite", icon = Icons.Rounded.PersonAddAlt1) { onOpen(Routes.REFERRALS) }
+                Divider()
                 HubMenuRow(stringResource(R.string.you_row_recommend)) { onOpen(Routes.RECOMMEND_SCAN) }
             }
         }
@@ -238,6 +240,7 @@ fun YouHubScreen(
             startOnScan = qrSheetScanTab,
             onOpenSync = { showQrSheet = false; onOpen(Routes.SYNC) },
             onOpenRecommend = { showQrSheet = false; onOpen(Routes.RECOMMEND_SCAN) },
+            onOpenReferrals = { showQrSheet = false; onOpen(Routes.REFERRALS) },
             onDismiss = { showQrSheet = false },
         )
     }
@@ -381,6 +384,7 @@ private fun YouHubQrSheet(
     startOnScan: Boolean,
     onOpenSync: () -> Unit,
     onOpenRecommend: () -> Unit,
+    onOpenReferrals: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val ctx = LocalContext.current
@@ -450,6 +454,7 @@ private fun YouHubQrSheet(
                         onResult = { raw ->
                             when (val parsed = BucksQr.parse(raw)) {
                                 is BucksQr.Scanned.BucksId -> { vm.social.syncWithCode(parsed.code); onDismiss() }
+                                is BucksQr.Scanned.Referral -> onOpenReferrals()
                                 is BucksQr.Scanned.Recommendation -> onOpenRecommend()
                                 else -> if (BucksQr.looksLikeBucksId(raw)) { vm.social.syncWithCode(raw.trim().uppercase()); onDismiss() }
                                 else vm.toast("That isn't a Bucks ID code.")

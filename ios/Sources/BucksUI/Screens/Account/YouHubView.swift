@@ -334,6 +334,8 @@ struct YouHubView: View {
             BucksDivider()
             hubRow("Invites", count: session.listings.pendingCount) { router.push(.invites) }
             BucksDivider()
+            hubRow("Refer & invite", icon: "person.badge.plus") { router.push(.referrals) }
+            BucksDivider()
             hubRow("Recommend a local") { router.push(.recommendScan) }
         }
         .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(BucksColor.surface))
@@ -489,6 +491,9 @@ private struct YouHubQrSheet: View {
         case .bucksId(let code):
             session.social.syncWithCode(code)
             dismiss()
+        case .referral:
+            dismiss()
+            router.push(.referrals)
         case .recommendation:
             dismiss()
             router.push(.recommendScan)
