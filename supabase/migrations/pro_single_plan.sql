@@ -8,12 +8,13 @@ alter table public.pro_plans add column if not exists payment_url text;
 
 -- Activate unified Pro packages with razorpay.me/@buckstech links; disable legacy separate BIKE track plans.
 insert into public.pro_plans (code, track, label, months, price_paise, badge, sort_order, active, payment_url) values
-  ('PRO_1M',   'BUSINESS', '1 month',   1,  49900, null,                     1, true,  'https://razorpay.me/@buckstech/499'),
-  ('PRO_6M',   'BUSINESS', '6 months',  6, 249900, 'Save 16% · Popular',     2, true,  'https://razorpay.me/@buckstech/2499'),
-  ('PRO_12M',  'BUSINESS', '12 months', 12, 449900, 'Save 25% · Best value', 3, true,  'https://razorpay.me/@buckstech/4499'),
-  ('BIKE_1M',  'BIKE',     '1 month',   1,  19900, null,                     4, false, null),
-  ('BIKE_6M',  'BIKE',     '6 months',  6,  99900, 'Save 16% · Popular',     5, false, null),
-  ('BIKE_12M', 'BIKE',     '12 months', 12, 179900, 'Save 25% · Best value', 6, false, null)
+  ('PRO_1M',   'BUSINESS', '1 month',   1,  19900, null,                     1, true,  'https://razorpay.me/@buckstech/199'),
+  ('PRO_3M',   'BUSINESS', '3 months',  3,  49900, 'Save 16%',               2, true,  'https://razorpay.me/@buckstech/499'),
+  ('PRO_6M',   'BUSINESS', '6 months',  6,  69900, 'Save 41% · Popular',     3, true,  'https://razorpay.me/@buckstech/699'),
+  ('PRO_12M',  'BUSINESS', '12 months', 12, 129900, 'Save 46% · Best value', 4, true,  'https://razorpay.me/@buckstech/1299'),
+  ('BIKE_1M',  'BIKE',     '1 month',   1,  19900, null,                     5, false, null),
+  ('BIKE_6M',  'BIKE',     '6 months',  6,  99900, 'Save 16% · Popular',     6, false, null),
+  ('BIKE_12M', 'BIKE',     '12 months', 12, 179900, 'Save 25% · Best value', 7, false, null)
 on conflict (code) do update set
   track = excluded.track,
   label = excluded.label,

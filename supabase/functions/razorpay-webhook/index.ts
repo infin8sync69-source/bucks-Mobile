@@ -74,7 +74,7 @@ Deno.serve(async (req: Request) => {
       }
     }
 
-    // Also match direct payments made via https://razorpay.me/@buckstech/<amount> (₹499 / ₹2,499 / ₹4,499)
+    // Also match direct payments made via https://razorpay.me/@buckstech/<amount> (₹199 / ₹499 / ₹699 / ₹1,299)
     if (event.event === "payment.captured" && typeof paymentId === "string" && typeof payEntity?.amount === "number") {
       const linkResult = await rpc("pro_activate_link_payment", {
         p_payment_id: paymentId,

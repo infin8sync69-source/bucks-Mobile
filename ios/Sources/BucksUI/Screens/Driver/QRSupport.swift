@@ -106,7 +106,7 @@ struct QRScannerSheet: View {
 private struct ScannerRepresentable: UIViewControllerRepresentable {
     var onCode: (String) -> Void
     func makeUIViewController(context: Context) -> DataScannerViewController {
-        let vc = DataScannerViewController(recognizedDataTypes: [.barcode(symbologies: [.qr])], qualityLevel: .balanced, recognizesMultipleItems: false, isHighFrameRateTrackingEnabled: false, isPinchToZoomEnabled: true, isGuidanceEnabled: true, isHighlightingEnabled: true)
+        let vc = DataScannerViewController(recognizedDataTypes: [.barcode(symbologies: [.qr, .code128])], qualityLevel: .balanced, recognizesMultipleItems: false, isHighFrameRateTrackingEnabled: false, isPinchToZoomEnabled: true, isGuidanceEnabled: true, isHighlightingEnabled: true)
         vc.delegate = context.coordinator
         try? vc.startScanning()
         return vc

@@ -90,9 +90,26 @@ fun BucksIdScreen(vm: BucksViewModel, onBack: () -> Unit, onSync: () -> Unit) {
                 Text(pretty(me.shortCode), color = Color.White, style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold, letterSpacing = 4.sp, fontFamily = FontFamily.Monospace))
                 Text(me.id, color = Color.White.copy(alpha = 0.6f), style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 HorizontalDivider(Modifier.padding(vertical = 14.dp), color = Color.White.copy(alpha = 0.2f))
+                val proAccessCard = com.bucks.app.data.ProState.access
                 Row {
-                    Column(Modifier.weight(1f)) { Text(stringResource(R.string.g8_valid_from).uppercase(), color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.sp)); Text(info?.validFrom ?: "–", color = Color.White, style = MaterialTheme.typography.titleSmall) }
-                    Column(Modifier.weight(1f)) { Text(stringResource(R.string.g8_valid_till).uppercase(), color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.sp)); Text(info?.validTill ?: "–", color = Color.White, style = MaterialTheme.typography.titleSmall) }
+                    Column(Modifier.weight(1f)) {
+                        Text("LICENCE VALIDITY", color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.sp))
+                        Text(
+                            if (proAccessCard.paidActive) "Till ${licenceDay(proStatus?.validTill)}"
+                            else "${proAccessCard.ordersRemaining} / ${proAccessCard.freeOrdersLimit} orders left",
+                            color = Color.White,
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text("DEDUCTION", color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.sp))
+                        Text(
+                            if (proAccessCard.paidActive) (proStatus?.planLabel ?: "Active plan")
+                            else "1 per successful order",
+                            color = Color.White,
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                    }
                 }
                 // Unified Bucks Pro status on the card only once a paid plan or 100-order milestone is active.
                 val proAccess = com.bucks.app.data.ProState.access

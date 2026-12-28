@@ -47,8 +47,8 @@ import kotlinx.coroutines.launch
 
 /**
  * Single unified Bucks Pro model:
- *  - Free for everyone up to the first 100 orders (shop orders + driver tasks + vehicle bookings).
- *  - Monthly subscription applies after 100 orders: ₹499/mo · ₹2,499/6 mo (Save 16%) · ₹4,499/12 mo (Save 25%).
+ *  - Free for everyone up to the first 100 successful orders (delivered orders + completed tasks + completed bookings).
+ *  - Subscription applies after 100 successful orders: ₹199/mo · ₹499/3 mo (Save 16%) · ₹699/6 mo (Save 41%) · ₹1,299/12 mo (Save 46%).
  * Unlocks listing businesses/services AND attaching vehicles for delivery/rides.
  */
 @Composable
@@ -266,7 +266,7 @@ fun ProOnboardingScreen(
             // Monthly subscription packages are surfaced ONLY after reaching 100 orders.
             if (access.subscriptionRequired && !paidActive && showRenew) {
                 Text(
-                    "Monthly subscription plans (₹499/mo+)",
+                    "Subscription plans (₹199/mo+)",
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.padding(top = 4.dp)
                 )
@@ -301,7 +301,8 @@ fun ProOnboardingScreen(
                                 Muted("₹${plan.perMonthRupees}/month · GST included")
                             }
                             Column(horizontalAlignment = Alignment.End) {
-                                val fullTotal = 499 * plan.months
+                                val monthlyBase = trackPlans.firstOrNull { it.months == 1 }?.rupees ?: 199
+                                val fullTotal = monthlyBase * plan.months
                                 if (plan.months > 1 && fullTotal > plan.rupees) {
                                     Text(
                                         "₹$fullTotal",

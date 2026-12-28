@@ -1,5 +1,8 @@
 package com.bucks.app.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -19,14 +22,18 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.bucks.app.R
@@ -37,6 +44,7 @@ import com.bucks.app.ui.BucksViewModel
 import com.bucks.app.ui.components.*
 import com.bucks.app.ui.nav.Routes
 import com.bucks.app.ui.screens.manage.*
+import com.bucks.app.ui.shareText
 import com.bucks.app.ui.theme.status
 
 /**
@@ -68,9 +76,14 @@ fun YouHubScreen(
     val isPro = com.bucks.app.data.ProState.isPro
     val openActivityCount = activityItems(vm).size
     var showAddresses by remember { mutableStateOf(false) }
+    var showQrSheet by remember { mutableStateOf(false) }
+    var qrSheetScanTab by remember { mutableStateOf(false) }
 
     LaunchedEffect(me?.id) {
-        if (me != null && vm.myListings.listings.isEmpty() && vm.myListings.vehicles.isEmpty()) vm.myListings.refresh()
+        if (me != null) {
+            if (vm.myListings.listings.isEmpty() && vm.myListings.vehicles.isEmpty()) vm.myListings.refresh()
+            com.bucks.app.data.ProState.refresh()
+        }
     }
 
     ContentColumn(Modifier.fillMaxSize()) {
@@ -85,7 +98,10 @@ fun YouHubScreen(
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.weight(1f).padding(start = 12.dp)
             )
-            GlassIconButton(Icons.Rounded.QrCode2, "Bucks ID QR") { onOpen(Routes.BUCKS_ID) }
+            GlassIconButton(Icons.Rounded.QrCodeScanner, "Scan or show QR") {
+                qrSheetScanTab = true
+                showQrSheet = true
+            }
         }
 
         Column(
@@ -93,39 +109,19 @@ fun YouHubScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             me?.let { row ->
-                YouProIdCard(
+                YouProLicenceCard(
                     me = row,
                     name = name,
                     area = area,
-                    primaryLicence = primaryLicence,
+                    primaryLicence = upfrontLicence ?: primaryLicence,
+                    extraLicenceCount = (licences.size - 1).coerceAtLeast(0),
                     onCard = { onOpen(Routes.BUCKS_ID) },
+                    onShowQr = {
+                        qrSheetScanTab = false
+                        showQrSheet = true
+                    },
                     onPublicProfile = onPublicProfile,
                 )
-            }
-
-            upfrontLicence?.let { lic ->
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).clickable(role = Role.Button) { onOpen(Routes.BUCKS_ID) }
-                ) {
-                    Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Icon(Icons.Rounded.WorkspacePremium, null, tint = MaterialTheme.colorScheme.primary)
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text(stringResource(R.string.you_pro_licence_card), style = MaterialTheme.typography.titleSmall)
-                                LicencePill(lic)
-                            }
-                            val detail = listOfNotNull(
-                                lic.subject.ifBlank { lic.planLabel },
-                                licenceLine(lic, vehicle = lic.vehicleId != null).ifBlank { null }
-                            ).joinToString(" · ") + if (licences.size > 1) stringResource(R.string.you_more_count, licences.size - 1) else ""
-                            Muted(detail, maxLines = 2)
-                        }
-                        Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -235,79 +231,247 @@ fun YouHubScreen(
         )
     }
 
-
+    if (showQrSheet && me != null) {
+        YouHubQrSheet(
+            vm = vm,
+            me = me,
+            startOnScan = qrSheetScanTab,
+            onOpenSync = { showQrSheet = false; onOpen(Routes.SYNC) },
+            onOpenRecommend = { showQrSheet = false; onOpen(Routes.RECOMMEND_SCAN) },
+            onDismiss = { showQrSheet = false },
+        )
+    }
 }
 
 @Composable
-private fun YouProIdCard(
+private fun YouProLicenceCard(
     me: ProfileRow,
     name: String,
     area: String,
     primaryLicence: com.bucks.app.data.LicenceRow?,
+    extraLicenceCount: Int,
     onCard: () -> Unit,
+    onShowQr: () -> Unit,
     onPublicProfile: () -> Unit,
 ) {
-    val info = BucksIdCardInfo.of(me.idIssuedAt)
-    val expired = info?.expired == true
-    val inkCard = Color(0xFF18181B)
-    val qr = remember(me.shortCode) { qrBitmap(BucksQr.forBucksId(me.shortCode), 240) }
+    val qr = remember(me.shortCode) { qrBitmap(BucksQr.forBucksId(me.shortCode), 280) }
     val proStatus = com.bucks.app.data.ProState.status
     val proAccess = com.bucks.app.data.ProState.access
+    val limit = proAccess.freeOrdersLimit.coerceAtLeast(1)
+    val remaining = proAccess.ordersRemaining.coerceAtLeast(0)
+    val remainingFraction = (remaining.toFloat() / limit.toFloat()).coerceIn(0f, 1f)
     val statusText = when {
-        proAccess.paidActive -> "Bucks Pro · Active"
-        proAccess.subscriptionRequired -> "Bucks Pro · Notice (${proAccess.ordersUsed} orders)"
+        proAccess.paidActive -> "Active · ${proStatus?.planLabel ?: "Bucks Pro"}"
+        proAccess.subscriptionRequired -> "0 left · Renewal notice"
         primaryLicence != null -> "${primaryLicence.planLabel} · ${primaryLicence.state.lowercase().replaceFirstChar { it.uppercase() }}"
-        expired -> stringResource(R.string.you_status_expired)
-        info?.renewable == true -> stringResource(R.string.you_status_renew_soon)
-        else -> stringResource(R.string.you_status_active)
+        else -> "$remaining left · Active"
     }
-    val validText = when {
-        proAccess.paidActive -> licenceDay(proStatus?.validTill)
-        else -> primaryLicence?.validTill?.let { licenceDay(it) } ?: info?.validTill ?: "–"
+    val sub = buildString {
+        if (primaryLicence != null) {
+            append(primaryLicence.subject.ifBlank { primaryLicence.planLabel })
+            append(" · ")
+            append(prettyLicenceCode(primaryLicence.code))
+            if (extraLicenceCount > 0) append(" +$extraLicenceCount")
+        } else {
+            append(if (proAccess.paidActive) "Bucks Pro Licence" else "Starter Licence")
+            if (area.isNotBlank()) append(" · $area")
+        }
     }
-    val sub = when {
-        proAccess.paidActive -> "Bucks Pro · ${area.ifBlank { "Active" }}"
-        else -> primaryLicence?.let { "${it.planLabel} · ${area.ifBlank { "Bucks Pro" }}" } ?: area.ifBlank { "Bucks ID" }
+    val validityValue = if (proAccess.paidActive) {
+        "Till ${licenceDay(proStatus?.validTill)}"
+    } else {
+        "$remaining / $limit orders"
     }
 
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(inkCard)
-            .border(1.dp, Color.White.copy(alpha = 0.1f), RoundedCornerShape(24.dp))
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
+            .background(Brush.linearGradient(listOf(Color(0xFF811FF0), Color(0xFF5B12C8), Color(0xFF4A0AA6))))
+            .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(24.dp))
             .clickable(role = Role.Button, onClick = onCard).padding(18.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Avatar(initials(name).ifBlank { "?" }, size = 46, photoUrl = me.photoUrl)
-            Column(Modifier.weight(1f)) {
-                Text(name, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(sub, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.74f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            Box(Modifier.size(56.dp).clip(RoundedCornerShape(10.dp)).background(Color.White).padding(4.dp)) {
-                Image(qr.asImageBitmap(), stringResource(R.string.you_cd_qr), Modifier.fillMaxSize(), filterQuality = FilterQuality.None)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(Icons.Rounded.WorkspacePremium, null, Modifier.size(18.dp), tint = Color(0xFFFDE047))
+            Text(
+                "BUCKS LICENCE",
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                color = Color.White.copy(alpha = 0.88f),
+                modifier = Modifier.weight(1f)
+            )
+            Box(Modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.18f)).padding(horizontal = 10.dp, vertical = 4.dp)) {
+                Text(statusText, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = Color.White, maxLines = 1)
             }
         }
+
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Avatar(initials(name).ifBlank { "?" }, size = 48, photoUrl = me.photoUrl)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(name, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(sub, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.82f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+                modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClick = onShowQr)
+            ) {
+                Box(Modifier.size(68.dp).clip(RoundedCornerShape(12.dp)).background(Color.White).padding(5.dp)) {
+                    Image(qr.asImageBitmap(), "Sync QR code", Modifier.fillMaxSize(), filterQuality = FilterQuality.None)
+                }
+                Text("Sync QR", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold), color = Color.White.copy(alpha = 0.9f))
+            }
+        }
+
         Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
             Column {
-                Text(stringResource(R.string.you_pro_id_label), style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.62f))
+                Text("LICENCE ID", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.68f))
                 Text(pretty(me.shortCode), style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace), color = Color.White)
             }
-            Column {
-                Text(stringResource(R.string.you_valid_until_label), style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.62f))
-                Text(validText, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold), color = Color.White)
+            Column(Modifier.weight(1f)) {
+                Text("VALIDITY", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.68f))
+                Text(validityValue, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold), color = Color.White)
             }
         }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.14f)).padding(horizontal = 12.dp, vertical = 6.dp)) {
-                Text(statusText, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold), color = Color.White.copy(alpha = 0.92f))
+
+        if (!proAccess.paidActive) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                LinearProgressIndicator(
+                    progress = { remainingFraction },
+                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape),
+                    color = if (remaining > 0) Color(0xFF86EFAC) else Color(0xFFFCA5A5),
+                    trackColor = Color.White.copy(alpha = 0.22f)
+                )
+                Text(
+                    if (proAccess.subscriptionRequired) "100 successful orders used · Tap to view renewal options"
+                    else "Auto-deducts 1 on each successful order (${proAccess.ordersUsed} completed)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White.copy(alpha = 0.78f)
+                )
+            }
+        }
+
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Surface(
+                shape = CircleShape,
+                color = Color.White.copy(alpha = 0.18f),
+                modifier = Modifier.clip(CircleShape).clickable(role = Role.Button, onClick = onShowQr)
+            ) {
+                Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Icon(Icons.Rounded.QrCodeScanner, null, Modifier.size(16.dp), tint = Color.White)
+                    Text("Scan / QR", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold), color = Color.White)
+                }
             }
             Spacer(Modifier.weight(1f))
             Surface(shape = CircleShape, color = Color.White, modifier = Modifier.clip(CircleShape).clickable(role = Role.Button, onClick = onPublicProfile)) {
                 Text(
                     stringResource(R.string.you_public_profile),
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                    color = inkCard,
+                    color = Color(0xFF4A0AA6),
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                 )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun YouHubQrSheet(
+    vm: BucksViewModel,
+    me: ProfileRow,
+    startOnScan: Boolean,
+    onOpenSync: () -> Unit,
+    onOpenRecommend: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val ctx = LocalContext.current
+    val qr = remember(me.shortCode) { qrBitmap(BucksQr.forBucksId(me.shortCode), 480) }
+    val bar = remember(me.shortCode) { barcodeBitmap(BucksQr.forBucksId(me.shortCode)) }
+    val copiedMsg = stringResource(R.string.g8_bucks_id_copied)
+    val shareMsg = stringResource(R.string.g8_bucks_id_share, pretty(me.shortCode))
+    var scanTab by remember { mutableStateOf(startOnScan) }
+    var typedCode by remember { mutableStateOf("") }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ) {
+        Column(
+            Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(horizontal = Gutter).padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text("Scan or get scanned", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
+            Row(
+                Modifier.fillMaxWidth().clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                val activeBg = MaterialTheme.colorScheme.surface
+                listOf(false to "My QR", true to "Scan QR").forEach { (isScan, label) ->
+                    val on = scanTab == isScan
+                    Box(
+                        Modifier.weight(1f).heightIn(min = 40.dp).clip(CircleShape)
+                            .background(if (on) activeBg else Color.Transparent)
+                            .clickable { scanTab = isScan },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(label, style = MaterialTheme.typography.labelLarge.copy(fontWeight = if (on) FontWeight.Bold else FontWeight.Medium))
+                    }
+                }
+            }
+
+            if (!scanTab) {
+                Box(Modifier.size(210.dp).clip(RoundedCornerShape(18.dp)).background(Color.White).padding(10.dp)) {
+                    Image(qr.asImageBitmap(), stringResource(R.string.g8_cd_bucks_id_qr), Modifier.fillMaxSize(), filterQuality = FilterQuality.None)
+                }
+                Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color.White).padding(horizontal = 14.dp, vertical = 8.dp)) {
+                    Image(bar.asImageBitmap(), stringResource(R.string.g8_cd_bucks_id_barcode), Modifier.fillMaxWidth().height(54.dp), contentScale = ContentScale.FillBounds, filterQuality = FilterQuality.None)
+                }
+                Text(pretty(me.shortCode), style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace))
+                Muted("Show this QR or barcode so someone nearby can scan and sync with you.", textAlign = TextAlign.Center)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SmallButton(stringResource(R.string.g8_copy_id), Modifier.weight(1f), tonal = true) {
+                        (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Bucks ID", me.shortCode))
+                        vm.toast(copiedMsg)
+                    }
+                    SmallButton(stringResource(R.string.g8_share), Modifier.weight(1f), tonal = true) { shareText(ctx, shareMsg) }
+                }
+            } else {
+                Box(
+                    Modifier.size(84.dp).clip(RoundedCornerShape(22.dp)).background(MaterialTheme.colorScheme.primaryContainer),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Rounded.QrCodeScanner, null, Modifier.size(42.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                }
+                Muted("Scan a friend's Bucks ID QR or barcode to sync instantly.", textAlign = TextAlign.Center)
+                PrimaryButton("Open scanner", Modifier.fillMaxWidth()) {
+                    scanQr(
+                        ctx,
+                        onResult = { raw ->
+                            when (val parsed = BucksQr.parse(raw)) {
+                                is BucksQr.Scanned.BucksId -> { vm.social.syncWithCode(parsed.code); onDismiss() }
+                                is BucksQr.Scanned.Recommendation -> onOpenRecommend()
+                                else -> if (BucksQr.looksLikeBucksId(raw)) { vm.social.syncWithCode(raw.trim().uppercase()); onDismiss() }
+                                else vm.toast("That isn't a Bucks ID code.")
+                            }
+                        },
+                        onError = { vm.toast(it) }
+                    )
+                }
+                OutlinedTextField(
+                    value = typedCode,
+                    onValueChange = { typedCode = it.uppercase().filter { ch -> ch.isLetterOrDigit() }.take(8) },
+                    label = { Text("Bucks ID") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SmallButton("Sync", Modifier.weight(1f), enabled = BucksQr.looksLikeBucksId(typedCode)) {
+                        vm.social.syncWithCode(typedCode)
+                        onDismiss()
+                    }
+                    GhostButton("Open Sync page", Modifier.weight(1f), onClick = onOpenSync)
+                }
             }
         }
     }

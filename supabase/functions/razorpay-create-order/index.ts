@@ -5,7 +5,7 @@
 //          SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY (injected automatically)
 //          Optional FIREBASE_PROJECT_ID (defaults to gen-lang-client-0213345088)
 //
-// Accepts POST { plan_code: "PRO_1M" | "PRO_6M" | "PRO_12M" } with Authorization: Bearer <firebase-id-token>.
+// Accepts POST { plan_code: "PRO_1M" | "PRO_3M" | "PRO_6M" | "PRO_12M" } with Authorization: Bearer <firebase-id-token>.
 // Always reads the authoritative price from public.pro_plans — never trusts a client amount.
 
 type Jwk = JsonWebKey & { kid?: string };

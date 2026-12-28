@@ -122,9 +122,10 @@ data class ProVerifyResponse(
 
 /** Single unified Bucks Pro subscription plans (server always sets the charged amount). */
 val DEFAULT_PRO_PLANS = listOf(
-    ProPlan("PRO_1M", "BUSINESS", "1 month", 1, 49900, null, 1, "$PRO_PAYMENT_LINK_BASE/499"),
-    ProPlan("PRO_6M", "BUSINESS", "6 months", 6, 249900, "Save 16% · Popular", 2, "$PRO_PAYMENT_LINK_BASE/2499"),
-    ProPlan("PRO_12M", "BUSINESS", "12 months", 12, 449900, "Save 25% · Best value", 3, "$PRO_PAYMENT_LINK_BASE/4499"),
+    ProPlan("PRO_1M", "BUSINESS", "1 month", 1, 19900, null, 1, "$PRO_PAYMENT_LINK_BASE/199"),
+    ProPlan("PRO_3M", "BUSINESS", "3 months", 3, 49900, "Save 16%", 2, "$PRO_PAYMENT_LINK_BASE/499"),
+    ProPlan("PRO_6M", "BUSINESS", "6 months", 6, 69900, "Save 41% · Popular", 3, "$PRO_PAYMENT_LINK_BASE/699"),
+    ProPlan("PRO_12M", "BUSINESS", "12 months", 12, 129900, "Save 46% · Best value", 4, "$PRO_PAYMENT_LINK_BASE/1299"),
 )
 
 private val proJson = Json { ignoreUnknownKeys = true }
