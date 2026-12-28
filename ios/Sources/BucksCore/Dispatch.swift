@@ -447,8 +447,20 @@ public final class Dispatch {
 
     /// Lists all live waiting tasks this driver can claim right now, ignoring the 30s local popup pass list.
     public func openJobs() async -> [TaskRow] {
-        guard enabled, online, (host?.hereKnown ?? false) else { return [] }
-        return (try? await backend.openTasksNear(here)) ?? []
+        switch await openJobsResult() {
+        case .success(let rows): return rows
+        case .failure: return []
+        }
+    }
+
+    /// Result-returning variant so AvailableJobsSheet surfaces real server/network errors instead of an empty list.
+    public func openJobsResult() async -> Result<[TaskRow], Error> {
+        guard enabled, online, (host?.hereKnown ?? false) else { return .success([]) }
+        do {
+            return .success(try await backend.openTasksNear(here))
+        } catch {
+            return .failure(error)
+        }
     }
 
     /// Claims a waiting delivery or ride directly from the Available Deliveries sheet.

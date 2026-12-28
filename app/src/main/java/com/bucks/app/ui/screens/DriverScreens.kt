@@ -209,11 +209,15 @@ private fun AvailableJobsSheet(vm: BucksViewModel, online: Boolean, onClose: () 
     val scope = rememberCoroutineScope()
     var jobs by remember { mutableStateOf<List<TaskRow>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
+    var loadError by remember { mutableStateOf<String?>(null) }
     var claiming by remember { mutableStateOf<String?>(null) }
 
     suspend fun load() {
         loading = true
-        jobs = vm.dispatch.openJobs()
+        loadError = null
+        vm.dispatch.openJobsResult()
+            .onSuccess { jobs = it }
+            .onFailure { loadError = com.bucks.app.data.friendlyError(it) }
         loading = false
     }
 
@@ -228,6 +232,10 @@ private fun AvailableJobsSheet(vm: BucksViewModel, online: Boolean, onClose: () 
             when {
                 !online -> Notice("Go online with an active vehicle and GPS on to see and accept waiting orders.")
                 loading -> Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                loadError != null -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Notice("Couldn't load waiting jobs: $loadError")
+                    SmallButton("Retry", tonal = true) { scope.launch { load() } }
+                }
                 jobs.isEmpty() -> Muted("No open deliveries or rides in your area right now. Keep Bucks online to get rung immediately.")
                 else -> jobs.forEach { t ->
                     val isDel = t.type == "DELIVERY"

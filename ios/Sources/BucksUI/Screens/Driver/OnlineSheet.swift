@@ -150,6 +150,7 @@ private struct AvailableJobsSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var jobs: [TaskRow] = []
     @State private var loading = true
+    @State private var loadError: String?
     @State private var claiming: String?
 
     var body: some View {
@@ -160,6 +161,11 @@ private struct AvailableJobsSheet: View {
                         Notice("Go online with an active vehicle and GPS on to see and accept waiting orders.")
                     } else if loading {
                         ProgressView().frame(maxWidth: .infinity).padding(24)
+                    } else if let loadError {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Notice("Couldn't load waiting jobs: \(loadError)")
+                            SmallButton("Retry", tonal: true) { Task { await load() } }
+                        }
                     } else if jobs.isEmpty {
                         Muted("No open deliveries or rides in your area right now. Keep Bucks online to get rung immediately.")
                     } else {
@@ -210,7 +216,11 @@ private struct AvailableJobsSheet: View {
 
     private func load() async {
         loading = true
-        jobs = await session.dispatch.openJobs()
+        loadError = nil
+        switch await session.dispatch.openJobsResult() {
+        case .success(let rows): jobs = rows
+        case .failure(let err): loadError = friendlyError(err)
+        }
         loading = false
     }
 }

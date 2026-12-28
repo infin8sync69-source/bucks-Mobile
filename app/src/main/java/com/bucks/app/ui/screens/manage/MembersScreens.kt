@@ -2,6 +2,7 @@ package com.bucks.app.ui.screens.manage
 
 import androidx.compose.ui.res.stringResource
 import com.bucks.app.R
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -39,8 +40,29 @@ fun MembersScreen(vm: BucksViewModel, listingId: String? = null, vehicleId: Stri
     val rows: List<Pair<String, String>>? = if (listingId != null) m.members[listingId]?.map { it.profileId to it.role } else vehicleId?.let { id -> m.vehicleMembers[id]?.map { it.profileId to it.role } }
     val pending = m.sentInvites.filter { if (listingId != null) it.listingId == listingId else it.vehicleId == vehicleId }
     var code by remember { mutableStateOf("") }; var role by remember { mutableStateOf("ADMIN") }
+    var selectedPerson by remember { mutableStateOf<com.bucks.app.data.PersonHit?>(null) }
+    var matches by remember { mutableStateOf<List<com.bucks.app.data.PersonHit>>(emptyList()) }
+    var searchingPeople by remember { mutableStateOf(false) }
     var removeFor by remember { mutableStateOf<Pair<String, String>?>(null) }
     val notBucksId = stringResource(R.string.g8_not_bucks_id)
+    val uuidRe = remember { Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$") }
+    val cleanInput = code.trim()
+    val looksDirectRef = BucksQr.looksLikeBucksId(cleanInput) || uuidRe.matches(cleanInput) ||
+        cleanInput.startsWith("bucks:", ignoreCase = true) || cleanInput.contains("?ref=", ignoreCase = true)
+    LaunchedEffect(code, selectedPerson, social.me?.id) {
+        if (selectedPerson != null || social.me == null || cleanInput.length < 2 || looksDirectRef) {
+            matches = emptyList(); searchingPeople = false; return@LaunchedEffect
+        }
+        kotlinx.coroutines.delay(250)
+        searchingPeople = true
+        try {
+            matches = com.bucks.app.data.BackendSafety.searchPeople(cleanInput)
+                .filter { it.id != meId }
+                .take(5)
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (_: Throwable) { matches = emptyList() }
+        finally { searchingPeople = false }
+    }
     ContentColumn(Modifier.fillMaxHeight()) {
         BucksTopBar(if (vehicleMode) stringResource(R.string.g8_drivers) else stringResource(R.string.g8_members), onBack = onBack)
         Column(Modifier.verticalScroll(rememberScrollState()).padding(Gutter)) {
@@ -72,12 +94,66 @@ fun MembersScreen(vm: BucksViewModel, listingId: String? = null, vehicleId: Stri
             }
             if (owner) {
                 SectionTitle(if (vehicleMode) stringResource(R.string.g8_invite_driver) else stringResource(R.string.g8_invite_someone), Modifier.padding(top = 24.dp, bottom = 4.dp))
-                Muted(stringResource(R.string.g8_invite_how), Modifier.padding(bottom = 10.dp))
+                Muted("Search by name, paste a full UUID, enter an 8-char Bucks ID, or scan a QR.", Modifier.padding(bottom = 10.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(code, { code = it.uppercase().filter { c -> c.isLetterOrDigit() }.take(8) }, placeholder = { Text("Bucks ID") }, modifier = Modifier.weight(1f), shape = MaterialTheme.shapes.medium, singleLine = true,
-                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters))
+                    OutlinedTextField(
+                        value = code,
+                        onValueChange = { code = it.take(160); selectedPerson = null },
+                        placeholder = { Text("Name, Bucks ID, or UUID") },
+                        modifier = Modifier.weight(1f),
+                        shape = MaterialTheme.shapes.medium,
+                        singleLine = true,
+                        trailingIcon = if (code.isNotEmpty()) { { IconButton({ code = ""; selectedPerson = null }) { Icon(Icons.Rounded.Close, "Clear") } } } else null,
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None),
+                    )
                     Spacer(Modifier.width(8.dp))
-                    FilledTonalIconButton(onClick = { scanQr(ctx, onResult = { raw -> when (val s = BucksQr.parse(raw)) { is BucksQr.Scanned.BucksId -> code = s.code; else -> vm.toast(notBucksId) } }, onError = { vm.toast(it) }) }) { Icon(Icons.Rounded.QrCodeScanner, stringResource(R.string.g8_cd_scan_bucks_id)) }
+                    FilledTonalIconButton(onClick = {
+                        scanQr(
+                            ctx,
+                            onResult = { raw ->
+                                when (val s = BucksQr.parse(raw)) {
+                                    is BucksQr.Scanned.BucksId -> { code = s.code; selectedPerson = null }
+                                    is BucksQr.Scanned.Referral -> { code = s.ref; selectedPerson = null }
+                                    else -> if (BucksQr.looksLikeReferral(raw)) { code = raw.trim(); selectedPerson = null }
+                                    else vm.toast(notBucksId)
+                                }
+                            },
+                            onError = { vm.toast(it) },
+                        )
+                    }) { Icon(Icons.Rounded.QrCodeScanner, stringResource(R.string.g8_cd_scan_bucks_id)) }
+                }
+                if (searchingPeople) {
+                    LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 6.dp))
+                }
+                selectedPerson?.let { p ->
+                    BucksCard(Modifier.padding(top = 8.dp), tint = true, padding = 10) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Avatar(initials(p.name.ifBlank { "?" }), size = 34)
+                            Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+                                Text(p.name, style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                                Muted(listOfNotNull(p.area.ifBlank { null }, p.shortCode.ifBlank { null }).joinToString(" · "))
+                            }
+                            IconButton({ selectedPerson = null; code = "" }) { Icon(Icons.Rounded.Close, "Clear") }
+                        }
+                    }
+                }
+                if (selectedPerson == null && matches.isNotEmpty()) {
+                    BucksCard(Modifier.padding(top = 8.dp), padding = 4) {
+                        matches.forEachIndexed { idx, p ->
+                            Row(
+                                Modifier.fillMaxWidth().clickable { selectedPerson = p; code = p.name }.padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Avatar(initials(p.name.ifBlank { "?" }), size = 36)
+                                Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+                                    Text(p.name, style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                                    Muted(listOfNotNull(p.area.ifBlank { null }, p.shortCode.ifBlank { null }).joinToString(" · "), maxLines = 1)
+                                }
+                                Text("Select", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                            }
+                            if (idx < matches.lastIndex) Divider()
+                        }
+                    }
                 }
                 Label(stringResource(R.string.g8_role))
                 if (vehicleMode) { Row { Chip(stringResource(R.string.g8_driver), selected = true, icon = Icons.Rounded.DirectionsCar) {} }; Muted(roleExplain("ADMIN", true), Modifier.padding(top = 6.dp)) }
@@ -92,7 +168,14 @@ fun MembersScreen(vm: BucksViewModel, listingId: String? = null, vehicleId: Stri
                         SmallButton(stringResource(R.string.g7_rd_send_app), Modifier.padding(top = 8.dp), tonal = true) { com.bucks.app.ui.Invite.share(ctx, scope, Str.get(R.string.g7_rd_share_store, title)) }
                     }
                 }
-                PrimaryButton(stringResource(R.string.g8_send_invite), Modifier.padding(top = 14.dp), enabled = BucksQr.looksLikeBucksId(code)) { m.invite(listingId, vehicleId, code, if (vehicleMode) "ADMIN" else role); code = "" }
+                val canSendInvite = selectedPerson != null || looksDirectRef
+                PrimaryButton(stringResource(R.string.g8_send_invite), Modifier.padding(top = 14.dp), enabled = canSendInvite) {
+                    val chosen = selectedPerson
+                    val targetRef = chosen?.shortCode?.takeIf { it.isNotBlank() } ?: chosen?.id ?: cleanInput
+                    val label = chosen?.name
+                    m.invite(listingId, vehicleId, targetRef, if (vehicleMode) "ADMIN" else role, displayLabel = label)
+                    code = ""; selectedPerson = null; matches = emptyList()
+                }
                 if (pending.isNotEmpty()) {
                     SectionTitle(stringResource(R.string.g8_invites_sent), Modifier.padding(top = 24.dp, bottom = 4.dp))
                     pending.forEach { i ->

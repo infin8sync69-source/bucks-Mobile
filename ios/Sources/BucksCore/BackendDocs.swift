@@ -118,6 +118,10 @@ public extension Backend {
     @discardableResult func inviteToListing(listingId: String, bucksId: String, role: String) async throws -> String {
         try await rpc("invite", ["p_listing": listingId, "p_vehicle": nil, "p_short_code": bucksId, "p_role": role])
     }
+    /// Invites a person to a listing or vehicle by Bucks ID, full UUID, QR payload, or join URL (`invite_by_ref.sql`).
+    @discardableResult func inviteByRef(listingId: String?, vehicleId: String?, ref: String, role: String) async throws -> String {
+        try await rpc("invite_by_ref", ["p_listing": listingId, "p_vehicle": vehicleId, "p_ref": ref, "p_role": role])
+    }
     /// Invites I sent for this listing that nobody has answered yet.
     func pendingListingInvites(listingId: String) async throws -> [SentInviteRow] {
         try await select("invites", columns: "id,invitee_id,role", filters: [.eq("listing_id", listingId), .eq("status", "PENDING")])
