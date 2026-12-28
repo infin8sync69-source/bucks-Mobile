@@ -14,7 +14,7 @@ struct PersonRow<Trailing: View>: View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
                 HStack(spacing: 0) {
-                Avatar(initials: initials(p.name), size: 40)
+                Avatar(initials: initials(p.name), size: 40, photoUrl: p.photoUrl)
                 VStack(alignment: .leading, spacing: 0) {
                     Text(p.name).bucks(.titleMedium).foregroundStyle(BucksColor.onSurface)
                     Muted(line.isEmpty ? BucksIdCode.pretty(p.shortCode) : line)
@@ -77,6 +77,7 @@ struct SyncScreen: View {
         }
         .bucksBackground().bucksHideNavigationBar()
         .task { social.refreshSyncs(); social.refreshSuggestions(); social.refreshLinks() }
+        .task(id: social.suggestions.map(\.id)) { if !social.suggestions.isEmpty { await social.namesFor(social.suggestions.map(\.id)) } }
         .confirmationDialog(menuFor?.name ?? "", isPresented: Binding(get: { menuFor != nil }, set: { if !$0 { menuFor = nil } }), titleVisibility: .visible, presenting: menuFor) { p in
             let close = social.closeFriends.contains(p.id)
             Button(social.links[p.id] != nil ? "Edit contact details" : "Contact details") { linkFor = p }
@@ -109,7 +110,7 @@ struct SyncScreen: View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
                 HStack(spacing: 0) {
-                Avatar(initials: initials(s.name), size: 40)
+                Avatar(initials: initials(s.name), size: 40, photoUrl: social.photoOf(s.id))
                 VStack(alignment: .leading, spacing: 0) {
                     Text(s.name).bucks(.titleMedium).foregroundStyle(BucksColor.onSurface)
                     Muted([s.area.isEmpty ? nil : s.area, s.mutual > 0 ? "\(s.mutual) mutual" : nil, s.distanceM.map { String(format: "%.1f km", $0 / 1000) }].compactMap { $0 }.joined(separator: " · "))

@@ -66,6 +66,7 @@ fun DiscoverScreen(vm: BucksViewModel, onOpenPerson: (String) -> Unit, onContact
                     if (list.isEmpty()) item { Muted(stringResource(R.string.g8_no_one_found, q.trim()), Modifier.padding(Gutter)) }
                     items(list, key = { it.id }) { h ->
                         PersonListRow(h.name, listOfNotNull(h.area.ifBlank { null }, if (h.mutual > 0) pluralStringResource(R.plurals.g8_mutual, h.mutual, h.mutual) else null).joinToString(" · ").ifBlank { stringResource(R.string.g8_bucks_id_code, h.shortCode) },
+                            photoUrl = social.photoOf(h.id),
                             onClick = { onOpenPerson(h.id) }) { SyncButton(if (h.synced) "SYNCED" else syncState(h.id)) { pending[h.id] = true; social.syncWith(h.id, h.name) } }
                     }
                 }
@@ -74,7 +75,7 @@ fun DiscoverScreen(vm: BucksViewModel, onOpenPerson: (String) -> Unit, onContact
                 if (social.incoming.isNotEmpty()) {
                     item { SectionHeader(stringResource(R.string.g8_sync_requests), "${social.incoming.size}") }
                     items(social.incoming, key = { "in-" + it.id }) { p ->
-                        PersonListRow(p.name, p.area.ifBlank { stringResource(R.string.g8_wants_to_sync) }, onClick = { onOpenPerson(p.id) }) {
+                        PersonListRow(p.name, p.area.ifBlank { stringResource(R.string.g8_wants_to_sync) }, photoUrl = p.photoUrl ?: social.photoOf(p.id), onClick = { onOpenPerson(p.id) }) {
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 FilledTonalButton({ social.acceptSync(p.id) }, contentPadding = PaddingValues(horizontal = 14.dp)) { Text(stringResource(R.string.g8_accept)) }
                                 IconButton({ social.unsync(p.id) }) { Icon(Icons.Rounded.Close, stringResource(R.string.g8_cd_decline_name, p.name)) }
@@ -92,15 +93,16 @@ fun DiscoverScreen(vm: BucksViewModel, onOpenPerson: (String) -> Unit, onContact
                 item { SectionHeader(stringResource(R.string.g8_people_you_may_know), null) }
                 if (social.suggestions.isEmpty()) item { Muted(stringResource(R.string.g8_suggestions_empty), Modifier.padding(horizontal = Gutter)) }
                 else item {
+                    LaunchedEffect(social.suggestions.map { it.id }) { runCatching { social.namesFor(social.suggestions.map { it.id }) } }
                     LazyRow(contentPadding = PaddingValues(horizontal = Gutter), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         items(social.suggestions, key = { it.id }) { p ->
-                            SuggestionTile(p.name, if (p.mutual > 0) pluralStringResource(R.plurals.g8_mutual, p.mutual, p.mutual) else p.area.ifBlank { stringResource(R.string.g8_near_you) }, syncState(p.id), onOpen = { onOpenPerson(p.id) }) { pending[p.id] = true; social.syncWith(p.id, p.name) }
+                            SuggestionTile(p.name, if (p.mutual > 0) pluralStringResource(R.plurals.g8_mutual, p.mutual, p.mutual) else p.area.ifBlank { stringResource(R.string.g8_near_you) }, syncState(p.id), photoUrl = social.photoOf(p.id), onOpen = { onOpenPerson(p.id) }) { pending[p.id] = true; social.syncWith(p.id, p.name) }
                         }
                     }
                 }
                 if (social.synced.isNotEmpty()) {
                     item { SectionHeader(stringResource(R.string.g8_synced), "${social.synced.size}") }
-                    items(social.synced.take(20), key = { "s-" + it.id }) { p -> PersonListRow(p.name, p.area.ifBlank { stringResource(R.string.g8_synced) }, onClick = { onOpenPerson(p.id) }) { Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) } }
+                    items(social.synced.take(20), key = { "s-" + it.id }) { p -> PersonListRow(p.name, p.area.ifBlank { stringResource(R.string.g8_synced) }, photoUrl = p.photoUrl ?: social.photoOf(p.id), onClick = { onOpenPerson(p.id) }) { Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) } }
                 }
             }
         }
@@ -114,9 +116,9 @@ fun SectionHeader(title: String, count: String?) = Row(Modifier.fillMaxWidth().p
 }
 
 @Composable
-fun PersonListRow(name: String, sub: String, onClick: () -> Unit, trailing: @Composable () -> Unit) =
+fun PersonListRow(name: String, sub: String, photoUrl: String? = null, onClick: () -> Unit, trailing: @Composable () -> Unit) =
     Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = stringResource(R.string.g8_open_profile_of, name), onClick = onClick).padding(horizontal = Gutter, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Avatar(initials(name.ifBlank { "?" }), size = 46)
+        Avatar(initials(name.ifBlank { "?" }), size = 46, photoUrl = photoUrl)
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
             Text(name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -134,10 +136,10 @@ fun SyncButton(state: String, onSync: () -> Unit) = when (state) {
 }
 
 @Composable
-private fun SuggestionTile(name: String, sub: String, state: String, onOpen: () -> Unit, onSync: () -> Unit) =
+private fun SuggestionTile(name: String, sub: String, state: String, photoUrl: String? = null, onOpen: () -> Unit, onSync: () -> Unit) =
     Surface(onClick = onOpen, shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.width(156.dp)) {
         Column(Modifier.padding(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Avatar(initials(name.ifBlank { "?" }), size = 64)
+            Avatar(initials(name.ifBlank { "?" }), size = 64, photoUrl = photoUrl)
             Text(name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 10.dp))
             Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(10.dp))

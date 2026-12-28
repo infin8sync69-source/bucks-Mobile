@@ -589,7 +589,7 @@ fun MomentViewerScreen(vm: BucksViewModel, author: String, onClose: () -> Unit, 
             }
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .7f)))).clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) {}.navigationBarsPadding().imePadding().padding(16.dp)) {
                 if (m.caption.isNotBlank()) Text(m.caption, color = Color.White, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(bottom = 10.dp))
-                if (mine) TextButton({ scope.launch { viewers = runCatching { social.momentViewers(m.id) }.getOrDefault(emptyList()) } }) { Icon(Icons.Rounded.Visibility, null, tint = Color.White); Text("  " + stringResource(R.string.g2_seen_by), color = Color.White) }
+                if (mine) TextButton({ scope.launch { val list = runCatching { social.momentViewers(m.id) }.getOrDefault(emptyList()); runCatching { social.namesFor(list.map { it.viewerId }) }; viewers = list } }) { Icon(Icons.Rounded.Visibility, null, tint = Color.White); Text("  " + stringResource(R.string.g2_seen_by), color = Color.White) }
                 else {
                     Row(Modifier.padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) { listOf("❤️", "🔥", "👏", "😂", "😮").forEach { e -> Text(e, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.clip(CircleShape).clickable { social.viewMoment(m.id, e) }.padding(6.dp)) } }
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -601,7 +601,7 @@ fun MomentViewerScreen(vm: BucksViewModel, author: String, onClose: () -> Unit, 
             }
         } ?: Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { BucksLoader(color = Color.White) }
     }
-    viewers?.let { list -> AlertDialog(onDismissRequest = { viewers = null }, title = { Text(stringResource(R.string.g2_seen_by_count, list.size)) }, text = { Column { if (list.isEmpty()) Muted(stringResource(R.string.g2_no_views)); list.take(30).forEach { v -> Row(Modifier.fillMaxWidth().opensProfile(v.viewerId, v.name, before = { viewers = null }).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) { Avatar(initials(v.name), size = 32); Text(v.name, Modifier.weight(1f).padding(start = 10.dp)); Text(v.reaction ?: "") } } } }, confirmButton = { TextButton({ viewers = null }) { Text(stringResource(R.string.g2_close)) } }) }
+    viewers?.let { list -> AlertDialog(onDismissRequest = { viewers = null }, title = { Text(stringResource(R.string.g2_seen_by_count, list.size)) }, text = { Column { if (list.isEmpty()) Muted(stringResource(R.string.g2_no_views)); list.take(30).forEach { v -> Row(Modifier.fillMaxWidth().opensProfile(v.viewerId, v.name, before = { viewers = null }).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) { Avatar(initials(v.name), size = 32, photoUrl = social.photoOf(v.viewerId)); Text(v.name, Modifier.weight(1f).padding(start = 10.dp)); Text(v.reaction ?: "") } } } }, confirmButton = { TextButton({ viewers = null }) { Text(stringResource(R.string.g2_close)) } }) }
 }
 
 /** Byte size of a picked file, before reading it, so a huge video is refused without loading it. */
@@ -696,7 +696,7 @@ fun CloudMessagesScreen(vm: BucksViewModel, onBack: (() -> Unit)?, onOpen: (Stri
             val customerRow = c.kind == "LISTING" && c.otherName != null
             val name = c.otherName ?: c.title ?: stringResource(if (c.kind == "GROUP") R.string.g2_group else R.string.g2_chat)
             ListRow(name, listOfNotNull(if (customerRow) c.title?.let { stringResource(R.string.g2_about, it) } else null, c.lastBody?.take(60), ago(c.lastAt)).joinToString("  ·  "),
-                leading = { Box { if (c.kind == "GROUP") Avatar(icon = Icons.Rounded.Group) else if (c.kind == "DIRECT") Box(Modifier.opensProfile(c.otherId, name)) { Avatar(initials(name), photoUrl = c.otherId?.let { social.photoOf(it) }) } else Avatar(initials(name)); if (c.kind == "LISTING") Icon(Icons.Rounded.Storefront, null, Modifier.align(Alignment.BottomEnd).size(16.dp), tint = MaterialTheme.colorScheme.primary) } },
+                leading = { Box { if (c.kind == "GROUP") Avatar(icon = Icons.Rounded.Group) else if (c.kind == "DIRECT") Box(Modifier.opensProfile(c.otherId, name)) { Avatar(initials(name), photoUrl = c.otherId?.let { social.photoOf(it) }) } else Avatar(initials(name), photoUrl = c.otherId?.let { social.photoOf(it) }); if (c.kind == "LISTING") Icon(Icons.Rounded.Storefront, null, Modifier.align(Alignment.BottomEnd).size(16.dp), tint = MaterialTheme.colorScheme.primary) } },
                 trailing = { Row(verticalAlignment = Alignment.CenterVertically) { if (c.muted) Icon(Icons.Rounded.NotificationsOff, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant); CountBadge(c.unread, Modifier.padding(start = 6.dp)); IconButton({ menuFor = c }) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.g2_more)) } } },
                 onClick = { onOpen(c.conversationId) })
             Divider() } }
@@ -760,12 +760,16 @@ fun NewGroupScreen(vm: BucksViewModel, onBack: () -> Unit, onCreated: (String) -
 
 /** Title row for a group or listing chat: the title itself opens the members sheet or the listing. */
 @Composable
-private fun ChatTopBar(title: String, subtitle: String?, onBack: () -> Unit, onTitle: (() -> Unit)?, actions: @Composable RowScope.() -> Unit) {
+private fun ChatTopBar(title: String, subtitle: String?, onBack: () -> Unit, onTitle: (() -> Unit)?, photoUrl: String? = null, avatarIcon: androidx.compose.ui.graphics.vector.ImageVector? = null, actions: @Composable RowScope.() -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.g2_cd_back)) }
-        Column(Modifier.weight(1f).clip(MaterialTheme.shapes.small).then(if (onTitle != null) Modifier.clickable(onClick = onTitle) else Modifier).padding(horizontal = 4.dp, vertical = 2.dp)) {
-            Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (subtitle != null) Muted(subtitle, maxLines = 1)
+        Row(Modifier.weight(1f).clip(MaterialTheme.shapes.small).then(if (onTitle != null) Modifier.clickable(onClick = onTitle) else Modifier).padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (avatarIcon != null) Avatar(icon = avatarIcon, size = 36)
+            else Avatar(initials(title.ifBlank { "?" }), size = 36, photoUrl = photoUrl)
+            Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (subtitle != null) Muted(subtitle, maxLines = 1)
+            }
         }
         actions()
     }
@@ -900,11 +904,13 @@ fun CloudChatScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onOpenLi
         when (kind) {
             "DIRECT" -> { val openPerson = com.bucks.app.ui.social.LocalOpenPerson.current
                 ChatTopBar(title, if (inboxRow?.otherId != null) stringResource(R.string.r1_tap_for_profile) else null, onBack, onTitle = inboxRow?.otherId?.let { o -> { openPerson(o) } },
+                    photoUrl = inboxRow?.otherId?.let { social.photoOf(it) },
                     actions = {
                         IconButton({ placeCall("AUDIO") }, enabled = !startingCall) { Icon(Icons.Rounded.Call, "Voice call") }
                         IconButton({ placeCall("VIDEO") }, enabled = !startingCall) { Icon(Icons.Rounded.Videocam, "Video call") }
                     }) }
             "LISTING" -> ChatTopBar(title, when { customer != null -> stringResource(R.string.g2_chat_customer_about, listingTitle); listingId != null -> stringResource(R.string.g2_chat_shop_tap); else -> null }, onBack, onTitle = listingId?.let { l -> { onOpenListing(l) } },
+                photoUrl = if (customer != null) members.firstOrNull { it.role == "MEMBER" }?.profileId?.let { social.photoOf(it) } else null,
                 actions = {
                     IconButton({ placeCall("AUDIO") }, enabled = !startingCall) { Icon(Icons.Rounded.Call, "Voice call") }
                     IconButton({ placeCall("VIDEO") }, enabled = !startingCall) { Icon(Icons.Rounded.Videocam, "Video call") }
@@ -912,6 +918,7 @@ fun CloudChatScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onOpenLi
                     IconButton({ showMembers = true }) { Icon(Icons.Rounded.Group, stringResource(R.string.g2_cd_people_in_chat)) }
                 })
             else -> ChatTopBar(title, if (members.isEmpty()) stringResource(R.string.g2_group) else pluralStringResource(R.plurals.g2_members_tap, members.size, members.size), onBack, onTitle = { showMembers = true },
+                avatarIcon = Icons.Rounded.Group,
                 actions = {
                     IconButton({ placeCall("AUDIO") }, enabled = !startingCall) { Icon(Icons.Rounded.Call, "Group voice call") }
                     IconButton({ placeCall("VIDEO") }, enabled = !startingCall) { Icon(Icons.Rounded.Videocam, "Group video call") }
@@ -979,7 +986,12 @@ fun CloudChatScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onOpenLi
                                 }
                             }
                         } else SwipeToReply(enabled = m.deletedAt == null, onReply = { startReply(m) }) {
-                        Row(Modifier.fillMaxWidth().padding(top = if (e.first) 6.dp else 2.dp).clip(RoundedCornerShape(14.dp)).background(lit), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
+                        Row(Modifier.fillMaxWidth().padding(top = if (e.first) 6.dp else 2.dp).clip(RoundedCornerShape(14.dp)).background(lit), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start, verticalAlignment = Alignment.Bottom) {
+                            if (!mine && kind != "DIRECT") {
+                                if (e.first) Box(Modifier.padding(end = 6.dp).opensProfile(m.senderId, social.nameOf(m.senderId))) {
+                                    Avatar(initials(social.nameOf(m.senderId).ifBlank { "?" }), size = 28, photoUrl = social.photoOf(m.senderId))
+                                } else Spacer(Modifier.width(34.dp))
+                            }
                             Column(Modifier.widthIn(max = 300.dp).clip(bubbleShape(mine, e.first, e.last)).background(bubbleColor)
                                 .semantics { if (m.deletedAt == null) customActions = listOf(androidx.compose.ui.semantics.CustomAccessibilityAction(replyLabel) { startReply(m); true }) }
                                 .combinedClickable(onClick = {}, onLongClickLabel = stringResource(R.string.chat_more_options), onLongClick = { if (m.deletedAt == null) actionsFor = m }).padding(3.dp)) {
@@ -1074,6 +1086,7 @@ private fun MembersSheet(vm: BucksViewModel, conv: String, kind: String, title: 
     val iAmAdmin = members.any { it.profileId == meId && it.role == "ADMIN" }; val group = kind == "GROUP"
     var rename by remember { mutableStateOf<String?>(null) }; var adding by remember { mutableStateOf(false) }; var removeFor by remember { mutableStateOf<ConversationMemberRow?>(null) }; var leaving by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { onReload(); if (group) social.refreshSyncs() }
+    LaunchedEffect(members.map { it.profileId }) { if (members.isNotEmpty()) runCatching { social.namesFor(members.map { it.profileId }) } }
     ModalBottomSheet(onDismissRequest = onDismiss, dragHandle = { SheetCloseHandle(onDismiss) }) { Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) { Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (group) IconButton({ rename = title }) { Icon(Icons.Rounded.Edit, stringResource(R.string.g2_rename_group)) } }
@@ -1083,7 +1096,7 @@ private fun MembersSheet(vm: BucksViewModel, conv: String, kind: String, title: 
         if (members.isEmpty()) Muted(stringResource(R.string.g2_loading_people), Modifier.padding(vertical = 12.dp))
         LazyColumn(Modifier.heightIn(max = 320.dp)) { items(members, key = { it.profileId }) { m -> val name = social.nameOf(m.profileId)
             Row(Modifier.fillMaxWidth().opensProfile(m.profileId, name, before = onDismiss).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Avatar(initials(name.ifBlank { "?" }), size = 40)
+                Avatar(initials(name.ifBlank { "?" }), size = 40, photoUrl = social.photoOf(m.profileId))
                 Column(Modifier.weight(1f).padding(horizontal = 12.dp)) { Text(if (m.profileId == meId) stringResource(R.string.g2_name_you, name) else name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis); if (m.role == "ADMIN") Muted(stringResource(if (group) R.string.g2_admin else R.string.g2_runs_listing)) }
                 if (group && iAmAdmin && m.profileId != meId) IconButton({ removeFor = m }) { Icon(Icons.Rounded.PersonRemove, stringResource(R.string.g2_cd_remove_name, name), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
             }; Divider() } }

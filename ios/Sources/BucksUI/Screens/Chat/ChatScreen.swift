@@ -152,7 +152,7 @@ struct ChatScreen: View {
         switch kind {
         // The name at the top opens the other person's profile.
         case "DIRECT":
-            ChatTopBar(title: title, subtitle: inboxRow?.otherId != nil ? "Tap for profile" : nil, onBack: { router.pop() },
+            ChatTopBar(title: title, subtitle: inboxRow?.otherId != nil ? "Tap for profile" : nil, photoUrl: inboxRow?.otherId.flatMap { session.social.photoOf($0) }, onBack: { router.pop() },
                        onTitle: inboxRow?.otherId.map { o in { openPerson?(o) } }) {
                 if CallCenter.shared.available {
                     barIcon("phone", "Voice call") { placeCall("AUDIO") }
@@ -160,7 +160,8 @@ struct ChatScreen: View {
                 }
             }
         case "LISTING":
-            ChatTopBar(title: title, subtitle: customer != nil ? "Customer · about \(listingTitle)" : listingId != nil ? "Shop or pro · tap to open" : nil, onBack: { router.pop() },
+            let peerPhoto = customer != nil ? members.first(where: { $0.role == "MEMBER" }).flatMap { session.social.photoOf($0.profileId) } : nil
+            ChatTopBar(title: title, subtitle: customer != nil ? "Customer · about \(listingTitle)" : listingId != nil ? "Shop or pro · tap to open" : nil, photoUrl: peerPhoto, onBack: { router.pop() },
                        onTitle: listingId.map { l in { router.push(.listing(l)) } }) {
                 if CallCenter.shared.available {
                     barIcon("phone", "Voice call") { placeCall("AUDIO") }
@@ -170,7 +171,7 @@ struct ChatScreen: View {
                 barIcon("person.2", "People in this chat") { showMembers = true }
             }
         default:
-            ChatTopBar(title: title, subtitle: members.isEmpty ? "Group" : "\(members.count) people · tap for details", onBack: { router.pop() }, onTitle: { showMembers = true }) {
+            ChatTopBar(title: title, subtitle: members.isEmpty ? "Group" : "\(members.count) people · tap for details", avatarIcon: "person.2.fill", onBack: { router.pop() }, onTitle: { showMembers = true }) {
                 if CallCenter.shared.available {
                     barIcon("phone", "Voice call") { placeCall("AUDIO") }
                     barIcon("video", "Video call") { placeCall("VIDEO") }
@@ -216,7 +217,7 @@ struct ChatScreen: View {
                                         .id(m.id).padding(.top, first ? 6 : 2)
                                 } else {
                                     let original = m.replyTo.flatMap { byId[$0] }
-                                    MessageBubble(m: m, mine: mine, first: first, last: last, showSender: kind != "DIRECT" && first, sender: session.social.nameOf(m.senderId),
+                                    MessageBubble(m: m, mine: mine, first: first, last: last, showSender: kind != "DIRECT" && first, sender: session.social.nameOf(m.senderId), senderPhotoUrl: kind != "DIRECT" ? session.social.photoOf(m.senderId) : nil,
                                                   tick: mine ? tickFor(m.createdAt, receipts) : nil, group: kind != "DIRECT",
                                                   quote: m.replyTo.map { _ in ReplyPreview(sender: original.map(senderLabel) ?? "", text: original.map(messageSummary) ?? "Original message not loaded", thumb: original.flatMap(replyThumb)) },
                                                   onQuote: original.map { o in { jump(to: o.id, proxy) } }, highlighted: flash == m.id,
@@ -393,6 +394,8 @@ struct ChatScreen: View {
 private struct ChatTopBar<Actions: View>: View {
     let title: String
     let subtitle: String?
+    var photoUrl: String? = nil
+    var avatarIcon: String? = nil
     let onBack: () -> Void
     let onTitle: (() -> Void)?
     @ViewBuilder var actions: Actions
@@ -401,9 +404,13 @@ private struct ChatTopBar<Actions: View>: View {
         HStack(spacing: 0) {
             Button(action: onBack) { Image(systemName: "arrow.left").font(.system(size: 20, weight: .semibold)).foregroundStyle(BucksColor.onSurface).frame(width: 44, height: 44).contentShape(Rectangle()) }
                 .buttonStyle(.plain).accessibilityLabel("Back")
-            let label = VStack(alignment: .leading, spacing: 0) {
-                Text(title).bucks(.titleLarge).foregroundStyle(BucksColor.onSurface).lineLimit(1)
-                if let subtitle { Muted(subtitle, maxLines: 1) }
+            let label = HStack(spacing: 10) {
+                if let avatarIcon { Avatar(systemImage: avatarIcon, size: 36) }
+                else { Avatar(initials: initials(title.isEmpty ? "?" : title), size: 36, photoUrl: photoUrl) }
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(title).bucks(.titleLarge).foregroundStyle(BucksColor.onSurface).lineLimit(1)
+                    if let subtitle { Muted(subtitle, maxLines: 1) }
+                }
             }.padding(.horizontal, 4).padding(.vertical, 2).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
             if let onTitle { Button(action: onTitle) { label }.buttonStyle(.plain) } else { label }
             actions
@@ -431,6 +438,7 @@ private struct MessageBubble: View {
     let last: Bool
     let showSender: Bool
     let sender: String
+    var senderPhotoUrl: String? = nil
     let tick: Tick?
     let group: Bool
     let quote: ReplyPreview?
@@ -451,8 +459,17 @@ private struct MessageBubble: View {
         let accent = mine ? BucksColor.onPrimary : BucksColor.primary
         let attachment = m.deletedAt == nil ? ChatAttachment(m.attachment) : nil
         let shape = bubbleShape(mine: mine, first: first, last: last)
-        HStack(spacing: 0) {
+        HStack(alignment: .bottom, spacing: 0) {
             if mine { Spacer(minLength: 40) }
+            if !mine && group {
+                if first {
+                    Avatar(initials: initials(sender.isEmpty ? "?" : sender), size: 26, photoUrl: senderPhotoUrl)
+                        .padding(.trailing, 6)
+                        .onTapGesture { onSender?() }
+                } else {
+                    Spacer().frame(width: 32)
+                }
+            }
             WrapMax(maxWidth: 300) {
                 VStack(alignment: .trailing, spacing: 0) {
                     VStack(alignment: .leading, spacing: 0) {

@@ -74,7 +74,7 @@ fun HomeFeedScreen(vm: BucksViewModel, onNotifications: () -> Unit, onOpenMoment
         PullToRefreshBox(isRefreshing = refreshing, onRefresh = { scope.launch { refreshing = true; social.refreshFeed().join(); social.refreshInbox(); refreshing = false } }, modifier = Modifier.fillMaxSize()) {
             LazyColumn(state = list, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
                 item(key = "moments") { MomentsTray(social.tray, myName = social.me?.name ?: stringResource(R.string.g1_home_you), onOpen = onOpenMoments, onNew = onNewMoment, onMute = { social.muteMoments(it.authorId, true) }, onMore = { showMuted = true }) }
-                item(key = "compose") { ComposePrompt(social.me?.name ?: "", onNewPost) }
+                item(key = "compose") { ComposePrompt(social.me?.name ?: "", social.me?.photoUrl, onNewPost) }
                 item(key = "lens") { LensRow(lens) { lens = it } }
                 if (social.me == null) items(3) { PostSkeleton() }
                 else if (posts.isEmpty()) item(key = "empty") { EmptyFeed(synced = lens == 1, onDiscover = onDiscover, onNewPost = onNewPost) }
@@ -90,10 +90,10 @@ fun HomeFeedScreen(vm: BucksViewModel, onNotifications: () -> Unit, onOpenMoment
 }
 
 @Composable
-private fun ComposePrompt(name: String, onClick: () -> Unit) =
+private fun ComposePrompt(name: String, photoUrl: String? = null, onClick: () -> Unit) =
     Surface(onClick = onClick, shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 6.dp)) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Avatar(initials(name.ifBlank { stringResource(R.string.g1_home_you) }), size = 36)
+            Avatar(initials(name.ifBlank { stringResource(R.string.g1_home_you) }), size = 36, photoUrl = photoUrl)
             Text(stringResource(R.string.g1_post_hint), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 12.dp).weight(1f))
             Icon(Icons.Rounded.Image, stringResource(R.string.g1_cd_add_photo), tint = MaterialTheme.colorScheme.primary)
         }
@@ -237,7 +237,7 @@ fun CommentsSheet(vm: BucksViewModel, postId: String, onDismiss: () -> Unit) {
                         val commenter = social.nameOf(c.authorId)
                         Row(Modifier.fillMaxWidth().combinedClickable(onClick = {}, onLongClickLabel = if (!mine && report != null) stringResource(R.string.g1_cd_report_comment) else null,
                             onLongClick = { if (!mine) report?.invoke(ReportTarget("COMMENT", c.id, c.authorId, commenter)) }).padding(vertical = 8.dp)) {
-                            Box(Modifier.clip(CircleShape).clickable(onClickLabel = stringResource(R.string.g1_cd_open_profile_of, commenter)) { onDismiss(); openPerson(c.authorId) }) { Avatar(initials(commenter.ifBlank { "?" }), size = 34) }
+                            Box(Modifier.clip(CircleShape).clickable(onClickLabel = stringResource(R.string.g1_cd_open_profile_of, commenter)) { onDismiss(); openPerson(c.authorId) }) { Avatar(initials(commenter.ifBlank { "?" }), size = 34, photoUrl = social.photoOf(c.authorId)) }
                             Column(Modifier.padding(start = 10.dp).weight(1f)) {
                                 Row(Modifier.clip(MaterialTheme.shapes.small).clickable(role = Role.Button, onClickLabel = stringResource(R.string.g1_cd_open_profile_of, commenter)) { onDismiss(); openPerson(c.authorId) }, verticalAlignment = Alignment.CenterVertically) {
                                     Text(commenter, style = MaterialTheme.typography.titleSmall)

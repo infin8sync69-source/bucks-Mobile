@@ -34,7 +34,7 @@ struct PostDetailScreen: View {
         return ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 10) {
-                    Avatar(initials: initials(name), size: 40)
+                    Avatar(initials: initials(name), size: 40, photoUrl: session.social.photoOf(p.authorId))
                     VStack(alignment: .leading, spacing: 0) {
                         Text(name).bucks(.titleMedium).foregroundStyle(BucksColor.onSurface)
                         Muted(feedAgo(p.createdAt))

@@ -148,7 +148,7 @@ struct PickSyncedPersonSheet: View {
                     LazyVStack(spacing: 0) {
                         ForEach(people) { p in
                             ListRow(p.name, subtitle: [PhoneContacts.nameScore(contact.name, p.name) > 0 ? "Likely match" : nil, p.area.isEmpty ? nil : p.area].compactMap { $0 }.joined(separator: " · "),
-                                    onTap: { attach(p) }, leading: { Avatar(initials: initials(p.name), size: 36) })
+                                    onTap: { attach(p) }, leading: { Avatar(initials: initials(p.name), size: 36, photoUrl: p.photoUrl) })
                                 .padding(.horizontal, -20)
                             BucksDivider()
                         }

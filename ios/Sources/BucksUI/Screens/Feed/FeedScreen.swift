@@ -188,7 +188,7 @@ struct MutedMomentsSheet: View {
                 } else {
                     ForEach(feed.mutedMoments) { p in
                         HStack(spacing: 0) {
-                            Avatar(initials: initials(p.name), size: 40)
+                            Avatar(initials: initials(p.name), size: 40, photoUrl: p.photoUrl)
                             VStack(alignment: .leading, spacing: 0) {
                                 Text(p.name).bucks(.titleMedium).foregroundStyle(BucksColor.onSurface)
                                 Muted(p.area.isEmpty ? BucksIdCode.pretty(p.shortCode) : p.area)
