@@ -479,7 +479,9 @@ struct CloudOrderScreen: View {
                 }
                 Spacer()
                 if let proofURL {
-                    Link("View", destination: proofURL).bucks(.labelLarge).foregroundStyle(BucksColor.primary)
+                    Link(destination: proofURL) {
+                        Text("View").bucks(.labelLarge).foregroundStyle(BucksColor.primary)
+                    }
                 }
             }
         }
