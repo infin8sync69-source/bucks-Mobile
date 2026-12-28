@@ -504,7 +504,8 @@ private struct NearbyVehiclesSearchCard: View {
     @State private var loading = false
 
     private var filtered: [RideOption] {
-        let base = selectedKind.map { k in session.dispatch.rideOptions.filter { $0.vehicle == k } } ?? session.dispatch.rideOptions
+        let all = session.dispatch.rideOptions.filter(\.vehicle.carriesPassengers)
+        let base = selectedKind.map { k in all.filter { $0.vehicle == k } } ?? all
         switch sort {
         case .nearest: return base.sorted { $0.distanceM < $1.distanceM }
         case .cheapest: return base.sorted { ($0.base + $0.perKm * 3, $0.distanceM) < ($1.base + $1.perKm * 3, $1.distanceM) }
@@ -514,7 +515,7 @@ private struct NearbyVehiclesSearchCard: View {
 
     var body: some View {
         let q = query.lowercased()
-        let ringKind = selectedKind ?? (q.contains("cab") || q.contains("taxi") ? .cab : (q.contains("bike") || q.contains("scooter") ? .bike : .auto))
+        let ringKind = selectedKind ?? (q.contains("cab") || q.contains("taxi") ? .cab : .auto)
         let list = filtered
         let picked = session.dispatch.picks.intersection(Set(list.map(\.pick)))
         let kindWord = list.count == 1 ? ringKind.label.lowercased() : ringKind.label.lowercased() + "s"
@@ -534,7 +535,7 @@ private struct NearbyVehiclesSearchCard: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
                         BucksChip("All", selected: selectedKind == nil) { selectedKind = nil }
-                        ForEach(VehicleKind.allCases, id: \.self) { k in
+                        ForEach(VehicleKind.passenger, id: \.self) { k in
                             let n = session.dispatch.rideOptions.filter { $0.vehicle == k }.count
                             BucksChip(n > 0 ? "\(k.label) (\(n))" : k.label, selected: selectedKind == k) { selectedKind = k }
                         }
@@ -599,8 +600,7 @@ private struct NearbyVehiclesSearchCard: View {
         .onAppear {
             let low = query.lowercased()
             if selectedKind == nil {
-                if low.contains("bike") || low.contains("scooter") { selectedKind = .bike }
-                else if low.contains("auto") || low.contains("rickshaw") { selectedKind = .auto }
+                if low.contains("auto") || low.contains("rickshaw") { selectedKind = .auto }
                 else if low.contains("cab") || low.contains("taxi") { selectedKind = .cab }
             }
         }

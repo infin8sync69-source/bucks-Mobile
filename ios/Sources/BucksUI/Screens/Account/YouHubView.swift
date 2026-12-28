@@ -119,11 +119,7 @@ struct YouHubView: View {
 
         return VStack(alignment: .leading, spacing: BucksSpace.m) {
                 HStack(alignment: .top, spacing: 12) {
-                    Text(initials(name).isEmpty ? "?" : initials(name))
-                        .font(.bucks(.titleMedium)).fontWeight(.heavy)
-                        .foregroundStyle(BucksColor.ink)
-                        .frame(width: 46, height: 46)
-                        .background(Circle().fill(Color.white))
+                    Avatar(initials: initials(name).isEmpty ? "?" : initials(name), size: 46, photoUrl: me.photoUrl)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(name).font(.bucks(.titleMedium)).fontWeight(.bold).foregroundStyle(.white).lineLimit(1)
                         Text(sub).font(.bucks(.bodySmall)).foregroundStyle(Color.white.opacity(0.74)).lineLimit(1)
@@ -256,6 +252,10 @@ struct YouHubView: View {
     private var menuList: some View {
         VStack(spacing: 0) {
             hubRow("My Pro profile (CV)", badge: "Work & skills") { router.push(.proProfile) }
+            if let myId = session.me?.id {
+                BucksDivider()
+                hubRow("My moments", icon: "sparkles") { router.push(.moments(myId)) }
+            }
             BucksDivider()
             if onboarded {
                 hubRow("Create a business", badge: "Products & Services") { router.push(.proOnboard) }
@@ -296,9 +296,10 @@ struct YouHubView: View {
         .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(BucksColor.outlineVariant, lineWidth: 1))
     }
 
-    private func hubRow(_ title: String, badge: String? = nil, badgeGood: Bool = false, count: Int = 0, action: @escaping () -> Void) -> some View {
+    private func hubRow(_ title: String, badge: String? = nil, badgeGood: Bool = false, count: Int = 0, icon: String? = nil, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 10) {
+                if let icon { Image(systemName: icon).font(.system(size: 17, weight: .semibold)).foregroundStyle(BucksColor.primary) }
                 Text(title).font(.bucks(.bodyLarge)).fontWeight(.medium).foregroundStyle(BucksColor.onSurface)
                 Spacer(minLength: 8)
                 if let badge, !badge.isEmpty {

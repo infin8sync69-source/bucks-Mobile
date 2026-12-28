@@ -220,7 +220,7 @@ fun ProOnboardingScreen(
                             "You have completed ${access.ordersUsed} orders on Bucks. Your Bucks Pro monthly subscription notification starts from here."
                         }
                         else -> {
-                            "Start listing Products or Services AND attach Vehicles for local rides and deliveries — with 0% commission."
+                            "Start listing Products or Services — with 0% commission."
                         }
                     },
                     style = MaterialTheme.typography.bodyMedium,
@@ -257,7 +257,6 @@ fun ProOnboardingScreen(
             Text("Start earning", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 4.dp))
             ProActionRow(Icons.Rounded.Storefront, stringResource(R.string.pro_onb_business), stringResource(R.string.pro_onb_business_sub), onProducts)
             ProActionRow(Icons.Rounded.Handyman, stringResource(R.string.pro_onb_skill), stringResource(R.string.pro_onb_skill_sub), onServices)
-            ProActionRow(Icons.Rounded.TwoWheeler, "Attach vehicle", "Set base & per-km rates · 3 km alerts", onAttachBike)
             ProActionRow(Icons.Rounded.QrCode2, stringResource(R.string.pro_onb_s3_cta), "View your Bucks Pro ID & status", onBucksId)
 
             if (access.subscriptionRequired && !showRenew) {

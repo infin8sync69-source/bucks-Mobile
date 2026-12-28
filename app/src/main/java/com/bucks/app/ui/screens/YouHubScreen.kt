@@ -204,6 +204,10 @@ fun YouHubScreen(
 
             HubGroupCard {
                 HubMenuRow("My Pro profile (CV)", badge = "Work & skills") { onOpen(Routes.PRO_PROFILE) }
+                me?.let { m ->
+                    Divider()
+                    HubMenuRow("My moments", icon = Icons.Rounded.AutoAwesome) { onOpen(Routes.moments(m.id)) }
+                }
                 Divider()
                 HubMenuRow(stringResource(R.string.you_row_create_biz), badge = if (isPro) stringResource(R.string.you_row_create_biz_sub) else "PRO") { onOpen(Routes.PRO_ONBOARD) }
                 Divider()
@@ -273,9 +277,7 @@ private fun YouProIdCard(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Box(Modifier.size(46.dp).clip(CircleShape).background(Color.White), contentAlignment = Alignment.Center) {
-                Text(initials(name).ifBlank { "?" }, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold), color = inkCard)
-            }
+            Avatar(initials(name).ifBlank { "?" }, size = 46, photoUrl = me.photoUrl)
             Column(Modifier.weight(1f)) {
                 Text(name, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(sub, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.74f), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -339,12 +341,13 @@ private fun HubGroupCard(content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-private fun HubMenuRow(title: String, badge: String? = null, badgeGood: Boolean = false, count: Int = 0, onClick: () -> Unit) {
+private fun HubMenuRow(title: String, badge: String? = null, badgeGood: Boolean = false, count: Int = 0, icon: ImageVector? = null, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 54.dp).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        if (icon != null) Icon(icon, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
         Text(title, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium), color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
         if (!badge.isNullOrBlank()) {
             Surface(shape = CircleShape, color = if (badgeGood) MaterialTheme.status.goodTint else MaterialTheme.colorScheme.surfaceVariant) {

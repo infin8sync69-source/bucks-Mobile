@@ -34,11 +34,8 @@ struct ProOnboardingScreen: View {
                         option("wrench.and.screwdriver", "Services", "Salon, clinic, repair, plumber, tutor, agency or local service") {
                             router.push(.listingEdit(id: nil, kind: "BUSINESS", service: "LOCAL_SERVICES", type: "LOCAL_SERVICE"))
                         }
-                        option("scooter", "Attach vehicle", "Offer rides or local delivery with your own base & per-km rates") {
-                            router.push(.vehicleEdit(nil))
-                        }
 
-                        Muted("All business listings and vehicles share your unified Bucks Pro account. View status anytime in Bucks ID.")
+                        Muted("All business listings share your unified Bucks Pro account. View status anytime in Bucks ID.")
                             .padding(.top, 6)
                         option("qrcode", "Open my Bucks ID", nil) {
                             router.push(.bucksId)

@@ -150,7 +150,6 @@ fun CloudSearchScreen(vm: BucksViewModel, onBack: () -> Unit, onOpenListing: (St
                 val autoFilter = when {
                     "auto" in queryLower || "rickshaw" in queryLower -> VehicleKind.AUTO
                     "cab" in queryLower || "taxi" in queryLower -> VehicleKind.CAB
-                    "bike" in queryLower || "scooter" in queryLower -> VehicleKind.BIKE
                     else -> null
                 }
                 NearbyVehiclesSearchCard(vm, s.me ?: vm.mePos, autoFilter, onRide)
@@ -244,7 +243,7 @@ private fun NearbyVehiclesSearchCard(
         }
     }
 
-    val all = vm.dispatch.rideOptions
+    val all = vm.dispatch.rideOptions.filter { it.vehicle.carriesPassengers }
     val filtered = remember(all, selectedKind, sortMode) {
         val f = if (selectedKind == null) all else all.filter { it.vehicle == selectedKind }
         when (sortMode) {
@@ -324,7 +323,6 @@ private fun NearbyVehiclesSearchCard(
             } else {
                 Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     SmallButton(stringResource(R.string.g1_ride_auto)) { vm.dispatch.clearPicks(); onRide(VehicleKind.AUTO) }
-                    SmallButton(stringResource(R.string.g3_vehicle_bike), tonal = true) { vm.dispatch.clearPicks(); onRide(VehicleKind.BIKE) }
                     SmallButton(stringResource(R.string.g1_ride_cab), tonal = true) { vm.dispatch.clearPicks(); onRide(VehicleKind.CAB) }
                 }
             }
