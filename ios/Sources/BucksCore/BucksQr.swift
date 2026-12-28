@@ -40,6 +40,15 @@ public enum BucksQr {
         return t.count == 8 && t.allSatisfy { "0123456789ABCDEFGHJKMNPQRSTVWXYZ".contains($0) }
     }
 
+    /// True when an invite target needs `invite_by_ref` (UUID, referral QR/URL, `bucks:id:`, or hyphenated code).
+    /// Plain short codes (like legacy Bucks IDs) continue to use `invite()`.
+    public static func needsRefInvite(_ s: String) -> Bool {
+        let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
+        let low = t.lowercased()
+        if extractQueryRef(t) != nil || low.hasPrefix(refPrefix) || low.hasPrefix(idPrefix) { return true }
+        return isUUID(t) || t.contains("-")
+    }
+
     /// True when `s` looks like a UUID, Bucks ID, campaign code, referral QR, or join URL.
     public static func looksLikeReferral(_ s: String) -> Bool {
         let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
