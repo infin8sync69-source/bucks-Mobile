@@ -163,5 +163,5 @@ fun OnlineDot(online: Boolean) = Box(Modifier.size(8.dp).clip(CircleShape).backg
 @Composable
 fun ListingPhoto(url: String?, title: String, size: Int = 44) {
     if (url == null) Avatar(initials(title).ifBlank { "?" }, size = size)
-    else Box(Modifier.size(size.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh)) { AsyncImage(url, title, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+    else Box(Modifier.size(size.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh)) { AsyncImage(url, title, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
 }

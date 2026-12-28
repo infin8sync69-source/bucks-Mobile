@@ -315,7 +315,7 @@ fun CloudFeedScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Un
     ContentColumn(Modifier.fillMaxHeight()) {
         GlassLargeTitle(stringResource(R.string.g2_feed_title)) {
             IconButton(onClick = { compose = true }) { Icon(Icons.Rounded.Add, stringResource(R.string.g5_cd_create_post)) }
-            IconButton(onClick = onMessages) { BadgedIcon(androidx.compose.material.icons.Icons.Rounded.Inbox, stringResource(R.string.g4_cd_messages), social.unread, size = 24) }
+            IconButton(onClick = onMessages) { BadgedIcon(androidx.compose.material.icons.Icons.Outlined.Inbox, stringResource(R.string.g4_cd_messages), social.unread, size = 24) }
         }
         // No sort or kind chips above Moments (QA BUG-074): the Feed is newest first.
         LazyColumn {

@@ -279,16 +279,14 @@ private fun HomeTopBar(vm: BucksViewModel, source: GlassSource?, unread: Int, on
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         ProHubButton(liveDot = hasLive, onClick = onYouHub)
         Spacer(Modifier.weight(1f))
-        GlassSurface(tier = GlassTier.REGULAR, shape = RoundedCornerShape(28.dp), source = source) {
-            Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                // The cart is always here, empty or not, so shopping is one tap from Home (QA BUG-061).
-                LocalCartAction.current?.let { c -> IconButton(onClick = c.open) { BadgedIcon(Icons.Outlined.ShoppingCart, pluralStringResource(R.plurals.g4_cd_cart_items, c.count, c.count), c.count, size = 22) } }
-                // Inbox (Messages + Alerts in one place): one icon, its badge counts both; alerts-only opens on the Alerts side.
-                val alerts = LocalNotifAction.current
-                val total = unread + (alerts?.count ?: 0)
-                IconButton(onClick = { if (unread == 0 && alerts != null && alerts.count > 0) alerts.open() else onMessages() }) {
-                    BadgedIcon(Icons.Outlined.Inbox, if (total > 0) pluralStringResource(R.plurals.gl_cd_inbox_new, total, total) else stringResource(R.string.gl_inbox_title), total, size = 22, ring = true)
-                }
+        Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+            // The cart is always here, empty or not, so shopping is one tap from Home (QA BUG-061).
+            LocalCartAction.current?.let { c -> IconButton(onClick = c.open) { BadgedIcon(Icons.Outlined.ShoppingCart, pluralStringResource(R.plurals.g4_cd_cart_items, c.count, c.count), c.count, size = 23) } }
+            // Inbox (Messages + Alerts in one place): one icon, its badge counts both; alerts-only opens on the Alerts side.
+            val alerts = LocalNotifAction.current
+            val total = unread + (alerts?.count ?: 0)
+            IconButton(onClick = { if (unread == 0 && alerts != null && alerts.count > 0) alerts.open() else onMessages() }) {
+                BadgedIcon(Icons.Outlined.Inbox, if (total > 0) pluralStringResource(R.plurals.gl_cd_inbox_new, total, total) else stringResource(R.string.gl_inbox_title), total, size = 23, ring = true)
             }
         }
     }
@@ -702,20 +700,14 @@ fun HomeScreen(
                         Icon(Icons.Rounded.KeyboardArrowDown, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-                Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    shadowElevation = 4.dp,
-                    color = MaterialTheme.colorScheme.surface
-                ) {
-                    Row(Modifier.heightIn(min = 44.dp).padding(horizontal = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                        cart?.let { c ->
-                            IconButton(onClick = c.open) {
-                                BadgedIcon(Icons.Outlined.ShoppingCart, pluralStringResource(R.plurals.g4_cd_cart_items, c.count, c.count), c.count, size = 21)
-                            }
+                Row(Modifier.heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
+                    cart?.let { c ->
+                        IconButton(onClick = c.open) {
+                            BadgedIcon(Icons.Outlined.ShoppingCart, pluralStringResource(R.plurals.g4_cd_cart_items, c.count, c.count), c.count, size = 22)
                         }
-                        IconButton(onClick = { if (unread == 0 && alerts != null && alerts.count > 0) alerts.open() else onMessages() }) {
-                            BadgedIcon(Icons.Outlined.Inbox, stringResource(R.string.gl_inbox_title), totalAlerts, size = 21, ring = true)
-                        }
+                    }
+                    IconButton(onClick = { if (unread == 0 && alerts != null && alerts.count > 0) alerts.open() else onMessages() }) {
+                        BadgedIcon(Icons.Outlined.Inbox, stringResource(R.string.gl_inbox_title), totalAlerts, size = 22, ring = true)
                     }
                 }
             }
@@ -1355,17 +1347,17 @@ fun ServicesScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         VehicleQuickTile(
-                            icon = Icons.Rounded.ElectricRickshaw,
+                            artworkKind = "AUTO",
                             title = "Auto",
                             sub = if (autoCount > 0) "$autoCount online · ₹${VehicleKind.AUTO.farePerKm}/km+" else "Book · ₹${VehicleKind.AUTO.farePerKm}/km+"
                         ) { vm.setRideKind(VehicleKind.AUTO); onRide() }
                         VehicleQuickTile(
-                            icon = Icons.Rounded.LocalTaxi,
+                            artworkKind = "CAB",
                             title = "Cab",
                             sub = if (cabCount > 0) "$cabCount online · ₹${VehicleKind.CAB.farePerKm}/km+" else "Book · ₹${VehicleKind.CAB.farePerKm}/km+"
                         ) { vm.setRideKind(VehicleKind.CAB); onRide() }
                         VehicleQuickTile(
-                            icon = Icons.Rounded.DeliveryDining,
+                            artworkKind = "BIKE",
                             title = "Send parcel",
                             sub = if (bikeCount > 0) "$bikeCount bikes · Pickup & drop" else "Bike pickup & drop"
                         ) { if (bookingsOn) vm.open(com.bucks.app.ui.nav.Routes.book("GOODS")) else onOpenService("PARCEL") }
@@ -1524,7 +1516,7 @@ fun ServicesScreen(
 }
 
 @Composable
-private fun VehicleQuickTile(icon: ImageVector, title: String, sub: String, onClick: () -> Unit) {
+private fun VehicleQuickTile(icon: ImageVector? = null, title: String, sub: String, artworkKind: String? = null, onClick: () -> Unit) {
     Surface(
         modifier = Modifier.width(136.dp).clip(RoundedCornerShape(18.dp)).clickable(onClick = onClick),
         shape = RoundedCornerShape(18.dp),
@@ -1532,11 +1524,15 @@ private fun VehicleQuickTile(icon: ImageVector, title: String, sub: String, onCl
         border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Box(
-                Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.secondaryContainer),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(icon, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
+            if (artworkKind != null) {
+                VehicleArtwork(artworkKind, width = 46.dp, height = 34.dp, framed = false)
+            } else if (icon != null) {
+                Box(
+                    Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.secondaryContainer),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(icon, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
+                }
             }
             Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(sub, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)

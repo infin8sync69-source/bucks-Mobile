@@ -31,7 +31,7 @@ val PurpleTint = Color(0xFFEFE6FE)
 /** Vivid brand purple from the Home design: wordmark, badges, selected navigation. */
 val Brand = Purple
 val Ink = Color(0xFF111318)
-val Good = Color(0xFF18985B)
+val Good = Color(0xFF147A49)
 val GoodTint = Color(0xFFE6F4EC)
 val Bad = Color(0xFFD92D4C)
 val BadTint = Color(0xFFFBEAEA)
@@ -39,10 +39,10 @@ val Warn = Color(0xFF9A6A12)
 val WarnTint = Color(0xFFFBF3E2)
 
 // Semantic live-map & primary decision tokens (single source matching iOS BucksColor).
-val ShopLive = Color(0xFF16A34A)
+val ShopLive = Color(0xFF15803D)
 val ServiceLive = Color(0xFF4F46E5)
 val VehicleLive = Color(0xFFD97706)
-val CtaAccept = Color(0xFF16A34A)
+val CtaAccept = Color(0xFF15803D)
 val CtaDecline = Color(0xFFDC2626)
 
 /** Good / warn / bad for text and icons, and their tints for pill fills; dark mode gets deep tints with lighter foregrounds. */
@@ -145,12 +145,12 @@ enum class Accent(private val light: androidx.compose.material3.ColorScheme, pri
     fun scheme(isDark: Boolean) = if (isDark) dark else light
     /** The theme colour and the text that sits on it. */
     fun colour(isDark: Boolean) = AccentColors(scheme(isDark).primary, scheme(isDark).onPrimary)
-    companion object { val DEFAULT = GRAPHITE }
+    companion object { val DEFAULT = PURPLE }
 }
 
-/** The chosen theme colour: selected tab, the commit button, my map pin. Nothing else uses it. */
+/** The chosen theme colour: primary brand accent across tabs, CTAs, chips, and my map pin. */
 @Immutable data class AccentColors(val colour: Color, val on: Color)
-val LocalAccent = staticCompositionLocalOf { AccentColors(Ink, Color.White) }
+val LocalAccent = staticCompositionLocalOf { AccentColors(Purple, Color.White) }
 val MaterialTheme.accent: AccentColors @Composable @ReadOnlyComposable get() = LocalAccent.current
 
 /**
@@ -189,6 +189,6 @@ fun BucksTheme(dark: Boolean = isSystemInDarkTheme(), textScale: Float = 1f, acc
         (view.context as? android.app.Activity)?.window?.let { w -> androidx.core.view.WindowCompat.getInsetsController(w, view).apply { isAppearanceLightStatusBars = !dark; isAppearanceLightNavigationBars = !dark } }
     }
     CompositionLocalProvider(LocalStatus provides if (dark) DarkStatus else LightStatus, LocalAccent provides accent.colour(dark), LocalDensity provides Density(d.density, d.fontScale * textScale)) {
-        MaterialTheme(colorScheme = Accent.GRAPHITE.scheme(dark), typography = BucksType, shapes = BucksShapes, content = content)
+        MaterialTheme(colorScheme = accent.scheme(dark), typography = BucksType, shapes = BucksShapes, content = content)
     }
 }

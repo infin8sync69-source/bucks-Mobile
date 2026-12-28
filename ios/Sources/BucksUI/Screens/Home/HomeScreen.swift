@@ -226,14 +226,12 @@ struct HomeScreen: View {
                 }
 
                 Spacer(minLength: 0)
-                HStack(spacing: 4) {
+                HStack(spacing: 2) {
                     if let cart {
-                        GlassIconButton("cart", label: cart.count > 0 ? "Cart, \(cart.count) \(cart.count == 1 ? "item" : "items")" : "Cart", size: 44, dot: cart.count > 0, action: cart.open)
+                        HeaderIconButton("cart", label: cart.count > 0 ? "Cart, \(cart.count) \(cart.count == 1 ? "item" : "items")" : "Cart", dot: cart.count > 0, action: cart.open)
                     }
-                    GlassIconButton("tray", label: inboxCount > 0 ? "Inbox, \(inboxCount) new" : "Inbox", size: 44, dot: inboxCount > 0) { router.push(.messages) }
+                    HeaderIconButton("tray", label: inboxCount > 0 ? "Inbox, \(inboxCount) new" : "Inbox", dot: inboxCount > 0) { router.push(.messages) }
                 }
-                .padding(.horizontal, 4)
-                .bucksGlass(.regular, in: Capsule(style: .continuous))
             }
             if d.online {
                 HStack {
