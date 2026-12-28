@@ -1,5 +1,10 @@
 package com.bucks.app.ui.screens
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
+import android.util.LruCache
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -28,6 +33,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -57,8 +63,12 @@ import com.bucks.app.ui.social.CommentsSheet
 import com.bucks.app.ui.social.LocalOpenPerson
 import com.bucks.app.ui.social.SocialPostCard
 import com.bucks.app.ui.social.VotePill
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
+import java.io.File
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
@@ -280,18 +290,105 @@ fun RecommendedBy(name: String?, count: Int, modifier: Modifier = Modifier) {
     }
 }
 
-/** A video the way a video site lists it: the frame edge to edge with a play mark, then who posted it, the first line, and the arrows. */
+private object ExplorePosterCache {
+    private val ram = LruCache<String, Pair<Bitmap, Int>>(40)
+
+    fun get(key: String): Pair<Bitmap, Int>? = ram.get(key)
+    fun put(key: String, bmp: Bitmap, durSec: Int) { ram.put(key, bmp to durSec) }
+
+    fun fileFor(cacheDir: File, key: String): File {
+        val dir = File(cacheDir, "bucks-posters").apply { mkdirs() }
+        val safe = key.replace('/', '_').replace(':', '_')
+        return File(dir, "$safe.jpg")
+    }
+
+    fun clock(sec: Int): String {
+        val s = sec.coerceAtLeast(0)
+        val h = s / 3600; val m = (s % 3600) / 60; val r = s % 60
+        return if (h > 0) "%d:%02d:%02d".format(h, m, r) else "%d:%02d".format(m, r)
+    }
+}
+
+/** A video the way a video site lists it: 16:9 thumbnail (poster JPEG, or cached frame fallback), duration pill, play mark, title & votes. */
 @Composable
 private fun VideoCard(vm: BucksViewModel, p: FeedRow, m: PostMediaItem, onOpen: () -> Unit, onVote: (Int) -> Unit, onPerson: () -> Unit, onComments: () -> Unit) {
+    val ctx = LocalContext.current
     val openListing = com.bucks.app.ui.social.LocalOpenListing.current
     val hasPage = !p.listingId.isNullOrBlank(); val pageId = p.listingId.orEmpty()
     val who = p.listingTitle ?: p.authorName; val title = p.headline(stringResource(R.string.r1_explore_video_by, who))
+    val posterUrl by produceState<String?>(null, m.poster) {
+        value = m.poster?.let { runCatching { vm.social.fileUrl("posts", it) }.getOrNull() }
+    }
+    val fallback by produceState<Pair<Bitmap, Int>?>(null, m.path, m.poster) {
+        if (!m.poster.isNullOrBlank()) { value = null; return@produceState }
+        ExplorePosterCache.get(m.path)?.let { value = it; return@produceState }
+        val disk = ExplorePosterCache.fileFor(ctx.cacheDir, m.path)
+        val cachedBmp = withContext(Dispatchers.IO) {
+            if (disk.exists()) runCatching { BitmapFactory.decodeFile(disk.absolutePath) }.getOrNull() else null
+        }
+        if (cachedBmp != null) {
+            val entry = cachedBmp to 0
+            ExplorePosterCache.put(m.path, cachedBmp, 0)
+            value = entry
+            return@produceState
+        }
+        val videoUrl = runCatching { vm.social.fileUrl("posts", m.path) }.getOrNull() ?: return@produceState
+        val extracted = withContext(Dispatchers.IO) {
+            val r = MediaMetadataRetriever()
+            try {
+                r.setDataSource(videoUrl, emptyMap())
+                val durMs = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                val durSec = (durMs / 1000L).toInt().coerceAtLeast(0)
+                val atUs = if (durMs > 1000L) 500_000L else 0L
+                val raw = r.getFrameAtTime(atUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC) ?: r.frameAtTime
+                if (raw == null) null else {
+                    val scale = 640f / maxOf(raw.width, raw.height).coerceAtLeast(1)
+                    val scaled = if (scale < 1f) Bitmap.createScaledBitmap(raw, (raw.width * scale).toInt().coerceAtLeast(1), (raw.height * scale).toInt().coerceAtLeast(1), true) else raw
+                    runCatching {
+                        val bos = ByteArrayOutputStream()
+                        scaled.compress(Bitmap.CompressFormat.JPEG, 76, bos)
+                        disk.writeBytes(bos.toByteArray())
+                    }
+                    scaled to durSec
+                }
+            } catch (_: Throwable) {
+                null
+            } finally {
+                runCatching { r.release() }
+            }
+        }
+        if (extracted != null) {
+            ExplorePosterCache.put(m.path, extracted.first, extracted.second)
+            value = extracted
+        }
+    }
     Column(Modifier.fillMaxWidth().padding(bottom = 20.dp)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Brush.linearGradient(listOf(Color(0xFF2B1B4D), Color(0xFF0E0A18)))).clickable(onClickLabel = stringResource(R.string.g2_cd_play_video), onClick = onOpen), contentAlignment = Alignment.Center) {
-            // The still frame, when the post has one and it can be read; otherwise the plain dark card (older posts, and before explore.sql is applied).
-            val poster by produceState<String?>(null, m.poster) { value = m.poster?.let { runCatching { vm.social.fileUrl("posts", it) }.getOrNull() } }
-            if (poster != null) AsyncImage(poster, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-            Box(Modifier.size(56.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.PlayArrow, null, Modifier.size(34.dp), tint = Color.White) }
+        Box(
+            Modifier.fillMaxWidth().aspectRatio(16f / 9f)
+                .background(Brush.linearGradient(listOf(Color(0xFF2B1B4D), Color(0xFF0E0A18))))
+                .clickable(onClickLabel = stringResource(R.string.g2_cd_play_video), onClick = onOpen),
+            contentAlignment = Alignment.Center
+        ) {
+            when {
+                posterUrl != null -> AsyncImage(posterUrl, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                fallback != null -> Image(fallback!!.first.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            }
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.45f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.34f))))
+            Box(Modifier.size(56.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.58f)), contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.PlayArrow, null, Modifier.size(34.dp), tint = Color.White)
+            }
+            val dur = fallback?.second ?: 0
+            if (dur > 0) {
+                Text(
+                    ExplorePosterCache.clock(dur),
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = Color.White,
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(10.dp)
+                        .clip(androidx.compose.foundation.shape.RoundedCornerShape(6.dp))
+                        .background(Color.Black.copy(alpha = 0.72f))
+                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                )
+            }
         }
         Row(Modifier.padding(start = Gutter, end = 8.dp, top = 10.dp), verticalAlignment = Alignment.Top) {
             Box(Modifier.clip(CircleShape).clickable(onClickLabel = stringResource(R.string.g1_cd_open_profile_of, who)) {
