@@ -74,7 +74,7 @@ struct ExploreScreen: View {
         ContentColumn {
             VStack(spacing: 0) {
                 // Glass Explore (board "Explore"): large title with Inbox, the search capsule, then the kinds as chips that wrap.
-                GlassHeader(large: "Explore") {
+                GlassHeader(large: "Explore", onPro: openMenu, proDot: session.listings.pendingCount > 0 || session.providerOnline) {
                     let n = session.chat.unread + session.chat.notesUnread
                     GlassIconButton("tray", label: n > 0 ? "Inbox, \(n) new" : "Inbox", dot: n > 0) { router.push(.messages) }
                 }

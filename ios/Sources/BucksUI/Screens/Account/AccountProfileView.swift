@@ -45,8 +45,7 @@ struct AccountProfileView: View {
     var body: some View {
         UniversalProfile(
             coverPhoto: session.me?.coverUrl.flatMap { URL(string: $0) },
-            coverButtons: [ProfileCoverButton(systemImage: "gearshape", label: "Settings", action: onSettings)]
-                + (onHub.map { [ProfileCoverButton(systemImage: "square.grid.2x2", label: "Bucks Pro hub", action: $0)] } ?? []),
+            coverButtons: [ProfileCoverButton(systemImage: "gearshape", label: "Settings", action: onSettings)],
             initials: initials(name), photo: session.me?.photoUrl.flatMap { URL(string: $0) }, name: name,
             line: [area.isEmpty ? nil : area, session.me.map { "Bucks ID \(BucksIdCode.pretty($0.shortCode))" }].compactMap { $0 }.joined(separator: " · "),
             stats: [ProfileStat(value: "\(model.syncedCount)", label: model.syncedCount == 1 ? "Sync" : "Syncs", go: { router.push(.sync) })]
@@ -92,8 +91,7 @@ struct AccountProfileView: View {
             extra: {
                 VStack(alignment: .leading, spacing: BucksSpace.s) {
                     if !bio.isEmpty { Text(bio).glass(.body).foregroundStyle(BucksColor.onSurface).fixedSize(horizontal: false, vertical: true) }
-                    myPages.padding(.horizontal, -Gutter)
-                    // Composer bar right below My pages, matching Android CloudPersonalProfile.
+                    // Composer bar right below bio; business/Pro pages live under the top-left Bucks Pro hub.
                     HStack(spacing: 10) {
                         Avatar(initials: initials(name), size: 40, photoUrl: session.me?.photoUrl)
                         Button { router.push(.createPost) } label: {
@@ -116,7 +114,15 @@ struct AccountProfileView: View {
             },
             content: { key in
                 switch key {
-                case "about": ProAboutTab(profileId: session.me?.id, name: name, area: area, bio: bio, code: session.me?.shortCode, mine: true)
+                case "about":
+                    VStack(alignment: .leading, spacing: 12) {
+                        if !bio.isEmpty { Text(bio).bucks(.bodyLarge).foregroundStyle(BucksColor.onSurface) }
+                        if !area.isEmpty { Muted("Based in \(area)") }
+                        if let code = session.me?.shortCode { Muted("Bucks ID \(BucksIdCode.pretty(code))") }
+                        GhostButton("Open Pro profile (CV)") { router.push(.proProfile) }.padding(.top, 4)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, Gutter).padding(.top, BucksSpace.m)
                 case "media":
                     AccountMediaTab(posts: posts, failed: failed, emptyText: "Photos and videos you add to posts collect here.", part: .visual)
                 case "files":

@@ -15,15 +15,16 @@ struct AccountScreen: View {
         Group {
             if tab == "hub" || tab == "you" {
                 YouHubView(
+                    onBack: { tab = "profile"; router.accountTab = "profile" },
                     onPublicProfile: { tab = "profile"; router.accountTab = "profile" },
-                    onActivity: { returnTab = "hub"; tab = "activity"; router.accountTab = "activity" },
-                    onSettings: { returnTab = "hub"; tab = "settings"; router.accountTab = "settings" }
+                    onActivity: { router.push(.myOrders) },
+                    onSettings: { returnTab = "profile"; tab = "settings"; router.accountTab = "settings" }
                 )
             } else if tab == "profile" {
                 AccountProfileView(
                     model: model,
                     onSettings: { returnTab = "profile"; tab = "settings"; router.accountTab = "settings" },
-                    onHub: { tab = "hub"; router.accountTab = "hub" }
+                    onHub: nil
                 )
             } else {
                 ContentColumn {

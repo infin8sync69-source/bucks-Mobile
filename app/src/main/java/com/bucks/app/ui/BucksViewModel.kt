@@ -665,7 +665,7 @@ class BucksViewModel(val repo: BucksRepository) : ViewModel() {
         // Prefer a drop within city range of the pick-up; trip distance and fare follow from the real points.
         val dropName = Geo.PLACES.entries.filter { Geo.distanceKm(pickup, it.value) in 1.5..15.0 }.randomOrNull()?.key ?: Seed.PLACES.random()
         val km = ((Geo.PLACES[dropName]?.let { Geo.distanceKm(pickup, it) } ?: 3.0) * 1.3 * 10).roundToInt() / 10.0  // ×1.3: road vs straight line
-        val dr = DriverRide("dr${System.currentTimeMillis()}", DriverRideStatus.RINGING, listOf("Deepa N", "Arjun R", "Meera S", "Vikram J").random(), Trust(40 + Random.nextInt(200), Random.nextInt(8)), s.user?.area ?: "Jayanagar", dropName, km, fare(k, km), (1000 + Random.nextInt(9000)).toString(), 15, pickupKm,
+        val dr = DriverRide("dr${System.currentTimeMillis()}", DriverRideStatus.RINGING, listOf("Rider 1", "Rider 2", "Rider 3", "Rider 4").random(), Trust(40 + Random.nextInt(200), Random.nextInt(8)), s.user?.area ?: "Nearby", dropName, km, fare(k, km), (1000 + Random.nextInt(9000)).toString(), 15, pickupKm,
             kind = k, driver = me, pickup = pickup, drop = Geo.PLACES[dropName] ?: Geo.fromPercent(20 + Random.nextFloat() * 60, 20 + Random.nextFloat() * 60))
         _s.update { it.copy(driverRide = dr) }; if (s.ride == null && s.pending == null) navTo(Routes.HOME)
         startRingCountdown()

@@ -92,8 +92,7 @@ private fun CloudPersonalProfile(vm: BucksViewModel, onEditProfile: () -> Unit, 
         ProfileMediaHeader(vm, name, me?.photoUrl, me?.coverUrl, editable = me != null, busy = social.mediaBusy,
             onPick = { slot, picked -> social.setMyPicture(slot, picked) }, onRemove = { social.clearMyPicture(it) }, avatarSize = 88.dp,
             topEnd = { Row(Modifier.padding(top = 8.dp, end = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                GlassIconButton(Icons.Outlined.Settings, stringResource(R.string.gl_cd_settings)) { onOpen(Routes.SETTINGS) }
-                GlassIconButton(Icons.Rounded.GridView, stringResource(R.string.g3_menu_pro_home), onClick = onYouHub) } },
+                GlassIconButton(Icons.Outlined.Settings, stringResource(R.string.gl_cd_settings)) { onOpen(Routes.SETTINGS) } } },
             bottomEnd = { Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.heightIn(min = 44.dp).clip(CircleShape).background(card).border(1.dp, line, CircleShape).clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onEditProfile).padding(horizontal = 16.dp, vertical = 10.dp), contentAlignment = Alignment.Center) {
                     Text(stringResource(R.string.g5_edit_profile), style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold), color = ink) }
@@ -108,8 +107,7 @@ private fun CloudPersonalProfile(vm: BucksViewModel, onEditProfile: () -> Unit, 
                 posts?.rows?.let { ProfileStat("${it.size}", stringResource(R.string.gl_stat_posts)) { tab = ProfileTab.FEED } },
                 ProfileStat("", stringResource(R.string.gl_stat_contacts), icon = Icons.Outlined.Group) { onOpen(Routes.CONTACTS) }),
             extra = {
-                MyPagesRow(vm, onOpen, onProCreate)
-                // Create a post.
+                // Personal profile stays strictly social; business/Pro pages live under the top-left Bucks Pro hub.
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Avatar(initials(name), size = 40, photoUrl = me?.photoUrl)
                     Box(Modifier.weight(1f).padding(start = 10.dp).heightIn(min = 44.dp).clip(CircleShape).background(card).border(1.dp, line, CircleShape).clickable { compose = true }.padding(horizontal = 14.dp, vertical = 10.dp), contentAlignment = Alignment.CenterStart) { Muted(stringResource(R.string.g5_share_nearby_hint)) }
@@ -127,9 +125,11 @@ private fun CloudPersonalProfile(vm: BucksViewModel, onEditProfile: () -> Unit, 
                         onDelete = { social.deletePost(p.id); pp.rows = rows.filterNot { it.id == p.id } }) }
                 }
             }
-            // About is the professional profile, LinkedIn style, editable right here (QA BUG-058).
-            ProfileTab.ABOUT -> com.bucks.app.ui.screens.pro.ProAboutTab(vm, me?.id, area, me?.shortCode, bio, onOpenListing = { onOpen(Routes.listing(it)) },
-                onAddService = { onOpen(Routes.listingEdit(null, "SKILL")) }, onOpenChat = { onOpen(Routes.chat(it)) })
+            // Personal About tab stays social; full CV/work profile lives under top-left Bucks Pro.
+            ProfileTab.ABOUT -> Column(Modifier.padding(horizontal = Gutter)) {
+                PersonAbout(area, me?.shortCode, bio)
+                GhostButton("Open Pro profile (CV)", Modifier.padding(top = 12.dp)) { onOpen(Routes.PRO_PROFILE) }
+            }
             ProfileTab.MEDIA -> MyMediaTab(vm)
             ProfileTab.FILES -> MyFilesTab(vm)
             else -> MyRecommendationsTab(vm, onOpen)

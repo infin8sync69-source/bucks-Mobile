@@ -595,7 +595,7 @@ fun DriverFoundScreen(vm: BucksViewModel, onChatWith: (String, String) -> Unit, 
             Box(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(16.dp)) { SosAction(r.id, vm.cloud) { vm.mePos } } }
         // Trip board: an ink ETA band, then the sheet: plate card with the PIN, the driver with call and message, the route, the fare,
         // Share trip and Cancel. The driver's trust is ↑/↓ (TrustBadge), never stars. No vehicle photo: none is stored for a vehicle.
-        val call: () -> Unit = { if (vm.cloud) { if (d.phone.isBlank()) showToast(noNumber) else dial(ctx, d.phone) } else onCall(d.name, "+91 98450 12345") }
+        val call: () -> Unit = { if (vm.cloud) { if (d.phone.isBlank()) showToast(noNumber) else dial(ctx, d.phone) } else onCall(d.name, "") }
         val message: () -> Unit = { if (vm.cloud) { if (d.phone.isBlank()) showToast(noNumber) else sms(ctx, d.phone) } else onChatWith(d.name, riderWord) }
         val share: () -> Unit = { if (vm.cloud) scope.launch { TripSafety.shareTrip(ctx, r.id, true, tripMsg) { url -> Str.get(R.string.sf_share_msg, d.name, d.model, d.plate, url) } } else showToast(linkCopied) }
         val ink = MaterialTheme.colorScheme.onSurface; val paper = MaterialTheme.colorScheme.surface

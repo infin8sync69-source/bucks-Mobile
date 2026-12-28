@@ -7,6 +7,7 @@ import BucksCore
 struct YouHubView: View {
     @Environment(AppSession.self) private var session
     @Environment(Router.self) private var router
+    var onBack: (() -> Void)? = nil
     var onPublicProfile: () -> Void
     var onActivity: () -> Void
     var onSettings: () -> Void
@@ -66,7 +67,6 @@ struct YouHubView: View {
                     quickTiles
                     if !onboarded { earnCard }
                     menuList
-                    accountFooter
                 }
                 .padding(.horizontal, Gutter)
                 .padding(.top, BucksSpace.s)
@@ -87,10 +87,11 @@ struct YouHubView: View {
     }
 
     private var header: some View {
-        HStack {
-            Text("You").glass(.title).foregroundStyle(BucksColor.onSurface)
+        HStack(spacing: BucksSpace.s) {
+            if let onBack { GlassIconButton("arrow.left", label: "Back", action: onBack) }
+            Text("Bucks Pro").glass(.title).foregroundStyle(BucksColor.onSurface)
             Spacer(minLength: 0)
-            GlassIconButton("gearshape", label: "Settings", action: onSettings)
+            GlassIconButton("qrcode", label: "Bucks ID QR") { router.push(.bucksId) }
         }
     }
 
@@ -254,6 +255,8 @@ struct YouHubView: View {
 
     private var menuList: some View {
         VStack(spacing: 0) {
+            hubRow("My Pro profile (CV)", badge: "Work & skills") { router.push(.proProfile) }
+            BucksDivider()
             if onboarded {
                 hubRow("Create a business", badge: "Products & Services") { router.push(.proOnboard) }
                 BucksDivider()

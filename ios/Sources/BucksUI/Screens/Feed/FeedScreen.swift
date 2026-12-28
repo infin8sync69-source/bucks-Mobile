@@ -6,6 +6,7 @@ import BucksCore
 struct FeedScreen: View {
     @Environment(AppSession.self) private var session
     @Environment(Router.self) private var router
+    @Environment(\.openBucksMenu) private var openMenu
     @State private var compose = false
     @State private var commentsFor: String?
     @State private var muteFor: TrayRow?
@@ -15,7 +16,7 @@ struct FeedScreen: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            GlassHeader(large: "Feed") {
+            GlassHeader(large: "Feed", onPro: openMenu, proDot: session.listings.pendingCount > 0 || session.providerOnline) {
                 GlassIconButton("plus", label: "New post") { compose = true }
             }
             ScrollView {

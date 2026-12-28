@@ -207,22 +207,8 @@ struct HomeScreen: View {
     private var topCapsules: some View {
         VStack(spacing: BucksSpace.s) {
             HStack(spacing: BucksSpace.s) {
-                Button { router.select(.account, accountTab: "hub") } label: {
-                    Color.clear
-                        .frame(width: 36, height: 36)
-                        .background(Circle().fill(BucksColor.surfaceVariant))
-                        .overlay { Text(myInitials).font(.bucks(.labelLarge)).foregroundStyle(BucksColor.onSurface) }
-                        .overlay {
-                            if let urlStr = session.me?.photoUrl, let url = URL(string: urlStr) {
-                                RemotePhoto(url: url) { Color.clear }
-                            }
-                        }
-                        .clipShape(Circle())
-                        .frame(width: 48, height: 48)
-                        .bucksGlass(.regular, in: Circle())
-                        .contentShape(Circle())
-                }
-                .buttonStyle(.plain).accessibilityLabel("You")
+                let hasLivePro = session.listings.pendingCount > 0 || session.listings.activity.contains { $0.ordersWaiting > 0 } || session.providerOnline || session.dispatch.driverRide != nil
+                ProHubButton(dot: hasLivePro) { if router.path.last != .proHub { router.push(.proHub) } }
 
                 if let loc = session.hereLabel ?? session.me?.area, !loc.isEmpty {
                     let badge = session.herePincode.map { "\(loc) · \($0)" } ?? loc

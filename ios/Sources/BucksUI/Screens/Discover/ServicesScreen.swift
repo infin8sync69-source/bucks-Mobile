@@ -8,6 +8,7 @@ private let bizServiceKeys = ["VEGETABLES", "MEAT", "GROCERY", "FOOD", "SHOPPING
 struct ServicesScreen: View {
     @Environment(AppSession.self) private var session
     @Environment(Router.self) private var router
+    @Environment(\.openBucksMenu) private var openMenu
     @State private var bizCat = "ALL"
     @State private var localAll: [SearchHit] = []
     @State private var localCat: [SearchHit]? = nil
@@ -35,7 +36,7 @@ struct ServicesScreen: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: BucksSpace.l) {
-                GlassHeader(large: "Services") {
+                GlassHeader(large: "Services", onPro: openMenu, proDot: session.listings.pendingCount > 0 || session.providerOnline) {
                     HStack(spacing: 8) {
                         GlassIconButton("magnifyingglass", label: "Search services") { session.discover.useService(nil); router.push(.search) }
                         if session.commerce.count > 0 {

@@ -173,7 +173,7 @@ struct MainStack: View {
             keyboardOpen = false
         }
         #endif
-        .environment(\.openBucksMenu, { router.select(.account, accountTab: "hub") })
+        .environment(\.openBucksMenu, { if router.path.last != .proHub { router.push(.proHub) } })
         // The cart next to Messages in every top bar (cloud builds), with the piece count across every shop in it.
         .environment(\.bucksCartAction, session.cloud ? CartAction(count: session.commerce.count) { if router.path.last != .cart { router.push(.cart) } } : nil)
         // A tap on anyone's name or picture opens their profile; my own opens the Profile tab.
@@ -353,6 +353,31 @@ struct MainStack: View {
         case .fleet: FleetScreen()
         case .editProfile: CreateProfileScreen(editing: true)
         case .account: AccountScreen().tabBarSpace(true)
+        case .proHub:
+            YouHubView(
+                onBack: { router.pop() },
+                onPublicProfile: { router.select(.account, accountTab: "profile") },
+                onActivity: { router.push(.myOrders) },
+                onSettings: { router.select(.account, accountTab: "settings") }
+            )
+        case .proProfile:
+            ContentColumn {
+                VStack(spacing: 0) {
+                    GlassHeader("Pro profile", onBack: { router.pop() })
+                    ScrollView {
+                        ProAboutTab(
+                            profileId: session.me?.id,
+                            name: session.me?.name ?? "",
+                            area: session.me?.area ?? "",
+                            bio: session.me?.bio ?? "",
+                            code: session.me?.shortCode,
+                            mine: true
+                        )
+                        .padding(.bottom, 28)
+                    }
+                }
+            }
+            .bucksBackground().bucksHideNavigationBar()
         }
     }
 

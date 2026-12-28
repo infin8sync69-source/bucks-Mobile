@@ -31,6 +31,29 @@ public struct GlassIconButton: View {
     }
 }
 
+/// Consistent rounded-square Bucks Pro & Activity Hub emblem shared across all 4 discovery tabs.
+public struct ProHubButton: View {
+    var dot: Bool = false
+    let action: () -> Void
+    public init(dot: Bool = false, action: @escaping () -> Void) {
+        self.dot = dot; self.action = action
+    }
+    public var body: some View {
+        Button(action: action) {
+            Text("PRO")
+                .font(.bucks(.labelSmall)).fontWeight(.black).tracking(0.6)
+                .foregroundStyle(.white)
+                .frame(width: 44, height: 44)
+                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(BucksColor.ink))
+                .overlay(alignment: .topTrailing) {
+                    if dot { Circle().fill(BucksColor.good).frame(width: 9, height: 9).overlay(Circle().stroke(.white, lineWidth: 1.5)).padding(4) }
+                }
+                .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+        .buttonStyle(.plain).accessibilityLabel("Bucks Pro & Activity Hub")
+    }
+}
+
 // MARK: - 1 · Header
 
 /// Large title on tab roots, back + title inside a tab, back + progress in multi-step forms.
@@ -39,10 +62,14 @@ public struct GlassHeader<Trailing: View>: View {
     private let mode: Mode
     let title: String
     var onBack: (() -> Void)?
+    var onPro: (() -> Void)?
+    var proDot: Bool = false
     let trailing: Trailing
 
-    /// Tab root: "Services", "Explore", "You".
-    public init(large title: String, @ViewBuilder trailing: () -> Trailing) { mode = .large; self.title = title; self.trailing = trailing() }
+    /// Tab root: "Services", "Explore", "Feed".
+    public init(large title: String, onPro: (() -> Void)? = nil, proDot: Bool = false, @ViewBuilder trailing: () -> Trailing) {
+        mode = .large; self.title = title; self.onPro = onPro; self.proDot = proDot; self.trailing = trailing()
+    }
     /// Inside a tab: a glass back button and the title.
     public init(_ title: String, onBack: @escaping () -> Void, @ViewBuilder trailing: () -> Trailing) { mode = .back; self.title = title; self.onBack = onBack; self.trailing = trailing() }
     /// A multi-step form: back, the progress bar and "1 of 2".
@@ -54,6 +81,7 @@ public struct GlassHeader<Trailing: View>: View {
         HStack(spacing: BucksSpace.m) {
             switch mode {
             case .large:
+                if let onPro { ProHubButton(dot: proDot, action: onPro) }
                 Text(title).glass(.title).foregroundStyle(BucksColor.onSurface).lineLimit(2).minimumScaleFactor(0.8)
                     .frame(maxWidth: .infinity, alignment: .leading).accessibilityAddTraits(.isHeader)
             case .back:
