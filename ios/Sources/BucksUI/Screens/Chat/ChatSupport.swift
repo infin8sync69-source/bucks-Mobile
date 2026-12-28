@@ -26,6 +26,8 @@ struct ChatAttachment: Hashable {
     var isCall: Bool { type == "call" }
     var isImage: Bool { mime.hasPrefix("image/") }
     var isVideo: Bool { mime.hasPrefix("video/") }
+    var isAudio: Bool { mime.hasPrefix("audio/") }
+    var voiceDurationSec: Int { parseVoiceDurationSec(name) }
 }
 
 /// Opens the screen a notification's `route` names (a route Push.safeRoute accepts), reusing PushRouting to avoid drift.

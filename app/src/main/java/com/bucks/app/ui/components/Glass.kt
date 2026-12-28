@@ -48,13 +48,13 @@ import dev.chrisbanes.haze.hazeSource
  */
 
 /**
- * Haze blur over the map. OFF until the device spike passes (docs/design/ANDROID_GLASS_SPIKE.md); while off, every glass surface is the
- * solid 92% fallback on every phone. Turn on only after testing on the slowest supported Android 12+ phone.
+ * Haze blur over the map, guarded strictly behind API 31+, non-low-RAM devices, and non-Battery-Saver mode.
+ * Devices without live blur still get the upgraded multi-layer frosted optical glass gradient + specular rim.
  */
-const val BLUR_OVER_MAP = false
+const val BLUR_OVER_MAP = true
 
 enum class GlassTier(val lightAlpha: Float, val darkAlpha: Float, val blur: Dp) {
-    CLEAR(0.50f, 0.55f, 14.dp), REGULAR(0.66f, 0.62f, 22.dp), THICK(0.80f, 0.78f, 32.dp)
+    CLEAR(0.46f, 0.50f, 20.dp), REGULAR(0.56f, 0.54f, 30.dp), THICK(0.70f, 0.66f, 40.dp)
 }
 
 /** A screen's blur source (the map). Null when this device should not blur. */
@@ -106,21 +106,30 @@ private fun isDarkScheme(): Boolean = MaterialTheme.colorScheme.background.let {
 fun Modifier.glass(tier: GlassTier, shape: Shape, source: GlassSource? = null, elevated: Boolean = true): Modifier {
     val dark = isDarkScheme()
     val base = glassBase()
-    val highlight = if (dark) Color.White.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.90f)
-    val edge = if (dark) Color.White.copy(alpha = 0.08f) else Color(0xFF111318).copy(alpha = 0.06f)
-    // The 1 px top highlight: a hairline border that is bright at the top and fades to a faint edge below.
-    val rim = Brush.verticalGradient(0f to highlight, 0.35f to edge, 1f to edge)
-    val lifted = if (elevated) this.shadow(if (tier == GlassTier.THICK) 16.dp else 10.dp, shape, clip = false,
-        ambientColor = Color.Black.copy(alpha = if (dark) 0.45f else 0.14f), spotColor = Color.Black.copy(alpha = if (dark) 0.45f else 0.14f)) else this
+    val highlight = if (dark) Color.White.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.96f)
+    val midEdge = if (dark) Color.White.copy(alpha = 0.06f) else Color(0xFF111318).copy(alpha = 0.08f)
+    val bottomGlint = if (dark) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.55f)
+    // Specular optical rim: bright top reflection, crisp hairline waist, subtle bottom glint.
+    val rim = Brush.verticalGradient(0f to highlight, 0.30f to midEdge, 0.85f to midEdge, 1f to bottomGlint)
+    val lifted = if (elevated) this.shadow(if (tier == GlassTier.THICK) 22.dp else 14.dp, shape, clip = false,
+        ambientColor = Color.Black.copy(alpha = if (dark) 0.52f else 0.16f), spotColor = Color.Black.copy(alpha = if (dark) 0.55f else 0.18f)) else this
     val body = if (source != null) {
         val alpha = if (dark) tier.darkAlpha else tier.lightAlpha
+        val topSheen = if (dark) Color.White.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.26f)
         lifted.clip(shape).hazeEffect(source.haze) {
             blurRadius = tier.blur
             backgroundColor = base
             tints = listOf(HazeTint(base.copy(alpha = alpha)))
-            noiseFactor = 0f
-        }
-    } else lifted.clip(shape).background(base.copy(alpha = 0.92f))
+            noiseFactor = 0.04f
+        }.background(Brush.verticalGradient(0f to topSheen, 1f to Color.Transparent))
+    } else {
+        // High-intensity frosted fallback (API 26–30, low-RAM, Battery Saver): translucent optical gradient instead of flat 92% fill.
+        val topAlpha = if (dark) (tier.darkAlpha + 0.26f).coerceAtMost(0.88f) else (tier.lightAlpha + 0.32f).coerceAtMost(0.90f)
+        val botAlpha = if (dark) (tier.darkAlpha + 0.16f).coerceAtMost(0.78f) else (tier.lightAlpha + 0.20f).coerceAtMost(0.80f)
+        val topTint = if (dark) Color(0xFF22202B).copy(alpha = topAlpha) else Color.White.copy(alpha = topAlpha)
+        val botTint = if (dark) Color(0xFF14131A).copy(alpha = botAlpha) else base.copy(alpha = botAlpha)
+        lifted.clip(shape).background(Brush.verticalGradient(0f to topTint, 1f to botTint))
+    }
     return body.border(1.dp, rim, shape)
 }
 
@@ -137,25 +146,8 @@ fun GlassSurface(modifier: Modifier = Modifier, tier: GlassTier, shape: Shape, s
  * Test builds (sideloaded, AppUpdate.enabled) can force it on for one phone from Settings > App versions; Play builds only follow the server.
  */
 object GlassUi {
-    /** V1 fresh design: always enabled so every install gets the unified modern UI from launch. */
+    /** Glass is the sole design system across all installs (legacy non-glass UI removed). */
     val on: Boolean = true
-    /** Local override on a test build (never on a Play build). */
-    private val forceOn: Boolean get() = com.bucks.app.data.AppUpdate.enabled && com.bucks.app.data.Prefs.glassUiForced
-
-    /** Reads the switch for [profileId] and caches it for the next start. Failures keep the cached value. */
-    suspend fun refresh(profileId: String?) {
-        val pct = runCatching { com.bucks.app.data.Backend.settingValue("glass_ui_android") }.getOrNull() ?: return
-        com.bucks.app.data.Prefs.glassUi = inRollout(pct, profileId)
-    }
-
-    fun inRollout(percent: Double, profileId: String?): Boolean {
-        val p = percent.coerceIn(0.0, 100.0)
-        if (p >= 100.0) return true
-        if (p <= 0.0 || profileId == null) return false
-        // Stable per person: the same id always lands in the same bucket.
-        val bucket = (profileId.hashCode().toLong() and 0x7fffffffL) % 100
-        return bucket < p
-    }
 }
 
 /** True when the signed-in person is under 18 (Safety band TEEN or CHILD); social proof hides names from them. */

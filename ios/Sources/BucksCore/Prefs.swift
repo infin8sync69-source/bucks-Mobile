@@ -19,7 +19,7 @@ public final class Prefs {
     /// The order is the order of the colour tables in BucksColor.
     public enum Accent: String, CaseIterable, Sendable {
         case purple = "PURPLE", sapphire = "SAPPHIRE", emerald = "EMERALD", ruby = "RUBY", graphite = "GRAPHITE"
-        public var label: String { switch self { case .purple: "Purple"; case .sapphire: "Sapphire"; case .emerald: "Emerald"; case .ruby: "Ruby"; case .graphite: "Glass" } }
+        public var label: String { switch self { case .purple: "Purple"; case .sapphire: "Sapphire"; case .emerald: "Emerald"; case .ruby: "Ruby"; case .graphite: "Mono ink" } }
         var index: Int { Accent.allCases.firstIndex(of: self) ?? 0 }
     }
     public enum TextSize: String, CaseIterable, Sendable {

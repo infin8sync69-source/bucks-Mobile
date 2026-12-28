@@ -92,8 +92,18 @@ val MeColor: Color @Composable @androidx.compose.runtime.ReadOnlyComposable get(
 
 @Composable
 fun SearchBar(hint: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Surface(modifier.fillMaxWidth().heightIn(min = 56.dp).clip(CircleShape).clickable(onClick = onClick), shape = CircleShape, color = MaterialTheme.colorScheme.surface, border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline)) {
-        Row(Modifier.padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Rounded.Search, null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(24.dp)); Spacer(Modifier.width(16.dp)); Text(hint, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+    GlassSurface(
+        modifier = modifier.fillMaxWidth().heightIn(min = 52.dp).clip(CircleShape).clickable(onClick = onClick),
+        tier = GlassTier.REGULAR,
+        shape = CircleShape,
+        elevated = false,
+    ) {
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.Search, null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(10.dp))
+            Text(hint, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Icon(Icons.Rounded.Tune, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+        }
     }
 }
 
@@ -997,22 +1007,23 @@ fun HomeScreen(
 
             MapAttribution(Modifier.align(Alignment.End))
 
-            // Docked Live Keyword Search Bar (replaces voice assistant bar)
-            Surface(
-                modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp).shadow(10.dp, RoundedCornerShape(27.dp)),
-                shape = RoundedCornerShape(27.dp),
-                color = MaterialTheme.colorScheme.surface,
-                border = androidx.compose.foundation.BorderStroke(1.5.dp, if (keywordActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant)
+            // Unified frosted-glass search pill (matches iOS Home & Services searchbars).
+            GlassSurface(
+                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+                    .then(if (keywordActive) Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary, CircleShape) else Modifier),
+                tier = GlassTier.REGULAR,
+                shape = CircleShape,
+                elevated = true,
             ) {
-                Row(Modifier.padding(start = 16.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.Search, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurface)
+                Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.Search, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurface)
                     Spacer(Modifier.width(10.dp))
                     BasicTextField(
                         value = keyword,
                         onValueChange = { keyword = it },
                         modifier = Modifier.weight(1f).padding(vertical = 12.dp),
                         singleLine = true,
-                        textStyle = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface),
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface),
                         cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(onSearch = {
@@ -1025,8 +1036,8 @@ fun HomeScreen(
                         decorationBox = { inner ->
                             Box {
                                 if (keyword.isEmpty()) Text(
-                                    stringResource(R.string.hc_ask_hint),
-                                    style = MaterialTheme.typography.bodyLarge,
+                                    "Search shops, products, services, auto…",
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -1321,17 +1332,8 @@ fun ServicesScreen(
                     .padding(bottom = tabBarPadding + if ((cart?.count ?: 0) > 0) 76.dp else 16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                // Quick search trigger across shops, local services, autos, cabs and parcel bikes
-                Surface(
-                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable(onClick = onSearch),
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh
-                ) {
-                    Row(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Icon(Icons.Rounded.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text("Search shops, services, auto, parcel…", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
+                // Quick search trigger (unified frosted-glass pill matching Home & iOS)
+                SearchBar("Search shops, products, services, auto…", onClick = onSearch)
 
                 // 1. Vehicles & Rides Hub (Book rides, parcels, rent/offer bookings, or attach a vehicle)
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {

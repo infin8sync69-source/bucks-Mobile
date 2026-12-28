@@ -29,7 +29,7 @@ extension DispatchTests {
         defer { d.removePersistentDomain(forName: suite) }
         #expect(Prefs(defaults: d, glass: true).accent == .purple)
         #expect(Prefs(defaults: d, glass: false).accent == .purple)
-        #expect(Prefs.Accent.graphite.label == "Glass")
+        #expect(Prefs.Accent.graphite.label == "Mono ink")
         d.set("GRAPHITE", forKey: "accent")
         #expect(Prefs(defaults: d, glass: true).accent == .graphite)
         d.set("garbage", forKey: "accent")

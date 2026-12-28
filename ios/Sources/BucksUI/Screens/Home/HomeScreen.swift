@@ -358,11 +358,17 @@ struct HomeScreen: View {
                 } label: {
                     Image(systemName: "slider.horizontal.3").font(.system(size: 16, weight: .semibold)).foregroundStyle(BucksColor.onSurfaceVariant)
                         .frame(width: 40, height: 40)
+                        .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain).accessibilityLabel("Search filters").padding(.trailing, 4)
+                .buttonStyle(.plain).accessibilityLabel("Filters and full search").padding(.trailing, 4)
             }
         }
+        .frame(minHeight: 52)
         .bucksGlass(.regular, in: Capsule(style: .continuous))
+        .overlay(
+            Capsule(style: .continuous)
+                .strokeBorder(searchFocused || !keyword.isEmpty ? BucksColor.primary : Color.clear, lineWidth: 1.5)
+        )
     }
 
     private var keywordShowcaseSection: some View {
