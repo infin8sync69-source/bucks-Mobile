@@ -53,6 +53,7 @@ struct ExploreScreen: View {
     @State private var commentsFor: String?
     @State private var viewing: Int?
     @State private var matchedPeople: [PersonHit] = []
+    @State private var inviteGap: SearchGap?
     /// Phase 1b cold start (explore_v2 switch): pages near me that are popular and not mine or synced (popular_pages_near).
     @State private var popularPages: [PopularPage] = []
 
@@ -95,6 +96,7 @@ struct ExploreScreen: View {
             popularPages = (try? await Backend.shared.popularPagesNear(session.here)) ?? []
         }
         .sheet(item: Binding(get: { commentsFor.map(ExploreId.init) }, set: { commentsFor = $0?.id })) { b in CommentsSheet(postId: b.id) }
+        .sheet(item: $inviteGap) { gap in ContextualInviteSheet(gap: gap) }
         .bucksFullScreenCover(isPresented: Binding(get: { viewing != nil }, set: { if !$0 { viewing = nil } })) {
             if let start = viewing, !flat.isEmpty { ExploreViewer(items: flat, start: min(start, flat.count - 1), votes: { id in list.first { $0.id == id } }, onVote: vote, onClose: { viewing = nil }) }
         }
@@ -118,7 +120,10 @@ struct ExploreScreen: View {
 
     @ViewBuilder private var page: some View {
         let searching = !q.trimmingCharacters(in: .whitespaces).isEmpty
-        let empty = { (what: String) in ExploreEmpty(text: searching ? "Nothing found for “\(q.trimmingCharacters(in: .whitespaces))”" : what, searching: searching) { router.push(.sync) } }
+        let gap = SearchGapClassifier.classify(surface: "EXPLORE", area: session.hereLabel ?? session.me?.area)
+        let empty = { (what: String) in
+            ExploreEmpty(text: searching ? "Nothing found for “\(q.trimmingCharacters(in: .whitespaces))”" : what, searching: searching, inviteGap: gap, onFindPeople: { router.push(.sync) }, onInvite: { inviteGap = gap })
+        }
         if let pk = kind.placeKind {
             if shownPlaces.isEmpty { empty(pk == "LISTING" ? "No places recommended by people you're synced with yet." : "No products recommended by people you're synced with yet.") }
             else { ScrollView { LazyVStack(spacing: 0) { ForEach(shownPlaces) { r in PlaceRow(item: r) { if let l = r.listingId { router.push(.listing(l)) } } } }.padding(.vertical, 8) } }
@@ -431,7 +436,7 @@ private struct PlacePicture: View {
 }
 
 private struct ExploreEmpty: View {
-    let text: String; let searching: Bool; let onFindPeople: () -> Void
+    let text: String; let searching: Bool; let inviteGap: SearchGap; let onFindPeople: () -> Void; let onInvite: () -> Void
     var body: some View {
         VStack(spacing: 4) {
             Image(systemName: searching ? "magnifyingglass" : "safari").font(.system(size: 36)).foregroundStyle(BucksColor.onSurfaceVariant)
@@ -440,7 +445,8 @@ private struct ExploreEmpty: View {
                 Muted(text, align: .center)
                 SmallButton("Find people to sync with", tonal: true, action: onFindPeople).padding(.top, 14)
             }
-        }.padding(.horizontal, 32).padding(.vertical, 40).frame(maxWidth: .infinity)
+            SearchGapInviteCard(gap: inviteGap, showHeadline: false, onInvite: onInvite).padding(.top, 16)
+        }.padding(.horizontal, 32).padding(.vertical, 32).frame(maxWidth: .infinity)
     }
 }
 

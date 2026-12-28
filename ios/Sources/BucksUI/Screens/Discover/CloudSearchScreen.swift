@@ -30,8 +30,10 @@ struct CloudSearchScreen: View {
     @State private var filtering = false
     /// List or map (QA BUG-072): on the map every result is a dot, the nearest with a small label; a tap opens its card.
     @State private var onMap = false
+    @State private var inviteGap: SearchGap?
 
     private var d: DiscoverStore { session.discover }
+    private var gapArea: String? { session.hereLabel ?? session.me?.area }
 
     private var wantsRide: Bool {
         if d.kind == .drivers { return true }
@@ -54,7 +56,9 @@ struct CloudSearchScreen: View {
                 if let st = d.service.flatMap({ session.services.state($0) }), st.delivery, !st.deliveryNow {
                     VStack(alignment: .leading, spacing: 6) {
                         Notice("No Bucks drivers are online near you right now. Order for pickup, or from shops with their own drivers.")
-                        ShareSmallButton(title: "Invite a delivery rider", text: Invite.shareText(Invite.deliveryAgent(near: session.hereLabel ?? session.me?.area ?? "you")), tonal: true).fixedSize()
+                        SmallButton("Invite a delivery rider", tonal: true) {
+                            inviteGap = SearchGapClassifier.classify(surface: "DELIVERY", serviceKey: d.service, area: gapArea)
+                        }
                     }.padding(.horizontal, Gutter).padding(.top, 10)
                 }
                 // Fixed-height slot so the list doesn't jump while a search runs.
@@ -88,6 +92,7 @@ struct CloudSearchScreen: View {
             places = Array(await MapServices.search(q, near: session.here).prefix(4))
         }
         .sheet(isPresented: $filtering) { ScrollView { filterSheet }.background(BucksColor.surface.ignoresSafeArea()).bucksSheet(.medium) }
+        .sheet(item: $inviteGap) { gap in ContextualInviteSheet(gap: gap) }
     }
 
     private func field(query: Binding<String>) -> some View {
@@ -214,6 +219,7 @@ struct CloudSearchScreen: View {
                 if wantsRide {
                     NearbyVehiclesSearchCard(
                         query: d.query,
+                        area: gapArea,
                         onBookSingle: { opt in
                             session.setRideKind(opt.vehicle)
                             session.startRide()
@@ -222,7 +228,8 @@ struct CloudSearchScreen: View {
                         },
                         onRingAll: { kind in
                             startRide(session, router, kind: kind)
-                        }
+                        },
+                        onInvite: { inviteGap = $0 }
                     )
                 }
                 if typed { grouped } else { browse }
@@ -277,7 +284,9 @@ struct CloudSearchScreen: View {
             default: cardRowIfAny(g)
             }
         }
-        if d.searched && !d.searching && d.results.isEmpty && people.isEmpty { EmptyResults() }
+        if d.searched && !d.searching && d.results.isEmpty && people.isEmpty {
+            EmptyResults(area: gapArea, suppressInvite: wantsRide) { inviteGap = $0 }
+        }
         savedPlaces
     }
 
@@ -345,7 +354,9 @@ struct CloudSearchScreen: View {
                     if !d.results.isEmpty { Text("\(d.results.count) within \(d.radiusKm) km").bucks(.bodySmall).foregroundStyle(BucksColor.onSurfaceVariant).fixedSize() }
                 }.padding(.horizontal, Gutter).padding(.bottom, 4)
                 ForEach(sorted(d.results)) { h in DiscoverListingCard(hit: h).padding(.horizontal, Gutter).padding(.bottom, 12) }
-                if d.searched && !d.searching && d.results.isEmpty { EmptyResults() }
+                if d.searched && !d.searching && d.results.isEmpty {
+                    EmptyResults(area: gapArea, suppressInvite: wantsRide) { inviteGap = $0 }
+                }
                 savedPlaces
     }
 
@@ -496,12 +507,15 @@ private enum VehicleSearchSort: String, CaseIterable {
 private struct NearbyVehiclesSearchCard: View {
     @Environment(AppSession.self) private var session
     let query: String
+    let area: String?
     var onBookSingle: (RideOption) -> Void
     var onRingAll: (VehicleKind) -> Void
+    var onInvite: (SearchGap) -> Void
 
     @State private var selectedKind: VehicleKind?
     @State private var sort: VehicleSearchSort = .nearest
     @State private var loading = false
+    @State private var readiness: LocalityReadiness?
 
     private var filtered: [RideOption] {
         let all = session.dispatch.rideOptions.filter(\.vehicle.carriesPassengers)
@@ -549,7 +563,12 @@ private struct NearbyVehiclesSearchCard: View {
                     }
                 }
                 if list.isEmpty {
-                    Muted("No drivers online in this filter right now. Tap Ring all to notify nearby drivers or pick a destination first.")
+                    let gap = rideGap(kind: selectedKind)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Muted(gap.headline)
+                        Muted(gap.subtitle)
+                        SmallButton(gap.ctaLabel, tonal: true) { onInvite(gap) }
+                    }
                 } else {
                     Muted(picked.isEmpty ? "Tick specific drivers to ring only them, or ring everyone at once." : "Ringing only the \(picked.count) driver\(picked.count == 1 ? "" : "s") you selected.")
                     ForEach(list.prefix(8)) { o in
@@ -594,7 +613,9 @@ private struct NearbyVehiclesSearchCard: View {
         .padding(.horizontal, Gutter).padding(.vertical, 4)
         .task(id: "\(Int(session.mePos.lat * 1000))|\(Int(session.mePos.lng * 1000))") {
             loading = true
+            async let r = Backend.shared.localityReadiness(lat: session.mePos.lat, lng: session.mePos.lng)
             await session.dispatch.loadRideOptions(at: session.mePos, kind: nil)
+            readiness = await r
             loading = false
         }
         .onAppear {
@@ -605,22 +626,91 @@ private struct NearbyVehiclesSearchCard: View {
             }
         }
     }
+    private func rideGap(kind: VehicleKind?) -> SearchGap {
+        let rideState: String?
+        let rideReg: Int
+        switch kind {
+        case .auto:
+            rideState = readiness?.autoRideState
+            rideReg = readiness?.autosRegistered ?? 0
+        case .cab:
+            rideState = readiness?.cabRideState
+            rideReg = readiness?.cabsRegistered ?? 0
+        default:
+            let aReg = readiness?.autosRegistered ?? 0
+            let cReg = readiness?.cabsRegistered ?? 0
+            rideReg = aReg + cReg
+            if let r = readiness {
+                if r.autoRideState == "AVAILABLE" || r.cabRideState == "AVAILABLE" { rideState = "AVAILABLE" }
+                else if rideReg > 0 { rideState = "OFFLINE_NOW" }
+                else { rideState = "NO_LOCAL_SUPPLY" }
+            } else {
+                rideState = nil
+            }
+        }
+        let filter: String? = switch kind {
+        case .auto: "AUTO"
+        case .cab: "CAB"
+        default: nil
+        }
+        return SearchGapClassifier.classify(surface: "RIDE", kindFilter: filter, readinessState: rideState, registeredCount: rideReg, area: area)
+    }
 }
 
-/// No results: says why and offers the next step (widen the radius, drop the kind filter, or list yourself).
+/// No results: says why and offers the next step (widen the radius, drop the kind filter, notify me, or invite).
 private struct EmptyResults: View {
     @Environment(AppSession.self) private var session
+    let area: String?
+    let suppressInvite: Bool
+    let onInvite: (SearchGap) -> Void
+    @State private var notifying = false
+    @State private var notifiedKey = ""
+
     var body: some View {
         let d: DiscoverStore = session.discover; let wider = d.widerRadius, q = d.query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let key = "\(q)|\(d.kind.rawValue)|\(d.service ?? "")|\(d.radiusKm)"
+        let kindStr: String = switch d.kind {
+        case .all: "ALL"
+        case .shops: "SHOPS"
+        case .pros: "PROS"
+        case .assets: "ASSETS"
+        case .drivers: "DRIVERS"
+        }
+        let gap = SearchGapClassifier.classify(query: q, surface: "SEARCH", kindFilter: kindStr, serviceKey: d.service, area: area)
         let widen: (title: String, action: () -> Void)? = wider.map { w in (title: "Search within \(w) km", action: { d.setRadius(w) }) }
         let allKinds: (title: String, action: () -> Void)? = d.kind != .all ? (title: "Show shops, pros and drivers", action: { d.selectKind(.all) }) : nil
-        // "Nothing found" of the States board: why, and the next step (widen the radius, drop the kind filter, or list yourself).
-        StateView(icon: "magnifyingglass",
-                  title: q.isEmpty ? "Nothing listed within \(d.radiusKm) km yet" : "No results for “\(q)” within \(d.radiusKm) km",
-                  message: wider != nil ? "Widen the search to see more."
-                      : q.isEmpty ? "Be the first: list your shop, skill or vehicle from You."
-                      : "Try another word, like the item you need, or a category.",
-                  primary: widen, secondary: allKinds)
+        VStack(spacing: 10) {
+            StateView(icon: "magnifyingglass",
+                      title: q.isEmpty ? "Nothing listed within \(d.radiusKm) km yet" : "No results for “\(q)” within \(d.radiusKm) km",
+                      message: wider != nil ? "Widen the search to see more."
+                          : q.isEmpty ? "Be the first: list your shop, skill or vehicle from You."
+                          : "Try another word, like the item you need, or a category.",
+                      primary: widen, secondary: allKinds)
+            if !suppressInvite {
+                let notifyAction: (() -> Void)? = (gap.canNotify && session.me != nil) ? {
+                    guard let wantQ = gap.sanitizedQuery else { return }
+                    Task {
+                        notifying = true
+                        defer { notifying = false }
+                        do {
+                            _ = try await Backend.shared.wantNotify(q: wantQ, lat: session.mePos.lat, lng: session.mePos.lng, radiusM: d.radiusKm * 1000)
+                            notifiedKey = key
+                            session.toast("We'll notify you when \"\(wantQ)\" joins nearby.")
+                        } catch {
+                            session.toast(friendlyError(error))
+                        }
+                    }
+                } : nil
+                SearchGapInviteCard(
+                    gap: gap,
+                    showHeadline: false,
+                    onNotify: notifyAction,
+                    notifying: notifying,
+                    notified: notifiedKey == key,
+                    onInvite: { onInvite(gap) }
+                )
+            }
+        }
         .padding(.horizontal, Gutter).padding(.vertical, 16)
     }
 }

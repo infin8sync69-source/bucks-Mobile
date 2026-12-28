@@ -181,7 +181,30 @@ fun ExploreScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Unit
                 .forEach { (k, label, icon) -> Chip(label, selected = kind == k, icon = icon) { kind = k; com.bucks.app.data.Analytics.log(com.bucks.app.data.Analytics.EXPLORE_FILTER, "kind" to k) } }
         }
         if (loading && placeKind == null) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = Gutter).height(2.dp)) else Spacer(Modifier.height(2.dp))
-        val empty: @Composable (String) -> Unit = { what -> ExploreEmpty(if (q.isNotBlank()) stringResource(R.string.r1_explore_no_results, q.trim()) else what, searching = q.isNotBlank(), onFindPeople = onFindPeople) }
+        val s by vm.state.collectAsState()
+        var inviteGap by remember { mutableStateOf<com.bucks.app.ui.SearchGap?>(null) }
+        inviteGap?.let { gap ->
+            ContextualInviteSheet(
+                gap = gap,
+                shortCode = vm.social.me?.shortCode.orEmpty(),
+                uuid = vm.social.me?.id.orEmpty(),
+                onDismiss = { inviteGap = null },
+                onToast = { vm.toast(it) },
+            )
+        }
+        val empty: @Composable (String) -> Unit = { what ->
+            val gap = com.bucks.app.ui.SearchGapClassifier.classify(
+                surface = "EXPLORE",
+                area = s.hereLabel ?: vm.social.me?.area ?: s.user?.area,
+            )
+            ExploreEmpty(
+                text = if (q.isNotBlank()) stringResource(R.string.r1_explore_no_results, q.trim()) else what,
+                searching = q.isNotBlank(),
+                onFindPeople = onFindPeople,
+                inviteGap = gap,
+                onInvite = { inviteGap = gap },
+            )
+        }
         if (failed && placeKind == null) LoadFailedBar(kept = !rows.isNullOrEmpty(), Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 6.dp)) { retry++ }
         when {
             failed && placeKind == null && rows.isNullOrEmpty() -> Spacer(Modifier.height(1.dp))
@@ -362,9 +385,23 @@ private fun PlaceRow(vm: BucksViewModel, r: ForYouItem, onClick: () -> Unit) {
 private fun placeIcon(kind: String): ImageVector = if (kind == "PRODUCT") Icons.Rounded.ShoppingBag else Icons.Rounded.Storefront
 
 @Composable
-private fun ExploreEmpty(text: String, searching: Boolean, onFindPeople: () -> Unit) = Column(Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+private fun ExploreEmpty(
+    text: String,
+    searching: Boolean,
+    onFindPeople: () -> Unit,
+    inviteGap: com.bucks.app.ui.SearchGap,
+    onInvite: () -> Unit,
+) = Column(Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
     Icon(if (searching) Icons.Rounded.SearchOff else Icons.Rounded.Explore, null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     Text(if (searching) text else stringResource(R.string.r1_explore_empty_title), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-    if (!searching) { Muted(text, Modifier.padding(top = 4.dp), align = androidx.compose.ui.text.style.TextAlign.Center)
-        SmallButton(stringResource(R.string.g3_foryou_find_people), Modifier.padding(top = 14.dp), tonal = true, onClick = onFindPeople) }
+    if (!searching) {
+        Muted(text, Modifier.padding(top = 4.dp), align = androidx.compose.ui.text.style.TextAlign.Center)
+        SmallButton(stringResource(R.string.g3_foryou_find_people), Modifier.padding(top = 14.dp), tonal = true, onClick = onFindPeople)
+    }
+    SearchGapInviteCard(
+        gap = inviteGap,
+        modifier = Modifier.padding(top = 16.dp),
+        showHeadline = false,
+        onInvite = onInvite,
+    )
 }

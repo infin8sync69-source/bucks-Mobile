@@ -24,6 +24,16 @@ public enum Invite {
         "Bucks needs delivery agents near \(place). If you have a bike, join Bucks, add it under My listings > Vehicles (Bucks checks its papers) and go online to deliver local orders and earn the delivery fee."
     }
 
+    /// What a customer sends to an auto or cab driver when none are available nearby.
+    public static func driver(kind: String, near place: String) -> String {
+        "Join Bucks as a \(kind) driver near \(place). Keep 100% of your fare (0% commission) with direct UPI payment."
+    }
+
+    /// What a customer sends when a shop or service search comes up empty.
+    public static func forMissingQuery(query: String, near place: String) -> String {
+        "People near \(place) are looking for \"\(query)\" on Bucks. List your business or service free (0% commission)."
+    }
+
     /// What a shop owner sends to someone they want as their own store rider.
     public static func storeRider(shop: String) -> String {
         "I'd like you to deliver for \(shop) on Bucks. Install Bucks and send me your Bucks ID (Account > Your Bucks ID) so I can invite you as our store rider. Then add your bike under My listings > Vehicles so Bucks can check it."

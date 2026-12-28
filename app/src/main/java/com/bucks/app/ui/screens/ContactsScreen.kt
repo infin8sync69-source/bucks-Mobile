@@ -50,6 +50,17 @@ fun ContactsScreen(vm: BucksViewModel, onBack: () -> Unit, onSync: () -> Unit, o
     LaunchedEffect(granted) { if (granted) contacts = PhoneContacts.load(ctx) }
     // People I attached contact details to are recognised here by their number, so a phonebook entry shows "On Bucks" and can be messaged.
     val social = vm.social; var attachFor by remember { mutableStateOf<PhoneContact?>(null) }
+    var inviteGap by remember { mutableStateOf<com.bucks.app.ui.SearchGap?>(null) }
+    val s by vm.state.collectAsState()
+    inviteGap?.let { gap ->
+        ContextualInviteSheet(
+            gap = gap,
+            shortCode = social.me?.shortCode.orEmpty(),
+            uuid = social.me?.id.orEmpty(),
+            onDismiss = { inviteGap = null },
+            onToast = { vm.toast(it) },
+        )
+    }
     LaunchedEffect(Unit) { social.refreshSyncs(); social.refreshLinks() }
     val byPhone = remember(social.links, social.synced) { buildMap<String, com.bucks.app.data.ProfileRow> { social.synced.forEach { p -> social.links[p.id]?.phones?.forEach { put(tail10(it), p) } } } }
     fun reload() { scope.launch { contacts = null; contacts = PhoneContacts.load(ctx) } }
@@ -82,7 +93,16 @@ fun ContactsScreen(vm: BucksViewModel, onBack: () -> Unit, onSync: () -> Unit, o
         val shown = remember(all, q) { val t = q.trim().lowercase(); if (t.isBlank()) all else { val d = t.filter { it.isDigit() }; all.filter { c -> t in c.haystack || (d.length >= 3 && c.digits.any { d in it }) } } }
         Muted(if (q.isBlank()) pluralStringResource(R.plurals.g2_contacts_count, all.size, all.size) else stringResource(R.string.g2_contacts_shown_of, shown.size, all.size), Modifier.padding(horizontal = Gutter, vertical = 4.dp))
         if (all.isEmpty()) Column(Modifier.padding(Gutter)) { Text(stringResource(R.string.g2_contacts_none), style = MaterialTheme.typography.titleMedium); Muted(stringResource(R.string.g2_contacts_none_body), Modifier.padding(top = 4.dp)) }
-        else if (shown.isEmpty()) Muted(stringResource(R.string.g2_nobody_matches, q.trim()), Modifier.padding(Gutter))
+        else if (shown.isEmpty()) {
+            val gap = com.bucks.app.ui.SearchGapClassifier.classify(
+                surface = "CONTACTS",
+                area = s.hereLabel ?: social.me?.area ?: s.user?.area,
+            )
+            Column(Modifier.padding(Gutter), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Muted(stringResource(R.string.g2_nobody_matches, q.trim()))
+                SearchGapInviteCard(gap = gap, showHeadline = false, onInvite = { inviteGap = gap })
+            }
+        }
         LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
             items(shown, key = { it.id }) { c -> ContactRow(c, expanded = open == c.id, onToggle = { open = if (open == c.id) null else c.id }, scope = scope,
                 person = c.phones.firstNotNullOfOrNull { byPhone[tail10(it)] }, onMessage = { p -> social.openDirect(p.id, onOpenChat) }, onAttach = { attachFor = c }, onMap = onMap); Divider() }

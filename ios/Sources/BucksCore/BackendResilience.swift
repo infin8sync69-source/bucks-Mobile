@@ -287,6 +287,12 @@ extension Backend {
     public func reportSupplyGap(kind: String, lat: Double, lng: Double) async {
         try? await rpcVoid("report_supply_gap", ["p_kind": kind, "p_lat": lat, "p_lng": lng])
     }
+
+    /// Existing demand_loop.sql RPC: notify when a matching live listing joins within radiusM.
+    public func wantNotify(q: String, lat: Double, lng: Double, radiusM: Int = 10_000) async throws -> String {
+        let clamped = min(max(radiusM, 1_000), 50_000)
+        return try await rpc("want_notify", ["q": q.trimmingCharacters(in: .whitespacesAndNewlines), "lat": lat, "lng": lng, "radius_m": clamped])
+    }
     public func deliveryTaskBrief(taskId: String) async -> DeliveryBrief? {
         try? await rpc("delivery_task_brief", ["p_task": taskId])
     }

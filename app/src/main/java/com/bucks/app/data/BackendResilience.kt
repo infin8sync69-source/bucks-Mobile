@@ -268,6 +268,15 @@ object ResilienceBackend {
         }
     }
 
+    /** Existing demand_loop.sql RPC: notify when a matching live listing joins within radiusM. */
+    suspend fun wantNotify(q: String, lat: Double, lng: Double, radiusM: Int = 10_000): String? =
+        db.rpc("want_notify", buildJsonObject {
+            put("q", q.trim())
+            put("lat", lat)
+            put("lng", lng)
+            put("radius_m", radiusM.coerceIn(1_000, 50_000))
+        }).decodeAs<String>().takeIf { it.isNotBlank() }
+
     suspend fun deliveryTaskBrief(taskId: String): DeliveryBrief? =
         runCatching {
             db.rpc("delivery_task_brief", buildJsonObject { put("p_task", taskId) }).decodeAs<DeliveryBrief>()
