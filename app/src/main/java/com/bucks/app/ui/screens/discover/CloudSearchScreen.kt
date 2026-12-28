@@ -41,6 +41,7 @@ import com.bucks.app.ui.KindFilter
 import com.bucks.app.ui.RADIUS_CHOICES
 import com.bucks.app.ui.components.*
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private val RIDE_WORDS = Regex("\\b(auto|cab|taxi|ride|rickshaw|bike|scooter|commute|vehicle|tempo|van)\\b", RegexOption.IGNORE_CASE)
 
