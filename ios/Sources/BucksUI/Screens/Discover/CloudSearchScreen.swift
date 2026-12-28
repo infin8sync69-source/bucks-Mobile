@@ -563,7 +563,7 @@ private struct NearbyVehiclesSearchCard: View {
                                     }
                                 }.frame(width: 22, height: 22).frame(width: 34, height: 44).contentShape(Rectangle())
                             }.buttonStyle(.plain).accessibilityLabel("Select \(o.model.isEmpty ? o.vehicle.label : o.model) \(o.plate)")
-                            Image(systemName: o.vehicle.systemImage).font(.system(size: 18)).foregroundStyle(BucksColor.vehicleLive).frame(width: 22)
+                            VehicleArtwork(kind: o.vehicle.rawValue, size: CGSize(width: 34, height: 24), framed: false)
                             VStack(alignment: .leading, spacing: 2) {
                                 HStack(spacing: 6) {
                                     Text(o.model.isEmpty ? o.vehicle.label : o.model).bucks(.titleSmall).foregroundStyle(BucksColor.onSurface).lineLimit(1)

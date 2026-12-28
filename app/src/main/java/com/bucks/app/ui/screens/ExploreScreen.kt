@@ -182,14 +182,32 @@ fun ExploreScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Unit
         }
         Muted(stringResource(R.string.gl_explore_sub), Modifier.padding(horizontal = Gutter).padding(bottom = 8.dp))
         val hint = stringResource(R.string.r1_explore_search_hint)
-        Row(Modifier.padding(horizontal = Gutter).padding(bottom = 10.dp).fillMaxWidth().heightIn(min = 46.dp).clip(CircleShape).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)).padding(start = 16.dp, end = 4.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Rounded.Search, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant); Spacer(Modifier.width(10.dp))
-            androidx.compose.foundation.text.BasicTextField(q, { q = it.take(60) }, Modifier.weight(1f).padding(vertical = 10.dp).semantics { contentDescription = hint }, singleLine = true,
-                textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface), cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.onSurface),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
-                decorationBox = { inner -> Box { if (q.isEmpty()) Text(hint, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1); inner() } })
-            if (q.isNotEmpty()) IconButton({ q = "" }) { Icon(Icons.Rounded.Close, stringResource(R.string.g3_cd_clear)) }
+        GlassSurface(
+            modifier = Modifier.padding(horizontal = Gutter).padding(bottom = 10.dp).fillMaxWidth().heightIn(min = 52.dp),
+            tier = GlassTier.REGULAR,
+            shape = CircleShape,
+            elevated = false
+        ) {
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.Search, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurface)
+                Spacer(Modifier.width(10.dp))
+                androidx.compose.foundation.text.BasicTextField(
+                    q, { q = it.take(60) },
+                    Modifier.weight(1f).padding(vertical = 12.dp).semantics { contentDescription = hint },
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface),
+                    cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
+                    decorationBox = { inner ->
+                        Box {
+                            if (q.isEmpty()) Text(hint, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            inner()
+                        }
+                    }
+                )
+                if (q.isNotEmpty()) IconButton({ q = "" }) { Icon(Icons.Rounded.Close, stringResource(R.string.g3_cd_clear), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+            }
         }
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Gutter), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             (listOf(Triple("ALL", stringResource(R.string.g3_foryou_all), Icons.Rounded.AutoAwesome)) + (if (v2) listOf(Triple("NEARBY", stringResource(R.string.gl_nearby), Icons.Rounded.NearMe)) else emptyList()) + listOf(Triple("VIDEO", stringResource(R.string.r1_explore_videos), Icons.Rounded.PlayCircleOutline),

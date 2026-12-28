@@ -25,7 +25,11 @@ struct ServiceTile: View {
         } label: {
             ZStack(alignment: .topTrailing) {
                 VStack(spacing: 4) {
-                    Image(systemName: def.icon).font(.system(size: 22)).foregroundStyle(fg)
+                    if let art = def.artworkKind {
+                        VehicleArtwork(kind: art, size: CGSize(width: 34, height: 24), framed: false).opacity(locked ? 0.45 : 1)
+                    } else {
+                        Image(systemName: def.icon).font(.system(size: 22)).foregroundStyle(fg)
+                    }
                     Text(def.label).font(.bucks(.labelSmall)).fontWeight(.semibold).foregroundStyle(fg).lineLimit(1).minimumScaleFactor(0.8)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity).padding(.horizontal, 2)
@@ -75,8 +79,12 @@ struct ServiceLockSheet: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 14) {
-                    Image(systemName: def.icon).font(.system(size: 20)).foregroundStyle(BucksColor.onPrimaryContainer)
-                        .frame(width: 48, height: 48).background(Circle().fill(BucksColor.primaryContainer))
+                    if let art = def.artworkKind {
+                        VehicleArtwork(kind: art, size: CGSize(width: 48, height: 36), framed: true)
+                    } else {
+                        Image(systemName: def.icon).font(.system(size: 20)).foregroundStyle(BucksColor.onPrimaryContainer)
+                            .frame(width: 48, height: 48).background(Circle().fill(BucksColor.primaryContainer))
+                    }
                     Text(soon || st?.state == "SOON" || !cloud ? "\(def.label) is coming soon" : "\(def.label) isn't open near you yet").bucks(.titleLarge).foregroundStyle(BucksColor.onSurface)
                     Spacer(minLength: 0)
                 }

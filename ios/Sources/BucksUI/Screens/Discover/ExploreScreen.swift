@@ -165,18 +165,17 @@ struct ExploreScreen: View {
 
     private var searchField: some View {
         HStack(spacing: 10) {
-            Image(systemName: "magnifyingglass").foregroundStyle(BucksColor.onSurfaceVariant)
-            TextField("", text: Binding(get: { q }, set: { q = String($0.prefix(60)) }), prompt: Text("Products, businesses, people").foregroundStyle(BucksColor.onSurfaceVariant))
-                .bucksFont(.bodyLarge).foregroundStyle(BucksColor.onSurface).submitLabel(.search)
+            Image(systemName: "magnifyingglass").font(.system(size: 17, weight: .semibold)).foregroundStyle(BucksColor.onSurface)
+            TextField("", text: Binding(get: { q }, set: { q = String($0.prefix(60)) }), prompt: Text("Products, businesses, people").foregroundStyle(BucksColor.glassMuted))
+                .bucksFont(.bodyMedium).fontWeight(.medium).foregroundStyle(BucksColor.onSurface).tint(BucksColor.primary).submitLabel(.search)
             if !q.isEmpty {
-                Button { q = "" } label: { Image(systemName: "xmark").font(.system(size: 13, weight: .bold)).foregroundStyle(BucksColor.onSurface).frame(width: 36, height: 36).background(Circle().fill(BucksColor.glassWash)).frame(width: 44, height: 44) }
+                Button { q = "" } label: { Image(systemName: "xmark").font(.system(size: 12, weight: .bold)).foregroundStyle(BucksColor.onSurface).frame(width: 30, height: 30).background(Circle().fill(BucksColor.glassWash)).frame(width: 44, height: 44) }
                     .buttonStyle(.plain).accessibilityLabel("Clear")
             }
         }
-        .padding(.leading, 16).padding(.trailing, 4).frame(minHeight: 52)
-        .background(Capsule().fill(BucksColor.surface))
-        .overlay(Capsule().strokeBorder(BucksColor.outline, lineWidth: 1))
-        .padding(.horizontal, Gutter).padding(.bottom, 4)
+        .padding(.leading, 16).padding(.trailing, 6).frame(minHeight: 52)
+        .bucksGlass(.regular, in: Capsule(style: .continuous))
+        .padding(.horizontal, Gutter).padding(.bottom, 6)
     }
 
     @ViewBuilder private var page: some View {
