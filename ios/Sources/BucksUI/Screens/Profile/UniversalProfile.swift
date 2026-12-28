@@ -112,7 +112,7 @@ struct UniversalProfile<BottomEnd: View, Extra: View, Content: View>: View {
 
     // MARK: cover
 
-    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: square ? 22 : 44, style: .continuous) }
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 20, style: .continuous) }
 
     private func cover(top: CGFloat) -> some View {
         let headerTitle: String? = name.isEmpty ? nil : name

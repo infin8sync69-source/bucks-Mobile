@@ -9,6 +9,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Delete
@@ -58,8 +59,8 @@ fun ProfileMediaHeader(
     topStart: @Composable () -> Unit = {}, topEnd: @Composable () -> Unit = {},
     /** Beside the profile picture, under the cover (the You tab puts Edit profile and Share here). */
     bottomEnd: @Composable () -> Unit = {},
-    /** Round for people and skills; a business passes a rounded square (universal profile). */
-    avatarShape: androidx.compose.ui.graphics.Shape = CircleShape,
+    /** Rounded square for all profiles (personal, skill, and business). */
+    avatarShape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(22.dp),
 ) {
     val ctx = LocalContext.current; val scope = rememberCoroutineScope()
     var viewing by remember { mutableStateOf<ProfileMedia.Slot?>(null) }

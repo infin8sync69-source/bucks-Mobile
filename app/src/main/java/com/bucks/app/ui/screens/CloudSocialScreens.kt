@@ -394,7 +394,9 @@ private fun MomentStack(initials: String, count: Int, unseen: Boolean) {
 @Composable
 private fun MomentRing(unseen: Boolean, has: Boolean, content: @Composable () -> Unit) {
     val ring = when { unseen -> Brush.sweepGradient(listOf(MaterialTheme.colorScheme.primary, Color(0xFFFF4D8D), MaterialTheme.colorScheme.primary)); has -> Brush.linearGradient(listOf(MaterialTheme.colorScheme.outline, MaterialTheme.colorScheme.outline)); else -> null }
-    Box(Modifier.size(64.dp).then(if (ring != null) Modifier.background(ring, CircleShape).padding(3.dp) else Modifier.padding(3.dp)).background(MaterialTheme.colorScheme.surface, CircleShape).padding(2.dp), contentAlignment = Alignment.Center) { content() }
+    val outer = RoundedCornerShape(17.dp)
+    val inner = RoundedCornerShape(15.dp)
+    Box(Modifier.size(64.dp).then(if (ring != null) Modifier.background(ring, outer).padding(3.dp) else Modifier.padding(3.dp)).background(MaterialTheme.colorScheme.surface, inner).padding(2.dp), contentAlignment = Alignment.Center) { content() }
 }
 
 /** Who I've muted from the Moments row, with a way back. Reached from the row's More circle. */

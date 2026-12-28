@@ -98,7 +98,11 @@ private fun CloudPersonalProfile(vm: BucksViewModel, onEditProfile: () -> Unit, 
                 Box(Modifier.heightIn(min = 44.dp).clip(CircleShape).background(card).border(1.dp, line, CircleShape).clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onEditProfile).padding(horizontal = 16.dp, vertical = 10.dp), contentAlignment = Alignment.Center) {
                     Text(stringResource(R.string.g5_edit_profile), style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold), color = ink) }
                 Box(Modifier.size(44.dp).clip(CircleShape).background(card).border(1.dp, line, CircleShape).clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = stringResource(R.string.g5_share)) { shareText(ctx, shareProfile) }, contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.IosShare, stringResource(R.string.g5_share), Modifier.size(18.dp), tint = ink) } } })
+                    Icon(Icons.Rounded.IosShare, stringResource(R.string.g5_share), Modifier.size(18.dp), tint = ink) }
+                me?.let { m ->
+                    Box(Modifier.size(44.dp).clip(CircleShape).background(card).border(1.dp, line, CircleShape).clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = "View moments") { onOpen(Routes.moments(m.id)) }, contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.AutoAwesome, "View moments", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary) }
+                } } })
         UniversalProfileHeader(name, listOfNotNull(area.ifBlank { null }, me?.let { stringResource(R.string.g5_bucks_id_code, it.shortCode) } ?: handleOf(name)).joinToString(" · "), bio,
             stats = listOfNotNull(rememberPersonTrustStat(me?.id), ProfileStat("${social.synced.size}", stringResource(R.string.gl_stat_synced)) { onOpen(Routes.SYNC) },
                 posts?.rows?.let { ProfileStat("${it.size}", stringResource(R.string.gl_stat_posts)) { tab = ProfileTab.FEED } },

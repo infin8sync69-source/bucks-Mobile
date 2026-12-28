@@ -164,11 +164,11 @@ private struct MomentRing<Content: View>: View {
     var body: some View {
         ZStack {
             if unseen {
-                Circle().fill(AngularGradient(colors: [BucksColor.primary, Color(hex: 0xFF4D8D), BucksColor.primary], center: .center))
+                RoundedRectangle(cornerRadius: 17, style: .continuous).fill(AngularGradient(colors: [BucksColor.primary, Color(hex: 0xFF4D8D), BucksColor.primary], center: .center))
             } else if has {
-                Circle().fill(BucksColor.outline)
+                RoundedRectangle(cornerRadius: 17, style: .continuous).fill(BucksColor.outline)
             }
-            if unseen || has { Circle().fill(BucksColor.surface).frame(width: 58, height: 58) }
+            if unseen || has { RoundedRectangle(cornerRadius: 15, style: .continuous).fill(BucksColor.surface).frame(width: 58, height: 58) }
             content
         }.frame(width: 64, height: 64)
     }

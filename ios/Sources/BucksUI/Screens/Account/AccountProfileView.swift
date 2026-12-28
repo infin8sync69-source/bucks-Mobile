@@ -76,6 +76,17 @@ struct AccountProfileView: View {
                             .overlay(Circle().strokeBorder(BucksColor.outline, lineWidth: 1))
                             .contentShape(Circle())
                     }.accessibilityLabel("Share profile")
+                    if let myId = session.me?.id {
+                        Button { router.push(.moments(myId)) } label: {
+                            Image(systemName: "sparkles")
+                                .font(.system(size: 17, weight: .medium))
+                                .foregroundStyle(BucksColor.primary)
+                                .frame(width: 44, height: 44)
+                                .background(Circle().fill(BucksColor.surface))
+                                .overlay(Circle().strokeBorder(BucksColor.outline, lineWidth: 1))
+                                .contentShape(Circle())
+                        }.buttonStyle(.plain).accessibilityLabel("View moments")
+                    }
                 }
             },
             extra: {
