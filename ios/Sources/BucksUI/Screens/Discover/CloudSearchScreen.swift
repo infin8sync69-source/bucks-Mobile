@@ -277,7 +277,7 @@ struct CloudSearchScreen: View {
             default: cardRowIfAny(g)
             }
         }
-        if d.searched && !d.searching && d.results.isEmpty { EmptyResults() }
+        if d.searched && !d.searching && d.results.isEmpty && people.isEmpty { EmptyResults() }
         savedPlaces
     }
 

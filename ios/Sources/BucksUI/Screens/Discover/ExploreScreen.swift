@@ -52,6 +52,7 @@ struct ExploreScreen: View {
     @State private var places: [ForYouItem] = []
     @State private var commentsFor: String?
     @State private var viewing: Int?
+    @State private var matchedPeople: [PersonHit] = []
     /// Phase 1b cold start (explore_v2 switch): pages near me that are popular and not mine or synced (popular_pages_near).
     @State private var popularPages: [PopularPage] = []
 
@@ -159,8 +160,11 @@ struct ExploreScreen: View {
                     } }.padding(.top, 8) }
                 }
             default:
-                if list.isEmpty && shownPlaces.isEmpty && nearHits.isEmpty { empty("Public posts, and what the people you're synced with recommend, show up here.") } else {
+                if list.isEmpty && shownPlaces.isEmpty && nearHits.isEmpty && !(searchingText && kind == .all) { empty("Public posts, and what the people you're synced with recommend, show up here.") } else {
                     ScrollView { LazyVStack(alignment: .leading, spacing: 0) {
+                        if kind == .all && searchingText {
+                            PeopleResults(query: q) { matchedPeople = $0 }.padding(.horizontal, Gutter).padding(.bottom, 6)
+                        }
                         if kind == .nearby {
                             GlassSectionLabel("Near you · not from your syncs").padding(.horizontal, Gutter)
                         } else {
@@ -172,6 +176,9 @@ struct ExploreScreen: View {
                             ScrollView(.horizontal, showsIndicators: false) {
                                 HStack(spacing: 10) { ForEach(shownPlaces) { r in PlaceCard(item: r) { if let l = r.listingId { router.push(.listing(l)) } } } }.padding(.horizontal, Gutter)
                             }.padding(.bottom, 10)
+                        }
+                        if kind == .all && searchingText && list.isEmpty && shownPlaces.isEmpty && nearHits.isEmpty && matchedPeople.isEmpty {
+                            empty("Public posts, and what the people you're synced with recommend, show up here.")
                         }
                         // Cold start (handoff §6b): posts no sync recommended come after the recommended ones (explore()'s order) under
                         // "Popular near you", so nothing pretends a sync recommended it.

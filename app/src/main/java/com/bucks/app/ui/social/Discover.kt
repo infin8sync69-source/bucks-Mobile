@@ -43,13 +43,21 @@ fun DiscoverScreen(vm: BucksViewModel, onOpenPerson: (String) -> Unit, onContact
     val social = vm.social; val safety = vm.safety; val focus = LocalFocusManager.current
     var q by rememberSaveable { mutableStateOf("") }
     var hits by remember { mutableStateOf<List<PersonHit>?>(null) }; var searching by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }; var retry by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) { com.bucks.app.ui.screens.ExploreHandoff.take(people = true)?.let { (_, w) -> if (w.isNotBlank()) q = w.take(60) } }
     LaunchedEffect(social.me?.id) { if (social.me != null) { social.refreshSuggestions(); social.refreshSyncs() } }
-    // Search as you type, after a short pause.
-    LaunchedEffect(q) {
-        val t = q.trim(); if (t.length < 2) { hits = null; return@LaunchedEffect }
+    // Search as you type, after a short pause; spaced Bucks IDs go as the bare code.
+    LaunchedEffect(q, retry) {
+        val t = peopleQuery(q); failed = false
+        if (t.length < 2) { hits = null; searching = false; return@LaunchedEffect }
         delay(300); searching = true
-        hits = runCatching { BackendSafety.searchPeople(t) }.getOrElse { emptyList() }; searching = false
+        try {
+            val found = BackendSafety.searchPeople(t)
+            hits = found
+            if (found.isNotEmpty()) runCatching { social.namesFor(found.map { it.id }) }
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (_: Throwable) { hits = null; failed = true }
+        searching = false
         com.bucks.app.data.Analytics.log(com.bucks.app.data.Analytics.SEARCH, "results" to (hits?.size ?: 0))
     }
     val pending = remember(social.synced, social.incoming) { mutableStateMapOf<String, Boolean>() }
@@ -60,8 +68,9 @@ fun DiscoverScreen(vm: BucksViewModel, onOpenPerson: (String) -> Unit, onContact
             leadingIcon = { Icon(Icons.Rounded.Search, null) }, trailingIcon = { if (q.isNotEmpty()) IconButton({ q = "" }) { Icon(Icons.Rounded.Close, stringResource(R.string.g8_cd_clear_search)) } },
             singleLine = true, shape = MaterialTheme.shapes.extraLarge, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }))
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
-            if (hits != null || searching) {
+            if (hits != null || searching || failed) {
                 if (searching && hits == null) item { LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = Gutter)) }
+                if (failed) item { LoadFailedBar(kept = false, Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 6.dp)) { retry++ } }
                 hits?.let { list ->
                     if (list.isEmpty()) item { Muted(stringResource(R.string.g8_no_one_found, q.trim()), Modifier.padding(Gutter)) }
                     items(list, key = { it.id }) { h ->
