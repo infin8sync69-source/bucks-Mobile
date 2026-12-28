@@ -99,7 +99,7 @@ struct CloudCartScreen: View {
                 if near(st) {
                     let mpReason = modeUnavailableReason(st, mode: "MARKETPLACE")
                     cartOptionRow("bicycle", "Delivery by a Bucks driver", mpReason ?? (freeDelivery ? "Free delivery" : "₹20 + ₹8/km · paid at door"), selected: mode == "MARKETPLACE", enabled: mpReason == nil) { modes[shop.id] = "MARKETPLACE"; modeSheetFor = nil }
-                    if hasRiders[shop.id] == true || readiness[shop.id]?.storeRidersTotal ?? 0 > 0 {
+                    if hasRiders[shop.id] == true || (readiness[shop.id]?.storeRidersTotal ?? 0) > 0 {
                         let srReason = modeUnavailableReason(st, mode: "STORE_RIDER")
                         cartOptionRow("storefront.fill", "Store's own driver", srReason ?? (freeDelivery ? "Free delivery" : "₹20 + ₹8/km · with order"), selected: mode == "STORE_RIDER", enabled: srReason == nil) { modes[shop.id] = "STORE_RIDER"; modeSheetFor = nil }
                     }
