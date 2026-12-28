@@ -390,6 +390,13 @@ object ResilienceBackend {
         })
     }
 
+    suspend fun resolveOrderIssue(orderId: String, note: String = "") {
+        db.rpc("resolve_order_issue", buildJsonObject {
+            put("p_order", orderId)
+            put("p_note", note.trim())
+        })
+    }
+
     suspend fun riderNoShowCancel(taskId: String): TaskRow =
         db.rpc("rider_no_show_cancel", buildJsonObject { put("p_task", taskId) }).decodeAs()
 

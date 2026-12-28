@@ -61,9 +61,13 @@ struct OnlineSheet: View {
                         #endif
                     }.padding(.bottom, 10)
                 }
+                let statsEarned = session.listings.stats.reduce(0) { $0 + $1.earnings }
+                let statsTrips = session.listings.stats.reduce(0) { $0 + $1.completed }
+                let shownEarned = (session.cloud && !session.listings.stats.isEmpty) ? statsEarned : session.earningsToday
+                let shownSub = (session.cloud && statsTrips > 0) ? "\(statsTrips) trips · 0% commission" : (session.cloud ? "30d · 0% commission" : "Today")
                 BucksCard(onTap: { dismiss(); onEarnings() }, padding: 14) {
-                    Text("₹\(session.earningsToday)").bucks(.titleLarge).foregroundStyle(BucksColor.onSurface)
-                    Muted("Today")
+                    Text("₹\(shownEarned)").bucks(.titleLarge).foregroundStyle(BucksColor.onSurface)
+                    Muted(shownSub, maxLines: 1)
                 }
                 if d.cloudVehicle != nil { availableJobsRow.padding(.top, 12) }
                 if d.cloudVehicle != nil { paymentQrRow.padding(.top, 12) }
@@ -72,7 +76,11 @@ struct OnlineSheet: View {
         }
         .bucksSheet(.medium)
         .sheet(isPresented: $showJobs) { AvailableJobsSheet(online: d.online, onAccepted: { showJobs = false; dismiss() }) }
-        .task { await refreshAlert(); if !d.paymentLinkLoaded { d.refreshPaymentLink() } }
+        .task {
+            await refreshAlert()
+            if !d.paymentLinkLoaded { d.refreshPaymentLink() }
+            if session.cloud && session.listings.stats.isEmpty { session.listings.refreshStats() }
+        }
         .onChange(of: scenePhase) { _, p in if p == .active { Task { await refreshAlert() } } }
     }
 

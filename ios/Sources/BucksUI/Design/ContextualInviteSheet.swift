@@ -53,6 +53,7 @@ struct ContextualInviteSheet: View {
     let gap: SearchGap
 
     @State private var includeUuid = false
+    @State private var lang: InviteLang = .en
     @State private var draft = ""
 
     private var myCode: String { session.me?.shortCode ?? "" }
@@ -71,6 +72,13 @@ struct ContextualInviteSheet: View {
                             Muted(gap.headline, maxLines: 2)
                         }
                         Spacer(minLength: 0)
+                    }
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(InviteLang.allCases) { option in
+                                BucksChip(option.rawValue, selected: lang == option) { lang = option }
+                            }
+                        }
                     }
                     TextEditor(text: Binding(get: { draft }, set: { draft = String($0.prefix(600)) }))
                         .font(.bucks(.bodyMedium)).foregroundStyle(BucksColor.onSurface)
@@ -122,6 +130,7 @@ struct ContextualInviteSheet: View {
         }
         .onAppear { rebuild() }
         .onChange(of: includeUuid) { _, _ in rebuild() }
+        .onChange(of: lang) { _, _ in rebuild() }
         .presentationDetents([.medium, .large])
     }
 
@@ -131,7 +140,8 @@ struct ContextualInviteSheet: View {
             shortCode: myCode,
             uuid: myUuid,
             includeUuid: includeUuid,
-            fallbackUrl: Invite.link
+            fallbackUrl: Invite.link,
+            lang: lang
         )
     }
 }

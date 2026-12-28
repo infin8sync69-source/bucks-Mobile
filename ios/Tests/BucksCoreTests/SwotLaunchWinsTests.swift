@@ -41,4 +41,15 @@ import Testing
             #expect(plan.rows.count == 5)
         }
     }
+
+    @Test func vernacularInviteDraftsIncludeNativeCopyAndLink() {
+        let gap = SearchGapClassifier.classify(surface: "RIDE", kindFilter: "AUTO", area: "Madikeri")
+        for lang in InviteLang.allCases {
+            let draft = SearchGapClassifier.buildDraft(gap: gap, shortCode: "ABCD1234", lang: lang)
+            #expect(draft.contains("Madikeri"))
+            #expect(draft.contains("ref=ABCD1234&role=DRIVER"))
+        }
+        #expect(SearchGapClassifier.buildDraft(gap: gap, shortCode: "ABCD1234", lang: .kn).contains("ಆಟೋ"))
+        #expect(SearchGapClassifier.buildDraft(gap: gap, shortCode: "ABCD1234", lang: .hi).contains("ऑटो"))
+    }
 }

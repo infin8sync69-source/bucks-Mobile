@@ -42,4 +42,15 @@ class SwotLaunchWinsTest {
             assertEquals("Pack $key row count", 5, plan.rows.size)
         }
     }
+
+    @Test fun vernacularInviteDraftsIncludeNativeCopyAndLink() {
+        val gap = SearchGapClassifier.classify(surface = "RIDE", kindFilter = "AUTO", area = "Madikeri")
+        for (lang in InviteLang.entries) {
+            val draft = SearchGapClassifier.buildDraft(gap, shortCode = "ABCD1234", lang = lang)
+            assertTrue("Missing area in $lang", draft.contains("Madikeri"))
+            assertTrue("Missing ref link in $lang", draft.contains("ref=ABCD1234&role=DRIVER"))
+        }
+        assertTrue(SearchGapClassifier.buildDraft(gap, shortCode = "ABCD1234", lang = InviteLang.KN).contains("ಆಟೋ"))
+        assertTrue(SearchGapClassifier.buildDraft(gap, shortCode = "ABCD1234", lang = InviteLang.HI).contains("ऑटो"))
+    }
 }

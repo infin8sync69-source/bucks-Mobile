@@ -240,7 +240,24 @@ struct CloudOrderScreen: View {
                 }
                 HStack(spacing: 8) { OrderStatusPill(o.status, o.deliveryMode); PillGrey(paymentLabel(o.payment)) }.padding(.top, 12)
                 OrderStepStrip(status: o.status, mode: o.deliveryMode).padding(.top, 12)
-                if let flag = o.issueFlag, !flag.isEmpty { IssueFlagBanner(issueFlag: flag, issueNote: o.issueNote).padding(.top, 10) }
+                if let flag = o.issueFlag, !flag.isEmpty {
+                    VStack(alignment: .leading, spacing: 6) {
+                        IssueFlagBanner(issueFlag: flag, issueNote: o.issueNote)
+                        SmallButton(resBusy ? "Updating…" : "Mark issue resolved", tonal: true, enabled: !resBusy) {
+                            resBusy = true
+                            Task {
+                                defer { resBusy = false }
+                                do {
+                                    try await Backend.shared.resolveOrderIssue(orderId: o.id, note: "Confirmed resolved")
+                                    _ = try? await commerce.order(id)
+                                    session.toast("Order issue marked resolved.")
+                                } catch {
+                                    session.toast(friendlyError(error))
+                                }
+                            }
+                        }
+                    }.padding(.top, 10)
+                }
                 if !vendor && o.deliveryMode == "SELF_DELIVERY" && ["ACCEPTED", "READY", "PICKED_UP"].contains(o.status), let pin = selfPin, !pin.isEmpty {
                     SelfDeliveryPinCard(pin: pin).padding(.top, 10)
                 }

@@ -168,8 +168,18 @@ fun OnlineSheet(vm: BucksViewModel, onDismiss: () -> Unit, onListings: () -> Uni
         val ctx = LocalContext.current; var alertProblem by remember { mutableStateOf(RingAlert.problem(ctx)) }
         LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { alertProblem = RingAlert.problem(ctx) }
         if (s.vehicleOnline) alertProblem?.let { p -> Column(Modifier.padding(bottom = 10.dp)) { Notice(p.message); SmallButton(stringResource(R.string.g7_drv_notification_settings), Modifier.padding(top = 8.dp), tonal = true) { runCatching { ctx.startActivity(RingAlert.settingsIntent(ctx, p)) } } } }
+        LaunchedEffect(cloud) {
+            if (cloud && vm.myListings.stats.isEmpty()) vm.myListings.refreshStats()
+        }
+        val statsEarned = vm.myListings.stats.sumOf { it.earnings }
+        val statsTrips = vm.myListings.stats.sumOf { it.completed }
+        val shownEarned = if (cloud && vm.myListings.stats.isNotEmpty()) statsEarned else s.earnings
+        val shownSubtitle = if (cloud && statsTrips > 0) "$statsTrips trips · 0% commission" else if (cloud) "30d · 0% commission" else stringResource(R.string.g7_drv_today)
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            BucksCard(Modifier.weight(1f), onClick = { onDismiss(); onEarnings() }, padding = 14) { Text(Money.format(s.earnings), style = MaterialTheme.typography.titleLarge); Muted(stringResource(R.string.g7_drv_today)) }
+            BucksCard(Modifier.weight(1f), onClick = { onDismiss(); onEarnings() }, padding = 14) {
+                Text(Money.format(shownEarned), style = MaterialTheme.typography.titleLarge)
+                Muted(shownSubtitle, maxLines = 1)
+            }
             BucksCard(Modifier.weight(1f), onClick = { onDismiss(); onListings() }, padding = 14) { Text("${s.incoming.size}", style = MaterialTheme.typography.titleLarge); Muted(stringResource(R.string.g7_drv_incoming)) } }
         if (cloud && cv != null) {
             Row(

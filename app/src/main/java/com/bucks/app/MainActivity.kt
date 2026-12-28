@@ -37,6 +37,11 @@ class MainActivity : AppCompatActivity(), PaymentResultWithDataListener {
         if (savedInstanceState == null) {
             startRoute = Push.routeFrom(intent) ?: com.bucks.app.ui.PendingReferral.capture(intent?.data?.toString())?.let { "referrals" }
             startAutoAnswer = Push.autoAnswerFrom(intent)
+            if (startRoute == null) {
+                com.bucks.app.data.InstallReferrerReader.checkOnce(applicationContext) {
+                    runOnUiThread { if (startRoute == null) startRoute = "referrals" }
+                }
+            }
         }
         // One app shell, the super-app layout: Home (map, search) · Feed · Services · For you · Profile, with the Bucks Pro menu.
         setContent {

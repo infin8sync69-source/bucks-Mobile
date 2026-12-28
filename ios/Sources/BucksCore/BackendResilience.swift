@@ -399,6 +399,13 @@ extension Backend {
         ])
     }
 
+    public func resolveOrderIssue(orderId: String, note: String = "") async throws {
+        try await rpcVoid("resolve_order_issue", [
+            "p_order": orderId,
+            "p_note": note.trimmingCharacters(in: .whitespacesAndNewlines),
+        ])
+    }
+
     public func riderNoShowCancel(taskId: String) async throws -> TaskRow {
         try await rpc("rider_no_show_cancel", ["p_task": taskId])
     }

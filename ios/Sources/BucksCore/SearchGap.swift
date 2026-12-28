@@ -8,6 +8,15 @@ import Foundation
 ///  - Never echoes searched names in PEOPLE, CONTACTS, or EXPLORE drafts.
 ///  - Distinguishes OFFLINE_NOW (registered locally, currently offline) from NO_LOCAL_SUPPLY.
 ///  - Attribution-only links (`?ref=<shortCode_or_uuid>&role=<ROLE>&area=<area>`); no rewards.
+public enum InviteLang: String, CaseIterable, Identifiable, Sendable {
+    case en = "EN"
+    case kn = "ಕನ್ನಡ"
+    case hi = "हिन्दी"
+    case ml = "മലയാളം"
+    case ta = "தமிழ்"
+    public var id: String { rawValue }
+}
+
 public enum SearchGapKind: String, Sendable {
     case autoDriver, cabDriver, driver, deliveryRider
     case shop, servicePro, organization, asset, jobEmployer
@@ -280,26 +289,78 @@ public enum SearchGapClassifier {
         shortCode: String = "",
         uuid: String = "",
         includeUuid: Bool = false,
-        fallbackUrl: String = ""
+        fallbackUrl: String = "",
+        lang: InviteLang = .en
     ) -> String {
         let lead: String = {
-            switch gap.kind {
-            case .autoDriver: return "People in \(gap.place) are looking for autos on Bucks. Join free — keep 100% of your fare (0% commission) with direct UPI payment."
-            case .cabDriver: return "People in \(gap.place) are looking for cabs on Bucks. Join free — keep 100% of your fare (0% commission) with direct UPI payment."
-            case .driver: return "People in \(gap.place) are looking for rides on Bucks. Add your auto or cab free — 0% commission and direct UPI payment."
-            case .deliveryRider: return "Bucks needs delivery riders near \(gap.place). Use your bike or scooter, go online anytime, and keep 100% of your delivery fee."
-            case .shop:
-                if let q = gap.sanitizedQuery { return "People in \(gap.place) are searching for \"\(q)\" on Bucks. List your shop or service free — 0% commission." }
-                return "List your shop free on Bucks in \(gap.place) — 0% commission and keep 100% of your orders."
-            case .servicePro:
-                if let q = gap.sanitizedQuery { return "People in \(gap.place) are looking for \(q) on Bucks. Create your free service profile — 0% commission." }
-                return "People in \(gap.place) are looking for local pros on Bucks. List your service free — 0% commission."
-            case .organization: return "List your company, group or institution free on Bucks in \(gap.place) so locals can discover you."
-            case .asset: return "Have a property, rental or asset near \(gap.place)? List it free on Bucks with 0% commission."
-            case .jobEmployer: return "Hiring in \(gap.place)? Post jobs free on Bucks and reach locals nearby."
-            case .people: return "Hey! I'm on Bucks for local shops, food, rides & updates in \(gap.place). Join so we can sync and chat."
-            case .explore: return "Share moments, videos and local updates on Bucks in \(gap.place). Join and sync with me!"
-            case .coldArea: return "I'm on Bucks — local shops, food, rides & services in \(gap.place), run by locals with 0% commission. Join me!"
+            switch lang {
+            case .kn:
+                switch gap.kind {
+                case .autoDriver: return "\(gap.place) ನಲ್ಲಿ ಆಟೋ ಬೇಕಾದವರು Bucks ನಲ್ಲಿದ್ದಾರೆ. ಉಚಿತವಾಗಿ ಸೇರಿ — 0% ಕಮಿಷನ್, ನೇರ UPI ಪಾವತಿ."
+                case .cabDriver: return "\(gap.place) ನಲ್ಲಿ ಕ್ಯಾಬ್ ಬೇಕಾದವರು Bucks ನಲ್ಲಿದ್ದಾರೆ. ಉಚಿತವಾಗಿ ಸೇರಿ — 0% ಕಮಿಷನ್, ನೇರ UPI ಪಾವತಿ."
+                case .driver: return "\(gap.place) ನಲ್ಲಿ ರೈಡ್‌ಗಳಿಗಾಗಿ ನಿಮ್ಮ ಆಟೋ/ಕ್ಯಾಬ್ ಸೇರಿಸಿ — 0% ಕಮಿಷನ್, ನೇರ UPI."
+                case .deliveryRider: return "\(gap.place) ಹತ್ತಿರ ಡೆಲಿವರಿ ರೈಡರ್‌ಗಳ ಅಗತ್ಯವಿದೆ. ಬೈಕ್/ಸ್ಕೂಟರ್‌ನೊಂದಿಗೆ ಸೇರಿ, 100% ಡೆಲಿವರಿ ಶುಲ್ಕ ನಿಮಗೆ."
+                case .jobEmployer: return "\(gap.place) ನಲ್ಲಿ ಸಿಬ್ಬಂದಿ ಬೇಕೇ? Bucks ನಲ್ಲಿ ಉಚಿತವಾಗಿ ಉದ್ಯೋಗ ಪ್ರಕಟಿಸಿ."
+                case .people, .explore, .coldArea: return "ನಾನು \(gap.place) ನಲ್ಲಿ ಸ್ಥಳೀಯ ಅಂಗಡಿಗಳು, ಆಹಾರ ಮತ್ತು ರೈಡ್‌ಗಳಿಗಾಗಿ Bucks ಬಳಸುತ್ತಿದ್ದೇನೆ. ಬನ್ನಿ, ಸೇರಿ!"
+                default:
+                    if let q = gap.sanitizedQuery { return "\(gap.place) ನಲ್ಲಿ ಜನರು \"\(q)\" ಹುಡುಕುತ್ತಿದ್ದಾರೆ. ನಿಮ್ಮ ಅಂಗಡಿ/ಸೇವೆಯನ್ನು Bucks ನಲ್ಲಿ ಉಚಿತವಾಗಿ ಸೇರಿಸಿ (0% ಕಮಿಷನ್)." }
+                    return "\(gap.place) ನಲ್ಲಿ ನಿಮ್ಮ ಅಂಗಡಿ ಅಥವಾ ಸೇವೆಯನ್ನು Bucks ನಲ್ಲಿ ಉಚಿತವಾಗಿ ಸೇರಿಸಿ — 0% ಕಮಿಷನ್."
+                }
+            case .hi:
+                switch gap.kind {
+                case .autoDriver: return "\(gap.place) में लोग Bucks पर ऑटो ढूँढ रहे हैं। मुफ़्त जुड़ें — 0% कमीशन, सीधा UPI पेमेंट।"
+                case .cabDriver: return "\(gap.place) में लोग Bucks पर कैब ढूँढ रहे हैं। मुफ़्त जुड़ें — 0% कमीशन, सीधा UPI पेमेंट।"
+                case .driver: return "\(gap.place) में अपना ऑटो या कैब Bucks पर जोड़ें — 0% कमीशन, सीधा UPI।"
+                case .deliveryRider: return "\(gap.place) के पास डिलीवरी राइडर चाहिए। बाइक/स्कूटर से जुड़ें और 100% डिलीवरी फ़ीस रखें।"
+                case .jobEmployer: return "\(gap.place) में स्टाफ़ चाहिए? Bucks पर मुफ़्त जॉब पोस्ट करें।"
+                case .people, .explore, .coldArea: return "मैं \(gap.place) में लोकल दुकानों, खाने और राइड के लिए Bucks इस्तेमाल कर रहा हूँ। आप भी जुड़ें!"
+                default:
+                    if let q = gap.sanitizedQuery { return "\(gap.place) में लोग Bucks पर \"\(q)\" ढूँढ रहे हैं। अपनी दुकान या सर्विस मुफ़्त जोड़ें (0% कमीशन)।" }
+                    return "\(gap.place) में अपनी दुकान या सर्विस Bucks पर मुफ़्त जोड़ें — 0% कमीशन।"
+                }
+            case .ml:
+                switch gap.kind {
+                case .autoDriver: return "\(gap.place) ൽ ആളുകൾ Bucks-ൽ ഓട്ടോ തിരയുന്നു. സൗജന്യമായി ചേരൂ — 0% കമ്മീഷൻ, നേരിട്ടുള്ള UPI."
+                case .cabDriver: return "\(gap.place) ൽ ആളുകൾ Bucks-ൽ ക്യാബ് തിരയുന്നു. സൗജന്യമായി ചേരൂ — 0% കമ്മീഷൻ, നേരിട്ടുള്ള UPI."
+                case .driver: return "\(gap.place) ൽ നിങ്ങളുടെ ഓട്ടോ/ക്യാബ് Bucks-ൽ ചേർക്കൂ — 0% കമ്മീഷൻ, നേരിട്ടുള്ള UPI."
+                case .deliveryRider: return "\(gap.place) സമീപം ഡെലിവറി റൈഡർമാരെ ആവശ്യമുണ്ട്. 100% ഡെലിവറി ഫീസും നിങ്ങൾക്ക് തന്നെ."
+                case .jobEmployer: return "\(gap.place) ൽ ജോലിക്കാരെ ആവശ്യമുണ്ടോ? Bucks-ൽ സൗജന്യമായി പോസ്റ്റ് ചെയ്യൂ."
+                case .people, .explore, .coldArea: return "\(gap.place} ലെ കടകൾക്കും യാത്രകൾക്കും ഞാൻ Bucks ഉപയോഗിക്കുന്നു. നിങ്ങളും ചേരൂ!"
+                default:
+                    if let q = gap.sanitizedQuery { return "\(gap.place) ൽ ആളുകൾ Bucks-ൽ \"\(q)\" തിരയുന്നു. നിങ്ങളുടെ കട/സേവനം സൗജന്യമായി ചേർക്കൂ (0% കമ്മീഷൻ)." }
+                    return "\(gap.place) ൽ നിങ്ങളുടെ കട അല്ലെങ്കിൽ സേവനം Bucks-ൽ സൗജന്യമായി ചേർക്കൂ — 0% കമ്മീഷൻ."
+                }
+            case .ta:
+                switch gap.kind {
+                case .autoDriver: return "\(gap.place) பகுதியில் மக்கள் Bucks-ல் ஆட்டோ தேடுகிறார்கள். இலவசமாக இணையுங்கள் — 0% கமிஷன், நேரடி UPI."
+                case .cabDriver: return "\(gap.place) பகுதியில் மக்கள் Bucks-ல் கேப் தேடுகிறார்கள். இலவசமாக இணையுங்கள் — 0% கமிஷன், நேரடி UPI."
+                case .driver: return "\(gap.place) பகுதியில் உங்கள் ஆட்டோ/கேப்பை Bucks-ல் சேர்க்கவும் — 0% கமிஷன், நேரடி UPI."
+                case .deliveryRider: return "\(gap.place) அருகில் டெலிவரி ரைடர்கள் தேவை. 100% டெலிவரி கட்டணமும் உங்களுக்கே."
+                case .jobEmployer: return "\(gap.place) பகுதியில் ஆள் தேவையா? Bucks-ல் இலவசமாக வேலை பதிவு செய்யுங்கள்."
+                case .people, .explore, .coldArea: return "\(gap.place) உள்ளூர் கடைகள் மற்றும் பயணங்களுக்கு நான் Bucks பயன்படுத்துகிறேன். நீங்களும் இணையுங்கள்!"
+                default:
+                    if let q = gap.sanitizedQuery { return "\(gap.place) பகுதியில் மக்கள் Bucks-ல் \"\(q)\" தேடுகிறார்கள். உங்கள் கடை/சேவையை இலவசமாக சேர்க்கவும் (0% கமிஷன்)." }
+                    return "\(gap.place) பகுதியில் உங்கள் கடை அல்லது சேவையை Bucks-ல் இலவசமாக சேர்க்கவும் — 0% கமிஷன்."
+                }
+            case .en:
+                switch gap.kind {
+                case .autoDriver: return "People in \(gap.place) are looking for autos on Bucks. Join free — keep 100% of your fare (0% commission) with direct UPI payment."
+                case .cabDriver: return "People in \(gap.place) are looking for cabs on Bucks. Join free — keep 100% of your fare (0% commission) with direct UPI payment."
+                case .driver: return "People in \(gap.place) are looking for rides on Bucks. Add your auto or cab free — 0% commission and direct UPI payment."
+                case .deliveryRider: return "Bucks needs delivery riders near \(gap.place). Use your bike or scooter, go online anytime, and keep 100% of your delivery fee."
+                case .shop:
+                    if let q = gap.sanitizedQuery { return "People in \(gap.place) are searching for \"\(q)\" on Bucks. List your shop or service free — 0% commission." }
+                    return "List your shop free on Bucks in \(gap.place) — 0% commission and keep 100% of your orders."
+                case .servicePro:
+                    if let q = gap.sanitizedQuery { return "People in \(gap.place) are looking for \(q) on Bucks. Create your free service profile — 0% commission." }
+                    return "People in \(gap.place) are looking for local pros on Bucks. List your service free — 0% commission."
+                case .organization: return "List your company, group or institution free on Bucks in \(gap.place) so locals can discover you."
+                case .asset: return "Have a property, rental or asset near \(gap.place)? List it free on Bucks with 0% commission."
+                case .jobEmployer: return "Hiring in \(gap.place)? Post jobs free on Bucks and reach locals nearby."
+                case .people: return "Hey! I'm on Bucks for local shops, food, rides & updates in \(gap.place). Join so we can sync and chat."
+                case .explore: return "Share moments, videos and local updates on Bucks in \(gap.place). Join and sync with me!"
+                case .coldArea: return "I'm on Bucks — local shops, food, rides & services in \(gap.place), run by locals with 0% commission. Join me!"
+                }
             }
         }()
         let link = referralLink(role: gap.kind.role, area: gap.place, shortCode: shortCode, uuid: uuid, includeUuid: includeUuid, serviceKey: gap.serviceKey, fallbackUrl: fallbackUrl)

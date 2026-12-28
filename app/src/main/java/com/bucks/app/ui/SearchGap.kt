@@ -11,6 +11,14 @@ package com.bucks.app.ui
  *  - Distinguishes OFFLINE_NOW (registered locally, currently offline) from NO_LOCAL_SUPPLY.
  *  - Attribution-only links (`?ref=<shortCode_or_uuid>&role=<ROLE>&area=<area>`); no rewards.
  */
+enum class InviteLang(val label: String) {
+    EN("EN"),
+    KN("ಕನ್ನಡ"),
+    HI("हिन्दी"),
+    ML("മലയാളം"),
+    TA("தமிழ்"),
+}
+
 enum class SearchGapKind(val role: String) {
     AUTO_DRIVER("DRIVER"),
     CAB_DRIVER("DRIVER"),
@@ -285,28 +293,83 @@ object SearchGapClassifier {
         uuid: String = "",
         includeUuid: Boolean = false,
         fallbackUrl: String = "",
+        lang: InviteLang = InviteLang.EN,
     ): String {
-        val lead = when (gap.kind) {
-            SearchGapKind.AUTO_DRIVER -> "People in ${gap.place} are looking for autos on Bucks. Join free — keep 100% of your fare (0% commission) with direct UPI payment."
-            SearchGapKind.CAB_DRIVER -> "People in ${gap.place} are looking for cabs on Bucks. Join free — keep 100% of your fare (0% commission) with direct UPI payment."
-            SearchGapKind.DRIVER -> "People in ${gap.place} are looking for rides on Bucks. Add your auto or cab free — 0% commission and direct UPI payment."
-            SearchGapKind.DELIVERY_RIDER -> "Bucks needs delivery riders near ${gap.place}. Use your bike or scooter, go online anytime, and keep 100% of your delivery fee."
-            SearchGapKind.SHOP -> {
-                val q = gap.sanitizedQuery
-                if (q != null) "People in ${gap.place} are searching for \"$q\" on Bucks. List your shop or service free — 0% commission."
-                else "List your shop free on Bucks in ${gap.place} — 0% commission and keep 100% of your orders."
+        val lead = when (lang) {
+            InviteLang.KN -> when (gap.kind) {
+                SearchGapKind.AUTO_DRIVER -> "${gap.place} ನಲ್ಲಿ ಆಟೋ ಬೇಕಾದವರು Bucks ನಲ್ಲಿದ್ದಾರೆ. ಉಚಿತವಾಗಿ ಸೇರಿ — 0% ಕಮಿಷನ್, ನೇರ UPI ಪಾವತಿ."
+                SearchGapKind.CAB_DRIVER -> "${gap.place} ನಲ್ಲಿ ಕ್ಯಾಬ್ ಬೇಕಾದವರು Bucks ನಲ್ಲಿದ್ದಾರೆ. ಉಚಿತವಾಗಿ ಸೇರಿ — 0% ಕಮಿಷನ್, ನೇರ UPI ಪಾವತಿ."
+                SearchGapKind.DRIVER -> "${gap.place} ನಲ್ಲಿ ರೈಡ್‌ಗಳಿಗಾಗಿ ನಿಮ್ಮ ಆಟೋ/ಕ್ಯಾಬ್ ಸೇರಿಸಿ — 0% ಕಮಿಷನ್, ನೇರ UPI."
+                SearchGapKind.DELIVERY_RIDER -> "${gap.place} ಹತ್ತಿರ ಡೆಲಿವರಿ ರೈಡರ್‌ಗಳ ಅಗತ್ಯವಿದೆ. ಬೈಕ್/ಸ್ಕೂಟರ್‌ನೊಂದಿಗೆ ಸೇರಿ, 100% ಡೆಲಿವರಿ ಶುಲ್ಕ ನಿಮಗೆ."
+                SearchGapKind.JOB_EMPLOYER -> "${gap.place} ನಲ್ಲಿ ಸಿಬ್ಬಂದಿ ಬೇಕೇ? Bucks ನಲ್ಲಿ ಉಚಿತವಾಗಿ ಉದ್ಯೋಗ ಪ್ರಕಟಿಸಿ."
+                SearchGapKind.PEOPLE, SearchGapKind.EXPLORE, SearchGapKind.COLD_AREA -> "ನಾನು ${gap.place} ನಲ್ಲಿ ಸ್ಥಳೀಯ ಅಂಗಡಿಗಳು, ಆಹಾರ ಮತ್ತು ರೈಡ್‌ಗಳಿಗಾಗಿ Bucks ಬಳಸುತ್ತಿದ್ದೇನೆ. ಬನ್ನಿ, ಸೇರಿ!"
+                else -> {
+                    val q = gap.sanitizedQuery
+                    if (q != null) "${gap.place} ನಲ್ಲಿ ಜನರು \"$q\" ಹುಡುಕುತ್ತಿದ್ದಾರೆ. ನಿಮ್ಮ ಅಂಗಡಿ/ಸೇವೆಯನ್ನು Bucks ನಲ್ಲಿ ಉಚಿತವಾಗಿ ಸೇರಿಸಿ (0% ಕಮಿಷನ್)."
+                    else "${gap.place} ನಲ್ಲಿ ನಿಮ್ಮ ಅಂಗಡಿ ಅಥವಾ ಸೇವೆಯನ್ನು Bucks ನಲ್ಲಿ ಉಚಿತವಾಗಿ ಸೇರಿಸಿ — 0% ಕಮಿಷನ್."
+                }
             }
-            SearchGapKind.SERVICE_PRO -> {
-                val q = gap.sanitizedQuery
-                if (q != null) "People in ${gap.place} are looking for $q on Bucks. Create your free service profile — 0% commission."
-                else "People in ${gap.place} are looking for local pros on Bucks. List your service free — 0% commission."
+            InviteLang.HI -> when (gap.kind) {
+                SearchGapKind.AUTO_DRIVER -> "${gap.place} में लोग Bucks पर ऑटो ढूँढ रहे हैं। मुफ़्त जुड़ें — 0% कमीशन, सीधा UPI पेमेंट।"
+                SearchGapKind.CAB_DRIVER -> "${gap.place} में लोग Bucks पर कैब ढूँढ रहे हैं। मुफ़्त जुड़ें — 0% कमीशन, सीधा UPI पेमेंट।"
+                SearchGapKind.DRIVER -> "${gap.place} में अपना ऑटो या कैब Bucks पर जोड़ें — 0% कमीशन, सीधा UPI।"
+                SearchGapKind.DELIVERY_RIDER -> "${gap.place} के पास डिलीवरी राइडर चाहिए। बाइक/स्कूटर से जुड़ें और 100% डिलीवरी फ़ीस रखें।"
+                SearchGapKind.JOB_EMPLOYER -> "${gap.place} में स्टाफ़ चाहिए? Bucks पर मुफ़्त जॉब पोस्ट करें।"
+                SearchGapKind.PEOPLE, SearchGapKind.EXPLORE, SearchGapKind.COLD_AREA -> "मैं ${gap.place} में लोकल दुकानों, खाने और राइड के लिए Bucks इस्तेमाल कर रहा हूँ। आप भी जुड़ें!"
+                else -> {
+                    val q = gap.sanitizedQuery
+                    if (q != null) "${gap.place} में लोग Bucks पर \"$q\" ढूँढ रहे हैं। अपनी दुकान या सर्विस मुफ़्त जोड़ें (0% कमीशन)।"
+                    else "${gap.place} में अपनी दुकान या सर्विस Bucks पर मुफ़्त जोड़ें — 0% कमीशन।"
+                }
             }
-            SearchGapKind.ORGANIZATION -> "List your company, group or institution free on Bucks in ${gap.place} so locals can discover you."
-            SearchGapKind.ASSET -> "Have a property, rental or asset near ${gap.place}? List it free on Bucks with 0% commission."
-            SearchGapKind.JOB_EMPLOYER -> "Hiring in ${gap.place}? Post jobs free on Bucks and reach locals nearby."
-            SearchGapKind.PEOPLE -> "Hey! I'm on Bucks for local shops, food, rides & updates in ${gap.place}. Join so we can sync and chat."
-            SearchGapKind.EXPLORE -> "Share moments, videos and local updates on Bucks in ${gap.place}. Join and sync with me!"
-            SearchGapKind.COLD_AREA -> "I'm on Bucks — local shops, food, rides & services in ${gap.place}, run by locals with 0% commission. Join me!"
+            InviteLang.ML -> when (gap.kind) {
+                SearchGapKind.AUTO_DRIVER -> "${gap.place} ൽ ആളുകൾ Bucks-ൽ ഓട്ടോ തിരയുന്നു. സൗജന്യമായി ചേരൂ — 0% കമ്മീഷൻ, നേരിട്ടുള്ള UPI."
+                SearchGapKind.CAB_DRIVER -> "${gap.place} ൽ ആളുകൾ Bucks-ൽ ക്യാബ് തിരയുന്നു. സൗജന്യമായി ചേരൂ — 0% കമ്മീഷൻ, നേരിട്ടുള്ള UPI."
+                SearchGapKind.DRIVER -> "${gap.place} ൽ നിങ്ങളുടെ ഓട്ടോ/ക്യാബ് Bucks-ൽ ചേർക്കൂ — 0% കമ്മീഷൻ, നേരിട്ടുള്ള UPI."
+                SearchGapKind.DELIVERY_RIDER -> "${gap.place} സമീപം ഡെലിവറി റൈഡർമാരെ ആവശ്യമുണ്ട്. 100% ഡെലിവറി ഫീസും നിങ്ങൾക്ക് തന്നെ."
+                SearchGapKind.JOB_EMPLOYER -> "${gap.place} ൽ ജോലിക്കാരെ ആവശ്യമുണ്ടോ? Bucks-ൽ സൗജന്യമായി പോസ്റ്റ് ചെയ്യൂ."
+                SearchGapKind.PEOPLE, SearchGapKind.EXPLORE, SearchGapKind.COLD_AREA -> "${gap.place} ലെ കടകൾക്കും യാത്രകൾക്കും ഞാൻ Bucks ഉപയോഗിക്കുന്നു. നിങ്ങളും ചേരൂ!"
+                else -> {
+                    val q = gap.sanitizedQuery
+                    if (q != null) "${gap.place} ൽ ആളുകൾ Bucks-ൽ \"$q\" തിരയുന്നു. നിങ്ങളുടെ കട/സേവനം സൗജന്യമായി ചേർക്കൂ (0% കമ്മീഷൻ)."
+                    else "${gap.place} ൽ നിങ്ങളുടെ കട അല്ലെങ്കിൽ സേവനം Bucks-ൽ സൗജന്യമായി ചേർക്കൂ — 0% കമ്മീഷൻ."
+                }
+            }
+            InviteLang.TA -> when (gap.kind) {
+                SearchGapKind.AUTO_DRIVER -> "${gap.place} பகுதியில் மக்கள் Bucks-ல் ஆட்டோ தேடுகிறார்கள். இலவசமாக இணையுங்கள் — 0% கமிஷன், நேரடி UPI."
+                SearchGapKind.CAB_DRIVER -> "${gap.place} பகுதியில் மக்கள் Bucks-ல் கேப் தேடுகிறார்கள். இலவசமாக இணையுங்கள் — 0% கமிஷன், நேரடி UPI."
+                SearchGapKind.DRIVER -> "${gap.place} பகுதியில் உங்கள் ஆட்டோ/கேப்பை Bucks-ல் சேர்க்கவும் — 0% கமிஷன், நேரடி UPI."
+                SearchGapKind.DELIVERY_RIDER -> "${gap.place} அருகில் டெலிவரி ரைடர்கள் தேவை. 100% டெலிவரி கட்டணமும் உங்களுக்கே."
+                SearchGapKind.JOB_EMPLOYER -> "${gap.place} பகுதியில் ஆள் தேவையா? Bucks-ல் இலவசமாக வேலை பதிவு செய்யுங்கள்."
+                SearchGapKind.PEOPLE, SearchGapKind.EXPLORE, SearchGapKind.COLD_AREA -> "${gap.place} உள்ளூர் கடைகள் மற்றும் பயணங்களுக்கு நான் Bucks பயன்படுத்துகிறேன். நீங்களும் இணையுங்கள்!"
+                else -> {
+                    val q = gap.sanitizedQuery
+                    if (q != null) "${gap.place} பகுதியில் மக்கள் Bucks-ல் \"$q\" தேடுகிறார்கள். உங்கள் கடை/சேவையை இலவசமாக சேர்க்கவும் (0% கமிஷன்)."
+                    else "${gap.place} பகுதியில் உங்கள் கடை அல்லது சேவையை Bucks-ல் இலவசமாக சேர்க்கவும் — 0% கமிஷன்."
+                }
+            }
+            InviteLang.EN -> when (gap.kind) {
+                SearchGapKind.AUTO_DRIVER -> "People in ${gap.place} are looking for autos on Bucks. Join free — keep 100% of your fare (0% commission) with direct UPI payment."
+                SearchGapKind.CAB_DRIVER -> "People in ${gap.place} are looking for cabs on Bucks. Join free — keep 100% of your fare (0% commission) with direct UPI payment."
+                SearchGapKind.DRIVER -> "People in ${gap.place} are looking for rides on Bucks. Add your auto or cab free — 0% commission and direct UPI payment."
+                SearchGapKind.DELIVERY_RIDER -> "Bucks needs delivery riders near ${gap.place}. Use your bike or scooter, go online anytime, and keep 100% of your delivery fee."
+                SearchGapKind.SHOP -> {
+                    val q = gap.sanitizedQuery
+                    if (q != null) "People in ${gap.place} are searching for \"$q\" on Bucks. List your shop or service free — 0% commission."
+                    else "List your shop free on Bucks in ${gap.place} — 0% commission and keep 100% of your orders."
+                }
+                SearchGapKind.SERVICE_PRO -> {
+                    val q = gap.sanitizedQuery
+                    if (q != null) "People in ${gap.place} are looking for $q on Bucks. Create your free service profile — 0% commission."
+                    else "People in ${gap.place} are looking for local pros on Bucks. List your service free — 0% commission."
+                }
+                SearchGapKind.ORGANIZATION -> "List your company, group or institution free on Bucks in ${gap.place} so locals can discover you."
+                SearchGapKind.ASSET -> "Have a property, rental or asset near ${gap.place}? List it free on Bucks with 0% commission."
+                SearchGapKind.JOB_EMPLOYER -> "Hiring in ${gap.place}? Post jobs free on Bucks and reach locals nearby."
+                SearchGapKind.PEOPLE -> "Hey! I'm on Bucks for local shops, food, rides & updates in ${gap.place}. Join so we can sync and chat."
+                SearchGapKind.EXPLORE -> "Share moments, videos and local updates on Bucks in ${gap.place}. Join and sync with me!"
+                SearchGapKind.COLD_AREA -> "I'm on Bucks — local shops, food, rides & services in ${gap.place}, run by locals with 0% commission. Join me!"
+            }
         }
         val link = referralLink(
             role = gap.kind.role,

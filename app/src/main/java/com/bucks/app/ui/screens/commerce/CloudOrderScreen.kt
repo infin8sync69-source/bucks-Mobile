@@ -127,7 +127,18 @@ fun CloudOrderScreen(vm: BucksViewModel, orderId: String, onBack: () -> Unit, on
                 }
                 Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) { OrderStatusPill(o.status, o.deliveryMode); Spacer(Modifier.width(8.dp)); PillGrey(paymentLabel(o.payment)) }
                 OrderStepStrip(o.status, o.deliveryMode, Modifier.padding(top = 12.dp))
-                if (!o.issueFlag.isNullOrBlank()) IssueFlagBanner(o.issueFlag, o.issueNote, Modifier.padding(top = 10.dp))
+                if (!o.issueFlag.isNullOrBlank()) Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    IssueFlagBanner(o.issueFlag, o.issueNote)
+                    SmallButton(if (resBusy) "Updating…" else "Mark issue resolved", tonal = true, enabled = !resBusy) {
+                        resBusy = true
+                        scope.launch {
+                            runCatching { ResilienceBackend.resolveOrderIssue(o.id, "Confirmed resolved") }
+                                .onSuccess { reload(); vm.toast("Order issue marked resolved.") }
+                                .onFailure { vm.toast(resilienceErr(it)) }
+                            resBusy = false
+                        }
+                    }
+                }
 
                 // Buyer-only private PIN for shop self-delivery handover.
                 if (!vendor && o.deliveryMode == "SELF_DELIVERY" && o.status in setOf("ACCEPTED", "READY", "PICKED_UP") && !selfPin.isNullOrBlank()) {

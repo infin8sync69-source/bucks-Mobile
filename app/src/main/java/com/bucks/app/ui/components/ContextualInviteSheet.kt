@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -20,6 +21,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.bucks.app.ui.Invite
+import com.bucks.app.ui.InviteLang
 import com.bucks.app.ui.SearchGap
 import com.bucks.app.ui.SearchGapClassifier
 import com.bucks.app.ui.shareText
@@ -102,6 +104,7 @@ fun ContextualInviteSheet(
     val scope = rememberCoroutineScope()
     var fallbackUrl by remember { mutableStateOf(Invite.PLAY_URL) }
     var includeUuid by remember { mutableStateOf(false) }
+    var lang by remember { mutableStateOf(InviteLang.EN) }
 
     LaunchedEffect(Unit) {
         if (shortCode.isBlank() && uuid.isBlank()) {
@@ -109,7 +112,7 @@ fun ContextualInviteSheet(
         }
     }
 
-    var draft by remember(gap, shortCode, uuid, includeUuid, fallbackUrl) {
+    var draft by remember(gap, shortCode, uuid, includeUuid, fallbackUrl, lang) {
         mutableStateOf(
             SearchGapClassifier.buildDraft(
                 gap = gap,
@@ -117,6 +120,7 @@ fun ContextualInviteSheet(
                 uuid = uuid,
                 includeUuid = includeUuid,
                 fallbackUrl = fallbackUrl,
+                lang = lang,
             )
         )
     }
@@ -139,6 +143,14 @@ fun ContextualInviteSheet(
                 Column(Modifier.weight(1f)) {
                     Text(gap.ctaLabel, style = MaterialTheme.typography.titleLarge)
                     Muted(gap.headline, maxLines = 2)
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                InviteLang.entries.forEach { option ->
+                    Chip(option.label, selected = lang == option) { lang = option }
                 }
             }
             OutlinedTextField(
