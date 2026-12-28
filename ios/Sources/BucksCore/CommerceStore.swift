@@ -113,7 +113,7 @@ public final class CommerceStore {
             guard let listing, listing.status == "LIVE" else {
                 toast("This shop isn't accepting orders right now."); return
             }
-            guard let liveItems = try? await Backend.shared.items(order.listingId) else {
+            guard let liveItems = try? await ListingsAPI.items(listingId: order.listingId) else {
                 toast("Couldn't check live stock. Try again."); return
             }
             var byId: [String: ItemRow] = [:]
