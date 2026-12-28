@@ -70,7 +70,7 @@ public final class FeedStore {
     /// The Moments bucket's limit.
     public static let maxVideoBytes = 30 * 1024 * 1024
     /// The posts bucket's limit.
-    public static let maxPostVideoBytes = 15 * 1024 * 1024
+    public static let maxPostVideoBytes = 30 * 1024 * 1024
     private static let pageSize = 30
 
     @ObservationIgnored private var loadingMore = false
@@ -131,7 +131,7 @@ public final class FeedStore {
     }
 
     /// Uploads the attachments to the posts bucket, then writes the post. Reports "Posted." and reloads the feed.
-    public func post(body: String, media: [Picked], visibility: String, area: String) async {
+    public func post(body: String, media: [Picked], visibility: String, area: String, listingId: String? = nil) async {
         guard let me else { return }
         busy = true; defer { busy = false }
         do {
@@ -141,7 +141,7 @@ public final class FeedStore {
                 try await Backend.shared.upload(bucket: "posts", path: path, data: f.data, contentType: f.mime)
                 paths.append((path, f.mime))
             }
-            try await Backend.shared.post(me: me, body: body, media: paths, visibility: visibility, at: here, area: area)
+            try await Backend.shared.post(me: me, body: body, media: paths, visibility: visibility, at: here, area: area, listingId: listingId)
             session.toast("Posted.")
         } catch { report(error); return }
         await refreshFeed()
