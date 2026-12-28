@@ -414,10 +414,10 @@ public final class ListingsStore {
     public func invite(listingId: String?, vehicleId: String?, bucksId: String, role: String) {
         let clean = bucksId.trimmingCharacters(in: .whitespacesAndNewlines)
         go { [self] in
-            if BucksQr.looksLikeBucksId(clean) {
-                _ = try await ListingsAPI.invite(listingId: listingId, vehicleId: vehicleId, bucksId: clean.uppercased(), role: role)
-            } else {
+            if BucksQr.needsRefInvite(clean) {
                 _ = try await Backend.shared.inviteByRef(listingId: listingId, vehicleId: vehicleId, ref: clean, role: role)
+            } else {
+                _ = try await ListingsAPI.invite(listingId: listingId, vehicleId: vehicleId, bucksId: bucksId, role: role)
             }
             session.toast("Invite sent to \(String(clean.uppercased().prefix(18))). They'll see it under Invites."); try await loadInvites()
         }

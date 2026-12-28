@@ -94,10 +94,10 @@ public final class ManageStore {
     public func invite(listingId: String, bucksId: String, role: String, displayLabel: String? = nil, toast: (String) -> Void) async -> Bool {
         let clean = bucksId.trimmingCharacters(in: .whitespacesAndNewlines)
         do {
-            if BucksQr.looksLikeBucksId(clean) {
-                try await Backend.shared.inviteToListing(listingId: listingId, bucksId: clean.uppercased(), role: role)
-            } else {
+            if BucksQr.needsRefInvite(clean) {
                 try await Backend.shared.inviteByRef(listingId: listingId, vehicleId: nil, ref: clean, role: role)
+            } else {
+                try await Backend.shared.inviteToListing(listingId: listingId, bucksId: clean.uppercased(), role: role)
             }
             let shown = (displayLabel?.isEmpty == false) ? displayLabel! : String(clean.uppercased().prefix(18))
             toast("Invite sent to \(shown). They'll see it under Invites.")
