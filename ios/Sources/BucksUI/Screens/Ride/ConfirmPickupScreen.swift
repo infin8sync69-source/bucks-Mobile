@@ -128,28 +128,9 @@ struct ConfirmPickupScreen: View {
             Muted(movedM > 50 ? "\(mapsDistance(movedM)) from where you are. The driver comes to the pin. Drivers within 5 km of it are rung."
                               : "Drag the map to move the pin. Drivers within 5 km are rung; the first to accept comes here.").padding(.vertical, 8)
             if noFix || (waiting && !moved) { LocationNotice().padding(.bottom, 12) }
-            let pickedHere = session.dispatch.pickedOptions.contains { $0.vehicle == session.rideKind }
-            let rideGap = (cloud && !pickedHere) ? rideReadiness?.rideState(session.rideKind).flatMap { $0 == "AVAILABLE" ? nil : $0 } : nil
-            if let rideGap {
-                let kindLabel = session.rideKind.label.lowercased()
-                Notice(rideGap == "NO_LOCAL_SUPPLY"
-                       ? "No \(kindLabel) drivers are registered here yet. Invite a driver to unlock rides."
-                       : "\(session.rideKind.label) drivers here are offline right now. Try again shortly or invite another driver.")
-                    .padding(.bottom, 8)
-                ShareSmallButton(title: "Invite a \(kindLabel) driver",
-                                 text: Invite.shareText("Join Bucks as a \(kindLabel) driver near \(label.isEmpty ? "you" : label). Keep 100% of your fare (0% commission) with direct UPI payment."),
-                                 tonal: true)
-                    .fixedSize().padding(.bottom, 10)
-            }
-            if let err = session.dispatch.bookError {
-                Text("Couldn't book the ride: \(err)")
-                    .bucks(.bodyMedium).foregroundStyle(BucksColor.bad)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(12)
-                    .background(RoundedRectangle(cornerRadius: BucksRadius.medium, style: .continuous).fill(BucksColor.badTint))
-                    .padding(.bottom, 10)
-            }
-            DarkButton(busy ? "Checking the route…" : (session.dispatch.bookError != nil ? "Try again" : "Confirm pick-up"), enabled: !busy && !session.dispatch.busy && rideGap == nil, action: confirm)
+            rideGapSection
+            bookErrorSection
+            DarkButton(busy ? "Checking the route…" : (session.dispatch.bookError != nil ? "Try again" : "Confirm pick-up"), enabled: !busy && !session.dispatch.busy && currentRideGap == nil, action: confirm)
         }
         .task(id: "\(Int(pinAt.lat * 1000))|\(Int(pinAt.lng * 1000))|\(session.rideKind.rawValue)") {
             guard cloud else { return }
@@ -162,6 +143,39 @@ struct ConfirmPickupScreen: View {
                 reportedGapKey = key
                 await Backend.shared.reportSupplyGap(kind: session.rideKind.rawValue, lat: pinAt.lat, lng: pinAt.lng)
             }
+        }
+    }
+
+    private var currentRideGap: String? {
+        let pickedHere = session.dispatch.pickedOptions.contains { $0.vehicle == session.rideKind }
+        guard cloud, !pickedHere, let st = rideReadiness?.rideState(session.rideKind), st != "AVAILABLE" else { return nil }
+        return st
+    }
+
+    @ViewBuilder private var rideGapSection: some View {
+        if let rideGap = currentRideGap {
+            let kindLabel = session.rideKind.label.lowercased()
+            let msg = rideGap == "NO_LOCAL_SUPPLY"
+                ? "No \(kindLabel) drivers are registered here yet. Invite a driver to unlock rides."
+                : "\(session.rideKind.label) drivers here are offline right now. Try again shortly or invite another driver."
+            Notice(msg).padding(.bottom, 8)
+            ShareSmallButton(
+                title: "Invite a \(kindLabel) driver",
+                text: Invite.shareText("Join Bucks as a \(kindLabel) driver near \(label.isEmpty ? "you" : label). Keep 100% of your fare (0% commission) with direct UPI payment."),
+                tonal: true
+            )
+            .fixedSize().padding(.bottom, 10)
+        }
+    }
+
+    @ViewBuilder private var bookErrorSection: some View {
+        if let err = session.dispatch.bookError {
+            Text("Couldn't book the ride: \(err)")
+                .bucks(.bodyMedium).foregroundStyle(BucksColor.bad)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(12)
+                .background(RoundedRectangle(cornerRadius: BucksRadius.medium, style: .continuous).fill(BucksColor.badTint))
+                .padding(.bottom, 10)
         }
     }
 
