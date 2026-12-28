@@ -8,12 +8,13 @@ public enum ProfileTabs {
         if kind == "SKILL" {
             return [("feed", "Feed"), ("about", "About"), ("media", "Media"), ("files", "Files"), ("services", "Services"), ("jobs", "Jobs"), ("recommendations", "Recommendations")]
         }
-        var middle: [(key: String, label: String)] = [("media", "Media"), ("files", "Files")]
         if kind == "BUSINESS" {
+            var middle: [(key: String, label: String)] = [("files", "Documents")]
             if hasProducts { middle.append(("products", "Products")) }
             if hasServices { middle.append(("services", "Services")) }
             if hasJobs { middle.append(("jobs", "Jobs")) }
+            return [("feed", "Feed"), ("about", "About")] + middle + [("recommendations", "Recommendations")]
         }
-        return [("feed", "Feed"), ("about", "About")] + middle + [("recommendations", "Recommendations")]
+        return [("feed", "Feed"), ("about", "About"), ("media", "Media"), ("files", "Files"), ("recommendations", "Recommendations")]
     }
 }

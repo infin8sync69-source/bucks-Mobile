@@ -62,8 +62,47 @@ public struct OpenedShowcaseDoc: Codable, Hashable, Sendable {
 }
 
 /// Documents, staff review, members, invites and in-person recommendations (BackendManage / BackendStudio / BackendServices / Backend.kt).
+public struct UploadedListingDoc: Codable, Hashable, Sendable, Identifiable {
+    public var id: String
+    public var listingId: String
+    public var docType: String
+    public var label: String
+    public var number: String
+    public var status: String
+    public var expiresOn: String?
+    public var sensitive: Bool
+    public var showcaseDocId: String?
+    public var visibility: String
+
+    public init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: K.self)
+        id = try c.decode(String.self, forKey: .id)
+        listingId = (try? c.decodeIfPresent(String.self, forKey: .listingId)) ?? ""
+        docType = (try? c.decodeIfPresent(String.self, forKey: .docType)) ?? ""
+        label = (try? c.decodeIfPresent(String.self, forKey: .label)) ?? "Document"
+        number = (try? c.decodeIfPresent(String.self, forKey: .number)) ?? ""
+        status = (try? c.decodeIfPresent(String.self, forKey: .status)) ?? "PENDING"
+        expiresOn = (try? c.decodeIfPresent(String.self, forKey: .expiresOn)) ?? nil
+        sensitive = (try? c.decodeIfPresent(Bool.self, forKey: .sensitive)) ?? false
+        showcaseDocId = (try? c.decodeIfPresent(String.self, forKey: .showcaseDocId)) ?? nil
+        visibility = (try? c.decodeIfPresent(String.self, forKey: .visibility)) ?? "PRIVATE"
+    }
+    private enum K: String, CodingKey {
+        case id, listingId, docType, label, number, status, expiresOn, sensitive, showcaseDocId, visibility
+    }
+}
+
 public extension Backend {
-    // MARK: showcase documents (Files tab on business/skill pages)
+    // MARK: showcase & onboarding documents (Documents tab on business pages)
+    func myListingUploadedDocs(listingId: String) async throws -> [UploadedListingDoc] {
+        try await rpcList("my_listing_uploaded_docs", ["p_listing": listingId])
+    }
+    func publishListingDoc(listingDocId: String, visibility: String) async throws {
+        try await rpcVoid("publish_listing_doc", ["p_listing_doc": listingDocId, "p_visibility": visibility])
+    }
+    @discardableResult func requestDocAccess(docId: String, message: String = "") async throws -> String {
+        try await rpc("request_doc_access", ["p_doc": docId, "p_message": message])
+    }
     func showcaseDocs(listingId: String) async throws -> [ShowcaseDoc] {
         try await rpcList("showcase_docs", ["p_listing": listingId])
     }
