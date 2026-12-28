@@ -132,7 +132,7 @@ fun CloudOrderScreen(vm: BucksViewModel, orderId: String, onBack: () -> Unit, on
                 Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     OrderStatusPill(o.status, o.deliveryMode); Spacer(Modifier.width(8.dp)); PillGrey(paymentLabel(o.payment))
                     when (o.paymentState) {
-                        "CONFIRMED" -> { Spacer(Modifier.width(8.dp)); BrandPill("Paid") }
+                        "CONFIRMED" -> { Spacer(Modifier.width(8.dp)); PillPurple("Paid") }
                         "CLAIMED" -> { Spacer(Modifier.width(8.dp)); PillGrey("Sent · verify") }
                         "DISPUTED" -> { Spacer(Modifier.width(8.dp)); PillGrey("Not received") }
                     }
