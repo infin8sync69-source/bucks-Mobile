@@ -98,6 +98,7 @@ files=(
   migrations/order_ring_alerts.sql
   migrations/delivery_p1.sql
   migrations/business_profile_docs.sql
+  migrations/locality_readiness.sql
 )
 
 case "${1:-}" in

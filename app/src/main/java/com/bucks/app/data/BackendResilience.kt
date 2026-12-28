@@ -113,9 +113,68 @@ data class TaskChat(
     val party: String = "SHOP",
 )
 
-/** RPC wrappers for supabase/migrations/marketplace_resilience.sql and delivery_p1.sql (keep in parity with BackendResilience.swift). */
+@Serializable
+data class LocalityReadiness(
+    @SerialName("bikes_registered") val bikesRegistered: Int = 0,
+    @SerialName("bikes_online") val bikesOnline: Int = 0,
+    @SerialName("autos_registered") val autosRegistered: Int = 0,
+    @SerialName("autos_online") val autosOnline: Int = 0,
+    @SerialName("cabs_registered") val cabsRegistered: Int = 0,
+    @SerialName("cabs_online") val cabsOnline: Int = 0,
+    @SerialName("delivery_state") val deliveryState: String = "AVAILABLE",
+    @SerialName("bike_ride_state") val bikeRideState: String = "AVAILABLE",
+    @SerialName("auto_ride_state") val autoRideState: String = "AVAILABLE",
+    @SerialName("cab_ride_state") val cabRideState: String = "AVAILABLE",
+    @SerialName("delivery_radius_m") val deliveryRadiusM: Int = 6000,
+) {
+    fun rideState(kind: VehicleKind): String = when (kind) {
+        VehicleKind.BIKE -> bikeRideState
+        VehicleKind.AUTO -> autoRideState
+        VehicleKind.CAB -> cabRideState
+    }
+}
+
+@Serializable
+data class ShopDeliveryReadiness(
+    @SerialName("bikes_registered") val bikesRegistered: Int = 0,
+    @SerialName("bikes_online") val bikesOnline: Int = 0,
+    @SerialName("autos_online") val autosOnline: Int = 0,
+    @SerialName("store_riders_total") val storeRidersTotal: Int = 0,
+    @SerialName("store_riders_online") val storeRidersOnline: Int = 0,
+    @SerialName("marketplace_state") val marketplaceState: String = "AVAILABLE",
+    @SerialName("store_rider_state") val storeRiderState: String = "NO_LOCAL_SUPPLY",
+    @SerialName("ships_india") val shipsIndia: Boolean = false,
+    @SerialName("delivery_radius_m") val deliveryRadiusM: Int = 6000,
+)
+
+/** RPC wrappers for supabase/migrations/marketplace_resilience.sql, delivery_p1.sql, and locality_readiness.sql (keep in parity with BackendResilience.swift). */
 object ResilienceBackend {
     private val db get() = Backend.client.postgrest
+
+    suspend fun localityReadiness(lat: Double, lng: Double): LocalityReadiness? =
+        runCatching {
+            db.rpc("locality_readiness", buildJsonObject {
+                put("p_lat", lat)
+                put("p_lng", lng)
+            }).decodeList<LocalityReadiness>().firstOrNull()
+        }.getOrNull()
+
+    suspend fun shopDeliveryReadiness(listingId: String): ShopDeliveryReadiness? =
+        runCatching {
+            db.rpc("shop_delivery_readiness", buildJsonObject {
+                put("p_listing", listingId)
+            }).decodeList<ShopDeliveryReadiness>().firstOrNull()
+        }.getOrNull()
+
+    suspend fun reportSupplyGap(kind: String, lat: Double, lng: Double) {
+        runCatching {
+            db.rpc("report_supply_gap", buildJsonObject {
+                put("p_kind", kind)
+                put("p_lat", lat)
+                put("p_lng", lng)
+            })
+        }
+    }
 
     suspend fun deliveryTaskBrief(taskId: String): DeliveryBrief? =
         runCatching {

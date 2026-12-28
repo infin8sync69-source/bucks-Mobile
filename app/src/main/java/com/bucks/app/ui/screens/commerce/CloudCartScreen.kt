@@ -15,6 +15,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -25,6 +26,8 @@ import com.bucks.app.data.Backend
 import com.bucks.app.data.Geo
 import com.bucks.app.data.LatLng
 import com.bucks.app.data.Prefs
+import com.bucks.app.data.ResilienceBackend
+import com.bucks.app.data.ShopDeliveryReadiness
 import com.bucks.app.data.Trust
 import com.bucks.app.data.listingPoint
 import com.bucks.app.ui.BucksViewModel
@@ -46,6 +49,8 @@ fun CloudCartScreen(vm: BucksViewModel, onBack: () -> Unit, onPlaced: (List<Stri
     val hasRiders = remember { mutableStateMapOf<String, Boolean>() }
     // Per shop: its store riders, and the delivery agents (bikes) online near it now. Missing = not known, and then nothing is said.
     val riderIds = remember { mutableStateMapOf<String, Set<String>>() }; val agents = remember { mutableStateMapOf<String, Set<String>>() }
+    val readiness = remember { mutableStateMapOf<String, ShopDeliveryReadiness>() }
+    val reportedGapIds = remember { mutableStateListOf<String>() }
     val ctx = androidx.compose.ui.platform.LocalContext.current; val scope = rememberCoroutineScope()
     var dropLabel by rememberSaveable { mutableStateOf(social.me?.area ?: "") }
     var confirmClear by remember { mutableStateOf(false) }
@@ -62,6 +67,17 @@ fun CloudCartScreen(vm: BucksViewModel, onBack: () -> Unit, onPlaced: (List<Stri
         ids.filter { it !in hasRiders }.forEach { id -> val r = commerce.storeRiderIds(id); r?.let { riderIds[id] = it }; hasRiders[id] = r?.isNotEmpty() ?: false }
         ids.filter { it !in points }.forEach { id -> runCatching { Backend.listingPoint(id) }.getOrNull()?.let { points[id] = it } }
         ids.filter { it !in agents }.forEach { id -> points[id]?.let { at -> commerce.agentsOnlineNear(at)?.let { agents[id] = it } } }
+        ids.filter { it !in readiness }.forEach { id ->
+            ResilienceBackend.shopDeliveryReadiness(id)?.let { sr ->
+                readiness[id] = sr
+                if (sr.marketplaceState != "AVAILABLE" && id !in reportedGapIds) {
+                    points[id]?.let { at ->
+                        reportedGapIds += id
+                        ResilienceBackend.reportSupplyGap("DELIVERY", at.lat, at.lng)
+                    }
+                }
+            }
+        }
         commerce.loadAddresses(); commerce.loadFeeRule()
     }
     // Today's prices and stock, once each time the cart opens.
@@ -91,15 +107,49 @@ fun CloudCartScreen(vm: BucksViewModel, onBack: () -> Unit, onPlaced: (List<Stri
     fun num(st: Commerce.StoreCart, key: String) = (st.listing.details[key] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toDoubleOrNull()?.toInt() ?: 0
     /** What the shop charges to ship this part of the cart: its flat fee, free once the items reach its free-shipping line. */
     fun shipFee(st: Commerce.StoreCart): Int { val above = num(st, "free_ship_above"); return if (above > 0 && st.amount >= above) 0 else num(st, "ship_fee") }
+    fun modeUnavailableReason(st: Commerce.StoreCart, mode: String): String? {
+        if (!near(st)) return null
+        val r = readiness[st.listing.id] ?: return null
+        val km = maxOf(1, r.deliveryRadiusM / 1000)
+        return when (mode) {
+            "MARKETPLACE" -> when (r.marketplaceState) {
+                "NO_LOCAL_SUPPLY" -> "No delivery riders registered within $km km yet"
+                "OFFLINE_NOW" -> "Delivery riders here are offline right now"
+                else -> null
+            }
+            "STORE_RIDER" -> when (r.storeRiderState) {
+                "NO_LOCAL_SUPPLY" -> "No store riders assigned yet"
+                "OFFLINE_NOW" -> "Store riders are offline right now"
+                else -> null
+            }
+            else -> null
+        }
+    }
     fun modeOf(st: Commerce.StoreCart): String {
+        val r = readiness[st.listing.id]
         // What I chose last time at this shop comes first (fewer taps); otherwise ship when it's far, else a Bucks rider.
         val m = modes[st.listing.id] ?: Prefs.checkoutMode(st.listing.id) ?: if (!near(st) && ships(st)) "SHIP" else "MARKETPLACE"
-        return when {
+        val candidate = when {
             m == "SHIP" && !ships(st) -> "MARKETPLACE"
-            m == "STORE_RIDER" && hasRiders[st.listing.id] != true -> "MARKETPLACE"
+            m == "STORE_RIDER" && hasRiders[st.listing.id] != true && (r?.storeRidersTotal ?: 0) == 0 -> "MARKETPLACE"
             m != "SHIP" && !near(st) && ships(st) -> "SHIP"
             else -> m
         }
+        if (candidate == "MARKETPLACE" && near(st) && r != null && r.marketplaceState != "AVAILABLE") {
+            return when {
+                r.storeRiderState == "AVAILABLE" -> "STORE_RIDER"
+                ships(st) -> "SHIP"
+                else -> "PICKUP"
+            }
+        }
+        if (candidate == "STORE_RIDER" && near(st) && r != null && r.storeRiderState != "AVAILABLE") {
+            return when {
+                r.marketplaceState == "AVAILABLE" -> "MARKETPLACE"
+                ships(st) -> "SHIP"
+                else -> "PICKUP"
+            }
+        }
+        return candidate
     }
     fun paymentOf(st: Commerce.StoreCart): String = (payments[st.listing.id] ?: Prefs.checkoutPayment(st.listing.id) ?: "UPI").let { if (it == "COD" && !(modeOf(st) in setOf("STORE_RIDER", "SHIP") && st.listing.details.flag("cod"))) "UPI" else it }
     var addressId by rememberSaveable { mutableStateOf<String?>(null) }; var addressSheet by remember { mutableStateOf(false) }
@@ -197,8 +247,12 @@ fun CloudCartScreen(vm: BucksViewModel, onBack: () -> Unit, onPlaced: (List<Stri
                     if (showModeSheet) CartOptionSheet("How do you want it?", { showModeSheet = false }) {
                         if (ships(st)) CartChoiceRow(Icons.Rounded.LocalShipping, stringResource(R.string.g7_cart_mode_ship), if (shipFee(st) == 0) stringResource(R.string.g7_cart_ship_free) else stringResource(R.string.g7_cart_ship_fee, rupees(shipFee(st))), mode == "SHIP") { modes[shop.id] = "SHIP"; showModeSheet = false }
                         if (near(st)) {
-                            CartChoiceRow(Icons.Rounded.TwoWheeler, stringResource(R.string.g7_cart_mode_marketplace), if (freeDelivery) "Free delivery" else localFee(st)?.let { "${rupees(it)} · paid to rider at door" } ?: "Fee calculated from drop pin", mode == "MARKETPLACE") { modes[shop.id] = "MARKETPLACE"; showModeSheet = false }
-                            if (hasRiders[shop.id] == true) CartChoiceRow(Icons.Rounded.Storefront, stringResource(R.string.g7_cart_mode_store_rider), if (freeDelivery) "Free delivery" else localFee(st)?.let { "${rupees(it)} · with order" } ?: "Shop's own rider", mode == "STORE_RIDER") { modes[shop.id] = "STORE_RIDER"; showModeSheet = false }
+                            val mpReason = modeUnavailableReason(st, "MARKETPLACE")
+                            CartChoiceRow(Icons.Rounded.TwoWheeler, stringResource(R.string.g7_cart_mode_marketplace), mpReason ?: if (freeDelivery) "Free delivery" else localFee(st)?.let { "${rupees(it)} · paid to rider at door" } ?: "Fee calculated from drop pin", mode == "MARKETPLACE", enabled = mpReason == null) { modes[shop.id] = "MARKETPLACE"; showModeSheet = false }
+                            if (hasRiders[shop.id] == true || (readiness[shop.id]?.storeRidersTotal ?: 0) > 0) {
+                                val srReason = modeUnavailableReason(st, "STORE_RIDER")
+                                CartChoiceRow(Icons.Rounded.Storefront, stringResource(R.string.g7_cart_mode_store_rider), srReason ?: if (freeDelivery) "Free delivery" else localFee(st)?.let { "${rupees(it)} · with order" } ?: "Shop's own rider", mode == "STORE_RIDER", enabled = srReason == null) { modes[shop.id] = "STORE_RIDER"; showModeSheet = false }
+                            }
                             CartChoiceRow(Icons.Rounded.DirectionsWalk, stringResource(R.string.g7_cart_mode_pickup), "No delivery fee · collect when ready", mode == "PICKUP") { modes[shop.id] = "PICKUP"; showModeSheet = false }
                         }
                     }
@@ -206,14 +260,17 @@ fun CloudCartScreen(vm: BucksViewModel, onBack: () -> Unit, onPlaced: (List<Stri
                         CartChoiceRow(Icons.Rounded.QrCode2, "Pay online (UPI)", "GPay, PhonePe, Paytm or BHIM · 0% fee", payment == "UPI") { payments[shop.id] = "UPI"; showPaySheet = false }
                         CartChoiceRow(Icons.Rounded.Payments, "Cash on delivery (COD)", "Pay cash when your order arrives", payment == "COD") { payments[shop.id] = "COD"; showPaySheet = false }
                     }
-                    // Keep only actionable warnings visible by default.
-                    noRiderWarning(shop.title, mode, near(st), riderIds[shop.id], agents[shop.id], commerce.deliveryRadiusLabel)?.let { w ->
-                        Notice(w, Modifier.padding(top = 10.dp))
+                    // Surface real local delivery supply gap even after auto-switching safely to Pick-up.
+                    (modeUnavailableReason(st, "MARKETPLACE") ?: noRiderWarning(shop.title, mode, near(st), riderIds[shop.id], agents[shop.id], commerce.deliveryRadiusLabel))?.let { w ->
+                        Notice("$w. Order for pick-up or invite a rider to unlock delivery here.", Modifier.padding(top = 10.dp))
+                        SmallButton("Invite a delivery rider", Modifier.padding(top = 6.dp), tonal = true) {
+                            com.bucks.app.ui.Invite.share(ctx, scope, com.bucks.app.ui.Invite.deliveryAgent(shop.area.ifBlank { shop.title }))
+                        }
                     }
                     // Each shop is its own cart (QA BUG-062/063): with more than one, any shop can be checked out on its own; the rest stay here.
                     if (stores.size > 1) {
                         val oneTotal = st.amount + if (mode == "SHIP") shipFee(st) else (localFee(st) ?: 0)
-                        val canOne = !commerce.placing && !blocked(st) && (mode !in setOf("MARKETPLACE", "STORE_RIDER") || (dropAddr != null && dropLabel.isNotBlank() && here != null)) && (mode != "SHIP" || address != null)
+                        val canOne = !commerce.placing && !blocked(st) && modeUnavailableReason(st, mode) == null && (mode !in setOf("MARKETPLACE", "STORE_RIDER") || (dropAddr != null && dropLabel.isNotBlank() && here != null)) && (mode != "SHIP" || address != null)
                         GhostButton(if (commerce.placing) stringResource(R.string.g7_cart_placing) else stringResource(R.string.gl_cart_checkout_one, shop.title, rupees(oneTotal)), Modifier.padding(top = 14.dp), enabled = canOne) {
                             val choice = Commerce.Choice(mode, payment, if (mode == "PICKUP") shop.area else dropLabel, if (mode == "SHIP") address else null)
                             commerce.checkoutAll(mapOf(shop.id to choice), here) { ids -> ids.firstOrNull()?.let(onPlacedOne) }
@@ -291,7 +348,7 @@ fun CloudCartScreen(vm: BucksViewModel, onBack: () -> Unit, onPlaced: (List<Stri
                     needsAddress && address == null -> Muted(stringResource(R.string.g7_cart_why_address), Modifier.padding(bottom = 8.dp))
                 }
                 PrimaryButton(if (commerce.placing) stringResource(R.string.g7_cart_placing) else if (stores.size == 1) stringResource(R.string.g7_cart_place_one, total) else pluralStringResource(R.plurals.g7_cart_place_n, stores.size, stores.size, total),
-                    enabled = !commerce.placing && stores.none { blocked(it) } && (!needsDrop || (dropAddr != null && dropLabel.isNotBlank() && here != null)) && (!needsAddress || address != null)) {
+                    enabled = !commerce.placing && stores.none { blocked(it) } && stores.none { modeUnavailableReason(it, modeOf(it)) != null } && (!needsDrop || (dropAddr != null && dropLabel.isNotBlank() && here != null)) && (!needsAddress || address != null)) {
                     val choices = stores.associate { st -> st.listing.id to Commerce.Choice(modeOf(st), paymentOf(st), if (modeOf(st) == "PICKUP") st.listing.area else dropLabel, if (modeOf(st) == "SHIP") address else dropAddr) }
                     commerce.checkoutAll(choices, here, onPlaced)
                 }
@@ -365,18 +422,19 @@ private fun CartOptionSheet(title: String, onDismiss: () -> Unit, content: @Comp
 }
 
 @Composable
-private fun CartChoiceRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, subtitle: String, selected: Boolean, onClick: () -> Unit) {
+private fun CartChoiceRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, subtitle: String, selected: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
+        enabled = enabled,
+        modifier = Modifier.fillMaxWidth().then(if (enabled) Modifier else Modifier.alpha(0.55f)),
         shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
         color = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f) else MaterialTheme.colorScheme.surface,
         border = androidx.compose.foundation.BorderStroke(if (selected) 1.5.dp else 1.dp, if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant)
     ) {
         Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(icon, null, tint = MaterialTheme.colorScheme.primary)
+            Icon(icon, null, tint = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                Text(title, style = MaterialTheme.typography.titleSmall)
+                Text(title, style = MaterialTheme.typography.titleSmall, color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
                 Muted(subtitle)
             }
             RadioButton(selected = selected, onClick = null)

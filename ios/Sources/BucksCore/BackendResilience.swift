@@ -157,8 +157,53 @@ public struct TaskChat: Codable, Hashable, Sendable {
     public var party: String
 }
 
-/// RPC wrappers for supabase/migrations/marketplace_resilience.sql and delivery_p1.sql (matches BackendResilience.kt).
+public struct LocalityReadiness: Codable, Hashable, Sendable {
+    public var bikesRegistered: Int
+    public var bikesOnline: Int
+    public var autosRegistered: Int
+    public var autosOnline: Int
+    public var cabsRegistered: Int
+    public var cabsOnline: Int
+    public var deliveryState: String
+    public var bikeRideState: String
+    public var autoRideState: String
+    public var cabRideState: String
+    public var deliveryRadiusM: Int
+
+    public func rideState(_ kind: VehicleKind) -> String {
+        switch kind {
+        case .bike: bikeRideState
+        case .auto: autoRideState
+        case .cab: cabRideState
+        }
+    }
+}
+
+public struct ShopDeliveryReadiness: Codable, Hashable, Sendable {
+    public var bikesRegistered: Int
+    public var bikesOnline: Int
+    public var autosOnline: Int
+    public var storeRidersTotal: Int
+    public var storeRidersOnline: Int
+    public var marketplaceState: String
+    public var storeRiderState: String
+    public var shipsIndia: Bool
+    public var deliveryRadiusM: Int
+}
+
+/// RPC wrappers for supabase/migrations/marketplace_resilience.sql, delivery_p1.sql, and locality_readiness.sql (matches BackendResilience.kt).
 extension Backend {
+    public func localityReadiness(lat: Double, lng: Double) async -> LocalityReadiness? {
+        (try? await rpcList("locality_readiness", ["p_lat": lat, "p_lng": lng]) as [LocalityReadiness])?.first
+    }
+
+    public func shopDeliveryReadiness(listingId: String) async -> ShopDeliveryReadiness? {
+        (try? await rpcList("shop_delivery_readiness", ["p_listing": listingId]) as [ShopDeliveryReadiness])?.first
+    }
+
+    public func reportSupplyGap(kind: String, lat: Double, lng: Double) async {
+        try? await rpcVoid("report_supply_gap", ["p_kind": kind, "p_lat": lat, "p_lng": lng])
+    }
     public func deliveryTaskBrief(taskId: String) async -> DeliveryBrief? {
         try? await rpc("delivery_task_brief", ["p_task": taskId])
     }
