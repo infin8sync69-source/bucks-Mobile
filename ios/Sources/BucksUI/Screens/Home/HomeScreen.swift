@@ -97,10 +97,16 @@ struct HomeScreen: View {
         }
         .task(id: session.me?.id) {
             guard session.cloud, session.me != nil else { return }
+            session.commerce.refreshMyOrders(quiet: true)
+            session.listings.refreshBookings()
             while !Task.isCancelled {
-                session.commerce.refreshMyOrders(quiet: true)
-                session.listings.refreshBookings()
                 try? await Task.sleep(nanoseconds: 20_000_000_000)
+                if Task.isCancelled { return }
+                let hasLiveOrders = session.commerce.myOrders.contains { orderLive($0.status) }
+                if hasLiveOrders {
+                    session.commerce.refreshMyOrders(quiet: true)
+                    session.listings.refreshBookings()
+                }
             }
         }
         .task(id: "\(session.cloud)-\(areaReload)-\(Int(session.mePos.lat * 100))-\(Int(session.mePos.lng * 100))") {

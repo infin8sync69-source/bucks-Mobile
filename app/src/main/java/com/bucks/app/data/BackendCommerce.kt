@@ -49,7 +49,11 @@ import kotlinx.serialization.json.put
     @SerialName("handover_mode") val handoverMode: String = "HAND_TO_ME",
     @SerialName("ring_bell") val ringBell: Boolean = true,
     @SerialName("proof_photo_url") val proofPhotoUrl: String? = null,
-    @SerialName("return_status") val returnStatus: String? = null) {
+    @SerialName("return_status") val returnStatus: String? = null,
+    @SerialName("payment_state") val paymentState: String = "UNPAID",
+    @SerialName("payment_ref") val paymentRef: String? = null,
+    @SerialName("payment_claimed_at") val paymentClaimedAt: String? = null,
+    @SerialName("payment_confirmed_at") val paymentConfirmedAt: String? = null) {
     val shipped get() = deliveryMode == "SHIP"
     /** The address as the shop reads it on a label: name, phone, lines, city, state, pincode. */
     val shipToText: String get() = shipTo?.let { a ->
@@ -98,6 +102,14 @@ suspend fun Backend.cancelOrder(orderId: String, reason: String? = null) { clien
 suspend fun Backend.updateOrderStatus(orderId: String, status: String, reason: String? = null) {
     client.postgrest.rpc("update_order_status", buildJsonObject { put("p_order", orderId); put("p_status", status); put("p_reason", reason) })
 }
+
+/** Buyer marks a UPI order as paid with an optional UTR / transaction reference. */
+suspend fun Backend.buyerClaimPayment(orderId: String, ref: String = ""): String =
+    client.postgrest.rpc("buyer_claim_payment", buildJsonObject { put("p_order", orderId); put("p_ref", ref.trim()) }).decodeAs()
+
+/** Shop owner/admin confirms payment received (true) or not received yet (false). */
+suspend fun Backend.vendorConfirmPayment(orderId: String, received: Boolean): String =
+    client.postgrest.rpc("vendor_confirm_payment", buildJsonObject { put("p_order", orderId); put("p_received", received) }).decodeAs()
 
 /** Inserts and updates on a shop's orders as they happen (row-level security still applies). Close the channel when the screen goes away. */
 fun Backend.liveOrders(listingId: String): Pair<RealtimeChannel, Flow<CloudOrderRow>> {

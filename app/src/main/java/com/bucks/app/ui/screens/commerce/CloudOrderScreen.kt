@@ -19,8 +19,10 @@ import com.bucks.app.data.OrderUiState
 import com.bucks.app.data.ResilienceBackend
 import com.bucks.app.data.TeamAdmin
 import com.bucks.app.data.asItemChangeOffer
+import com.bucks.app.data.buyerClaimPayment
 import com.bucks.app.data.myOrderReview
 import com.bucks.app.data.resilienceErr
+import com.bucks.app.data.vendorConfirmPayment
 import com.bucks.app.ui.theme.status
 import com.bucks.app.data.CloudOrderRow
 import com.bucks.app.data.OrderContactRow
@@ -68,6 +70,8 @@ fun CloudOrderScreen(vm: BucksViewModel, orderId: String, onBack: () -> Unit, on
     var showUnavailable by remember { mutableStateOf(false) }
     var showPinEntry by remember { mutableStateOf(false) }
     var showMore by remember { mutableStateOf(false) }
+    var showClaimPay by remember { mutableStateOf(false) }
+    var payRefInput by remember { mutableStateOf("") }
     var supply by remember { mutableStateOf<DeliverySupply?>(null) }
     var admins by remember { mutableStateOf<List<TeamAdmin>>(emptyList()) }
     var resBusy by remember { mutableStateOf(false) }
@@ -125,7 +129,14 @@ fun CloudOrderScreen(vm: BucksViewModel, orderId: String, onBack: () -> Unit, on
                 if (vendor) Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Rounded.Person, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant); Text(" " + (if (customer != null) stringResource(R.string.g6_order_for_name, customer) else stringResource(R.string.g6_order_for_customer)), style = MaterialTheme.typography.titleSmall)
                 }
-                Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) { OrderStatusPill(o.status, o.deliveryMode); Spacer(Modifier.width(8.dp)); PillGrey(paymentLabel(o.payment)) }
+                Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OrderStatusPill(o.status, o.deliveryMode); Spacer(Modifier.width(8.dp)); PillGrey(paymentLabel(o.payment))
+                    when (o.paymentState) {
+                        "CONFIRMED" -> { Spacer(Modifier.width(8.dp)); BrandPill("Paid") }
+                        "CLAIMED" -> { Spacer(Modifier.width(8.dp)); PillGrey("Sent · verify") }
+                        "DISPUTED" -> { Spacer(Modifier.width(8.dp)); PillGrey("Not received") }
+                    }
+                }
                 OrderStepStrip(o.status, o.deliveryMode, Modifier.padding(top = 12.dp))
                 if (!o.issueFlag.isNullOrBlank()) IssueFlagBanner(o.issueFlag, o.issueNote, Modifier.padding(top = 10.dp))
 
@@ -304,6 +315,17 @@ fun CloudOrderScreen(vm: BucksViewModel, orderId: String, onBack: () -> Unit, on
                             if (!openUpi(ctx, upiPayUri(upi, o.toShop, "Bucks order ${shortOrderId(o.id)}"))) vm.toast(msgNoUpiApp)
                         }
                         Muted(when { upi != null -> withNote(stringResource(R.string.g6_order_upi_opens, title)); contact == null -> stringResource(R.string.g6_order_upi_loading); else -> withNote(stringResource(R.string.g6_order_upi_none, title)) }, Modifier.padding(top = 6.dp).fillMaxWidth(), TextAlign.Center)
+                        when (o.paymentState) {
+                            "CONFIRMED" -> Notice("Payment confirmed by $title.", Modifier.padding(top = 10.dp))
+                            "CLAIMED" -> Notice("Payment marked sent" + (o.paymentRef?.takeIf { it.isNotBlank() }?.let { " (Ref: $it)" } ?: "") + " — waiting for $title to confirm.", Modifier.padding(top = 10.dp))
+                            "DISPUTED" -> Notice("$title hasn't received payment yet. Check your UPI app or call the shop.", Modifier.padding(top = 10.dp))
+                        }
+                        if (o.paymentState != "CONFIRMED") {
+                            SmallButton(
+                                if (resBusy) "Updating…" else if (o.paymentState == "CLAIMED") "Update payment reference" else "I've paid",
+                                Modifier.fillMaxWidth().padding(top = 8.dp), tonal = true, enabled = !resBusy
+                            ) { payRefInput = o.paymentRef.orEmpty(); showClaimPay = true }
+                        }
                     } else if (o.payment == "UPI" && o.status == "PLACED") Muted(withNote(stringResource(R.string.g6_order_upi_after_accept, title)), Modifier.padding(top = 18.dp).fillMaxWidth(), TextAlign.Center)
                     else if (o.payment == "COD" && orderLive(o.status)) Notice(stringResource(R.string.g6_order_cod_ready, rupees(o.total)), Modifier.padding(top = 18.dp))
 
@@ -330,6 +352,49 @@ fun CloudOrderScreen(vm: BucksViewModel, orderId: String, onBack: () -> Unit, on
                     "READY" -> if (o.deliveryMode == "PICKUP") PrimaryButton(if (acting) stringResource(R.string.g6_order_working) else stringResource(R.string.g6_order_btn_collected), Modifier.padding(top = 18.dp), enabled = !acting) { commerce.updateOrderStatus(o.id, "DELIVERED") }
                                else if (o.deliveryMode == "SELF_DELIVERY") PrimaryButton(if (resBusy) stringResource(R.string.g6_order_working) else "Enter customer PIN to finish", Modifier.padding(top = 18.dp), enabled = !resBusy) { showPinEntry = true }
                     else -> {}
+                }
+                if (vendor && o.status !in setOf("CANCELLED", "REJECTED")) {
+                    Spacer(Modifier.height(10.dp))
+                    if (o.paymentState == "CONFIRMED") {
+                        Notice("Payment confirmed" + (o.paymentRef?.takeIf { it.isNotBlank() }?.let { " (Ref: $it)" } ?: "") + ".")
+                    } else if (o.status != "PLACED" || o.paymentState == "CLAIMED") {
+                        BucksCard {
+                            Text(
+                                when (o.paymentState) {
+                                    "CLAIMED" -> "Customer says they paid ${rupees(o.toShop)}"
+                                    "DISPUTED" -> "Payment not verified yet"
+                                    else -> "Payment confirmation (${paymentLabel(o.payment)})"
+                                },
+                                style = MaterialTheme.typography.titleSmall
+                            )
+                            val refTxt = o.paymentRef?.takeIf { it.isNotBlank() }
+                            Muted(
+                                if (refTxt != null) "Reference: $refTxt · check your bank/UPI app before confirming."
+                                else "Confirm once you receive ${rupees(if (o.payment == "COD") o.total else o.toShop)}.",
+                                Modifier.padding(top = 2.dp)
+                            )
+                            Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                SmallButton(if (resBusy) "Saving…" else "Payment received", Modifier.weight(1f), enabled = !resBusy) {
+                                    resBusy = true; scope.launch {
+                                        runCatching { Backend.vendorConfirmPayment(o.id, true) }
+                                            .onSuccess { reload(); vm.toast("Payment confirmed.") }
+                                            .onFailure { vm.toast(resilienceErr(it)) }
+                                        resBusy = false
+                                    }
+                                }
+                                if (o.paymentState == "CLAIMED") {
+                                    SmallButton("Not received", Modifier.weight(1f), tonal = true, enabled = !resBusy) {
+                                        resBusy = true; scope.launch {
+                                            runCatching { Backend.vendorConfirmPayment(o.id, false) }
+                                                .onSuccess { reload(); vm.toast("Customer notified to check payment.") }
+                                                .onFailure { vm.toast(resilienceErr(it)) }
+                                            resBusy = false
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
                 if (hasContact(o)) {
                     val phone = contact?.phone
@@ -385,6 +450,33 @@ fun CloudOrderScreen(vm: BucksViewModel, orderId: String, onBack: () -> Unit, on
     if (showPinEntry) SelfDeliveryPinDialog(busy = resBusy, onDismiss = { showPinEntry = false }) { pin ->
         resBusy = true; scope.launch { runCatching { ResilienceBackend.completeSelfDelivery(orderId, pin) }.onSuccess { showPinEntry = false; reload(); vm.toast("Delivery completed!") }.onFailure { vm.toast(resilienceErr(it, "Wrong PIN.")) }; resBusy = false }
     }
+    if (showClaimPay && o != null) AlertDialog(
+        onDismissRequest = { if (!resBusy) showClaimPay = false },
+        title = { Text("Confirm payment sent") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Muted("Add your UPI transaction reference so the shop can verify quickly (optional).")
+                OutlinedTextField(
+                    value = payRefInput,
+                    onValueChange = { payRefInput = it.take(64) },
+                    label = { Text("Reference / UTR") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = !resBusy, onClick = {
+                resBusy = true; scope.launch {
+                    runCatching { Backend.buyerClaimPayment(o.id, payRefInput) }
+                        .onSuccess { showClaimPay = false; reload(); vm.toast("Shop alerted to confirm payment.") }
+                        .onFailure { vm.toast(resilienceErr(it)) }
+                    resBusy = false
+                }
+            }) { Text(if (resBusy) "Sending…" else "Mark as paid") }
+        },
+        dismissButton = { TextButton(enabled = !resBusy, onClick = { showClaimPay = false }) { Text("Cancel") } }
+    )
     if (showMore && o != null) {
         val isVendor = o.buyerId != social.me?.id
         val canCancel = (!isVendor && OrderUiState.canBuyerCancel(o.status)) || (isVendor && OrderUiState.canVendorCancel(o.status))

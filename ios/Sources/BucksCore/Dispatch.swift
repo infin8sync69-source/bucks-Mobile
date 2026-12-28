@@ -739,11 +739,17 @@ public final class Dispatch {
 
     @ObservationIgnored private var driversTask: Task<Void, Never>?
     @ObservationIgnored private var mapViewers = 0
-    /// Polls `online_drivers_near` every 15 s while a map is showing (45 s otherwise) so pins and "n riders nearby" stay fresh.
+    /// Loads `online_drivers_near` once, then polls every 15 s only while a map is visible (zero idle polling off-map).
     public func startDriversFeed() {
         guard driversTask == nil else { return }
         driversTask = Task { [weak self] in
-            while !Task.isCancelled { guard let self else { return }; await self.refreshDrivers(); try? await Task.sleep(nanoseconds: self.mapViewers > 0 ? 15_000_000_000 : 45_000_000_000) }
+            guard let self else { return }
+            await self.refreshDrivers()
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 15_000_000_000)
+                if Task.isCancelled { return }
+                if self.mapViewers > 0 { await self.refreshDrivers() }
+            }
         }
     }
     public func stopDriversFeed() { driversTask?.cancel(); driversTask = nil; drivers = [] }
@@ -757,7 +763,11 @@ public final class Dispatch {
         }
     }
     /// Call from a screen that shows the map (onAppear/onDisappear) to poll faster while it is visible.
-    public func mapShown() { mapViewers += 1 }
+    public func mapShown() {
+        let wasHidden = mapViewers == 0
+        mapViewers += 1
+        if wasHidden && driversTask != nil { Task { [weak self] in await self?.refreshDrivers() } }
+    }
     public func mapHidden() { mapViewers = max(0, mapViewers - 1) }
 
     /// Online drivers of `kind` inside the ring radius, nearest first: the published rule, not a model.
