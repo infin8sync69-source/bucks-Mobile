@@ -32,4 +32,7 @@ object Invite {
 
     fun driver(kind: String, near: String): String =
         "Join Bucks as a $kind driver near $near. Keep 100% of your fare (0% commission) with direct UPI payment."
+
+    fun forMissingQuery(query: String, near: String): String =
+        "People near $near are looking for \"$query\" on Bucks. List your business or service free (0% commission)."
 }

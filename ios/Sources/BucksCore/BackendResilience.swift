@@ -191,8 +191,40 @@ public struct ShopDeliveryReadiness: Codable, Hashable, Sendable {
     public var deliveryRadiusM: Int
 }
 
-/// RPC wrappers for supabase/migrations/marketplace_resilience.sql, delivery_p1.sql, and locality_readiness.sql (matches BackendResilience.kt).
+public struct InviteLink: Codable, Hashable, Sendable {
+    public var id: String
+    public var code: String
+    public var role: String
+    public var area: String
+    public var url: String
+}
+
+public struct InviteProgress: Codable, Hashable, Sendable {
+    public var code: String
+    public var role: String
+    public var serviceKey: String
+    public var areaLabel: String
+    public var signups: Int
+    public var createdAt: String
+}
+
+/// RPC wrappers for supabase/migrations/marketplace_resilience.sql, delivery_p1.sql, locality_readiness.sql, and referral_invites.sql (matches BackendResilience.kt).
 extension Backend {
+    public func createInviteLink(role: String, service: String = "", area: String = "", lat: Double? = nil, lng: Double? = nil, listingId: String? = nil) async -> InviteLink? {
+        var params: [String: Any?] = ["p_role": role, "p_service": service, "p_area": area]
+        if let lat { params["p_lat"] = lat }
+        if let lng { params["p_lng"] = lng }
+        if let listingId { params["p_listing"] = listingId }
+        return try? await rpc("create_invite_link", params)
+    }
+
+    public func claimInvite(code: String) async throws {
+        try await rpcVoid("claim_invite", ["p_code": code.trimmingCharacters(in: .whitespacesAndNewlines)])
+    }
+
+    public func myInviteProgress() async -> [InviteProgress] {
+        (try? await rpcList("my_invite_progress")) ?? []
+    }
     public func localityReadiness(lat: Double, lng: Double) async -> LocalityReadiness? {
         (try? await rpcList("locality_readiness", ["p_lat": lat, "p_lng": lng]) as [LocalityReadiness])?.first
     }

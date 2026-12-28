@@ -70,6 +70,8 @@ fun CloudSearchScreen(vm: BucksViewModel, onBack: () -> Unit, onOpenListing: (St
         places = com.bucks.app.data.MapServices.search(q, near).filter { near == null || com.bucks.app.data.Geo.distanceKm(near, it.at) <= PLACES_KM }.take(4)
     }
     val wantsRide = d.kind == KindFilter.DRIVERS || RIDE_WORDS.containsMatchIn(d.query)
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
     // List or map (QA BUG-072): on the map every result is a dot, the nearest with a small label; a tap opens its card.
     var onMap by rememberSaveable { mutableStateOf(false) }
     var compareSort by rememberSaveable { mutableStateOf("BEST") }
@@ -100,7 +102,13 @@ fun CloudSearchScreen(vm: BucksViewModel, onBack: () -> Unit, onOpenListing: (St
             KindFilter.entries.forEach { k -> Chip(k.label, selected = d.kind == k && d.service == null, icon = k.icon) { d.useService(null); d.selectKind(k); d.search() } }
         }
         d.service?.let { vm.services.state(it) }?.takeIf { it.delivery && !it.deliveryNow }?.let {
-            Notice(stringResource(R.string.g1_search_no_riders), Modifier.padding(start = Gutter, end = Gutter, top = 10.dp))
+            Column(Modifier.padding(start = Gutter, end = Gutter, top = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Notice(stringResource(R.string.g1_search_no_riders))
+                SmallButton("Invite a delivery rider", tonal = true) {
+                    val area = s.hereLabel?.substringBefore(',') ?: s.user?.area?.substringBefore(',') ?: "you"
+                    com.bucks.app.ui.Invite.share(ctx, scope, com.bucks.app.ui.Invite.deliveryAgent(area))
+                }
+            }
         }
         if (pickArea) AreaSheet(d.area?.first ?: "", s.me, s.hereLabel, onPick = { label, at -> pickArea = false; d.chooseArea(label, at) }) { pickArea = false }
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = Gutter, end = Gutter, top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {

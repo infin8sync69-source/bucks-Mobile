@@ -114,9 +114,20 @@ fun NotificationsScreen(vm: BucksViewModel, onBack: () -> Unit) {
     fun set(k: String, v: Boolean) { row = row.copy(notify = JsonObject(row.notify + (k to JsonPrimitive(v)))) }
     val quiet = row.quietHours; var qOn by remember(saved) { mutableStateOf(quiet != null) }
     var from by remember(saved) { mutableStateOf(quiet?.get("from")?.jsonPrimitive?.content ?: "22:00") }; var to by remember(saved) { mutableStateOf(quiet?.get("to")?.jsonPrimitive?.content ?: "07:00") }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var ringChoice by remember { mutableStateOf(com.bucks.app.data.Push.callRingChoice(ctx)) }
     ContentColumn(Modifier.fillMaxHeight()) { BucksTopBar(stringResource(R.string.g1_set_notifs), onBack = onBack)
         Column(Modifier.verticalScroll(rememberScrollState()).padding(Gutter)) {
             PhoneNotificationStatus()
+            ChoiceGroup(
+                title = "Call ringtone",
+                detail = "Choose the incoming voice & video call sound.",
+                options = listOf("melody" to "Bucks melody (20s)", "system" to "Phone default ringtone"),
+                selected = ringChoice
+            ) { picked ->
+                ringChoice = picked
+                com.bucks.app.data.Push.setCallRingChoice(ctx, picked)
+            }
             NOTIFY_KEYS.forEach { (k, l) -> ToggleRow(stringResource(l), null, on(k)) { set(k, it) } }
             ToggleRow(stringResource(R.string.g1_notif_quiet), stringResource(R.string.g1_notif_quiet_detail), qOn) { qOn = it }
             if (qOn) Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) { BucksField(from, { from = it.take(5) }, stringResource(R.string.g1_notif_from), "22:00", Modifier.weight(1f)); BucksField(to, { to = it.take(5) }, stringResource(R.string.g1_notif_to), "07:00", Modifier.weight(1f)) }

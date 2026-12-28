@@ -147,9 +147,46 @@ data class ShopDeliveryReadiness(
     @SerialName("delivery_radius_m") val deliveryRadiusM: Int = 6000,
 )
 
-/** RPC wrappers for supabase/migrations/marketplace_resilience.sql, delivery_p1.sql, and locality_readiness.sql (keep in parity with BackendResilience.swift). */
+@Serializable
+data class InviteLink(
+    val id: String = "",
+    val code: String = "",
+    val role: String = "GENERAL",
+    val area: String = "",
+    val url: String = "",
+)
+
+@Serializable
+data class InviteProgress(
+    val code: String = "",
+    val role: String = "GENERAL",
+    @SerialName("service_key") val serviceKey: String = "",
+    @SerialName("area_label") val areaLabel: String = "",
+    val signups: Int = 0,
+    @SerialName("created_at") val createdAt: String = "",
+)
+
+/** RPC wrappers for supabase/migrations/marketplace_resilience.sql, delivery_p1.sql, locality_readiness.sql, and referral_invites.sql (keep in parity with BackendResilience.swift). */
 object ResilienceBackend {
     private val db get() = Backend.client.postgrest
+
+    suspend fun createInviteLink(role: String, service: String = "", area: String = "", lat: Double? = null, lng: Double? = null, listingId: String? = null): InviteLink? =
+        runCatching {
+            db.rpc("create_invite_link", buildJsonObject {
+                put("p_role", role)
+                put("p_service", service)
+                put("p_area", area)
+                if (lat != null) put("p_lat", lat)
+                if (lng != null) put("p_lng", lng)
+                if (listingId != null) put("p_listing", listingId)
+            }).decodeAs<InviteLink>()
+        }.getOrNull()
+
+    suspend fun claimInvite(code: String): JsonObject =
+        db.rpc("claim_invite", buildJsonObject { put("p_code", code.trim()) }).decodeAs()
+
+    suspend fun myInviteProgress(): List<InviteProgress> =
+        runCatching { db.rpc("my_invite_progress").decodeList<InviteProgress>() }.getOrDefault(emptyList())
 
     suspend fun localityReadiness(lat: Double, lng: Double): LocalityReadiness? =
         runCatching {

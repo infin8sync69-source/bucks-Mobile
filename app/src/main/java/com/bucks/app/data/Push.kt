@@ -122,6 +122,20 @@ object Push {
     const val CH_TRIPS = "bucks_trips"
     /** Incoming 1:1 and group voice/video calls: louder 20s melodic ringtone on the ringer volume, high priority. */
     const val CH_CALLS = "bucks_calls_v3"
+    /** Alternate channel when the user chooses their phone's default ringtone instead of Bucks melody. */
+    const val CH_CALLS_SYSTEM = "bucks_calls_sys_v1"
+
+    fun callRingChoice(ctx: Context): String =
+        ctx.getSharedPreferences("bucks_call_prefs", Context.MODE_PRIVATE).getString("ringtone", "melody") ?: "melody"
+
+    fun setCallRingChoice(ctx: Context, choice: String) {
+        val clean = if (choice == "system") "system" else "melody"
+        ctx.getSharedPreferences("bucks_call_prefs", Context.MODE_PRIVATE).edit().putString("ringtone", clean).apply()
+        ensureChannels(ctx)
+    }
+
+    fun activeCallChannel(ctx: Context): String =
+        if (callRingChoice(ctx) == "system") CH_CALLS_SYSTEM else CH_CALLS
     /** A new request for the driver: the Bucks ride-request tune, looped by the vibration, on the ringer volume. */
     const val CH_RIDE = "bucks_ride_request"
     const val CH_SOCIAL = "bucks_social"
@@ -151,6 +165,13 @@ object Push {
             enableVibration(true); vibrationPattern = longArrayOf(0, 500, 300, 500, 1200)
             enableLights(true); lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
         }
+        val callsSys = NotificationChannel(CH_CALLS_SYSTEM, "${Str.get(com.bucks.app.R.string.g8_ch_calls)} (System)", NotificationManager.IMPORTANCE_HIGH).apply {
+            description = Str.get(com.bucks.app.R.string.g8_ch_calls_desc)
+            setSound(android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_RINGTONE),
+                AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
+            enableVibration(true); vibrationPattern = longArrayOf(0, 500, 300, 500, 1200)
+            enableLights(true); lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
+        }
         val ring = NotificationChannel(CH_RIDE, Str.get(com.bucks.app.R.string.g8_ch_ride), NotificationManager.IMPORTANCE_HIGH).apply {
             description = Str.get(com.bucks.app.R.string.g8_ch_ride_desc)
             setSound(android.net.Uri.parse("android.resource://${ctx.packageName}/${com.bucks.app.R.raw.ride_request}"),
@@ -173,7 +194,7 @@ object Push {
         val messages = NotificationChannel(CH_MESSAGES, Str.get(com.bucks.app.R.string.g8_ch_messages), NotificationManager.IMPORTANCE_HIGH).apply { description = Str.get(com.bucks.app.R.string.g8_ch_messages_desc); enableVibration(true) }
         val social = NotificationChannel(CH_SOCIAL, Str.get(com.bucks.app.R.string.g8_ch_social), NotificationManager.IMPORTANCE_DEFAULT).apply { description = Str.get(com.bucks.app.R.string.g8_ch_social_desc) }
         val quiet = NotificationChannel(CH_QUIET, Str.get(com.bucks.app.R.string.g8_ch_quiet), NotificationManager.IMPORTANCE_LOW).apply { description = Str.get(com.bucks.app.R.string.g8_ch_quiet_desc); setSound(null, null); enableVibration(false) }
-        nm.createNotificationChannels(listOf(calls, ring, orderRing, trips, orders, messages, social, quiet))
+        nm.createNotificationChannels(listOf(calls, callsSys, ring, orderRing, trips, orders, messages, social, quiet))
     }
 
     /** After sign-in: fetch this phone's FCM token and store it against my profile. Does nothing in the demo build or when signed out. */
@@ -245,7 +266,7 @@ object Push {
         ensureChannels(ctx)
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         if (!NotificationManagerCompat.from(ctx).areNotificationsEnabled()) return
-        val channel = when { quiet -> CH_QUIET; type == "call" -> CH_CALLS; type == "messages" -> CH_MESSAGES; type == "order_ring" -> CH_ORDER_RING; type == "orders" -> CH_ORDERS; type == "ride" -> CH_RIDE; type == "tasks" -> CH_TRIPS; else -> CH_SOCIAL }
+        val channel = when { quiet -> CH_QUIET; type == "call" -> activeCallChannel(ctx); type == "messages" -> CH_MESSAGES; type == "order_ring" -> CH_ORDER_RING; type == "orders" -> CH_ORDERS; type == "ride" -> CH_RIDE; type == "tasks" -> CH_TRIPS; else -> CH_SOCIAL }
         val icon = com.bucks.app.R.drawable.ic_stat_bucks   // the "b" of the wordmark; the channel already says what kind it is
         val id = (type + ":" + (route ?: "")).hashCode()
         val open = Intent(ctx, MainActivity::class.java).apply {
