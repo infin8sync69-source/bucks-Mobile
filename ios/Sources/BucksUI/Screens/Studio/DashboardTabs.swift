@@ -34,8 +34,8 @@ struct ItemsTab: View {
                 else if rows?.isEmpty == true {
                     BucksCard {
                         Text("No \(noun)s yet").bucks(.titleMedium).foregroundStyle(BucksColor.onSurface)
-                        Muted(service ? "Add each service with its price, like \"Tap repair · ₹300 per visit\" or \"Logo design · ₹4,000\". People request straight from this list."
-                                      : "Add what you sell with a price, photos and pack size, like \"Sona masoori rice · ₹62 · 1 kg\". Count stock if you want Bucks to stop orders when you run out.").padding(.top, 4)
+                        Muted(service ? "Add each service with its price. People request straight from this list."
+                                      : "Add what you sell with a price, photos and pack size. Count stock if you want Bucks to stop orders when you run out.").padding(.top, 4)
                     }.padding(.horizontal, Gutter)
                 } else if shown.isEmpty { Muted("Nothing matches.").padding(Gutter) }
                 else {

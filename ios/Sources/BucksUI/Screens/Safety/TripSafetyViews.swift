@@ -177,7 +177,7 @@ struct SafetyScreen: View {
                         }
                         if list.count >= 5 { Muted("You have 5 trusted contacts.").padding(.top, 10) } else {
                             BucksField(Binding(get: { name }, set: { name = String($0.prefix(60)) }), label: "Name", placeholder: "Name").padding(.top, 14)
-                            BucksField(Binding(get: { phone }, set: { phone = String($0.filter { $0.isNumber || $0 == "+" }.prefix(13)) }), label: "Mobile number", placeholder: "98765 43210", keyboard: .phone).padding(.top, 8)
+                            BucksField(Binding(get: { phone }, set: { phone = String($0.filter { $0.isNumber || $0 == "+" }.prefix(13)) }), label: "Mobile number", placeholder: "Mobile number", keyboard: .phone).padding(.top, 8)
                             if let error { Text(error).bucks(.bodySmall).foregroundStyle(BucksColor.bad).padding(.top, 4) }
                             PrimaryButton(busy ? "Saving…" : "Add a trusted contact", enabled: !busy && !name.trimmingCharacters(in: .whitespaces).isEmpty && phone.filter(\.isNumber).count >= 10) { add() }.padding(.top, 10)
                         }

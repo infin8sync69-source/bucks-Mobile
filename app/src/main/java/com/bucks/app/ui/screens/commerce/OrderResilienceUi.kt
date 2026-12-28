@@ -122,7 +122,7 @@ fun LocationNoteSheet(initial: String, busy: Boolean, onDismiss: () -> Unit, onS
         Column(Modifier.padding(horizontal = Gutter).padding(bottom = 28.dp)) {
             Text("Confirm exact location", style = MaterialTheme.typography.titleLarge)
             Muted("Write a landmark, gate colour, floor, or call hint. Shared live with the shop and rider.", Modifier.padding(top = 4.dp, bottom = 12.dp))
-            BucksField(text, { text = it.take(260) }, "Landmark / gate note", "e.g. Blue gate opposite temple, 2nd floor", singleLine = false, minLines = 3)
+            BucksField(text, { text = it.take(260) }, "Landmark / gate note", "Landmark / gate note", singleLine = false, minLines = 3)
             Button({ onSave(text.trim()) }, Modifier.fillMaxWidth().padding(top = 14.dp).heightIn(min = 52.dp), enabled = !busy) {
                 Text(if (busy) "Saving…" else "Save directions")
             }
@@ -256,7 +256,7 @@ fun UnavailableItemsSheet(o: CloudOrderRow, busy: Boolean, onDismiss: () -> Unit
                     Text(rupees(ln.price * ln.qty), style = MaterialTheme.typography.titleSmall)
                 }
             }
-            BucksField(note, { note = it.take(200) }, "Short note (optional)", "e.g. Back in stock tomorrow morning")
+            BucksField(note, { note = it.take(200) }, "Short note (optional)", "Short note")
             Button({ onSend(ids, note.trim()) }, Modifier.fillMaxWidth().padding(top = 12.dp).heightIn(min = 52.dp), enabled = ids.isNotEmpty() && !busy) {
                 Text(if (busy) "Sending…" else "Send update to customer")
             }

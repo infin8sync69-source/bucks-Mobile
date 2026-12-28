@@ -46,7 +46,7 @@ struct SyncScreen: View {
                     VStack(alignment: .leading, spacing: 0) {
                         FieldLabel("Bucks ID")
                         HStack(alignment: .top, spacing: 8) {
-                            BucksField(Binding(get: { code }, set: { code = String($0.uppercased().filter { $0.isLetter || $0.isNumber }.prefix(8)) }), placeholder: "H6VF YWYF")
+                            BucksField(Binding(get: { code }, set: { code = String($0.uppercased().filter { $0.isLetter || $0.isNumber }.prefix(8)) }), placeholder: "Bucks ID")
                                 .bucksAutocapCharacters()
                             Button(action: scan) {
                                 Image(systemName: "qrcode.viewfinder").font(.system(size: 22)).foregroundStyle(BucksColor.onSecondaryContainer)

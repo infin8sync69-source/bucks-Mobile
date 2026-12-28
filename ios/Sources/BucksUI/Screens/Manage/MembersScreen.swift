@@ -92,7 +92,7 @@ private struct ListingMembersScreen: View {
         SectionTitle("Invite someone").padding(.top, 24).padding(.bottom, 4)
         Muted("Ask for their Bucks ID (Account > Your Bucks ID) or scan it. They get an invite to accept under My listings > Invites.").padding(.bottom, 10)
         HStack(spacing: 8) {
-            BucksField(Binding(get: { code }, set: { code = String($0.uppercased().filter { $0.isLetter || $0.isNumber }.prefix(8)) }), placeholder: "H6VF YWYF").bucksAutocapCharacters()
+            BucksField(Binding(get: { code }, set: { code = String($0.uppercased().filter { $0.isLetter || $0.isNumber }.prefix(8)) }), placeholder: "Bucks ID").bucksAutocapCharacters()
             IconAction("qrcode.viewfinder", "Scan a Bucks ID") { scanning = true }
         }
         FieldLabel("Role")

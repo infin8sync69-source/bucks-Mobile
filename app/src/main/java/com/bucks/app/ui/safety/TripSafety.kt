@@ -143,7 +143,7 @@ fun TrustedContactsSection() {
         if (list.size >= 5) Muted(stringResource(R.string.sf_contacts_full), Modifier.padding(top = 8.dp))
         else {
             BucksField(name, { name = it.take(60) }, stringResource(R.string.sf_contacts_name), modifier = Modifier.padding(top = 12.dp))
-            BucksField(phone, { phone = it.filter { c -> c.isDigit() || c == '+' }.take(13) }, stringResource(R.string.sf_contacts_phone), "98765 43210", Modifier.padding(top = 8.dp))
+            BucksField(phone, { phone = it.filter { c -> c.isDigit() || c == '+' }.take(13) }, stringResource(R.string.sf_contacts_phone), "Mobile number", Modifier.padding(top = 8.dp))
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp)) }
             PrimaryButton(stringResource(R.string.sf_contacts_add), Modifier.padding(top = 10.dp), enabled = !busy && name.isNotBlank() && phone.count { it.isDigit() } >= 10) {
                 busy = true; error = null

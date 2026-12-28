@@ -553,8 +553,7 @@
     <string name="g4_le_vehicle_no_docs">Kendaraan dan peralatan tidak butuh dokumen untuk tayang.</string>
     <string name="g4_le_you_want_to">Kamu ingin</string>
     <string name="g4_le_title">Judul</string>
-    <string name="g4_le_title_hint_vehicle">Honda Activa 2019, pemilik pertama</string>
-    <string name="g4_le_title_hint_plot">Tanah 30x40 dekat Kanakapura Road</string>
+<string name="g4_le_title_hint_plot">Tanah 30x40 dekat Kanakapura Road</string>
     <string name="g4_le_title_hint_shop">Ruko lantai dasar di 11th Main</string>
     <string name="g4_le_title_hint_flat">Apartemen 2 kamar di Blok 4, hadap timur</string>
     <string name="g4_le_price">Harga (%1$s)</string>

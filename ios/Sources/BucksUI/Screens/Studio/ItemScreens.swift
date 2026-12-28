@@ -62,7 +62,7 @@ struct ItemsScreen: View {
                         if rows.isEmpty {
                             BucksCard {
                                 Text("No \(noun)s yet").bucks(.titleMedium).foregroundStyle(BucksColor.onSurface)
-                                Muted(service ? "Add each service with a price, like \"Tap repair · ₹300 per visit\". People see them on your profile and can message you about them."
+                                Muted(service ? "Add each service with its price. People see them on your profile and can message you about them."
                                               : "Add what you sell with a price and pack size, like \"Sugar · ₹45 · 1 kg\". Customers search by product name and order from your profile. Use groups to keep long lists tidy: Rice, Dals, Snacks.").padding(.top, 4)
                             }.padding(Gutter)
                         } else { list(m, rows, service: service, noun: noun) }
@@ -185,7 +185,7 @@ private struct ItemForm: View {
                             // Photos first: they sell the item.
                             FieldLabel("Photos (up to 8, the first is the main one)")
                             photoStrip.padding(.bottom, 14)
-                            BucksField($name.limited(80), label: service ? "Service" : "Product name", placeholder: service ? "Tap repair" : "Sona masoori rice")
+                            BucksField($name.limited(80), label: service ? "Service" : "Product name", placeholder: service ? "Service name" : "Product name")
                             BucksField($description.limited(1000), label: "Description (optional)", placeholder: service ? "What's included, what isn't, how long it takes" : "Size, material, taste, what's in the box", singleLine: false, minLines: 2)
                             if service {
                                 FieldLabel("Pricing")
@@ -202,15 +202,15 @@ private struct ItemForm: View {
                             ChipRow(service ? Studio.units.filter { $0.hasPrefix("per") } : Studio.units.filter { !$0.hasPrefix("per") }, selected: unit.isEmpty ? nil : unit) { unit = $0 }.padding(.bottom, 14)
                             if service { BucksField($duration.limited(40), label: "Takes about (optional)", placeholder: "1 hour, 2 days") }
                             else {
-                                BucksField($brand.limited(40), label: "Brand (optional)", placeholder: "Aashirvaad, Nandini")
-                                BucksField($sku.limited(40), label: "SKU (optional)", placeholder: "RICE-1KG, SKU-101")
+                                BucksField($brand.limited(40), label: "Brand (optional)", placeholder: "Brand name")
+                                BucksField($sku.limited(40), label: "SKU (optional)", placeholder: "SKU code")
                                 FieldLabel("Dietary type (optional)")
                                 let dietOpts = ["NONE": "Not set", "VEG": "Veg", "NON_VEG": "Non-veg"]
                                 ChipRow(["Not set", "Veg", "Non-veg"], selected: dietOpts[vegChoice]) { lbl in
                                     vegChoice = dietOpts.first(where: { $0.value == lbl })?.key ?? "NONE"
                                 }.padding(.bottom, 12)
-                                BucksField($tags.limited(160), label: "Tags (optional)", placeholder: "organic, handpicked, bestseller")
-                                BucksField($specsText.limited(500), label: "Highlights / Specs (optional)", placeholder: "Material: Brass\nWeight: 450 g", singleLine: false, minLines: 2)
+                                BucksField($tags.limited(160), label: "Tags (optional)", placeholder: "Search tags")
+                                BucksField($specsText.limited(500), label: "Highlights / Specs (optional)", placeholder: "Specifications", singleLine: false, minLines: 2)
                             }
                             BucksField($group.limited(40), label: service ? "Group (optional)" : "Group or section (optional)", placeholder: service ? "Repairs" : "Rice and grains")
                             if !existingGroups.isEmpty { ChipRow(existingGroups, selected: group.trimmingCharacters(in: .whitespaces).isEmpty ? nil : group.trimmingCharacters(in: .whitespaces)) { group = $0 }.padding(.bottom, 14) }

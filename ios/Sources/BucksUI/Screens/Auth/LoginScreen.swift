@@ -25,7 +25,7 @@ struct LoginScreen: View {
                                 .accessibilityLabel("\(CountryInfo.india.name), \(CountryInfo.india.dialCode)")
                                 .frame(width: 80, height: 56)
                                 .overlay(RoundedRectangle(cornerRadius: BucksRadius.medium, style: .continuous).strokeBorder(phoneError != nil ? BucksColor.error : BucksColor.outline, lineWidth: 1))
-                            BucksField($phone, placeholder: "98765 43210", keyboard: .phone).padding(.bottom, -14)
+                            BucksField($phone, placeholder: "Mobile number", keyboard: .phone).padding(.bottom, -14)
                         }
                         if let phoneError {
                             Text(phoneError).bucks(.bodySmall).foregroundStyle(BucksColor.error).padding(.top, 6)

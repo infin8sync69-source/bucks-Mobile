@@ -383,13 +383,11 @@
     <string name="g5_doc_too_big">证件最大 10 MB。请拍一张小一点的照片。</string>
     <string name="g5_doc_types">仅支持照片（JPG、PNG）或 PDF。</string>
     <string name="g5_veh_pick_type">请选择车型。</string>
-    <string name="g5_veh_plate_short">请输入完整车牌号，比如 KA05AB1234。</string>
-    <string name="g5_veh_not_owner">你驾驶这辆车，但不是车主。只有车主才能修改。</string>
+<string name="g5_veh_not_owner">你驾驶这辆车，但不是车主。只有车主才能修改。</string>
     <string name="g5_veh_active_warn">这辆车已审核并启用。修改车型、车牌号或证件会重新提交审核，在 Bucks 再次审核通过前无法上线。</string>
     <string name="g5_veh_type">车型</string>
     <string name="g5_veh_model">型号</string>
-    <string name="g5_veh_model_hint">Honda Activa、Bajaj RE、Maruti Dzire</string>
-    <string name="g5_veh_plate">车牌号</string>
+<string name="g5_veh_plate">车牌号</string>
     <string name="g5_veh_documents">证件</string>
     <string name="g5_veh_all_required">必需证件已全部添加</string>
     <string name="g5_veh_n_of_m_required">必需证件 %1$d/%2$d</string>
@@ -483,8 +481,7 @@
     <string name="g5_f_issuer_hint">KPTCL、班加罗尔 RTO</string>
     <string name="g5_f_cert_number">执照或证书编号（选填）</string>
     <string name="g5_f_years_exp">工作年限</string>
-    <string name="g5_f_pay_hint">每月 %1$s 或每天 %2$s</string>
-    <string name="g5_open_to">接受</string>
+<string name="g5_open_to">接受</string>
     <string name="g5_vis_title">谁能看到</string>
     <string name="g5_vis_everyone">Bucks 上的所有人</string>
     <string name="g5_vis_everyone_sub">所有已登录的人，你屏蔽的人除外</string>

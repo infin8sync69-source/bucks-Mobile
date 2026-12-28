@@ -553,8 +553,7 @@
     <string name="g4_le_vehicle_no_docs">Fahrzeuge und Geräte brauchen keine Dokumente, um live zu gehen.</string>
     <string name="g4_le_you_want_to">Du willst</string>
     <string name="g4_le_title">Titel</string>
-    <string name="g4_le_title_hint_vehicle">Honda Activa 2019, ein Vorbesitzer</string>
-    <string name="g4_le_title_hint_plot">30x40-Grundstück nahe Kanakapura Road</string>
+<string name="g4_le_title_hint_plot">30x40-Grundstück nahe Kanakapura Road</string>
     <string name="g4_le_title_hint_shop">Laden im Erdgeschoss an der 11th Main</string>
     <string name="g4_le_title_hint_flat">2-Zimmer-Wohnung im 4th Block, Ostseite</string>
     <string name="g4_le_price">Preis (%1$s)</string>

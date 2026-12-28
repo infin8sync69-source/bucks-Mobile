@@ -383,13 +383,11 @@
     <string name="g5_doc_too_big">Os documentos podem ter até 10 MB. Tire uma foto menor.</string>
     <string name="g5_doc_types">Só fotos (JPG, PNG) ou PDF.</string>
     <string name="g5_veh_pick_type">Escolha o tipo de veículo.</string>
-    <string name="g5_veh_plate_short">Digite a placa completa, como KA05AB1234.</string>
-    <string name="g5_veh_not_owner">Você dirige este veículo, mas não é o dono. Só o dono pode alterá-lo.</string>
+<string name="g5_veh_not_owner">Você dirige este veículo, mas não é o dono. Só o dono pode alterá-lo.</string>
     <string name="g5_veh_active_warn">Este veículo está conferido e ativo. Mudar o tipo, a placa ou os documentos faz ele voltar para análise. Ele não pode ficar online até o Bucks conferir de novo.</string>
     <string name="g5_veh_type">Tipo de veículo</string>
     <string name="g5_veh_model">Modelo</string>
-    <string name="g5_veh_model_hint">Honda Activa, Bajaj RE, Maruti Dzire</string>
-    <string name="g5_veh_plate">Placa</string>
+<string name="g5_veh_plate">Placa</string>
     <string name="g5_veh_documents">Documentos</string>
     <string name="g5_veh_all_required">Todos os obrigatórios adicionados</string>
     <string name="g5_veh_n_of_m_required">%1$d de %2$d obrigatórios</string>
@@ -483,8 +481,7 @@
     <string name="g5_f_issuer_hint">KPTCL, RTO Bengaluru</string>
     <string name="g5_f_cert_number">Número da licença ou certificado (opcional)</string>
     <string name="g5_f_years_exp">Anos de experiência</string>
-    <string name="g5_f_pay_hint">%1$s por mês ou %2$s por dia</string>
-    <string name="g5_open_to">Disponível para</string>
+<string name="g5_open_to">Disponível para</string>
     <string name="g5_vis_title">Quem pode ver</string>
     <string name="g5_vis_everyone">Todos no Bucks</string>
     <string name="g5_vis_everyone_sub">Qualquer pessoa conectada, menos quem você bloqueou</string>

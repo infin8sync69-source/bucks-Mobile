@@ -71,10 +71,8 @@
     <string name="g6_contact_private">Só você vê isto. %1$s não é avisado, e o perfil no Bucks continua igual.</string>
     <string name="g6_contact_pick_phonebook">Escolher da agenda</string>
     <string name="g6_contact_phones">Números de celular</string>
-    <string name="g6_contact_phones_hint">98450 12345, 080 2222 3333</string>
-    <string name="g6_contact_emails">E-mails</string>
-    <string name="g6_contact_emails_hint">name@example.com</string>
-    <string name="g6_contact_org">Organização</string>
+<string name="g6_contact_emails">E-mails</string>
+<string name="g6_contact_org">Organização</string>
     <string name="g6_contact_org_hint">Bala Electricals</string>
     <string name="g6_contact_role">Cargo</string>
     <string name="g6_contact_role_hint">Dono</string>
@@ -121,8 +119,7 @@
     <string name="g6_listing_model">Modelo</string>
     <string name="g6_listing_model_hint">ex.: Honda City</string>
     <string name="g6_listing_plate">Placa</string>
-    <string name="g6_listing_plate_hint">ex.: KA00XX0000</string>
-    <string name="g6_listing_mode">Modo do anúncio</string>
+<string name="g6_listing_mode">Modo do anúncio</string>
     <string name="g6_listing_mode_hint">Escolha um modo</string>
     <string name="g6_listing_upload_docs">Enviar documentos</string>
     <string name="g6_listing_docs_needed">Certificado de registro, seguro e CNH.</string>

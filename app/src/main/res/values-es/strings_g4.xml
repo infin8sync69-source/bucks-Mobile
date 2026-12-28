@@ -553,8 +553,7 @@
     <string name="g4_le_vehicle_no_docs">Los vehículos y equipos no necesitan documentos para publicarse.</string>
     <string name="g4_le_you_want_to">Quieres</string>
     <string name="g4_le_title">Título</string>
-    <string name="g4_le_title_hint_vehicle">Honda Activa 2019, un solo dueño</string>
-    <string name="g4_le_title_hint_plot">Terreno de 30x40 cerca de Kanakapura Road</string>
+<string name="g4_le_title_hint_plot">Terreno de 30x40 cerca de Kanakapura Road</string>
     <string name="g4_le_title_hint_shop">Local en planta baja en 11th Main</string>
     <string name="g4_le_title_hint_flat">Departamento de 2 habitaciones en 4th Block, con vista al este</string>
     <string name="g4_le_price">Precio (%1$s)</string>

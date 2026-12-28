@@ -553,8 +553,7 @@
     <string name="g4_le_vehicle_no_docs">المركبات والمعدات لا تحتاج إلى مستندات للنشر.</string>
     <string name="g4_le_you_want_to">تريد أن</string>
     <string name="g4_le_title">العنوان</string>
-    <string name="g4_le_title_hint_vehicle">Honda Activa 2019، مالك واحد</string>
-    <string name="g4_le_title_hint_plot">أرض 30×40 قرب طريق كاناكابورا</string>
+<string name="g4_le_title_hint_plot">أرض 30×40 قرب طريق كاناكابورا</string>
     <string name="g4_le_title_hint_shop">محل في الطابق الأرضي على الشارع الرئيسي 11</string>
     <string name="g4_le_title_hint_flat">شقة غرفتين في البلوك الرابع، واجهة شرقية</string>
     <string name="g4_le_price">السعر (%1$s)</string>

@@ -89,7 +89,7 @@ internal fun IntroSheet(p: ProProfileRow?, busy: Boolean, onDismiss: () -> Unit,
     }) {
         BucksField(headline, { headline = it.take(120) }, stringResource(R.string.g5_f_headline), stringResource(R.string.g5_f_headline_hint))
         BucksField(summary, { summary = it.take(2000) }, stringResource(R.string.g5_f_about), stringResource(R.string.g5_f_about_hint), Modifier.padding(top = 12.dp), singleLine = false, minLines = 4)
-        BucksField(years, { years = it.filter(Char::isDigit).take(2) }, stringResource(R.string.g5_f_years_exp), "6", Modifier.padding(top = 12.dp), keyboard = KeyboardOptions(keyboardType = KeyboardType.Number))
+        BucksField(years, { years = it.filter(Char::isDigit).take(2) }, stringResource(R.string.g5_f_years_exp), "Years", Modifier.padding(top = 12.dp), keyboard = KeyboardOptions(keyboardType = KeyboardType.Number))
         Label(stringResource(R.string.g5_open_to)); FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ProText.OPEN_TO.forEach { (k, l) -> FilterChip(k in open, { open = if (k in open) open - k else open + k }, label = { Text(l) }) } }
     }
@@ -108,8 +108,8 @@ internal fun PreferencesSheet(p: ProProfileRow, busy: Boolean, onDismiss: () -> 
     }) {
         Label(stringResource(R.string.g5_pref_job_types)); FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ProText.JOB_TYPES.forEach { (k, l) -> FilterChip(k in types, { types = if (k in types) types - k else types + k }, label = { Text(l) }) } }
-        BucksField(radius, { radius = it.filter(Char::isDigit).take(3) }, stringResource(R.string.g5_f_radius), "15", Modifier.padding(top = 12.dp), keyboard = KeyboardOptions(keyboardType = KeyboardType.Number))
-        BucksField(pay, { pay = it.take(60) }, stringResource(R.string.g5_pref_pay), stringResource(R.string.g5_f_pay_hint, Money.format(25_000), Money.format(600)), Modifier.padding(top = 12.dp))
+        BucksField(radius, { radius = it.filter(Char::isDigit).take(3) }, stringResource(R.string.g5_f_radius), "Distance in km", Modifier.padding(top = 12.dp), keyboard = KeyboardOptions(keyboardType = KeyboardType.Number))
+        BucksField(pay, { pay = it.take(60) }, stringResource(R.string.g5_pref_pay), stringResource(R.string.g5_f_pay_hint), Modifier.padding(top = 12.dp))
         BucksField(avail, { avail = it.take(60) }, stringResource(R.string.g5_f_avail), stringResource(R.string.g5_f_avail_hint), Modifier.padding(top = 12.dp))
         BucksField(langs, { langs = it.take(200) }, stringResource(R.string.g5_pref_languages), stringResource(R.string.g5_pref_languages_hint), Modifier.padding(top = 12.dp))
     }
@@ -167,8 +167,8 @@ internal fun EducationSheet(x: ProEducation?, busy: Boolean, onDismiss: () -> Un
         BucksField(course, { course = it.take(120) }, stringResource(R.string.g5_f_course), stringResource(R.string.g5_f_course_hint))
         BucksField(inst, { inst = it.take(120) }, stringResource(R.string.g5_f_where), stringResource(R.string.g5_f_where_hint2), Modifier.padding(top = 12.dp))
         Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            BucksField(from, { from = it.filter(Char::isDigit).take(4) }, stringResource(R.string.g5_f_from_year), "2016", Modifier.weight(1f), keyboard = KeyboardOptions(keyboardType = KeyboardType.Number))
-            BucksField(to, { to = it.filter(Char::isDigit).take(4) }, stringResource(R.string.g5_f_to_year), "2018", Modifier.weight(1f), keyboard = KeyboardOptions(keyboardType = KeyboardType.Number)) }
+            BucksField(from, { from = it.filter(Char::isDigit).take(4) }, stringResource(R.string.g5_f_from_year), "Year", Modifier.weight(1f), keyboard = KeyboardOptions(keyboardType = KeyboardType.Number))
+            BucksField(to, { to = it.filter(Char::isDigit).take(4) }, stringResource(R.string.g5_f_to_year), "Year", Modifier.weight(1f), keyboard = KeyboardOptions(keyboardType = KeyboardType.Number)) }
         BucksField(grade, { grade = it.take(40) }, stringResource(R.string.g5_f_grade), stringResource(R.string.g5_f_grade_hint), Modifier.padding(top = 12.dp))
     }
 }
@@ -181,7 +181,7 @@ internal fun SkillSheet(x: ProSkill?, busy: Boolean, onDismiss: () -> Unit, onSa
     }) {
         BucksField(name, { name = it.take(60) }, stringResource(R.string.g5_f_skill), stringResource(R.string.g5_f_skill_hint))
         Label(stringResource(R.string.g5_level)); FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { ProText.LEVELS.forEach { (k, l) -> FilterChip(level == k, { level = k }, label = { Text(l) }) } }
-        BucksField(years, { years = it.filter(Char::isDigit).take(2) }, stringResource(R.string.g5_f_years_opt), "4", Modifier.padding(top = 12.dp), keyboard = KeyboardOptions(keyboardType = KeyboardType.Number))
+        BucksField(years, { years = it.filter(Char::isDigit).take(2) }, stringResource(R.string.g5_f_years_opt), "Years", Modifier.padding(top = 12.dp), keyboard = KeyboardOptions(keyboardType = KeyboardType.Number))
     }
 }
 

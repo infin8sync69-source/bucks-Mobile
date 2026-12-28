@@ -156,7 +156,7 @@ fun GuardianScreen(vm: BucksViewModel, onDone: () -> Unit, onSignOut: () -> Unit
         Row(verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField("+91", {}, readOnly = true, modifier = Modifier.width(80.dp), shape = MaterialTheme.shapes.medium)
             Spacer(Modifier.width(10.dp))
-            OutlinedTextField(phone, { phone = it.filter(Char::isDigit).take(10) }, placeholder = { Text("98765 43210") }, modifier = Modifier.weight(1f), shape = MaterialTheme.shapes.medium, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone))
+            OutlinedTextField(phone, { phone = it.filter(Char::isDigit).take(10) }, placeholder = { Text("Mobile number") }, modifier = Modifier.weight(1f), shape = MaterialTheme.shapes.medium, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone))
         }
         Label(stringResource(R.string.g3_ob_you_are))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Chip(stringResource(R.string.g3_ob_parent), selected = relation == "PARENT") { relation = "PARENT" }; Chip(stringResource(R.string.g3_ob_legal_guardian), selected = relation == "GUARDIAN") { relation = "GUARDIAN" } }

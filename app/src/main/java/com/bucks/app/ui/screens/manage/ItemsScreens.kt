@@ -279,7 +279,7 @@ private fun ItemForm(vm: BucksViewModel, listingId: String, itemKind: String, ex
                 if (service) BucksField(duration, { duration = it.take(40) }, stringResource(R.string.g8_takes_about), stringResource(R.string.g8_takes_about_hint))
                 else if (product) {
                     BucksField(variant, { variant = it.take(30) }, if (template != null || d.str("product_id").isNotBlank()) stringResource(R.string.g8_this_option) else stringResource(R.string.g8_option_optional), stringResource(R.string.g8_option_hint))
-                    BucksField(brand, { brand = it.take(40) }, stringResource(R.string.g8_brand_optional), "Aashirvaad, Nandini")
+                    BucksField(brand, { brand = it.take(40) }, stringResource(R.string.g8_brand_optional), "Brand name")
                     BucksField(sku, { sku = it.take(40) }, stringResource(R.string.g8_sku_optional), stringResource(R.string.g8_sku_hint))
                     val dietOpts = listOf("NONE" to stringResource(R.string.g8_dietary_none), "VEG" to stringResource(R.string.g8_dietary_veg), "NON_VEG" to stringResource(R.string.g8_dietary_non_veg))
                     Label(stringResource(R.string.g8_dietary_optional))

@@ -577,7 +577,7 @@ private fun PaymentPanel(vm: BucksViewModel, dr: DriverRide, cash: Boolean, onCa
             Muted(upi, Modifier.padding(top = 6.dp))
         } else Column(Modifier.fillMaxWidth()) {
             Muted(stringResource(R.string.g7_drv_add_upi_id), Modifier.padding(bottom = 8.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) { OutlinedTextField(entry, { entry = it }, placeholder = { Text("name@okaxis") }, singleLine = true, modifier = Modifier.weight(1f), shape = MaterialTheme.shapes.small); Spacer(Modifier.width(8.dp)); SmallButton(stringResource(R.string.g7_drv_save)) { vm.setUpi(entry) } }
+            Row(verticalAlignment = Alignment.CenterVertically) { OutlinedTextField(entry, { entry = it }, placeholder = { Text("UPI ID") }, singleLine = true, modifier = Modifier.weight(1f), shape = MaterialTheme.shapes.small); Spacer(Modifier.width(8.dp)); SmallButton(stringResource(R.string.g7_drv_save)) { vm.setUpi(entry) } }
         }
         Row(Modifier.fillMaxWidth().padding(top = 24.dp).clip(MaterialTheme.shapes.small).border(1.dp, if (cash) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, MaterialTheme.shapes.small).clickable { onCash(!cash) }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Rounded.Payments, null, tint = MaterialTheme.status.good); Text(stringResource(R.string.g7_drv_pay_cash), Modifier.weight(1f).padding(start = 12.dp), style = MaterialTheme.typography.bodyMedium); RadioButton(cash, { onCash(!cash) }) }

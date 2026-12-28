@@ -113,7 +113,7 @@ struct LocationNoteSheet: View {
             Text("Confirm exact location").bucks(.titleLarge).foregroundStyle(BucksColor.onSurface)
             Muted("Write a landmark, gate colour, floor, or call hint. Shared live with the shop and rider.")
             BucksField(Binding(get: { text }, set: { text = String($0.prefix(260)) }),
-                       label: "Landmark / gate note", placeholder: "e.g. Blue gate opposite temple, 2nd floor", singleLine: false, minLines: 3)
+                       label: "Landmark / gate note", placeholder: "Landmark / gate note", singleLine: false, minLines: 3)
             PrimaryButton(busy ? "Saving…" : "Save directions", enabled: !busy) { onSave(text.trimmingCharacters(in: .whitespacesAndNewlines)) }
                 .frame(minHeight: 52)
             Spacer(minLength: 0)
@@ -269,7 +269,7 @@ struct UnavailableItemsSheet: View {
                         }.padding(.vertical, 10).frame(minHeight: 48).contentShape(Rectangle())
                     }.buttonStyle(.plain)
                 }
-                BucksField(Binding(get: { note }, set: { note = String($0.prefix(200)) }), label: "Short note (optional)", placeholder: "e.g. Back in stock tomorrow morning")
+                BucksField(Binding(get: { note }, set: { note = String($0.prefix(200)) }), label: "Short note (optional)", placeholder: "Short note")
                 PrimaryButton(busy ? "Sending…" : "Send update to customer", enabled: !picked.isEmpty && !busy) {
                     onSend(Array(picked), note.trimmingCharacters(in: .whitespacesAndNewlines))
                 }.frame(minHeight: 52).padding(.top, 8)

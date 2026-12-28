@@ -201,7 +201,7 @@
     <string name="g1_card_offline">Offline</string>
     <string name="g1_search_title">Search</string>
     <string name="g1_search_listening">Listening…</string>
-    <string name="g1_search_hint">Shops, services, pros or an item, like sugar</string>
+    <string name="g1_search_hint">Shops, services, pros or items</string>
     <string name="g1_cd_clear_search">Clear search</string>
     <string name="g1_cd_voice_search">Search by voice</string>
     <string name="g1_search_chip_remove">%1$s ✕</string>
@@ -345,7 +345,7 @@
     <string name="g1_job_apply_title">Apply: %1$s</string>
     <string name="g1_job_business_pay">%1$s · %2$s</string>
     <string name="g1_job_apply_with">Apply with</string>
-    <string name="g1_job_no_skill_notice">No skill profile yet. Add one under Menu &gt; Bucks Pro &gt; Create &gt; Skill profile (for example Delivery driver, Tailor, Electrician) so businesses see your experience and reviews. You can still apply now with a note.</string>
+    <string name="g1_job_no_skill_notice">No skill profile yet. Add one under Bucks Pro &gt; Create &gt; Skill profile so businesses see your experience and reviews. You can still apply now with a note.</string>
     <string name="g1_job_note_label">Note to the business</string>
     <string name="g1_job_note_hint">When you can start, your experience, any questions</string>
     <string name="g1_job_sending">Sending…</string>

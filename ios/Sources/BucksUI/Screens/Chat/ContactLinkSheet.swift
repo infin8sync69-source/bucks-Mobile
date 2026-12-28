@@ -30,14 +30,14 @@ struct ContactLinkSheet: View {
                 Text("Contact details for \(person.name)").bucks(.titleLarge).foregroundStyle(BucksColor.onSurface)
                 Muted("Only you can see this. It doesn't change \(person.name.components(separatedBy: " ")[0])'s Bucks profile, and they aren't told.").padding(.top, 2).padding(.bottom, 12)
                 SmallButton("Pick from my phonebook", tonal: true) { pick() }.padding(.bottom, 12)
-                BucksField(limited($phones, 200), label: "Mobile numbers", placeholder: "98450 12345, 080 2222 3333", keyboard: .phone)
-                BucksField(limited($emails, 300), label: "Emails", placeholder: "name@example.com", keyboard: .email)
+                BucksField(limited($phones, 200), label: "Mobile numbers", placeholder: "Mobile numbers", keyboard: .phone)
+                BucksField(limited($emails, 300), label: "Emails", placeholder: "Email addresses", keyboard: .email)
                 HStack(alignment: .top, spacing: 10) {
-                    BucksField(limited($org, 120), label: "Organisation", placeholder: "Bala Electricals")
-                    BucksField(limited($title, 120), label: "Role", placeholder: "Owner")
+                    BucksField(limited($org, 120), label: "Organisation", placeholder: "Organisation")
+                    BucksField(limited($title, 120), label: "Role", placeholder: "Role")
                 }
-                BucksField(limited($address, 300), label: "Location", placeholder: "JP Nagar 2nd Phase, Bengaluru")
-                BucksField(limited($note, 500), label: "Note", placeholder: "Met at the market, does home visits", singleLine: false, minLines: 2)
+                BucksField(limited($address, 300), label: "Location", placeholder: "Location")
+                BucksField(limited($note, 500), label: "Note", placeholder: "Notes", singleLine: false, minLines: 2)
                 PrimaryButton("Save", enabled: badEmail == nil) {
                     session.social.saveLink(ContactLinkRow(profileId: person.id, phones: PhoneContacts.splitList(phones).map { String($0.prefix(40)) },
                                                            emails: PhoneContacts.splitList(emails).map { String($0.prefix(120)) }, org: org.trimmingCharacters(in: .whitespacesAndNewlines),

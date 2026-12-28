@@ -553,8 +553,7 @@
     <string name="g4_le_vehicle_no_docs">গাড়ি আর যন্ত্রপাতি লাইভ হতে কোনো ডকুমেন্ট লাগে না।</string>
     <string name="g4_le_you_want_to">আপনি চান</string>
     <string name="g4_le_title">টাইটেল</string>
-    <string name="g4_le_title_hint_vehicle">Honda Activa 2019, এক মালিক</string>
-    <string name="g4_le_title_hint_plot">কনকপুরা রোডের কাছে 30x40 প্লট</string>
+<string name="g4_le_title_hint_plot">কনকপুরা রোডের কাছে 30x40 প্লট</string>
     <string name="g4_le_title_hint_shop">11th Main-এ একতলার দোকান</string>
     <string name="g4_le_title_hint_flat">4th Block-এ 2BHK ফ্ল্যাট, পূর্বমুখী</string>
     <string name="g4_le_price">দাম (%1$s)</string>

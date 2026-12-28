@@ -34,7 +34,7 @@ struct ShipSheet: View {
                 FieldLabel("Carrier")
                 FlowLayout(spacing: 8) { ForEach(carriers, id: \.self) { c in BucksChip(c, selected: pick == c) { pick = c } } }
                 Spacer().frame(height: 12)
-                if pick == "Other" { BucksField(Binding(get: { other }, set: { other = String($0.prefix(60)) }), label: "Carrier name", placeholder: "e.g. Local courier") }
+                if pick == "Other" { BucksField(Binding(get: { other }, set: { other = String($0.prefix(60)) }), label: "Carrier name", placeholder: "Carrier name") }
                 if pick != "Self delivery" {
                     BucksField(Binding(get: { tracking }, set: { tracking = String($0.prefix(60)) }), label: "Tracking number", placeholder: "Optional but helps the customer")
                     BucksField(Binding(get: { url }, set: { url = String($0.prefix(300)) }), label: "Tracking link (optional)", placeholder: "https://…", keyboard: .url)

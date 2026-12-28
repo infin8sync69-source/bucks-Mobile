@@ -47,7 +47,7 @@ struct GuardianScreen: View {
                     FieldLabel("Their mobile number").padding(.top, 12)
                     HStack(spacing: 10) {
                         BucksField(.constant("+91"), readOnly: true).frame(width: 80)
-                        BucksField(Binding(get: { phone }, set: { phone = String($0.filter(\.isNumber).prefix(10)) }), placeholder: "98765 43210", keyboard: .phone)
+                        BucksField(Binding(get: { phone }, set: { phone = String($0.filter(\.isNumber).prefix(10)) }), placeholder: "Mobile number", keyboard: .phone)
                     }
                     FieldLabel("You are their").padding(.top, 12)
                     HStack(spacing: 8) {

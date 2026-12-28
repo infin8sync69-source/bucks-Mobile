@@ -15,7 +15,7 @@ struct NewGroupScreen: View {
                 BucksTopBar(title: "New group", onBack: { router.pop() })
                 VStack(alignment: .leading, spacing: 0) {
                     VStack(alignment: .leading, spacing: 0) {
-                        BucksField(Binding(get: { title }, set: { title = String($0.prefix(60)) }), label: "Group name", placeholder: "Sunday cricket, 4th Cross neighbours, shop staff")
+                        BucksField(Binding(get: { title }, set: { title = String($0.prefix(60)) }), label: "Group name", placeholder: "Group name")
                         FieldLabel("People")
                         Muted("Only people synced with you can join. Ask the others to sync with you first.").padding(.bottom, 8)
                     }.padding(.horizontal, Gutter)
