@@ -95,7 +95,6 @@ enum class Width { COMPACT, MEDIUM, EXPANDED }
 class CartAction(val count: Int, val open: () -> Unit)
 val LocalCartAction = androidx.compose.runtime.compositionLocalOf<CartAction?> { null }
 
-@Composable
 /** Consistent rounded-square Bucks Pro & Activity Hub emblem shared across all 4 discovery tabs. */
 @Composable
 fun ProHubButton(liveDot: Boolean = false, onClick: () -> Unit, modifier: Modifier = Modifier) {
