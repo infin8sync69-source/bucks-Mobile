@@ -113,7 +113,23 @@ fun ReferralHubScreen(vm: BucksViewModel, onBack: () -> Unit) {
     }
 
     LaunchedEffect(me?.id, refreshKey) {
-        if (me != null) hub = ResilienceBackend.myReferralHub()
+        if (me != null) {
+            hub = ResilienceBackend.myReferralHub()
+            com.bucks.app.ui.PendingReferral.take()?.let { incoming ->
+                pendingRef = incoming.ref
+                pendingSource = "LINK"
+                if (hub?.alreadyClaimed != true && hub?.canClaim != false) {
+                    showClaimSheet = true
+                } else {
+                    val hint = when (incoming.role) {
+                        "DRIVER", "RIDER" -> "Head to Vehicles to add your ride & go online."
+                        "BUSINESS", "SERVICE" -> "Head to My listings to launch your shop free."
+                        else -> "Welcome via referral link."
+                    }
+                    vm.toast(hint)
+                }
+            }
+        }
     }
 
     ContentColumn(Modifier.fillMaxSize()) {

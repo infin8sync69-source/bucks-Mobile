@@ -87,6 +87,19 @@ struct ReferralHubScreen: View {
             guard session.me != nil else { return }
             hub = await Backend.shared.myReferralHub()
             rebuildDraft()
+            if let incoming = PendingReferral.shared.take() {
+                pendingRef = incoming.ref
+                pendingSource = "LINK"
+                if hub?.alreadyClaimed != true && hub?.canClaim != false {
+                    showClaimSheet = true
+                } else {
+                    switch incoming.role {
+                    case "DRIVER", "RIDER": session.toast("Head to Vehicles to add your ride & go online.")
+                    case "BUSINESS", "SERVICE": session.toast("Head to My listings to launch your shop free.")
+                    default: session.toast("Welcome via referral link.")
+                    }
+                }
+            }
         }
         .onChange(of: persona) { _, _ in rebuildDraft() }
         .onChange(of: includeUuid) { _, _ in rebuildDraft() }

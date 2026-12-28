@@ -308,6 +308,11 @@ fun CloudOrderScreen(vm: BucksViewModel, orderId: String, onBack: () -> Unit, on
                     else if (o.payment == "COD" && orderLive(o.status)) Notice(stringResource(R.string.g6_order_cod_ready, rupees(o.total)), Modifier.padding(top = 18.dp))
 
                     if (o.shipped && o.status == "SHIPPED") PrimaryButton(stringResource(R.string.g6_order_received), Modifier.padding(top = 10.dp)) { commerce.markDelivered(o.id) }
+                    if (orderDone(o.status) && o.lines.isNotEmpty()) {
+                        TintButton("Order again", Modifier.padding(top = 10.dp)) {
+                            commerce.reorder(o) { vm.open(com.bucks.app.ui.nav.Routes.CLOUD_CART) }
+                        }
+                    }
                     val t = task
                     if (t != null && t.status != "COMPLETED" && t.status != "PAID" && t.status != "CANCELLED") TintButton(stringResource(R.string.g6_order_track), Modifier.padding(top = 10.dp)) { onTrack(t.id) }
                 } else when (o.status) {

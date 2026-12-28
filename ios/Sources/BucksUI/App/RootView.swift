@@ -65,7 +65,15 @@ public struct RootView: View {
             if new == .ready { AuthFlow.welcomed = true }
             // Signing in or out starts the next person on Home with nothing left open; a tapped notification meant for the last account is dropped.
             router.reset()
+            if new == .ready, PendingReferral.shared.current != nil {
+                router.push(.referrals)
+            }
             if old == .ready { _ = PushInbox.shared.take() }
+        }
+        .onOpenURL { url in
+            if PendingReferral.shared.capture(url) != nil, session.phase == .ready {
+                router.push(.referrals)
+            }
         }
     }
 }

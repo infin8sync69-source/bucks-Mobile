@@ -323,6 +323,11 @@ struct CloudOrderScreen: View {
             Notice("Keep \(rupees(o.total)) in cash ready for the store's driver.").padding(.top, 18)
         }
         if o.shipped && o.status == "SHIPPED" { PrimaryButton("I received it") { commerce.markDelivered(o.id) }.padding(.top, 10) }
+        if orderDone(o.status) && !o.lines.isEmpty {
+            TintButton("Order again") {
+                commerce.reorder(o) { _ in router.push(.cart) }
+            }.padding(.top, 10)
+        }
         if let t = task, t.status != "COMPLETED", t.status != "PAID", t.status != "CANCELLED" {
             TintButton("Track delivery") { router.push(.deliveryTrack(t.id)) }.padding(.top, 10)
         }

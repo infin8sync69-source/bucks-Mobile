@@ -35,7 +35,7 @@ class MainActivity : AppCompatActivity(), PaymentResultWithDataListener {
         enableEdgeToEdge()
         // Only a fresh launch takes the route from the intent; after a rotation the screen is already where it should be.
         if (savedInstanceState == null) {
-            startRoute = Push.routeFrom(intent)
+            startRoute = Push.routeFrom(intent) ?: com.bucks.app.ui.PendingReferral.capture(intent?.data?.toString())?.let { "referrals" }
             startAutoAnswer = Push.autoAnswerFrom(intent)
         }
         // One app shell, the super-app layout: Home (map, search) · Feed · Services · For you · Profile, with the Bucks Pro menu.
@@ -56,6 +56,8 @@ class MainActivity : AppCompatActivity(), PaymentResultWithDataListener {
         Push.routeFrom(intent)?.let {
             startRoute = it
             startAutoAnswer = Push.autoAnswerFrom(intent)
+        } ?: com.bucks.app.ui.PendingReferral.capture(intent.data?.toString())?.let {
+            startRoute = "referrals"
         }
     }
 

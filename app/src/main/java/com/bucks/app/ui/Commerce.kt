@@ -90,6 +90,41 @@ class Commerce(private val scope: CoroutineScope, private val social: Social, pr
     fun remove(itemId: String) { putStores(stores.mapNotNull { st -> val ls = st.lines.filterNot { it.item.id == itemId }; if (ls.isEmpty()) null else st.copy(lines = ls) }) }
     fun clearStore(listingId: String) { putStores(stores.filterNot { it.listing.id == listingId }) }
     fun clear() { putStores(emptyList()) }
+
+    /**
+     * One-tap repeat order from any past order: re-reads the live listing and live catalogue,
+     * skips deleted or out-of-stock items honestly, caps qty to live stock, and opens the cart.
+     */
+    fun reorder(order: CloudOrderRow, onDone: (Int) -> Unit) = go {
+        val listing = runCatching { Backend.listingsByIds(listOf(order.listingId)).firstOrNull() }.getOrNull()
+        if (listing == null || listing.status != "LIVE") {
+            toast("This shop isn't accepting orders right now."); return@go
+        }
+        val liveItems = runCatching { Backend.items(order.listingId) }.getOrNull()
+        if (liveItems == null) {
+            toast("Couldn't check live stock. Try again."); return@go
+        }
+        val byId = liveItems.mapNotNull { it.id?.let { id -> id to it } }.toMap()
+        var added = 0
+        var skipped = 0
+        for (line in order.lines) {
+            val item = byId[line.itemId]
+            val avail = item?.stock
+            if (item == null || !item.inStock || (avail != null && avail <= 0)) {
+                skipped++; continue
+            }
+            val qty = line.qty.coerceIn(1, avail ?: 99)
+            add(listing, item, qty)
+            added++
+        }
+        if (added == 0) {
+            toast("None of those items are in stock right now.")
+        } else {
+            val note = if (skipped > 0) " ($skipped unavailable)" else ""
+            toast("Added $added ${if (added == 1) "item" else "items"} to cart$note.")
+            onDone(added)
+        }
+    }
     /** Kept so older call sites compile; the cart no longer asks to switch stores. */
     fun confirmSwitch() {}
     fun dismissSwitch() {}
