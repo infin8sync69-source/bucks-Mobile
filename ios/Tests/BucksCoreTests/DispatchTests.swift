@@ -127,10 +127,12 @@ struct TaskState {
         boot { _, _, _ in (500, ["message": "should not be called"]) }
         let d = Dispatch(host: host)
         d.requestRide(kind: .auto, from: host.here, fromLabel: "x", dest: Place(name: "Next door", km: 0.1, at: host.here), fare: 30)
-        d.requestRide(kind: .bike, from: host.here, fromLabel: "x", dest: Place(name: "Next door", km: 0.1, at: host.here), fare: 25)
+        d.requestRide(kind: .cab, from: host.here, fromLabel: "x", dest: Place(name: "Next door", km: 0.1, at: host.here), fare: 40)
+        d.requestRide(kind: .bike, from: host.here, fromLabel: "x", dest: Place(name: "MG Road", km: 3.0, at: host.here), fare: 25)
         #expect(host.toasts == [
             "That's too close for a ride. Pick a destination at least 200 m away.",
-            "That's too close for a ride. Pick a destination at least 200 m away."
+            "That's too close for a ride. Pick a destination at least 200 m away.",
+            "Bikes carry goods only. Choose an auto or a cab."
         ])
         #expect(FakeServer.log.isEmpty)
     }
