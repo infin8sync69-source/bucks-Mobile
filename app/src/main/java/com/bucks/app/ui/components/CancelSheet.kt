@@ -29,7 +29,7 @@ fun CancelSheet(
     var sel by remember { mutableStateOf<String?>(null) }
     var note by remember { mutableStateOf("") }
     ModalBottomSheet(onDismissRequest = { if (!busy) onDismiss() }) {
-        Column(modifier.padding(horizontal = Gutter).padding(bottom = 24.dp).verticalScroll(rememberScrollState())) {
+        Column(modifier.imePadding().padding(horizontal = Gutter).padding(bottom = 24.dp).verticalScroll(rememberScrollState())) {
             Text(title, style = MaterialTheme.typography.titleLarge)
             Muted(message, Modifier.padding(top = 4.dp))
             if (nudge != null) Notice(nudge, Modifier.padding(top = 12.dp))

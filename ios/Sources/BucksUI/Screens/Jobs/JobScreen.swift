@@ -128,6 +128,16 @@ private struct ManagerSection: View {
                 Muted("This job is closed. Nobody new can apply, but you can still decide on the applications above.")
                 SmallButton("Reopen job", tonal: true, enabled: !jobs.busy) { jobs.reopenJob(job.id) }.padding(.top, 10)
             }
+            Button(role: .destructive) {
+                if !jobs.busy {
+                    confirm = JobConfirm(title: "Delete this job?", text: "This permanently removes the job posting and its applications.", button: "Delete job", destructive: true) {
+                        jobs.deleteJob(job.id) { router.pop() }
+                    }
+                }
+            } label: {
+                Text("Delete job").bucks(.labelLarge).frame(maxWidth: .infinity, minHeight: 48)
+            }
+            .disabled(jobs.busy).padding(.top, 8)
         }
     }
 }

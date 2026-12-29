@@ -868,7 +868,7 @@ private fun InCallChatSheet(
     }
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.fillMaxWidth().fillMaxHeight(0.62f).navigationBarsPadding().padding(horizontal = 16.dp)) {
+        Column(Modifier.fillMaxWidth().fillMaxHeight(0.62f).navigationBarsPadding().imePadding().padding(horizontal = 16.dp)) {
             Text("Chat with $peerName", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
             Spacer(Modifier.height(10.dp))
             LazyColumn(

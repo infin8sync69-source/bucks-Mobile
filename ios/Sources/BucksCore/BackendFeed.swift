@@ -30,8 +30,8 @@ extension Backend {
     }
 
     public func deletePost(_ id: String) async throws { try await delete("posts", filters: [.eq("id", id)]) }
-    /// The author changes a post's words (policy posts_edit; guard_post keeps everything else as it was).
-    public func editPost(_ id: String, body: String) async throws { try await update("posts", ["body": body], filters: [.eq("id", id)]) }
+    /// The author changes a post's words via edit_post so edited_at is stamped on the server.
+    public func editPost(_ id: String, body: String) async throws { try await rpcVoid("edit_post", ["p_post": id, "p_body": body]) }
     /// My comment, or any comment on my post (policy comments_delete); the post's count follows on the server.
     public func deleteComment(_ id: String) async throws { try await delete("post_comments", filters: [.eq("id", id)]) }
 
