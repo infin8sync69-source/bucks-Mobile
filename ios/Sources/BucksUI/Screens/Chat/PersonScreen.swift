@@ -99,7 +99,7 @@ struct PersonScreen: View {
             ForEach(posts) { p in
                 PostCard(post: p, onVote: { v in Task { await vote(p, v) } }, onComments: { commentsFor = p.id }, onDelete: {
                     Task {
-                        do { try await Backend.shared.deletePost(p.id); posts?.removeAll { $0.id == p.id } }
+                        do { try await Backend.shared.deletePost(p.id); self.posts?.removeAll { $0.id == p.id } }
                         catch { session.toast(friendlyError(error)) }
                     }
                 })
