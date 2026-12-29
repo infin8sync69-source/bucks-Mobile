@@ -23,6 +23,7 @@ struct CloudOrderScreen: View {
     @State private var proofURL: URL?
     @State private var showNoteEdit = false
     @State private var showIssue = false
+    @State private var showResolveIssue = false
     @State private var showSmartAccept = false
     @State private var showAssign = false
     @State private var showUnavailable = false
@@ -80,6 +81,22 @@ struct CloudOrderScreen: View {
                     defer { resBusy = false }
                     do { try await Backend.shared.reportOrderIssue(orderId: id, issue: issue, note: note); showIssue = false; _ = try? await commerce.order(id); session.toast("Issue reported — the other side was alerted.") }
                     catch { session.toast(friendlyError(error)) }
+                }
+            }
+        }
+        .sheet(isPresented: $showResolveIssue) {
+            ResolveIssueSheet(busy: resBusy) { note in
+                resBusy = true
+                Task {
+                    defer { resBusy = false }
+                    do {
+                        try await Backend.shared.resolveOrderIssue(orderId: id, note: note)
+                        showResolveIssue = false
+                        _ = try? await commerce.order(id)
+                        session.toast("Order issue marked resolved.")
+                    } catch {
+                        session.toast(friendlyError(error))
+                    }
                 }
             }
         }
@@ -162,9 +179,9 @@ struct CloudOrderScreen: View {
                 if mine && !["PICKUP", "SHIP", "SELF_DELIVERY"].contains(cur.deliveryMode) && ["FINDING_RIDER", "ACCEPTED", "READY", "PICKED_UP", "DELIVERED"].contains(cur.status) && task?.status != "COMPLETED" {
                     if let t = try? await commerce.taskForOrder(id) { task = t }
                 }
-                if mine && cur.deliveryMode == "MARKETPLACE" && ["FINDING_RIDER", "ACCEPTED", "READY"].contains(cur.status) && ["SEARCHING", "NO_DRIVER"].contains(task?.status ?? "") {
+                if mine && cur.deliveryMode == "MARKETPLACE" && !cur.allowAutoDelivery && ["FINDING_RIDER", "ACCEPTED", "READY"].contains(cur.status) && ["SEARCHING", "NO_DRIVER"].contains(task?.status ?? "") {
                     autoQuote = await Backend.shared.autoDeliveryQuote(orderId: id)
-                } else if !["SEARCHING", "NO_DRIVER"].contains(task?.status ?? "") {
+                } else {
                     autoQuote = nil
                 }
                 if mine && cur.deliveryMode == "SELF_DELIVERY" && ["ACCEPTED", "READY", "PICKED_UP"].contains(cur.status) && selfPin == nil {
@@ -240,7 +257,34 @@ struct CloudOrderScreen: View {
                 }
                 HStack(spacing: 8) { OrderStatusPill(o.status, o.deliveryMode); PillGrey(paymentLabel(o.payment)) }.padding(.top, 12)
                 OrderStepStrip(status: o.status, mode: o.deliveryMode).padding(.top, 12)
-                if let flag = o.issueFlag, !flag.isEmpty { IssueFlagBanner(issueFlag: flag, issueNote: o.issueNote).padding(.top, 10) }
+                if let flag = o.issueFlag, !flag.isEmpty {
+                    VStack(alignment: .leading, spacing: 6) {
+                        IssueFlagBanner(issueFlag: flag, issueNote: o.issueNote)
+                        if flag != "ITEM_UNAVAILABLE" {
+                            SmallButton(resBusy ? "Updating…" : "Mark issue resolved", tonal: true, enabled: !resBusy) {
+                                showResolveIssue = true
+                            }
+                        }
+                    }.padding(.top, 10)
+                } else if let actor = o.resolutionActor, !actor.isEmpty, (!o.issueNote.isEmpty || !["CANCELLED", "REJECTED", "DELIVERY_FAILED"].contains(o.status)) {
+                    let who: String = switch actor {
+                    case "SHOP": "by the shop"
+                    case "BUYER": "by the buyer"
+                    case "DRIVER": "by the driver"
+                    case "SYSTEM": "automatically"
+                    default: ""
+                    }
+                    HStack(alignment: .top, spacing: 8) {
+                        Image(systemName: "checkmark.circle.fill").font(.system(size: 18)).foregroundStyle(BucksColor.good)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(who.isEmpty ? "Issue resolved" : "Issue resolved \(who)").font(.bucks(.titleSmall)).fontWeight(.bold).foregroundStyle(BucksColor.good)
+                            if !o.issueNote.isEmpty { Text(o.issueNote).bucks(.bodySmall).foregroundStyle(BucksColor.onSurface) }
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .padding(12)
+                    .background(RoundedRectangle(cornerRadius: 14).fill(BucksColor.goodTint))
+                    .padding(.top, 10)
+                }
                 if !vendor && o.deliveryMode == "SELF_DELIVERY" && ["ACCEPTED", "READY", "PICKED_UP"].contains(o.status), let pin = selfPin, !pin.isEmpty {
                     SelfDeliveryPinCard(pin: pin).padding(.top, 10)
                 }
@@ -251,7 +295,7 @@ struct CloudOrderScreen: View {
                         resBusy = true; Task { defer { resBusy = false }; do { _ = try await Backend.shared.respondPickupOffer(orderId: o.id, accept: false); _ = try? await commerce.order(id); session.toast("Order cancelled free.") } catch { session.toast(friendlyError(error)) } }
                     }).padding(.top, 10)
                 }
-                if !vendor, let offer = o.itemChange?.asItemChangeOffer() {
+                if !vendor && ["PLACED", "FINDING_RIDER", "ACCEPTED"].contains(o.status), let offer = o.itemChange?.asItemChangeOffer() {
                     ItemChangeBanner(offer: offer, busy: resBusy, onAccept: {
                         resBusy = true; Task { defer { resBusy = false }; do { _ = try await Backend.shared.approveOrderItemChange(orderId: o.id, accept: true); _ = try? await commerce.order(id); session.toast("Updated order confirmed.") } catch { session.toast(friendlyError(error)) } }
                     }, onCancel: {
@@ -323,6 +367,11 @@ struct CloudOrderScreen: View {
             Notice("Keep \(rupees(o.total)) in cash ready for the store's driver.").padding(.top, 18)
         }
         if o.shipped && o.status == "SHIPPED" { PrimaryButton("I received it") { commerce.markDelivered(o.id) }.padding(.top, 10) }
+        if orderDone(o.status) && !o.lines.isEmpty {
+            TintButton("Order again") {
+                commerce.reorder(o) { _ in router.push(.cart) }
+            }.padding(.top, 10)
+        }
         if let t = task, t.status != "COMPLETED", t.status != "PAID", t.status != "CANCELLED" {
             TintButton("Track delivery") { router.push(.deliveryTrack(t.id)) }.padding(.top, 10)
         }
@@ -339,34 +388,40 @@ struct CloudOrderScreen: View {
             (["ACCEPTED", "READY"].contains(o.status) && task.map { ["NO_DRIVER", "SEARCHING"].contains($0.status) } == true && taskWaitS >= 90) ||
             (o.deliveryMode == "SHIP" && o.status == "ACCEPTED" && shipAgeS >= 48 * 3600)
         )
-        if canEscape {
-            let canBoost = task.map { ["SEARCHING", "NO_DRIVER"].contains($0.status) } == true
-            let canPickup = ["MARKETPLACE", "STORE_RIDER", "SELF_DELIVERY"].contains(o.deliveryMode)
-            if canBoost && o.deliveryMode == "MARKETPLACE", let q = autoQuote, q.autoFee > 0, q.autosOnline > 0 {
-                BucksCard {
-                    Text("No bike rider nearby — voluntary Auto delivery").bucks(.titleSmall).foregroundStyle(BucksColor.onSurface)
-                    Muted("Upfront price: ₹\(q.autoFee) (\(q.extraFee > 0 ? "+₹\(q.extraFee) vs bike ₹\(q.bikeFee)" : "same as bike")) · \(q.distanceKm) km · \(q.autosOnline) auto\(q.autosOnline == 1 ? "" : "s") online. We only switch if you approve.")
-                        .padding(.top, 4)
-                    SmallButton(resBusy ? "Updating…" : "Approve Auto delivery · ₹\(q.autoFee)") {
-                        guard !resBusy else { return }
-                        resBusy = true
-                        Task {
-                            defer { resBusy = false }
-                            do {
-                                try await Backend.shared.buyerChooseAutoDelivery(orderId: o.id)
-                                _ = try? await commerce.order(id)
-                                if let t = try? await commerce.taskForOrder(id) { task = t }
-                                autoQuote = nil
-                                session.toast("Auto delivery approved at ₹\(q.autoFee) — ringing nearby autos!")
-                            } catch {
-                                session.toast(friendlyError(error))
-                            }
+        let canAutoOffer = !vendor && o.deliveryMode == "MARKETPLACE" && ["FINDING_RIDER", "ACCEPTED", "READY"].contains(o.status) && task.map { ["SEARCHING", "NO_DRIVER"].contains($0.status) } == true
+        if canAutoOffer && o.allowAutoDelivery {
+            Muted("Auto delivery approved — ringing nearby autos alongside bikes.").padding(.top, 10)
+        } else if canAutoOffer, let q = autoQuote, q.autoFee > 0, q.autosOnline > 0 {
+            let totalQty = o.lines.reduce(0) { $0 + $1.qty }
+            let isLarge = q.autoSuggestReason == "LARGE_ORDER" || totalQty >= 8 || o.subtotal >= 1500
+            let cardTitle = isLarge ? "Large order — optional Auto delivery" : "No bike rider nearby — voluntary Auto delivery"
+            BucksCard {
+                Text(cardTitle).bucks(.titleSmall).foregroundStyle(BucksColor.onSurface)
+                Muted("Upfront price: ₹\(q.autoFee) (\(q.extraFee > 0 ? "+₹\(q.extraFee) vs bike ₹\(q.bikeFee)" : "same as bike")) · \(q.distanceKm) km · \(q.autosOnline) auto\(q.autosOnline == 1 ? "" : "s") online. Bikes stay first priority; we only switch if you approve.")
+                    .padding(.top, 4)
+                SmallButton(resBusy ? "Updating…" : "Approve Auto delivery · ₹\(q.autoFee)") {
+                    guard !resBusy else { return }
+                    resBusy = true
+                    Task {
+                        defer { resBusy = false }
+                        do {
+                            try await Backend.shared.buyerChooseAutoDelivery(orderId: o.id)
+                            autoQuote = nil
+                            _ = try? await commerce.order(id)
+                            if let t = try? await commerce.taskForOrder(id) { task = t }
+                            session.toast("Auto delivery approved at ₹\(q.autoFee) — ringing nearby autos!")
+                        } catch {
+                            session.toast(friendlyError(error))
                         }
                     }
-                    .padding(.top, 10)
                 }
                 .padding(.top, 10)
             }
+            .padding(.top, 10)
+        }
+        if canEscape {
+            let canBoost = task.map { ["SEARCHING", "NO_DRIVER"].contains($0.status) } == true
+            let canPickup = ["MARKETPLACE", "STORE_RIDER", "SELF_DELIVERY"].contains(o.deliveryMode)
             BuyerEscapePanel(
                 canBoost: canBoost, canPickup: canPickup, boostTotal: o.boostFee, busy: resBusy,
                 onBoost: { amt in

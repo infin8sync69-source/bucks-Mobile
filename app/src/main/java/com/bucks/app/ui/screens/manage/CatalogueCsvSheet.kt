@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -175,6 +176,27 @@ internal fun CatalogueCsvSheet(
                 enabled = idle,
             ) {
                 startExport(isTemplate = false)
+            }
+            Spacer(Modifier.height(10.dp))
+            Muted("Quick local starter packs:")
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                CatalogueCsv.STARTER_PACKS.forEach { (key, label) ->
+                    com.bucks.app.ui.components.Chip(label, selected = false) {
+                        if (!idle) return@Chip
+                        val csvText = CatalogueCsv.exportStarterPack(key)
+                        val fileName = "bucks-${key.lowercase()}-starter.csv"
+                        scope.launch {
+                            preparing = true
+                            shareFile = withContext(Dispatchers.IO) { writeShareCsv(ctx, fileName, csvText) }
+                            pendingExport = fileName to csvText
+                            preparing = false
+                            createDoc.launch(fileName)
+                        }
+                    }
+                }
             }
 
             val savedMsg = lastSavedMessage

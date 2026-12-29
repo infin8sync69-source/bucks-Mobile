@@ -23,6 +23,16 @@ import com.bucks.app.ui.components.*
 fun JobsNearScreen(vm: BucksViewModel, onBack: () -> Unit, onOpen: (String) -> Unit, onMyApplications: (() -> Unit)? = null) {
     val jobs = vm.jobs; val s by vm.state.collectAsState()
     var type by rememberSaveable { mutableStateOf("") }   // "" = every kind
+    var inviteGap by remember { mutableStateOf<com.bucks.app.ui.SearchGap?>(null) }
+    inviteGap?.let { gap ->
+        ContextualInviteSheet(
+            gap = gap,
+            shortCode = vm.social.me?.shortCode.orEmpty(),
+            uuid = vm.social.me?.id.orEmpty(),
+            onDismiss = { inviteGap = null },
+            onToast = { vm.toast(it) },
+        )
+    }
     LaunchedEffect(s.me) { jobs.refreshNear() }
     val list = jobs.near.filter { type.isEmpty() || it.jobType == type }
     ContentColumn(Modifier.fillMaxHeight()) {
@@ -37,8 +47,27 @@ fun JobsNearScreen(vm: BucksViewModel, onBack: () -> Unit, onOpen: (String) -> U
             if (!s.locationGranted) item { Notice(stringResource(R.string.g5_jobs_location_off)) }
             when {
                 jobs.loadingNear && jobs.near.isEmpty() -> item { JobsLoading(stringResource(R.string.g5_jobs_finding)) }
-                jobs.near.isEmpty() -> item { Muted(stringResource(R.string.g5_jobs_none), Modifier.padding(top = 8.dp)) }
-                list.isEmpty() -> item { Muted(stringResource(R.string.g5_jobs_none_type, Jobs.typeLabel(type)), Modifier.padding(top = 8.dp)) }
+                jobs.near.isEmpty() -> item {
+                    val gap = com.bucks.app.ui.SearchGapClassifier.classify(
+                        surface = "JOBS",
+                        area = s.hereLabel ?: vm.social.me?.area ?: s.user?.area,
+                    )
+                    Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Muted(stringResource(R.string.g5_jobs_none))
+                        SearchGapInviteCard(gap = gap, onInvite = { inviteGap = gap })
+                    }
+                }
+                list.isEmpty() -> item {
+                    val gap = com.bucks.app.ui.SearchGapClassifier.classify(
+                        surface = "JOBS",
+                        jobTypeLabel = Jobs.typeLabel(type),
+                        area = s.hereLabel ?: vm.social.me?.area ?: s.user?.area,
+                    )
+                    Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Muted(stringResource(R.string.g5_jobs_none_type, Jobs.typeLabel(type)))
+                        SearchGapInviteCard(gap = gap, onInvite = { inviteGap = gap })
+                    }
+                }
                 else -> items(list, key = { it.id }) { j ->
                     JobCard(j.title, j.pay, j.jobType, j.createdAt, details = listOf(j.listingTitle, listOf(j.area, Jobs.distance(j.distanceM)).filter { it.isNotBlank() }.joinToString(", "))) { onOpen(j.id) }
                 }

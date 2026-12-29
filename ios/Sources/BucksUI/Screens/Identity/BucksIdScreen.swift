@@ -83,14 +83,21 @@ struct BucksIdScreen: View {
             Text(BucksIdCode.pretty(me.shortCode)).font(.bucks(.headlineMedium).monospaced().weight(.bold)).tracking(4).foregroundStyle(.white)
             Text(me.id).font(.bucks(.labelSmall)).monospaced().foregroundStyle(.white.opacity(0.55)).lineLimit(1).truncationMode(.tail)
             Rectangle().fill(.white.opacity(0.16)).frame(height: 1).padding(.vertical, 14)
+            let pro = session.proAccess
             HStack(alignment: .top) {
-                dateColumn("VALID FROM", info?.validFrom)
-                dateColumn("VALID TILL", info?.validTill)
+                dateColumn(
+                    "LICENCE VALIDITY",
+                    pro.paidActive ? "Till \(LicenceRow.day(session.proStatus?.validTill))" : "\(pro.ordersRemaining) / \(pro.freeOrdersLimit) orders left"
+                )
+                dateColumn(
+                    "DEDUCTION",
+                    pro.paidActive ? (session.proStatus?.planLabel ?? "Active plan") : "1 per successful order"
+                )
             }
             if session.proAccess.paidActive || session.proAccess.subscriptionRequired || !licences.isEmpty { cardLicences }
         }
         .padding(20).frame(maxWidth: .infinity, alignment: .leading)
-        .background(BucksColor.ink)
+        .background(LinearGradient(colors: [BucksColor.purple, Color(hex: 0x5B12C8), BucksColor.purpleDeep], startPoint: .topLeading, endPoint: .bottomTrailing))
         .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
     }
 

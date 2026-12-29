@@ -99,12 +99,13 @@ class ProMembershipAccessTest {
 
     @Test
     fun unifiedPlansUseSingleRazorpayLinkStructure() {
-        assertEquals(listOf("PRO_1M", "PRO_6M", "PRO_12M"), DEFAULT_PRO_PLANS.map { it.code })
+        assertEquals(listOf("PRO_1M", "PRO_3M", "PRO_6M", "PRO_12M"), DEFAULT_PRO_PLANS.map { it.code })
         assertEquals(
             listOf(
+                "https://razorpay.me/@buckstech/199",
                 "https://razorpay.me/@buckstech/499",
-                "https://razorpay.me/@buckstech/2499",
-                "https://razorpay.me/@buckstech/4499",
+                "https://razorpay.me/@buckstech/699",
+                "https://razorpay.me/@buckstech/1299",
             ),
             DEFAULT_PRO_PLANS.map { it.paymentLinkUrl },
         )

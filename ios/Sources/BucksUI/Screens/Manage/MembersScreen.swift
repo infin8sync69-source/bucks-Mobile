@@ -18,9 +18,21 @@ private struct ListingMembersScreen: View {
     @State private var store = ManageStore()
     @State private var code = ""
     @State private var role = "ADMIN"
+    @State private var selectedPerson: PersonHit?
+    @State private var matches: [PersonHit] = []
+    @State private var searchingPeople = false
     @State private var removeFor: MemberRow?
     @State private var scanning = false
     @State private var sending = false
+
+    private var cleanInput: String { code.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var looksDirectRef: Bool {
+        let c = cleanInput
+        if BucksQr.looksLikeBucksId(c) { return true }
+        if c.range(of: #"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"#, options: .regularExpression) != nil { return true }
+        let low = c.lowercased()
+        return low.hasPrefix("bucks:") || low.contains("?ref=")
+    }
 
     private var meId: String? { session.me?.id }
     private var listing: ListingRow? { store.listings[listingId] }
@@ -60,8 +72,25 @@ private struct ListingMembersScreen: View {
             await store.loadMembers(listingId, me: meId, toast: session.toast)
         }
         .manageQrScanner(isPresented: $scanning, onResult: { raw in
-            if case .bucksId(let c) = BucksQr.parse(raw) { code = String(c.filter { $0.isLetter || $0.isNumber }.prefix(8)) } else { session.toast("That isn't a Bucks ID code.") }
+            switch BucksQr.parse(raw) {
+            case .bucksId(let c): code = c; selectedPerson = nil
+            case .referral(let r): code = r; selectedPerson = nil
+            default:
+                if BucksQr.looksLikeReferral(raw) { code = raw.trimmingCharacters(in: .whitespacesAndNewlines); selectedPerson = nil }
+                else { session.toast("That isn't a Bucks ID or referral QR code.") }
+            }
         }, onError: { session.toast($0) })
+        .task(id: "\(code)|\(selectedPerson?.id ?? "")") {
+            guard selectedPerson == nil, session.me != nil, cleanInput.count >= 2, !looksDirectRef else {
+                matches = []; searchingPeople = false; return
+            }
+            try? await Task.sleep(nanoseconds: 250_000_000)
+            if Task.isCancelled { return }
+            searchingPeople = true; defer { searchingPeople = false }
+            let found = (try? await Backend.shared.searchPeople(cleanInput)) ?? []
+            if Task.isCancelled { return }
+            matches = Array(found.filter { $0.id != meId }.prefix(5))
+        }
         .bucksConfirm(isPresented: Binding(get: { removeFor != nil }, set: { if !$0 { removeFor = nil } }),
                       title: removeTitle, message: removeMessage, confirmTitle: removeFor?.profileId == meId ? "Leave" : "Remove", destructive: true) {
             if let m = removeFor { Task { if await store.removeMember(listingId: listingId, profileId: m.profileId, me: meId, toast: session.toast) { session.listings.refresh(); router.pop() } } }
@@ -90,10 +119,43 @@ private struct ListingMembersScreen: View {
 
     @ViewBuilder private var invite: some View {
         SectionTitle("Invite someone").padding(.top, 24).padding(.bottom, 4)
-        Muted("Ask for their Bucks ID (Account > Your Bucks ID) or scan it. They get an invite to accept under My listings > Invites.").padding(.bottom, 10)
+        Muted("Search by name, paste a full UUID, enter an 8-char Bucks ID, or scan a QR.").padding(.bottom, 10)
         HStack(spacing: 8) {
-            BucksField(Binding(get: { code }, set: { code = String($0.uppercased().filter { $0.isLetter || $0.isNumber }.prefix(8)) }), placeholder: "Bucks ID").bucksAutocapCharacters()
-            IconAction("qrcode.viewfinder", "Scan a Bucks ID") { scanning = true }
+            BucksField(Binding(get: { code }, set: { code = String($0.prefix(160)); selectedPerson = nil }), placeholder: "Name, Bucks ID, or UUID")
+            IconAction("qrcode.viewfinder", "Scan a Bucks ID or referral QR") { scanning = true }
+        }
+        if searchingPeople { ProgressView().progressViewStyle(.linear).padding(.top, 4) }
+        if let p = selectedPerson {
+            BucksCard(tint: true, padding: 10) {
+                HStack(spacing: 10) {
+                    Avatar(initials: initials(p.name.isEmpty ? "?" : p.name), size: 34)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(p.name).bucks(.titleSmall).foregroundStyle(BucksColor.onSurface).lineLimit(1)
+                        Muted([p.area.isEmpty ? nil : p.area, p.shortCode.isEmpty ? nil : p.shortCode].compactMap { $0 }.joined(separator: " · "), maxLines: 1)
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                    Button { selectedPerson = nil; code = "" } label: { Image(systemName: "xmark").foregroundStyle(BucksColor.onSurfaceVariant).frame(width: 32, height: 32) }.buttonStyle(.plain).accessibilityLabel("Clear")
+                }
+            }.padding(.top, 6)
+        } else if !matches.isEmpty {
+            BucksCard(padding: 4) {
+                VStack(spacing: 0) {
+                    ForEach(Array(matches.enumerated()), id: \.element.id) { idx, p in
+                        Button {
+                            selectedPerson = p; code = p.name
+                        } label: {
+                            HStack(spacing: 10) {
+                                Avatar(initials: initials(p.name.isEmpty ? "?" : p.name), size: 36)
+                                VStack(alignment: .leading, spacing: 0) {
+                                    Text(p.name).bucks(.titleSmall).foregroundStyle(BucksColor.onSurface).lineLimit(1)
+                                    Muted([p.area.isEmpty ? nil : p.area, p.shortCode.isEmpty ? nil : p.shortCode].compactMap { $0 }.joined(separator: " · "), maxLines: 1)
+                                }.frame(maxWidth: .infinity, alignment: .leading)
+                                Text("Select").font(.bucks(.labelLarge)).foregroundStyle(BucksColor.primary)
+                            }.padding(.horizontal, 10).padding(.vertical, 8).contentShape(Rectangle())
+                        }.buttonStyle(.plain)
+                        if idx < matches.count - 1 { BucksDivider() }
+                    }
+                }
+            }.padding(.top, 6)
         }
         FieldLabel("Role")
         HStack(spacing: 8) {
@@ -108,7 +170,7 @@ private struct ListingMembersScreen: View {
                 .task { await session.commerce.loadDeliveryRadius() }
             ShareSmallButton(title: "Send them the Bucks app", text: Invite.shareText(Invite.storeRider(shop: title)), tonal: true).fixedSize().padding(.top, 8)
         }
-        PrimaryButton("Send invite", enabled: BucksQr.looksLikeBucksId(code) && !sending) { Task { await send() } }.padding(.top, 14)
+        PrimaryButton("Send invite", enabled: (selectedPerson != nil || looksDirectRef) && !sending) { Task { await send() } }.padding(.top, 14)
         let pending = store.sentInvites[listingId] ?? []
         if !pending.isEmpty {
             SectionTitle("Invites sent").padding(.top, 24).padding(.bottom, 4)
@@ -139,6 +201,10 @@ private struct ListingMembersScreen: View {
 
     private func send() async {
         sending = true; defer { sending = false }
-        if await store.invite(listingId: listingId, bucksId: code, role: role, toast: session.toast) { code = "" }
+        let chosen = selectedPerson
+        let targetRef = (chosen?.shortCode.isEmpty == false ? chosen?.shortCode : nil) ?? chosen?.id ?? cleanInput
+        if await store.invite(listingId: listingId, bucksId: targetRef, role: role, displayLabel: chosen?.name, toast: session.toast) {
+            code = ""; selectedPerson = nil; matches = []
+        }
     }
 }

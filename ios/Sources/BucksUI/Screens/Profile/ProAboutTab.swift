@@ -146,8 +146,10 @@ struct ProAboutTab: View {
     }
 
     private func header(_ p: ProProfileRow) -> some View {
-        BucksCard(tint: true) {
-            HStack(alignment: .top) {
+        let avatarUrl: String? = mine ? session.me?.photoUrl : profileId.flatMap { session.social.photoOf($0) }
+        return BucksCard(tint: true) {
+            HStack(alignment: .center, spacing: 12) {
+                Avatar(initials: initials(name.isEmpty ? "?" : name), size: 52, photoUrl: avatarUrl)
                 VStack(alignment: .leading, spacing: 2) {
                     if !p.headline.isEmpty { Text(p.headline).bucks(.titleMedium).fontWeight(.semibold).foregroundStyle(BucksColor.onSurface).accessibilityAddTraits(.isHeader) }
                     else if mine { Muted("Add a headline, like \"Electrician · 8 years\".") }
@@ -155,6 +157,12 @@ struct ProAboutTab: View {
                                  p.languages.isEmpty ? nil : p.languages.joined(separator: ", ")].compactMap { $0 }
                     if !facts.isEmpty { Muted(facts.joined(separator: " · ")) }
                 }.frame(maxWidth: .infinity, alignment: .leading)
+                if let pid = profileId {
+                    Button { router.push(.moments(pid)) } label: {
+                        Image(systemName: "sparkles").font(.system(size: 18, weight: .semibold)).foregroundStyle(BucksColor.primary)
+                            .frame(width: 40, height: 40).contentShape(Rectangle())
+                    }.buttonStyle(.plain).accessibilityLabel("View moments")
+                }
                 if mine { SmallButton("Edit", tonal: true) { editor = .intro(p) }.fixedSize() }
             }
             if !p.openTo.isEmpty {

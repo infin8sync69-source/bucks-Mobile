@@ -76,6 +76,12 @@ begin
     raise exception 'document not found';
   end if;
 
+  if vis = 'PUBLIC' and upper(coalesce(ld.doc_type, '')) in (
+    'OWNER_ID', 'ID', 'AADHAAR', 'PAN', 'DRIVING_LICENCE', 'RC', 'INSURANCE', 'PERMIT'
+  ) then
+    raise exception 'sensitive identity and vehicle documents cannot be made public; choose On request or Private';
+  end if;
+
   -- If already linked in listing_showcase_docs, simply update visibility (fast path).
   select id into sd_id from public.listing_showcase_docs where path = ld.path for update;
   if found then

@@ -112,11 +112,31 @@ private struct DeliveryBody: View {
         return p
     }
 
+    private var deliveryKind: String {
+        let rk = rider?.kind.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !rk.isEmpty { return rk.uppercased() }
+        let tk = t.vehicleKind.trimmingCharacters(in: .whitespacesAndNewlines)
+        return tk.isEmpty ? "BIKE" : tk.uppercased()
+    }
+    private var vehicleLabel: String {
+        switch deliveryKind {
+        case "AUTO": "Auto"
+        case "CAB": "Cab"
+        default: "Bike"
+        }
+    }
+    private var vehiclePluralLabel: String {
+        switch deliveryKind {
+        case "AUTO": "Autos"
+        case "CAB": "Cabs"
+        default: "Bikes"
+        }
+    }
     private var texts: (String, String) {
         switch t.status {
         case "SEARCHING":
             return stale ? ("No driver yet", "Nobody nearby took it in time. Message the shop: it can send its own driver if it has one, or refund you.")
-                         : ("Finding a driver", "Bikes near \(shopName) are being rung. The first to accept collects your order.")
+                         : ("Finding a driver", "\(vehiclePluralLabel) near \(shopName) are being rung. The first to accept collects your order.")
         case "MATCHED": return ("Driver on the way to the shop", at.map { String(format: "%.1f km from %@", Geo.distanceKm($0, shop), shopName) } ?? "Heading to \(shopName)")
         case "ARRIVED": return ("Driver is at the shop", "They'll call you for the pickup PIN below, then bring your order.")
         case "IN_PROGRESS": return ("On the way to you", at.map { String(format: "%.1f km away", Geo.distanceKm($0, door)) } ?? "Your order has left the shop")
@@ -131,7 +151,7 @@ private struct DeliveryBody: View {
         switch t.status {
         case "COMPLETED", "PAID": "checkmark.circle.fill"
         case "CANCELLED", "NO_DRIVER", "SEARCHING": "nosign"
-        default: "bicycle"
+        default: vehicleSymbol(deliveryKind)
         }
     }
 
@@ -147,9 +167,9 @@ private struct DeliveryBody: View {
         let (headline, detail) = texts
         HStack(spacing: 12) {
             if t.status == "SEARCHING" && !stale {
-                PulseRings { VehicleArtwork(kind: "BIKE", size: CGSize(width: 42, height: 30), framed: false) }.frame(width: 52, height: 52)
+                PulseRings { VehicleArtwork(kind: deliveryKind, size: CGSize(width: 42, height: 30), framed: false) }.frame(width: 52, height: 52)
             } else if ["MATCHED", "ARRIVED", "IN_PROGRESS"].contains(t.status) {
-                VehicleArtwork(kind: "BIKE", size: CGSize(width: 56, height: 40))
+                VehicleArtwork(kind: deliveryKind, size: CGSize(width: 56, height: 40))
             } else {
                 Avatar(systemImage: icon, size: 48)
             }
@@ -164,14 +184,14 @@ private struct DeliveryBody: View {
                 Avatar(initials: initials(rider.name.isEmpty ? "R" : rider.name), size: 44)
                 VStack(alignment: .leading, spacing: 0) {
                     Text(rider.name.isEmpty ? "Your driver" : rider.name).bucks(.titleSmall).foregroundStyle(BucksColor.onSurface)
-                    let bike = [rider.model, rider.plate].filter { !$0.isEmpty }.joined(separator: " · ")
-                    Muted(bike.isEmpty ? "Bike" : bike)
+                    let vehicleInfo = [rider.model, rider.plate].filter { !$0.isEmpty }.joined(separator: " · ")
+                    Muted(vehicleInfo.isEmpty ? vehicleLabel : vehicleInfo)
                 }.frame(maxWidth: .infinity, alignment: .leading)
                 TrustBadge(up: rider.up, down: rider.down, compact: true)
             }
             if moving { MessageBar(hint: "Message your driver", onCall: onCall, onMessage: onMessage).padding(.top, 12) }
         } else if t.status == "SEARCHING" && !stale {
-            Muted("Your driver's name and bike will show here once someone accepts.")
+            Muted("Your driver's name and \(vehicleLabel.lowercased()) will show here once someone accepts.")
         }
         if ["SEARCHING", "MATCHED", "ARRIVED"].contains(t.status) && !stale { pinCard }
         RoutePoints(pickup: t.pickupLabel.isEmpty ? "Shop" : t.pickupLabel, drop: t.dropLabel.isEmpty ? "Your location" : t.dropLabel).padding(.top, 14)

@@ -53,6 +53,19 @@ struct CatalogueCsvSheet: View {
                         prepareExport(isTemplate: false)
                     }.padding(.top, 8)
 
+                    Muted("Quick local starter packs:").padding(.top, 10)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(CatalogueCsv.starterPacks, id: \.key) { pack in
+                                BucksChip(pack.label, selected: false) {
+                                    guard idle else { return }
+                                    prepareStarterPack(pack.key)
+                                }
+                            }
+                        }
+                        .padding(.top, 4)
+                    }
+
                     if savedNote != nil || shareFileUrl != nil {
                         BucksCard(tint: true) {
                             HStack(spacing: 10) {
@@ -142,7 +155,10 @@ struct CatalogueCsvSheet: View {
                                     .font(.bucks(.titleMedium)).foregroundStyle(BucksColor.onSurface)
                             }
                             if !done.imageWarnings.isEmpty {
-                                Notice("\(done.imageWarnings.count) photo links could not be fetched (items saved without those images).").padding(.top, 10)
+                                let keptExisting = done.imageWarnings.contains { $0.contains("kept ") }
+                                Notice(keptExisting
+                                       ? "\(done.imageWarnings.count) photo notes (existing photos were kept where downloads failed)."
+                                       : "\(done.imageWarnings.count) photo links could not be fetched (items saved without those images).").padding(.top, 10)
                                 ForEach(Array(done.imageWarnings.prefix(5)), id: \.self) { msg in
                                     Muted(msg).padding(.top, 3)
                                 }
@@ -189,6 +205,17 @@ struct CatalogueCsvSheet: View {
             preparing = false
             showExporter = true
         }
+    }
+
+    private func prepareStarterPack(_ key: String) {
+        let csv = CatalogueCsv.exportStarterPack(key)
+        let name = "bucks-\(key.lowercased())-starter.csv"
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent(name)
+        try? Data(csv.utf8).write(to: tmp, options: .atomic)
+        exportDoc = CsvExportDocument(content: csv)
+        exportFileName = name
+        shareFileUrl = tmp
+        showExporter = true
     }
 
     private func loadCsvFile(at url: URL) {

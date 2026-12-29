@@ -90,6 +90,44 @@ class Commerce(private val scope: CoroutineScope, private val social: Social, pr
     fun remove(itemId: String) { putStores(stores.mapNotNull { st -> val ls = st.lines.filterNot { it.item.id == itemId }; if (ls.isEmpty()) null else st.copy(lines = ls) }) }
     fun clearStore(listingId: String) { putStores(stores.filterNot { it.listing.id == listingId }) }
     fun clear() { putStores(emptyList()) }
+
+    /**
+     * One-tap repeat order from any past order: re-reads the live listing and live catalogue,
+     * skips deleted or out-of-stock items honestly, caps qty to live stock, and opens the cart.
+     */
+    fun reorder(order: CloudOrderRow, onDone: (Int) -> Unit) = go {
+        val listing = runCatching { Backend.listingsByIds(listOf(order.listingId)).firstOrNull() }.getOrNull()
+        if (listing == null || listing.status != "LIVE") {
+            toast("This shop isn't accepting orders right now."); return@go
+        }
+        if (!listing.online) {
+            toast("This shop is closed right now."); return@go
+        }
+        val liveItems = runCatching { Backend.items(order.listingId) }.getOrNull()
+        if (liveItems == null) {
+            toast("Couldn't check live stock. Try again."); return@go
+        }
+        val byId = liveItems.mapNotNull { it.id?.let { id -> id to it } }.toMap()
+        var added = 0
+        var skipped = 0
+        for (line in order.lines) {
+            val item = byId[line.itemId]
+            val avail = item?.stock
+            if (item == null || !item.inStock || (avail != null && avail <= 0)) {
+                skipped++; continue
+            }
+            val qty = line.qty.coerceIn(1, avail ?: 99)
+            add(listing, item, qty)
+            added++
+        }
+        if (added == 0) {
+            toast("None of those items are in stock right now.")
+        } else {
+            val note = if (skipped > 0) " ($skipped unavailable)" else ""
+            toast("Added $added ${if (added == 1) "item" else "items"} to cart$note.")
+            onDone(added)
+        }
+    }
     /** Kept so older call sites compile; the cart no longer asks to switch stores. */
     fun confirmSwitch() {}
     fun dismissSwitch() {}
@@ -239,7 +277,7 @@ class Commerce(private val scope: CoroutineScope, private val social: Social, pr
         if (liveListing != listingId) { stopOrders(); vendorOrders = emptyList(); vendorLoaded = false }
         go { val rows = Backend.vendorOrders(listingId); vendorOrders = rows; vendorLoaded = true; social.namesFor(rows.map { it.buyerId }); rows.forEach { orders[it.id] = it }
             // Each local delivery in progress: who has it, or that nobody does yet (the shop can ring again or send its rider).
-            rows.filter { it.status in setOf("ACCEPTED", "READY", "PICKED_UP") && it.deliveryMode !in setOf("PICKUP", "SHIP") }.forEach { runCatching { refreshDelivery(it.id) } }
+            rows.filter { it.status in setOf("FINDING_RIDER", "ACCEPTED", "READY", "PICKED_UP") && it.deliveryMode !in setOf("PICKUP", "SHIP") }.forEach { runCatching { refreshDelivery(it.id) } }
             runCatching { riders[listingId] = DeliveryBackend.storeRiders(listingId) } }
         if (liveListing == listingId && liveJob?.isActive == true) return
         stopOrders()   // a channel whose collector died is closed before a new one opens

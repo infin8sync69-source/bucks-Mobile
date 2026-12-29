@@ -98,7 +98,8 @@ struct CloudCartScreen: View {
                 if ships(st) { cartOptionRow("truck.box.fill", "Ship to my address", shipFee(st) == 0 ? "Free shipping" : "Shipping \(rupees(shipFee(st)))", selected: mode == "SHIP") { modes[shop.id] = "SHIP"; modeSheetFor = nil } }
                 if near(st) {
                     let mpReason = modeUnavailableReason(st, mode: "MARKETPLACE")
-                    cartOptionRow("bicycle", "Delivery by a Bucks driver", mpReason ?? (freeDelivery ? "Free delivery" : "₹20 + ₹8/km · paid at door"), selected: mode == "MARKETPLACE", enabled: mpReason == nil) { modes[shop.id] = "MARKETPLACE"; modeSheetFor = nil }
+                    let mpSub = mpReason ?? (isAutoOnly(st) ? "No bikes online · Auto fallback (voluntary upfront quote)" : (freeDelivery ? "Free delivery" : "₹20 + ₹8/km · paid at door"))
+                    cartOptionRow("bicycle", "Delivery by a Bucks driver", mpSub, selected: mode == "MARKETPLACE", enabled: mpReason == nil) { modes[shop.id] = "MARKETPLACE"; modeSheetFor = nil }
                     if hasRiders[shop.id] == true || (readiness[shop.id]?.storeRidersTotal ?? 0) > 0 {
                         let srReason = modeUnavailableReason(st, mode: "STORE_RIDER")
                         cartOptionRow("storefront.fill", "Store's own driver", srReason ?? (freeDelivery ? "Free delivery" : "₹20 + ₹8/km · with order"), selected: mode == "STORE_RIDER", enabled: srReason == nil) { modes[shop.id] = "STORE_RIDER"; modeSheetFor = nil }
@@ -166,6 +167,31 @@ struct CloudCartScreen: View {
         let above = num(st, "free_ship_above")
         return above > 0 && st.amount >= above ? 0 : num(st, "ship_fee")
     }
+    private func marketplaceAvailable(_ r: ShopDeliveryReadiness) -> Bool {
+        r.marketplaceState == "AVAILABLE" || r.marketplaceState == "AUTO_ONLY"
+    }
+    private func isAutoOnly(_ st: CommerceStore.StoreCart) -> Bool {
+        guard near(st), let r = readiness[st.listing.id] else { return false }
+        return r.marketplaceState == "AUTO_ONLY"
+    }
+    private func isLargeOrder(_ st: CommerceStore.StoreCart) -> Bool {
+        st.count >= 8 || st.amount >= 1500
+    }
+    private func autoSuggestionReason(_ st: CommerceStore.StoreCart) -> String? {
+        guard near(st), modeOf(st) == "MARKETPLACE" else { return nil }
+        let r = readiness[st.listing.id]
+        let noBike = r.map { $0.bikesOnline == 0 && $0.autosOnline > 0 } ?? false
+        let serverAuto = r?.autoSuggested == true
+        let serverReason = r?.autoSuggestReason
+        if isAutoOnly(st) || noBike || serverReason == "NO_BIKE" {
+            let n = r?.autosOnline ?? 0
+            return "No bike riders are online right now, but \(n) auto\(n == 1 ? "" : "s") are nearby. Bikes stay first priority; after placing the order, you can voluntarily approve Auto delivery at an upfront quoted price (never forced)."
+        }
+        if serverAuto || serverReason == "LARGE_ORDER" || isLargeOrder(st) {
+            return "Large order (\(st.count) items · \(rupees(st.amount))). Bike riders stay first priority; if your order needs more space, you can optionally approve Auto delivery at an upfront quote on the order screen."
+        }
+        return nil
+    }
     private func modeUnavailableReason(_ st: CommerceStore.StoreCart, mode: String) -> String? {
         guard near(st), let r = readiness[st.listing.id] else { return nil }
         let km = max(1, r.deliveryRadiusM / 1000)
@@ -191,13 +217,13 @@ struct CloudCartScreen: View {
         else if m == "STORE_RIDER" && hasRiders[id] != true && (r?.storeRidersTotal ?? 0) == 0 { candidate = "MARKETPLACE" }
         else if m != "SHIP" && !near(st) && ships(st) { candidate = "SHIP" }
         else { candidate = m }
-        if candidate == "MARKETPLACE", near(st), let r, r.marketplaceState != "AVAILABLE" {
+        if candidate == "MARKETPLACE", near(st), let r, !marketplaceAvailable(r) {
             if r.storeRiderState == "AVAILABLE" { return "STORE_RIDER" }
             if ships(st) { return "SHIP" }
             return "PICKUP"
         }
         if candidate == "STORE_RIDER", near(st), let r, r.storeRiderState != "AVAILABLE" {
-            if r.marketplaceState == "AVAILABLE" { return "MARKETPLACE" }
+            if marketplaceAvailable(r) { return "MARKETPLACE" }
             if ships(st) { return "SHIP" }
             return "PICKUP"
         }
@@ -295,7 +321,7 @@ struct CloudCartScreen: View {
 
             if blocked(st) { Notice("\(shop.title) is too far for local delivery and doesn't ship. Remove it from the cart, or ask them to switch on shipping.").padding(.top, 10) }
             let modeTitle = mode == "SHIP" ? "Ship to my address" : mode == "STORE_RIDER" ? "Store's own driver" : mode == "PICKUP" ? "I'll pick up" : "Delivery by a Bucks driver"
-            let modeSub = mode == "SHIP" ? (shipFee(st) == 0 ? "Free shipping" : "Shipping \(rupees(shipFee(st)))") : mode == "PICKUP" ? (shop.area.isEmpty ? "No delivery fee" : shop.area) : (freeDelivery ? "Free delivery" : "₹20 + ₹8/km · paid at door")
+            let modeSub = mode == "SHIP" ? (shipFee(st) == 0 ? "Free shipping" : "Shipping \(rupees(shipFee(st)))") : mode == "PICKUP" ? (shop.area.isEmpty ? "No delivery fee" : shop.area) : (mode == "MARKETPLACE" && isAutoOnly(st)) ? "Auto fallback · voluntary upfront quote" : (freeDelivery ? "Free delivery" : "₹20 + ₹8/km · paid at door")
             let modeIcon = mode == "SHIP" ? "truck.box.fill" : mode == "STORE_RIDER" ? "storefront.fill" : mode == "PICKUP" ? "figure.walk" : "bicycle"
             VStack(spacing: 0) {
                 Button { modeSheetFor = st } label: {
@@ -323,11 +349,19 @@ struct CloudCartScreen: View {
             .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(BucksColor.surface))
             .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(BucksColor.outlineVariant, lineWidth: 1))
             .padding(.top, 12)
+            if let autoMsg = autoSuggestionReason(st) {
+                Notice(autoMsg).padding(.top, 10)
+            }
             // Surface real local delivery supply gap even after auto-switching safely to Pick-up.
-            if let gapMsg = modeUnavailableReason(st, mode: "MARKETPLACE") ?? noRiderWarning(shop.title, mode: mode, near: near(st), riderIds: riderIds[shop.id], agents: agents[shop.id]) {
+            let mpGap = modeUnavailableReason(st, mode: "MARKETPLACE")
+            let riderWarn = (mode == "MARKETPLACE" && isAutoOnly(st)) ? nil : noRiderWarning(shop.title, mode: mode, near: near(st), riderIds: riderIds[shop.id], agents: agents[shop.id])
+            if let gapMsg = mpGap ?? riderWarn {
                 Notice("\(gapMsg). Order for pick-up or invite a rider to unlock delivery here.").padding(.top, 10).padding(.bottom, 4)
                 ShareSmallButton(title: "Invite a delivery rider", text: Invite.shareText(Invite.deliveryAgent(near: shop.area.isEmpty ? shop.title : shop.area)), tonal: true)
                     .fixedSize().padding(.bottom, 6)
+            } else if isAutoOnly(st) {
+                ShareSmallButton(title: "Invite a delivery rider", text: Invite.shareText(Invite.deliveryAgent(near: shop.area.isEmpty ? shop.title : shop.area)), tonal: true)
+                    .fixedSize().padding(.top, 6).padding(.bottom, 6)
             }
             // Each shop is its own cart (QA BUG-062/063): with more than one, any shop can be checked out on its own; the rest stay here.
             if stores.count > 1 {

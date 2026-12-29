@@ -40,6 +40,7 @@ import kotlinx.serialization.json.put
     @SerialName("accepted_at") val acceptedAt: String? = null,
     @SerialName("assigned_to") val assignedTo: String? = null,
     @SerialName("boost_fee") val boostFee: Int = 0,
+    @SerialName("allow_auto_delivery") val allowAutoDelivery: Boolean = false,
     @SerialName("pickup_offered_at") val pickupOfferedAt: String? = null,
     @SerialName("item_change") val itemChange: JsonObject? = null,
     @SerialName("issue_flag") val issueFlag: String? = null,
@@ -56,20 +57,25 @@ import kotlinx.serialization.json.put
         fun f(k: String) = (a[k] as? kotlinx.serialization.json.JsonPrimitive)?.content?.trim().orEmpty()
         listOf(f("name"), f("phone"), f("line1"), f("line2"), listOf(f("city"), f("state")).filter { it.isNotBlank() }.joinToString(", ") + " " + f("pincode")).filter { it.isNotBlank() }.joinToString("\n")
     }.orEmpty()
-    /** Everything the buyer pays for this order: items plus the rider's fee unless the shop offers free delivery. */
-    val total: Int get() = buyerTotal(subtotal, deliveryFee, feePaidBy)
+    /** Everything the buyer pays for this order: items, the rider's fee unless the shop offers free delivery, and any buyer-added boost (local delivery only). */
+    val total: Int get() = buyerTotal(subtotal, deliveryFee, feePaidBy, if (deliveryMode in setOf("PICKUP", "SHIP")) 0 else boostFee)
     /**
-     * The part of [total] the buyer pays the Bucks rider directly at the door (UPI or cash): the fee of a marketplace delivery.
-     * The rider is independent of the shop and collects their own fare, so it never goes into the shop's UPI amount.
-     * With free delivery the shop settles the rider itself, so this is 0.
+     * The part of [total] the buyer pays the Bucks rider directly at the door (UPI or cash): the fee of a marketplace delivery
+     * plus any buyer-added rider boost. The rider is independent of the shop and collects their own fare, so it never goes into
+     * the shop's UPI amount. With free delivery the shop settles the base fee itself, so only a buyer-added boost is paid at the door.
      */
-    val feeAtDoor: Int get() = if (deliveryMode == "MARKETPLACE" && feePaidBy == "BUYER") deliveryFee else 0
+    val feeAtDoor: Int get() = when {
+        deliveryMode != "MARKETPLACE" -> 0
+        feePaidBy == "BUYER" -> deliveryFee + boostFee.coerceAtLeast(0)
+        else -> boostFee.coerceAtLeast(0)
+    }
     /** What the buyer pays the shop: items, plus the delivery fee only when the shop's own rider delivers (the shop pays that rider). */
     val toShop: Int get() = total - feeAtDoor
 }
 
-/** Items plus the delivery fee when the buyer pays it; the same rule for [CloudOrderRow] and [OrderRow] lists. */
-fun buyerTotal(subtotal: Int, deliveryFee: Int, feePaidBy: String): Int = subtotal + if (feePaidBy == "BUYER") deliveryFee else 0
+/** Items plus the delivery fee (when the buyer pays it) and any buyer-added rider boost; shared by [CloudOrderRow] and [OrderRow] lists. */
+fun buyerTotal(subtotal: Int, deliveryFee: Int, feePaidBy: String, boostFee: Int = 0): Int =
+    subtotal + (if (feePaidBy == "BUYER") deliveryFee else 0) + boostFee.coerceAtLeast(0)
 
 /** Counterparty details while an order is live: the buyer gets the shop owner's phone and UPI link, the shop gets the buyer's phone. */
 @Serializable data class OrderContactRow(val phone: String? = null, @SerialName("upi_uri") val upiUri: String? = null, val name: String? = null)

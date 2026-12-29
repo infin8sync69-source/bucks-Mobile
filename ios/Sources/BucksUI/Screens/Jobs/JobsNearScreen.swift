@@ -6,6 +6,7 @@ struct JobsNearScreen: View {
     @Environment(AppSession.self) private var session
     @Environment(Router.self) private var router
     @State private var type = ""   // "" = every kind
+    @State private var inviteGap: SearchGap?
 
     var body: some View {
         let jobs = session.jobs
@@ -27,9 +28,17 @@ struct JobsNearScreen: View {
                     if jobs.loadingNear && jobs.near.isEmpty {
                         JobsLoading(text: "Finding jobs near you…")
                     } else if jobs.near.isEmpty {
-                        Muted("No open jobs within 15 km right now. Businesses post here when they need people; check back in a day or two. Meanwhile, add a skill profile under Menu > Bucks Pro so they can find you.").padding(.top, 8)
+                        let gap = SearchGapClassifier.classify(surface: "JOBS", area: session.hereLabel ?? session.me?.area)
+                        VStack(alignment: .leading, spacing: 10) {
+                            Muted("No open jobs within 15 km right now. Businesses post here when they need people; check back in a day or two. Meanwhile, add a skill profile under Menu > Bucks Pro so they can find you.")
+                            SearchGapInviteCard(gap: gap) { inviteGap = gap }
+                        }.padding(.top, 8)
                     } else if list.isEmpty {
-                        Muted("No \(JobsStore.typeLabel(type).lowercased()) jobs nearby. Tap All to see every job.").padding(.top, 8)
+                        let gap = SearchGapClassifier.classify(surface: "JOBS", jobTypeLabel: JobsStore.typeLabel(type), area: session.hereLabel ?? session.me?.area)
+                        VStack(alignment: .leading, spacing: 10) {
+                            Muted("No \(JobsStore.typeLabel(type).lowercased()) jobs nearby. Tap All to see every job.")
+                            SearchGapInviteCard(gap: gap) { inviteGap = gap }
+                        }.padding(.top, 8)
                     } else {
                         ForEach(list) { j in
                             JobCard(title: j.title, pay: j.pay, type: j.jobType, createdAt: j.createdAt,
@@ -42,5 +51,6 @@ struct JobsNearScreen: View {
         .frame(maxHeight: .infinity, alignment: .top)
         .bucksBackground().bucksHideNavigationBar()
         .task(id: session.me?.id) { await session.jobs.refreshNear().value }
+        .sheet(item: $inviteGap) { gap in ContextualInviteSheet(gap: gap) }
     }
 }

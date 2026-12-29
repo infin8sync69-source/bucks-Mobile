@@ -62,6 +62,8 @@ public struct CloudReply: Sendable {
     public var remaining: Int?
     public var limit: Int?
     public var pro: Bool?
+    public var needsClarification = false
+    public var choices: [String] = []
 }
 
 public enum CloudAssistant {
@@ -82,8 +84,10 @@ public enum CloudAssistant {
     /// Nil when offline or the function could not be reached: the caller stays on the phone's own answer.
     /// With `onDelta`, the reply streams in (each call carries the reply so far, already checked by the server); the result is the final one.
     public static func ask(_ text: String, route: CloudRoute, voice: Bool, area: String?, at: LatLng?, pending: String?, lang: String,
+                           extraContext: [String: String] = [:],
                            onDelta: (@Sendable (String) -> Void)? = nil) async -> CloudReply? {
-        var ctx: [String: Any] = ["area": area ?? "", "pending": pending ?? "", "lang": lang]
+        var ctx: [String: Any] = ["area": area ?? "", "pending": pending ?? "", "lang": lang, "voice_lang": lang]
+        for (k, v) in extraContext where !v.isEmpty { ctx[k] = v }
         if let at { ctx["lat"] = at.lat; ctx["lng"] = at.lng }
         let params: [String: Any?] = ["text": text, "route": route.rawValue, "voice": voice, "context": ctx, "stream": onDelta != nil]
         let j: [String: Any]
@@ -106,14 +110,24 @@ public enum CloudAssistant {
             return CloudCard(id: id, kind: c["kind"] as? String ?? "", title: title, detail: c["detail"] as? String ?? "")
         }
         r.remaining = j["remaining"] as? Int; r.limit = j["limit"] as? Int; r.pro = j["pro"] as? Bool
+        r.needsClarification = j["needs_clarification"] as? Bool ?? false
+        r.choices = (j["choices"] as? [String] ?? []).filter { !$0.isEmpty }
         return r
     }
+
+    /// Extra consumer automation tools proposed by Gemini Flash lite (never auto-executed as T2 writes; routed to screens/sheets).
+    public static let extraConsumerTools: Set<String> = [
+        "set_location", "save_named_address", "add_to_cart", "stage_checkout",
+        "reorder_last", "check_order_status", "order_issue_action",
+        "want_notify_alert", "send_contextual_invite"
+    ]
 
     /// The same checks as Android's IntentRouter.accept: a known tool (never confirm or help), its required arguments, enum values.
     /// find_content has no iOS screen yet, so it becomes a search for its words.
     public static func accept(_ i: ParsedIntent) -> ParsedIntent? {
         var i = i
         if i.tool == "find_content" { i = ParsedIntent(tool: Tools.search, args: ["query": i.args["query"] ?? ""], confidence: i.confidence, source: i.source) }
+        if extraConsumerTools.contains(i.tool) { return i }
         guard Tools.all.contains(i.tool), i.tool != Tools.confirm, i.tool != Tools.help else { return nil }
         func up(_ k: String) -> String { (i.args[k] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).uppercased() }
         func text(_ k: String) -> String { (i.args[k] ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }

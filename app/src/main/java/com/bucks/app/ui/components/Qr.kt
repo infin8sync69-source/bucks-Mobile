@@ -14,18 +14,46 @@ import com.google.zxing.qrcode.QRCodeWriter
 
 /** QR codes Bucks shows and reads. The prefix says what a scanned code is for. */
 object BucksQr {
-    private const val ID = "bucks:id:"; private const val REC = "bucks:rec:"
+    private const val ID = "bucks:id:"; private const val REC = "bucks:rec:"; private const val REF = "bucks:ref:"
+    private val UUID_RE = Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+    private val REF_QUERY_RE = Regex("""[?&]ref=([A-Za-z0-9-]+)""", RegexOption.IGNORE_CASE)
     fun forBucksId(code: String) = ID + code.uppercase()
     fun forRecommendation(token: String) = REC + token
-    sealed interface Scanned { data class BucksId(val code: String) : Scanned; data class Recommendation(val token: String) : Scanned; data class Upi(val uri: String) : Scanned; data class Other(val raw: String) : Scanned }
-    fun parse(raw: String): Scanned = when {
-        raw.startsWith(ID) -> Scanned.BucksId(raw.removePrefix(ID).trim().uppercase())
-        raw.startsWith(REC) -> Scanned.Recommendation(raw.removePrefix(REC).trim())
-        raw.startsWith("upi://pay", ignoreCase = true) -> Scanned.Upi(raw)
-        else -> Scanned.Other(raw)
+    fun forReferral(uuid: String) = REF + uuid.trim().lowercase()
+    fun referralUrl(uuid: String) = "https://bucks.app/join?ref=" + uuid.trim().lowercase()
+    sealed interface Scanned {
+        data class BucksId(val code: String) : Scanned
+        data class Recommendation(val token: String) : Scanned
+        data class Referral(val ref: String) : Scanned
+        data class Upi(val uri: String) : Scanned
+        data class Other(val raw: String) : Scanned
+    }
+    fun parse(raw: String): Scanned {
+        val t = raw.trim()
+        REF_QUERY_RE.find(t)?.groupValues?.getOrNull(1)?.let { return Scanned.Referral(it) }
+        return when {
+            t.startsWith(REF, ignoreCase = true) -> Scanned.Referral(t.substring(REF.length).trim())
+            t.startsWith(ID, ignoreCase = true) -> Scanned.BucksId(t.substring(ID.length).trim().uppercase())
+            t.startsWith(REC, ignoreCase = true) -> Scanned.Recommendation(t.substring(REC.length).trim())
+            t.startsWith("upi://pay", ignoreCase = true) -> Scanned.Upi(t)
+            UUID_RE.matches(t) -> Scanned.Referral(t.lowercase())
+            else -> Scanned.Other(t)
+        }
     }
     /** A typed Bucks ID: 8 characters, no I/L/O/U, case-insensitive. */
     fun looksLikeBucksId(s: String) = Regex("^[0-9A-HJKMNP-TV-Z]{8}$").matches(s.trim().uppercase())
+    /** True when [s] looks like a UUID, Bucks ID, campaign code, referral QR, or join URL. */
+    fun looksLikeReferral(s: String): Boolean {
+        val t = s.trim()
+        if (t.isEmpty()) return false
+        if (REF_QUERY_RE.containsMatchIn(t)) return true
+        val body = when {
+            t.startsWith(REF, true) -> t.substring(REF.length).trim()
+            t.startsWith(ID, true) -> t.substring(ID.length).trim()
+            else -> t
+        }
+        return UUID_RE.matches(body) || Regex("^[0-9A-Za-z]{6,12}$").matches(body.replace(" ", "").replace("-", ""))
+    }
 }
 
 fun qrBitmap(text: String, size: Int = 640): Bitmap {

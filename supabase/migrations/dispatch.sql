@@ -15,15 +15,19 @@ language sql stable security definer set search_path = public, extensions as $$
   select coalesce((select sum(greatest(1, coalesce((l->>'qty')::int, 1)))::int from public.orders x, jsonb_array_elements(x.lines) l where x.id = o), 0)
 $$;
 
--- What the rider takes from the buyer at the door for a delivery. MARKETPLACE: the fee when the buyer pays it, else 0 (the
--- shop pays the rider at pick-up). STORE_RIDER: the whole COD bill (goods, plus the fee when the buyer pays it), 0 for UPI.
+-- What the rider takes from the buyer at the door for a delivery. MARKETPLACE: the fee when the buyer pays it, plus any
+-- voluntary buyer boost_fee (else just boost_fee; the shop pays the base fee at pick-up). STORE_RIDER: the whole COD bill
+-- (goods, plus the fee when the buyer pays it, plus boost_fee), or just boost_fee for prepaid UPI.
 -- The task's fare stays the rider's delivery fee (their earnings); this is only the amount to collect. Readable by the buyer,
 -- the shop's managers and the rider holding the task; null for anyone else (a ringing rider sees it once they claim).
+-- Uses to_jsonb(x)->>'boost_fee' because orders.boost_fee is added in a later migration (marketplace_resilience.sql),
+-- keeping dispatch.sql safe on fresh installs and standalone re-runs without duplicating order_collect().
 create or replace function public.order_collect(o uuid) returns int
 language sql stable security definer set search_path = public, extensions as $$
   select case
-    when x.delivery_mode = 'MARKETPLACE' then case when x.fee_paid_by = 'BUYER' then x.delivery_fee else 0 end
-    when x.delivery_mode = 'STORE_RIDER' and x.payment = 'COD' then x.subtotal + case when x.fee_paid_by = 'BUYER' then x.delivery_fee else 0 end
+    when x.delivery_mode = 'MARKETPLACE' then (case when x.fee_paid_by = 'BUYER' then x.delivery_fee else 0 end) + coalesce((to_jsonb(x)->>'boost_fee')::int, 0)
+    when x.delivery_mode = 'STORE_RIDER' and x.payment = 'COD' then x.subtotal + (case when x.fee_paid_by = 'BUYER' then x.delivery_fee else 0 end) + coalesce((to_jsonb(x)->>'boost_fee')::int, 0)
+    when x.delivery_mode = 'STORE_RIDER' then coalesce((to_jsonb(x)->>'boost_fee')::int, 0)
     else 0 end
   from public.orders x where x.id = o
     and (x.buyer_id = public.me() or public.can_manage_listing(x.listing_id)

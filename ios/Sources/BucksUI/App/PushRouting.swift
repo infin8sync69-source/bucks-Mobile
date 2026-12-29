@@ -14,6 +14,7 @@ public enum PushRouting {
         case "my/orders": return .myOrders
         case "my/applications": return .myApplications
         case "my/listings": return .myListings
+        case "my/vehicles": return .vehicles
         case "jobs-near": return .jobsNear
         case "bucks-id": return .bucksId
         default: break

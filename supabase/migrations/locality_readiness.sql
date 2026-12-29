@@ -5,7 +5,10 @@
 --   2. shop_delivery_readiness(listing)   checkout gate for MARKETPLACE / STORE_RIDER / SHIP / PICKUP
 --   3. report_supply_gap(kind, lat, lng)  logs coarse ~1 km cell demand_pings when a user hits a gap
 --   4. BEFORE INSERT guards on orders and tasks (controlled by settings.enforce_supply_gates = 1):
---      - Blocks MARKETPLACE orders when 0 ACTIVE BIKE riders are registered or online in wave-2 radius.
+--      - Allows MARKETPLACE orders when bikes are online (AVAILABLE) or when only autos are online
+--        (AUTO_ONLY, flagging auto_suggested = true / auto_suggest_reason = 'NO_BIKE' while keeping
+--        allow_auto_delivery = false until explicit buyer consent at upfront price).
+--      - Blocks MARKETPLACE orders when BOTH bikes and autos have 0 registered/online supply.
 --      - Blocks STORE_RIDER orders when no assigned store rider is online with an ACTIVE vehicle.
 --      - Blocks broadcast RIDE requests (no specific picked driver) when 0 vehicles of that kind are
 --        registered or online in wave-2 radius (no 180s dead spinners).
@@ -19,7 +22,9 @@
 set search_path = public, extensions;
 
 insert into public.settings (key, value) values
-  ('enforce_supply_gates', 1)
+  ('enforce_supply_gates', 1),
+  ('auto_suggest_item_qty', 8),
+  ('auto_suggest_subtotal', 1500)
 on conflict (key) do nothing;
 
 -- ---------- 1. locality readiness (rides + local delivery, counts only) ----------
@@ -89,6 +94,7 @@ set search_path = public, extensions as $$
 $$;
 
 -- ---------- 2. shop delivery readiness (checkout truth gate) ----------
+drop function if exists public.shop_delivery_readiness(uuid);
 create or replace function public.shop_delivery_readiness(p_listing uuid)
 returns table (
   bikes_registered int,
@@ -99,7 +105,9 @@ returns table (
   marketplace_state text,
   store_rider_state text,
   ships_india boolean,
-  delivery_radius_m int
+  delivery_radius_m int,
+  auto_suggested boolean,
+  auto_suggest_reason text
 )
 language sql stable security definer
 set search_path = public, extensions as $$
@@ -114,6 +122,7 @@ set search_path = public, extensions as $$
     select
       count(distinct p.vehicle_id) filter (where p.kind = 'BIKE')::int as b_reg,
       count(distinct p.profile_id) filter (where p.kind = 'BIKE' and p.online and p.updated_at > now() - interval '5 minutes')::int as b_on,
+      count(distinct p.vehicle_id) filter (where p.kind = 'AUTO')::int as a_reg,
       count(distinct p.profile_id) filter (where p.kind = 'AUTO' and p.online and p.updated_at > now() - interval '5 minutes')::int as a_on
     from shop s
     join public.driver_presence p
@@ -147,13 +156,16 @@ set search_path = public, extensions as $$
     coalesce(o.sr_total, 0),
     coalesce(o.sr_on, 0),
     case when coalesce(f.b_on, 0) > 0 then 'AVAILABLE'
-         when coalesce(f.b_reg, 0) > 0 then 'OFFLINE_NOW'
+         when coalesce(f.a_on, 0) > 0 then 'AUTO_ONLY'
+         when coalesce(f.b_reg, 0) > 0 or coalesce(f.a_reg, 0) > 0 then 'OFFLINE_NOW'
          else 'NO_LOCAL_SUPPLY' end,
     case when coalesce(o.sr_on, 0) > 0 then 'AVAILABLE'
          when coalesce(o.sr_total, 0) > 0 then 'OFFLINE_NOW'
          else 'NO_LOCAL_SUPPLY' end,
     s.ships,
-    s.del_r::int
+    s.del_r::int,
+    (coalesce(f.b_on, 0) = 0 and coalesce(f.a_on, 0) > 0),
+    case when coalesce(f.b_on, 0) = 0 and coalesce(f.a_on, 0) > 0 then 'NO_BIKE' else null::text end
   from shop s
   cross join fleet f
   cross join own o
@@ -187,19 +199,26 @@ language plpgsql security definer
 set search_path = public, extensions as $$
 declare r record;
 begin
-  if coalesce(public.setting('enforce_supply_gates'), 1) <= 0 then
+  if new.status <> 'PLACED' or new.delivery_mode not in ('MARKETPLACE', 'STORE_RIDER') then
     return new;
   end if;
-  if new.status <> 'PLACED' or new.delivery_mode not in ('MARKETPLACE', 'STORE_RIDER') then
+  -- Bike-first consent policy: never pre-enable Auto delivery on order insert; buyers must
+  -- opt in via buyer_choose_auto_delivery(order_id) after seeing the upfront quote.
+  if new.delivery_mode = 'MARKETPLACE' then
+    new.allow_auto_delivery := false;
+  end if;
+  if coalesce(public.setting('enforce_supply_gates'), 1) <= 0 then
     return new;
   end if;
   select * into r from public.shop_delivery_readiness(new.listing_id);
   if new.delivery_mode = 'MARKETPLACE' then
     if coalesce(r.marketplace_state, 'NO_LOCAL_SUPPLY') = 'NO_LOCAL_SUPPLY' then
-      raise exception 'NO_DELIVERY_SUPPLY: No delivery riders are registered in this area yet. Choose pick-up, shipping, or invite a rider.';
+      raise exception 'NO_DELIVERY_SUPPLY: No delivery riders or autos are registered in this area yet. Choose pick-up, shipping, or invite a rider.';
     elsif r.marketplace_state = 'OFFLINE_NOW' then
-      raise exception 'NO_ONLINE_RIDERS: Delivery riders here are offline right now. Choose pick-up, shipping, or try again shortly.';
+      raise exception 'NO_ONLINE_RIDERS: Delivery riders and autos here are offline right now. Choose pick-up, shipping, or try again shortly.';
     end if;
+    -- 'AVAILABLE' and 'AUTO_ONLY' are both allowed; Auto suggestion metadata is exposed by
+    -- shop_delivery_readiness() ('NO_BIKE') and auto_delivery_quote() ('NO_BIKE' | 'LARGE_ORDER').
   elsif new.delivery_mode = 'STORE_RIDER' then
     if coalesce(r.store_rider_state, 'NO_LOCAL_SUPPLY') = 'NO_LOCAL_SUPPLY' then
       raise exception 'NO_STORE_RIDERS: This shop has no delivery riders assigned yet. Choose pick-up or shipping.';

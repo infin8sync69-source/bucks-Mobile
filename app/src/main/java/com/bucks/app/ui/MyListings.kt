@@ -312,8 +312,16 @@ class MyListings(private val scope: CoroutineScope, private val social: Social, 
         vehicles = vehicles.filterNot { it.id == id }; toast(Str.get(R.string.g4_ml_vehicle_removed)); onDone() }
 
     // ---------- admins, store riders and drivers ----------
-    fun invite(listingId: String?, vehicleId: String?, bucksId: String, role: String) = go {
-        Backend.invite(listingId, vehicleId, bucksId, role); toast(Str.get(R.string.g4_ml_invite_sent, bucksId.trim().uppercase())); loadInvites() }
+    fun invite(listingId: String?, vehicleId: String?, ref: String, role: String, displayLabel: String? = null) = go {
+        val clean = ref.trim()
+        if (com.bucks.app.ui.components.BucksQr.looksLikeBucksId(clean)) {
+            Backend.invite(listingId, vehicleId, clean.uppercase(), role)
+        } else {
+            Backend.inviteByRef(listingId, vehicleId, clean, role)
+        }
+        toast(Str.get(R.string.g4_ml_invite_sent, displayLabel?.takeIf { it.isNotBlank() } ?: clean.uppercase().take(18)))
+        loadInvites()
+    }
     fun revokeInvite(id: String) = go { Backend.revokeInvite(id); sentInvites = sentInvites.filterNot { it.id == id }; toast(Str.get(R.string.g4_ml_invite_cancelled)) }
     fun respondInvite(inv: InviteForMe, accept: Boolean) = go {
         Backend.respondInvite(inv.id, accept); invites = invites.filterNot { it.id == inv.id }
@@ -387,8 +395,34 @@ class MyListings(private val scope: CoroutineScope, private val social: Social, 
                         imageCache.putIfAbsent(hosted, MediaPhoto(hosted))
                     }
                 }
+                val prevById = previousItems.mapNotNull { item -> item.id?.let { it to item } }.toMap()
+                val prevBySku = previousItems
+                    .mapNotNull { item ->
+                        val sku = (item.details["sku"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+                        sku?.let { it to item }
+                    }
+                    .groupBy({ it.first }, { it.second })
+                    .mapNotNull { (k, v) -> if (v.size == 1) k to v.first() else null }
+                    .toMap()
                 val rpcRows = plan.rows.map { r ->
-                    r.toRpcJson(r.imageSources.mapNotNull { imageCache[it] }.take(8))
+                    val resolved = r.imageSources.mapNotNull { imageCache[it] }
+                    val finalPhotos = if (r.imageSources.isNotEmpty() && resolved.size < r.imageSources.size) {
+                        val rowSku = (r.details["sku"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+                        val prevItem = r.existingId?.let { prevById[it] } ?: rowSku?.let { prevBySku[it] }
+                        val existingPhotos = prevItem?.let { p ->
+                            p.photos.ifEmpty { listOfNotNull(p.photoUrl?.takeIf { it.isNotBlank() }?.let { MediaPhoto(it) }) }
+                        }.orEmpty()
+                        if (existingPhotos.isNotEmpty()) {
+                            val seen = resolved.map { it.url }.toMutableSet()
+                            val kept = existingPhotos.filter { seen.add(it.url) }
+                            val failedCount = r.imageSources.size - resolved.size
+                            if (kept.isNotEmpty()) {
+                                imageWarnings += "Row ${r.rowNumber} (${r.name}): kept ${kept.size} existing photo(s) because $failedCount image(s) failed to download."
+                            }
+                            (resolved + kept).take(8)
+                        } else resolved.take(8)
+                    } else resolved.take(8)
+                    r.toRpcJson(finalPhotos)
                 }
                 val chunks = rpcRows.chunked(100)
                 chunks.forEachIndexed { idx, batch ->

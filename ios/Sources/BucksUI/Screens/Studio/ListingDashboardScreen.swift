@@ -21,6 +21,7 @@ struct ListingDashboardScreen: View {
     @Environment(Router.self) private var router
     @State private var tab: DashTab = .overview
     @State private var confirmDelete = false
+    @State private var showAgent = false
 
     var body: some View {
         let m = session.listings
@@ -53,6 +54,9 @@ struct ListingDashboardScreen: View {
         let current = tabs.contains { $0.id == tab } ? tab : .overview
         return VStack(spacing: 0) {
             BucksTopBar(title: l.title, onBack: { router.pop() }) {
+                if manage && (l.kind == "BUSINESS" || l.kind == "SKILL") {
+                    StudioBarIcon(systemImage: "sparkles", label: "Shop Assistant", badge: 0) { showAgent = true }
+                }
                 StudioBarIcon(systemImage: "eye", label: "See it as customers do", badge: 0) { router.push(.listing(id)) }
                 ShareLink(item: "\(l.title) on Bucks" + shareDetail(l)) {
                     Image(systemName: "square.and.arrow.up").font(.system(size: 20)).foregroundStyle(BucksColor.onSurface).frame(width: 44, height: 44)
@@ -79,6 +83,9 @@ struct ListingDashboardScreen: View {
         }
         .bucksConfirm(isPresented: $confirmDelete, title: "Delete \(l.title)?", message: "Its products, photos, members, recommendations and reviews go with it. Orders customers already placed stay in their history. This can't be undone.", confirmTitle: "Delete", destructive: true) {
             m.deleteListing(id) { router.pop() }
+        }
+        .sheet(isPresented: $showAgent) {
+            VendorAgentSheet(listing: l, onOpenOrders: { router.push(.vendorOrders(id)) })
         }
     }
 
@@ -111,6 +118,7 @@ struct ListingDashboardScreen: View {
         case "JOBS": router.push(.listingJobs(id))
         case "PAYMENT": router.push(.paymentQr)
         case "PROFILE": router.push(.listing(id))
+        case "AGENT": showAgent = true
         default: break
         }
     }
@@ -214,6 +222,7 @@ private struct OverviewTab: View {
         VStack(alignment: .leading, spacing: 4) {
             SectionTitle("Manage")
             FlowLayout(spacing: 10) {
+                if l.kind == "BUSINESS" || l.kind == "SKILL" { ManageTile(systemImage: "sparkles", label: "Assistant") { goTo("AGENT") } }
                 ManageTile(systemImage: "pencil", label: "Edit details") { goTo("EDIT") }
                 if l.kind != "DRIVER" { ManageTile(systemImage: "doc.text", label: "Documents") { goTo("DOCS") } }
                 if l.kind != "DRIVER" { ManageTile(systemImage: "person.3.fill", label: "Team") { goTo("MEMBERS") } }

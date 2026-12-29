@@ -105,6 +105,39 @@ public final class CommerceStore {
     public func clearStore(_ listingId: String) { stores.removeAll { $0.listing.id == listingId } }
     public func clear() { stores = [] }
 
+    /// One-tap repeat order from any past order: re-reads the live listing and live catalogue,
+    /// skips deleted or out-of-stock items honestly, caps qty to live stock, and invokes `onDone`.
+    public func reorder(_ order: CloudOrderRow, onDone: @escaping @MainActor (Int) -> Void) {
+        go { [self] in
+            let listing = (try? await Backend.shared.listingsByIds([order.listingId]))?.first
+            guard let listing, listing.status == "LIVE", listing.online else {
+                toast("This shop is closed or not accepting orders right now."); return
+            }
+            guard let liveItems = try? await ListingsAPI.items(listingId: order.listingId) else {
+                toast("Couldn't check live stock. Try again."); return
+            }
+            var byId: [String: ItemRow] = [:]
+            for it in liveItems { if let id = it.id { byId[id] = it } }
+            var added = 0
+            var skipped = 0
+            for line in order.lines {
+                guard let item = byId[line.itemId], item.inStock, (item.stock.map { $0 > 0 } ?? true) else {
+                    skipped += 1; continue
+                }
+                let qty = min(max(line.qty, 1), item.stock ?? 99)
+                add(listing, item, qty)
+                added += 1
+            }
+            if added == 0 {
+                toast("None of those items are in stock right now.")
+            } else {
+                let note = skipped > 0 ? " (\(skipped) unavailable)" : ""
+                toast("Added \(added) \(added == 1 ? "item" : "items") to cart\(note).")
+                onDone(added)
+            }
+        }
+    }
+
     /// How far from the shop a rider can be and still be rung for its delivery: the server's delivery_radius_m (3000 m when unset).
     public private(set) var deliveryRadiusM = 3000
     @ObservationIgnored private var deliveryRadiusRead = false
@@ -293,7 +326,7 @@ public final class CommerceStore {
             self.vendorOrders = rows; self.vendorLoaded = true
             await self.namesFor(rows.map(\.buyerId)); for o in rows { self.orders[o.id] = o }
             // Each local delivery in progress: who has it, or that nobody does yet (the shop can ring again or send its rider).
-            for o in rows where ["ACCEPTED", "READY", "PICKED_UP"].contains(o.status) && !["PICKUP", "SHIP"].contains(o.deliveryMode) { await self.refreshDelivery(o.id) }
+            for o in rows where ["FINDING_RIDER", "ACCEPTED", "READY", "PICKED_UP"].contains(o.status) && !["PICKUP", "SHIP"].contains(o.deliveryMode) { await self.refreshDelivery(o.id) }
             if let r = try? await Backend.shared.storeRiders(listingId) { self.riders[listingId] = r }
         }
         if liveListing == listingId, liveJob != nil { return }

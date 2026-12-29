@@ -19,6 +19,7 @@ struct AskAiSheet: View {
     @State private var assistant: AssistantRouter?
     @State private var input = ""
     @State private var seeded = false
+    @State private var confirmingPending = false
     @FocusState private var focused: Bool
     @State private var speaker = Speaker.shared
     private var typing: Bool { assistant?.thinking == true && assistant?.streaming == nil }
@@ -183,14 +184,39 @@ struct AskAiSheet: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text(p.title).font(.bucks(.titleSmall)).fontWeight(.bold).foregroundStyle(BucksColor.onSurface)
                 Muted(p.summary)
+                if p.needsBiometric {
+                    Muted("Needs your fingerprint, face or device PIN.")
+                }
                 HStack(spacing: 8) {
-                    SmallButton("Confirm") {
-                        session.confirmPendingAction(p)
-                        dismiss()
+                    SmallButton(p.needsBiometric ? "Confirm with biometrics" : "Confirm", enabled: !confirmingPending) {
+                        confirmPending(p)
                     }.fixedSize()
-                    SmallButton("Cancel", tonal: true) { session.cancelPendingAction() }.fixedSize()
+                    SmallButton("Cancel", tonal: true, enabled: !confirmingPending) { session.cancelPendingAction() }.fixedSize()
                 }
                 .padding(.top, 4)
+            }
+        }
+    }
+
+    private func confirmPending(_ p: PendingAction) {
+        guard p.needsBiometric else {
+            session.confirmPendingAction(p)
+            dismiss()
+            return
+        }
+        guard DeviceAuth.canAuthenticate() else {
+            session.toast("Set a screen lock (PIN, pattern or fingerprint) in Settings to confirm this.")
+            return
+        }
+        confirmingPending = true
+        Task {
+            let failure = await DeviceAuth.authenticate(reason: "Confirm ₹\(p.amount) · \(p.title)")
+            confirmingPending = false
+            if let failure {
+                session.toast("Not confirmed: \(failure)")
+            } else {
+                session.confirmPendingAction(p)
+                dismiss()
             }
         }
     }

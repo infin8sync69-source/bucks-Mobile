@@ -44,6 +44,17 @@ fun DiscoverScreen(vm: BucksViewModel, onOpenPerson: (String) -> Unit, onContact
     var q by rememberSaveable { mutableStateOf("") }
     var hits by remember { mutableStateOf<List<PersonHit>?>(null) }; var searching by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }; var retry by remember { mutableIntStateOf(0) }
+    var inviteGap by remember { mutableStateOf<com.bucks.app.ui.SearchGap?>(null) }
+    val s by vm.state.collectAsState()
+    inviteGap?.let { gap ->
+        ContextualInviteSheet(
+            gap = gap,
+            shortCode = social.me?.shortCode.orEmpty(),
+            uuid = social.me?.id.orEmpty(),
+            onDismiss = { inviteGap = null },
+            onToast = { vm.toast(it) },
+        )
+    }
     LaunchedEffect(Unit) { com.bucks.app.ui.screens.ExploreHandoff.take(people = true)?.let { (_, w) -> if (w.isNotBlank()) q = w.take(60) } }
     LaunchedEffect(social.me?.id) { if (social.me != null) { social.refreshSuggestions(); social.refreshSyncs() } }
     // Search as you type, after a short pause; spaced Bucks IDs go as the bare code.
@@ -72,7 +83,16 @@ fun DiscoverScreen(vm: BucksViewModel, onOpenPerson: (String) -> Unit, onContact
                 if (searching && hits == null) item { LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = Gutter)) }
                 if (failed) item { LoadFailedBar(kept = false, Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 6.dp)) { retry++ } }
                 hits?.let { list ->
-                    if (list.isEmpty()) item { Muted(stringResource(R.string.g8_no_one_found, q.trim()), Modifier.padding(Gutter)) }
+                    if (list.isEmpty()) item {
+                        val gap = com.bucks.app.ui.SearchGapClassifier.classify(
+                            surface = "PEOPLE",
+                            area = s.hereLabel ?: social.me?.area ?: s.user?.area,
+                        )
+                        Column(Modifier.padding(Gutter), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Muted(stringResource(R.string.g8_no_one_found, q.trim()))
+                            SearchGapInviteCard(gap = gap, onInvite = { inviteGap = gap })
+                        }
+                    }
                     items(list, key = { it.id }) { h ->
                         PersonListRow(h.name, listOfNotNull(h.area.ifBlank { null }, if (h.mutual > 0) pluralStringResource(R.plurals.g8_mutual, h.mutual, h.mutual) else null).joinToString(" · ").ifBlank { stringResource(R.string.g8_bucks_id_code, h.shortCode) },
                             photoUrl = social.photoOf(h.id),

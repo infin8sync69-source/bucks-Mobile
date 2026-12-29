@@ -38,7 +38,9 @@ insert into public.settings (key, value) values
   ('rider_no_show_wait_s', 300),
   ('shop_delay_wait_s', 600),
   ('order_ring_remind_s', 90),
-  ('ship_dispatch_remind_h', 18)
+  ('ship_dispatch_remind_h', 18),
+  ('auto_suggest_item_qty', 8),
+  ('auto_suggest_subtotal', 1500)
 on conflict (key) do nothing;
 
 -- ---------- 2. additive columns & constraints ----------
@@ -58,6 +60,7 @@ alter table public.orders add column if not exists pickup_offered_at timestamptz
 alter table public.orders add column if not exists item_change jsonb;
 alter table public.orders add column if not exists issue_flag text;
 alter table public.orders add column if not exists issue_note text not null default '';
+alter table public.orders add column if not exists issue_raised_by text;
 alter table public.orders add column if not exists location_note text not null default '';
 alter table public.orders add column if not exists remind_sent_at timestamptz;
 alter table public.orders add column if not exists resolution_actor text;
@@ -72,6 +75,9 @@ alter table public.orders add constraint orders_issue_flag_ok
 alter table public.orders drop constraint if exists orders_resolution_actor_ok;
 alter table public.orders add constraint orders_resolution_actor_ok
   check (resolution_actor is null or resolution_actor in ('BUYER', 'SHOP', 'DRIVER', 'SYSTEM'));
+alter table public.orders drop constraint if exists orders_issue_raised_by_ok;
+alter table public.orders add constraint orders_issue_raised_by_ok
+  check (issue_raised_by is null or issue_raised_by in ('BUYER', 'SHOP', 'DRIVER', 'SYSTEM'));
 
 alter table public.tasks add column if not exists matched_at timestamptz;
 alter table public.tasks add column if not exists arrived_at timestamptz;
@@ -433,7 +439,12 @@ begin
     'note', left(btrim(coalesce(p_note, '')), 200),
     'proposed_at', now()
   );
-  update public.orders set item_change = payload, issue_flag = 'ITEM_UNAVAILABLE', issue_note = left(btrim(coalesce(p_note, '')), 200) where id = o.id;
+  update public.orders
+     set item_change = payload,
+         issue_flag = 'ITEM_UNAVAILABLE',
+         issue_note = left(btrim(coalesce(p_note, '')), 200),
+         issue_raised_by = 'SHOP'
+   where id = o.id;
   perform public.push_note(
     o.buyer_id, 'ORDER_RESILIENCE',
     'Item unavailable on your order',
@@ -456,6 +467,9 @@ begin
   select * into o from public.orders where id = p_order for update;
   if not found or o.buyer_id <> public.me() then raise exception 'order not found'; end if;
   if o.item_change is null then raise exception 'no item update is waiting'; end if;
+  if o.status not in ('PLACED', 'FINDING_RIDER', 'ACCEPTED') then
+    raise exception 'this order is already % and can no longer be updated', lower(replace(o.status, '_', ' '));
+  end if;
 
   if not p_accept or coalesce((o.item_change->>'kept_count')::int, 0) = 0 then
     update public.tasks set status = 'CANCELLED', cancelled_by = 'SYSTEM', cancel_reason = 'ITEM_UNAVAILABLE'
@@ -477,7 +491,7 @@ begin
     end if;
   end loop;
 
-  update public.orders set lines = kept_lines, subtotal = new_sub, item_change = null, issue_flag = null, issue_note = '' where id = o.id;
+  update public.orders set lines = kept_lines, subtotal = new_sub, item_change = null, issue_flag = null, issue_note = '', issue_raised_by = null where id = o.id;
   perform public.push_note_team(o.listing_id, 'ORDER_RESILIENCE', 'Customer accepted updated order', 'New subtotal: ₹' || new_sub || '. Continue preparing.', 'orders-for/' || o.listing_id);
   return 'UPDATED';
 end $$;
@@ -566,7 +580,11 @@ begin
   if iss not in ('PAYMENT_ISSUE', 'DELIVERY_FAILED', 'LATE_SHIPMENT', 'ITEM_UNAVAILABLE') then raise exception 'choose a valid issue type'; end if;
   select * into o from public.orders where id = p_order for update;
   if not found or not (o.buyer_id = my or public.can_manage_listing(o.listing_id)) then raise exception 'order not found'; end if;
-  update public.orders set issue_flag = iss, issue_note = left(btrim(coalesce(p_note, '')), 300) where id = o.id;
+  update public.orders
+     set issue_flag = iss,
+         issue_note = left(btrim(coalesce(p_note, '')), 300),
+         issue_raised_by = case when o.buyer_id = my then 'BUYER' else 'SHOP' end
+   where id = o.id;
   if o.buyer_id = my then
     perform public.push_note_team(o.listing_id, 'ORDER_RESILIENCE', 'Issue reported on order', replace(initcap(lower(iss)), '_', ' ') || ': ' || left(coalesce(p_note, 'Tap to review'), 100), 'orders-for/' || o.listing_id);
   else
@@ -630,6 +648,7 @@ begin
            return_status = 'RETURNING',
            issue_flag = 'DELIVERY_FAILED',
            issue_note = left(coalesce(p_reason, 'Customer unreachable'), 200),
+           issue_raised_by = 'DRIVER',
            resolution_actor = 'DRIVER'
      where id = o.id;
     insert into public.order_return_pins (order_id, listing_id, driver_id, pin)
@@ -690,7 +709,14 @@ begin
   for o in
     select * from public.orders where status = 'PLACED' and accept_by < now() for update skip locked
   loop
-    update public.orders set status = 'REJECTED', cancel_reason = 'SHOP_NO_RESPONSE', resolution_actor = 'SYSTEM', issue_flag = 'SHOP_NO_RESPONSE' where id = o.id;
+    update public.orders
+       set status = 'REJECTED',
+           cancel_reason = 'SHOP_NO_RESPONSE',
+           resolution_actor = 'SYSTEM',
+           issue_flag = 'SHOP_NO_RESPONSE',
+           issue_raised_by = 'SYSTEM',
+           item_change = null
+     where id = o.id;
     n := n + 1;
   end loop;
 
@@ -715,7 +741,7 @@ begin
        and issue_flag is null
      for update skip locked
   loop
-    update public.orders set issue_flag = 'LATE_SHIPMENT', issue_note = 'Not shipped within 48 hours of acceptance' where id = o.id;
+    update public.orders set issue_flag = 'LATE_SHIPMENT', issue_note = 'Not shipped within 48 hours of acceptance', issue_raised_by = 'SYSTEM' where id = o.id;
     perform public.push_note_team(o.listing_id, 'ORDER_REMIND', 'Order overdue for shipping', 'Order #' || upper(left(o.id::text, 6)) || ' has been waiting > 48h. Add tracking or contact the customer.', 'orders-for/' || o.listing_id);
     perform public.push_note(o.buyer_id, 'ORDER_RESILIENCE', 'Shipment delayed', 'Your shipped order hasn''t been dispatched in 48 hours. Call the shop or cancel free.', 'cloud-order/' || o.id);
     n := n + 1;
@@ -763,7 +789,8 @@ begin
       for d_id in
         select p.profile_id from public.driver_presence p
          where p.online and p.location is not null and p.updated_at > now() - interval '5 minutes'
-           and p.kind = t.vehicle_kind and p.profile_id <> t.requester_id
+           and (p.kind = t.vehicle_kind or (t.type = 'DELIVERY' and coalesce(t.allow_auto, false) and p.kind = 'AUTO'))
+           and p.profile_id <> t.requester_id
            and not (p.profile_id = any(coalesce(t.excluded_drivers, '{}')))
            and st_dwithin(t.pickup, p.location, r2_m) and not st_dwithin(t.pickup, p.location, r1_m)
          limit 15
@@ -821,13 +848,16 @@ begin
 end $$;
 
 -- ---------- 14b. voluntary auto delivery (explicit buyer consent + upfront price) ----------
+drop function if exists public.auto_delivery_quote(uuid);
 create or replace function public.auto_delivery_quote(p_order uuid)
 returns table (
   distance_km numeric,
   bike_fee int,
   auto_fee int,
   extra_fee int,
-  autos_online int
+  autos_online int,
+  auto_suggested boolean,
+  auto_suggest_reason text
 )
 language sql stable security definer set search_path = public, extensions as $$
   with o as (
@@ -846,13 +876,50 @@ language sql stable security definer set search_path = public, extensions as $$
         coalesce(o.delivery_fee, 0) + coalesce(o.boost_fee, 0),
         round(30 + (st_distance(o.shop_loc, o.drop_location) / 1000.0 * 1.3) * 14)::int
       ) as a_fee,
-      (select count(*)::int from public.driver_presence p
+      (select count(distinct p.profile_id)::int
+         from public.driver_presence p
+         join public.vehicles v on v.id = p.vehicle_id and v.status = 'ACTIVE'
+        where p.online and p.kind = 'BIKE' and p.location is not null
+          and p.updated_at > now() - interval '5 minutes'
+          and st_dwithin(o.shop_loc, p.location, public.dispatch_cfg('delivery_radius_wave2_m', 6000)::double precision)) as b_cnt,
+      (select count(distinct p.profile_id)::int
+         from public.driver_presence p
+         join public.vehicles v on v.id = p.vehicle_id and v.status = 'ACTIVE'
         where p.online and p.kind = 'AUTO' and p.location is not null
           and p.updated_at > now() - interval '5 minutes'
-          and st_dwithin(o.shop_loc, p.location, public.dispatch_cfg('delivery_radius_wave3_m', 8000)::double precision)) as a_cnt
+          and st_dwithin(o.shop_loc, p.location, public.dispatch_cfg('delivery_radius_wave3_m', 8000)::double precision)) as a_cnt,
+      coalesce((
+        select sum(greatest(1, coalesce((ln->>'qty')::int, 1)))::int
+          from jsonb_array_elements(coalesce(o.lines, '[]'::jsonb)) ln
+      ), 0) as total_qty,
+      coalesce(o.subtotal, 0) as subtotal,
+      exists (
+        select 1
+          from jsonb_array_elements(coalesce(o.lines, '[]'::jsonb)) ln
+          join public.items it on it.id = case
+            when coalesce(ln->>'item_id', '') ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+            then (ln->>'item_id')::uuid
+            else null
+          end
+         where upper(coalesce(it.details->>'size', '')) = 'LARGE'
+            or lower(coalesce(it.details->>'requires_auto', '')) = 'true'
+      ) as has_large_item
     from o
+  ),
+  reasoned as (
+    select
+      km, cur_fee, a_fee, a_cnt,
+      case
+        when b_cnt = 0 and a_cnt > 0 then 'NO_BIKE'
+        when total_qty >= public.dispatch_cfg('auto_suggest_item_qty', 8)::int
+          or subtotal >= public.dispatch_cfg('auto_suggest_subtotal', 1500)::int
+          or has_large_item then 'LARGE_ORDER'
+        else null::text
+      end as suggest_reason
+    from calc
   )
-  select km, cur_fee, a_fee, greatest(0, a_fee - cur_fee), a_cnt from calc;
+  select km, cur_fee, a_fee, greatest(0, a_fee - cur_fee), a_cnt, (suggest_reason is not null), suggest_reason
+    from reasoned;
 $$;
 
 create or replace function public.buyer_choose_auto_delivery(p_order uuid)
@@ -881,12 +948,14 @@ begin
   update public.orders
      set allow_auto_delivery = true,
          auto_delivery_fee = q.auto_fee,
-         delivery_fee = q.auto_fee
+         delivery_fee = q.auto_fee,
+         boost_fee = 0
    where id = o.id;
 
   update public.tasks
      set allow_auto = true,
          fare = q.auto_fee,
+         boost_fee = 0,
          status = 'SEARCHING',
          status_at = now(),
          wave_sent = 1,

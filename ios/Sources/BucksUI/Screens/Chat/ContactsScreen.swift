@@ -14,6 +14,7 @@ struct ContactsScreen: View {
     @State private var open: String?
     @State private var attachFor: PhoneContact?
     @State private var editing: PhonebookEdit?
+    @State private var inviteGap: SearchGap?
     @Environment(\.scenePhase) private var scenePhase
 
     private var social: SocialStore { session.social }
@@ -46,6 +47,7 @@ struct ContactsScreen: View {
         .onChange(of: scenePhase) { _, p in if p == .active { access = PhoneContacts.access } }
         .sheet(item: $attachFor) { c in PickSyncedPersonSheet(contact: c) { attachFor = nil }.presentationDetents([.large]) }
         .sheet(item: $editing, onDismiss: reload) { e in PhonebookEditor(edit: e) { editing = nil } }
+        .sheet(item: $inviteGap) { gap in ContextualInviteSheet(gap: gap) }
     }
 
     private func barButton(_ symbol: String, _ label: String, _ action: @escaping () -> Void) -> some View {
@@ -95,7 +97,13 @@ struct ContactsScreen: View {
                     Text("No contacts found").bucks(.titleMedium).foregroundStyle(BucksColor.onSurface)
                     Muted("Your phonebook is empty or has no numbers. Add contacts in your Phone app and tap refresh.")
                 }.padding(Gutter)
-            } else if shown.isEmpty { Muted("Nobody matches \"\(t)\".").padding(Gutter) }
+            } else if shown.isEmpty {
+                let gap = SearchGapClassifier.classify(surface: "CONTACTS", area: session.hereLabel ?? session.me?.area)
+                VStack(alignment: .leading, spacing: 10) {
+                    Muted("Nobody matches \"\(t)\".")
+                    SearchGapInviteCard(gap: gap, showHeadline: false) { inviteGap = gap }
+                }.padding(Gutter)
+            }
             ScrollView {
                 LazyVStack(spacing: 0) {
                     ForEach(shown) { c in

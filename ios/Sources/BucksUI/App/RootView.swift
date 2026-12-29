@@ -65,7 +65,15 @@ public struct RootView: View {
             if new == .ready { AuthFlow.welcomed = true }
             // Signing in or out starts the next person on Home with nothing left open; a tapped notification meant for the last account is dropped.
             router.reset()
+            if new == .ready, PendingReferral.shared.current != nil {
+                router.push(.referrals)
+            }
             if old == .ready { _ = PushInbox.shared.take() }
+        }
+        .onOpenURL { url in
+            if PendingReferral.shared.capture(url) != nil, session.phase == .ready {
+                router.push(.referrals)
+            }
         }
     }
 }
@@ -314,6 +322,7 @@ struct MainStack: View {
         case .members(let id): MembersScreen(id: id)
         case .recommendShow(let id): RecommendShowScreen(id: id)
         case .recommendScan: RecommendScanScreen()
+        case .referrals: ReferralHubScreen()
         case .listingJobs(let id): ListingJobsScreen(id: id)
         case .job(let id): JobScreen(id: id)
         case .jobNew(let id): NewJobScreen(listingId: id)
@@ -333,7 +342,7 @@ struct MainStack: View {
         case .contacts: ContactsScreen()
         case .bucksId: BucksIdScreen()
         case .proOnboard: ProOnboardingScreen()
-        case .cloudAi: EmptyView().onAppear { router.pop() }
+        case .cloudAi: CloudAiConsentView()
         case .settingsPrivacy: PrivacyScreen()
         case .settingsSafety: SafetyScreen()
         case .staffSos: StaffSosScreen()

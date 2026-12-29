@@ -399,6 +399,7 @@ const NOTE_META: Record<string, { key: NotifyKey; type: Kind; urgent?: boolean }
   LISTING_PAUSED: { key: "orders", type: "orders", urgent: true },
   RIDE_WAVE: { key: "tasks", type: "ride", urgent: true },
   TASK_NUDGE: { key: "tasks", type: "ride", urgent: true },
+  PRO: { key: "my_orders", type: "orders", urgent: true },
 };
 
 /** Phase 1b / Phase 2 notices stored directly in `notifications` (page sync requests, booking offers/updates). */

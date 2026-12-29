@@ -115,7 +115,7 @@ private fun ProProfileBody(vm: BucksViewModel, profileId: String?, embedded: Boo
             p == null -> Column(Modifier.padding(Gutter)) { Text(name.ifBlank { stringResource(R.string.g7_pp_this_person) }, style = MaterialTheme.typography.titleLarge); Muted(stringResource(R.string.g7_pp_not_shared), Modifier.padding(top = 4.dp)) }
             else -> Column((if (embedded) Modifier else Modifier.verticalScroll(rememberScrollState())).padding(horizontal = Gutter).padding(bottom = 32.dp)) {
                 if (embedded) CompactHeader(area, p, mine, d, photo != null, onEditIntro = { sheet = ProSheet.Intro }, onVisibility = { sheet = ProSheet.Visibility })
-                else Header(name, photo, area, p, mine, d, onEditIntro = { sheet = ProSheet.Intro }, onMessage = { if (id != null) social.openDirect(id, onOpenChat) })
+                else Header(name, photo, area, p, mine, d, onEditIntro = { sheet = ProSheet.Intro }, onMessage = { if (id != null) social.openDirect(id, onOpenChat) }, onMoments = if (id != null) ({ vm.open(com.bucks.app.ui.nav.Routes.moments(id)) }) else null)
                 val hidden = p.hidden.toSet()
                 fun shown(key: String) = mine || key !in hidden
 
@@ -232,13 +232,16 @@ private fun StartCard(name: String, photo: String?, onStart: () -> Unit) = Colum
 }
 
 @Composable
-private fun Header(name: String, photo: String?, area: String, p: ProProfileRow, mine: Boolean, d: ProBundle, onEditIntro: () -> Unit, onMessage: () -> Unit) {
+private fun Header(name: String, photo: String?, area: String, p: ProProfileRow, mine: Boolean, d: ProBundle, onEditIntro: () -> Unit, onMessage: () -> Unit, onMoments: (() -> Unit)? = null) {
     Row(Modifier.padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
         Avatar(initials(name.ifBlank { "?" }), size = 72, photoUrl = photo)
         Column(Modifier.padding(start = 14.dp).weight(1f)) {
             Text(name.ifBlank { " " }, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.semantics { heading() })
             if (p.headline.isNotBlank()) Text(p.headline, style = MaterialTheme.typography.bodyLarge)
             Muted(listOfNotNull(area.ifBlank { null }, p.years?.let { pluralStringResource(R.plurals.g7_pp_years, it, it) }).joinToString(" · "))
+        }
+        onMoments?.let { open ->
+            IconButton(onClick = open) { Icon(Icons.Rounded.AutoAwesome, "View moments", tint = MaterialTheme.colorScheme.primary) }
         }
     }
     if (p.openTo.isNotEmpty()) FlowRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {

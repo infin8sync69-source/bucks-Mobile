@@ -97,9 +97,13 @@ fun ListingDashboardScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, o
     val tabs = tabsFor(l, manage)
     var tab by rememberSaveable(id) { mutableStateOf(DashTab.OVERVIEW) }
     var menu by remember { mutableStateOf(false) }; var confirmDelete by remember { mutableStateOf(false) }
+    var showAgent by remember { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize()) {
         BucksTopBar(l.title, onBack = onBack, actions = {
+            if (manage && (l.kind == "BUSINESS" || l.kind == "SKILL")) {
+                IconButton(onClick = { showAgent = true }) { Icon(Icons.Rounded.AutoAwesome, "Shop Assistant") }
+            }
             IconButton(onClick = { onPreview(id) }) { Icon(Icons.Rounded.Visibility, stringResource(R.string.g7_cd_dash_customer_view)) }
             IconButton(onClick = { shareText(ctx, listOfNotNull(l.category.ifBlank { null }, l.area.ifBlank { null }).joinToString(", ").let { if (it.isBlank()) Str.get(R.string.g7_dash_share_text, l.title) else Str.get(R.string.g7_dash_share_text_detail, l.title, it) }) }) { Icon(Icons.Rounded.IosShare, stringResource(R.string.g7_cd_share)) }
             if (manage) Box {
@@ -121,7 +125,7 @@ fun ListingDashboardScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, o
                 when (tab) {
                     DashTab.OVERVIEW -> OverviewTab(vm, l, manage, owner, goTo = { target ->
                         when (target) { "EDIT" -> onEdit(l.kind, id); "PHOTOS" -> tab = DashTab.PHOTOS; "ITEMS" -> tab = DashTab.ITEMS; "VEHICLES" -> onVehicles(); "DOCS" -> onDocs(id); "SHOWCASE" -> onShowcaseDocs(id); "RECOMMEND" -> onRecommend(id)
-                            "MEMBERS" -> onMembers(id); "ORDERS" -> onOrders(id); "JOBS" -> onJobs(id); "PAYMENT" -> onPaymentQr(); "PROFILE" -> onOpenProfile(id) } })
+                            "MEMBERS" -> onMembers(id); "ORDERS" -> onOrders(id); "JOBS" -> onJobs(id); "PAYMENT" -> onPaymentQr(); "PROFILE" -> onOpenProfile(id); "AGENT" -> showAgent = true } })
                     DashTab.ITEMS -> ItemsTab(m, l, onItem)
                     DashTab.PHOTOS -> PhotosTab(vm, l)
                     DashTab.FEED -> FeedManageTab(vm, l)
@@ -132,6 +136,7 @@ fun ListingDashboardScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, o
     }
     if (confirmDelete) ConfirmDialog(stringResource(R.string.g7_dash_delete_title, l.title), stringResource(R.string.g7_dash_delete_body), stringResource(R.string.g7_dash_delete),
         onConfirm = { m.deleteListing(id) { onBack() } }, onDismiss = { confirmDelete = false })
+    if (showAgent) VendorAgentSheet(vm, l, onOpenOrders = { onOrders(id) }, onDismiss = { showAgent = false })
 }
 
 /** Under the top bar on every tab: where the listing stands, and the switch when it's live. */
@@ -205,6 +210,7 @@ private fun OverviewTab(vm: BucksViewModel, l: ListingRow, manage: Boolean, owne
         if (manage) item {
             SectionTitle(stringResource(R.string.g7_dash_manage), Modifier.padding(bottom = 4.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (l.kind == "BUSINESS" || l.kind == "SKILL") ManageTile(Icons.Rounded.AutoAwesome, "Assistant") { goTo("AGENT") }
                 ManageTile(Icons.Rounded.Edit, stringResource(R.string.g7_dash_edit_details)) { goTo("EDIT") }
                 if (l.kind != "DRIVER") ManageTile(Icons.Rounded.Description, stringResource(R.string.g7_dash_documents)) { goTo("DOCS") }
                 if (l.kind != "DRIVER") ManageTile(Icons.Rounded.Groups, stringResource(R.string.g7_dash_team)) { goTo("MEMBERS") }
