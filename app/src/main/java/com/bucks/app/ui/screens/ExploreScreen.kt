@@ -58,6 +58,7 @@ import com.bucks.app.ui.FileOpener
 import com.bucks.app.ui.MediaViewer
 import com.bucks.app.ui.ViewerMedia
 import com.bucks.app.ui.ViewerVote
+import com.bucks.app.ui.shareText
 import com.bucks.app.ui.components.*
 import com.bucks.app.ui.social.CommentsSheet
 import com.bucks.app.ui.social.LocalOpenPerson
@@ -120,6 +121,8 @@ fun ExploreScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Unit
     var rows by remember { mutableStateOf<List<FeedRow>?>(null) }; var loading by remember { mutableStateOf(false) }
     var places by remember { mutableStateOf<List<ForYouItem>>(emptyList()) }
     var comments by remember { mutableStateOf<String?>(null) }; var viewing by remember { mutableStateOf<Int?>(null) }
+    var activeVideo by remember { mutableStateOf<Flat?>(null) }
+    var videoMinimized by remember { mutableStateOf(false) }
     val postKind = if (kind == "VIDEO" || kind == "IMAGE" || kind == "FILE") kind else "ALL"
     LaunchedEffect(Unit) { ExploreHandoff.take(people = false)?.let { (k, w) -> kind = k; q = w.take(60) } }
     // Phase 1b (B3, switch app_explore_v2): explore_v2 with a Nearby tab (public and local posts near me, not from syncs) and
@@ -168,6 +171,10 @@ fun ExploreScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Unit
     val placeKind = when (kind) { "PLACES" -> "LISTING"; "PRODUCTS" -> "PRODUCT"; else -> null }
     val shownPlaces = places.filter { (placeKind == null || it.kind == placeKind) && (q.isBlank() || it.title.contains(q.trim(), true) || it.subtitle.contains(q.trim(), true)) }
 
+    val showExpandedPlayer = activeVideo != null && !videoMinimized && kind == "VIDEO"
+    val showMiniBar = activeVideo != null && (videoMinimized || kind != "VIDEO")
+
+    Box(Modifier.fillMaxSize()) {
     ContentColumn(Modifier.fillMaxHeight()) {
         // Explore board: large title, a soft search pill, then the kind pills (exclusive, filled ink when on).
         GlassLargeTitle(stringResource(R.string.g3_foryou_title)) {
@@ -193,15 +200,54 @@ fun ExploreScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Unit
         if (loading && placeKind == null) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = Gutter).height(2.dp)) else Spacer(Modifier.height(2.dp))
         val empty: @Composable (String) -> Unit = { what -> ExploreEmpty(if (q.isNotBlank()) stringResource(R.string.r1_explore_no_results, q.trim()) else what, searching = q.isNotBlank(), onFindPeople = onFindPeople) }
         if (failed && placeKind == null) LoadFailedBar(kept = !rows.isNullOrEmpty(), Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 6.dp)) { retry++ }
+        if (showExpandedPlayer) {
+            val av = activeVideo!!
+            val livePost = rows?.firstOrNull { it.id == av.post.id } ?: av.post
+            ExplorePinnedPlayer(
+                vm = vm,
+                post = livePost,
+                item = av.item,
+                onMinimize = { videoMinimized = true },
+                onClose = { activeVideo = null; videoMinimized = false },
+                onFullscreen = {
+                    val idx = flat.indexOfFirst { it.item.path == av.item.path }
+                    if (idx >= 0) viewing = idx
+                },
+                onVote = { vote(livePost, it) },
+                onComments = { comments = livePost.id },
+                onPerson = { openPerson(livePost.authorId) },
+                onListing = onListing,
+            )
+        }
         when {
             failed && placeKind == null && rows.isNullOrEmpty() -> Spacer(Modifier.height(1.dp))
             placeKind != null -> if (shownPlaces.isEmpty()) empty(stringResource(if (kind == "PLACES") R.string.r1_explore_no_places else R.string.r1_explore_no_products))
-                else LazyColumn(contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp)) { items(shownPlaces, key = { it.kind + it.id }) { r -> PlaceRow(vm, r) { r.listingId?.let(onListing) } } }
+                else LazyColumn(contentPadding = PaddingValues(top = 8.dp, bottom = if (showMiniBar) 92.dp else 24.dp)) { items(shownPlaces, key = { it.kind + it.id }) { r -> PlaceRow(vm, r) { r.listingId?.let(onListing) } } }
             rows == null -> Spacer(Modifier.height(1.dp))
             kind == "VIDEO" -> if (flat.isEmpty()) empty(stringResource(R.string.r1_explore_no_videos))
-                else LazyColumn(contentPadding = PaddingValues(top = 10.dp, bottom = 24.dp)) {
-                    items(flat.size, key = { flat[it].item.path }) { i -> val f = flat[i]
-                        VideoCard(vm, f.post, f.item, onOpen = { viewing = i }, onVote = { vote(f.post, it) }, onPerson = { openPerson(f.post.authorId) }, onComments = { comments = f.post.id }) } }
+                else {
+                    val queue = if (showExpandedPlayer) flat.filterNot { it.item.path == activeVideo?.item?.path } else flat
+                    LazyColumn(contentPadding = PaddingValues(top = 10.dp, bottom = if (showMiniBar) 92.dp else 24.dp)) {
+                        if (showExpandedPlayer && queue.isNotEmpty()) {
+                            item(key = "up-next") {
+                                Text(
+                                    "Up next",
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                    modifier = Modifier.padding(start = Gutter, end = Gutter, bottom = 10.dp).semantics { heading() }
+                                )
+                            }
+                        }
+                        items(queue, key = { it.item.path }) { f ->
+                            VideoCard(
+                                vm, f.post, f.item,
+                                onOpen = { activeVideo = f; videoMinimized = false },
+                                onVote = { vote(f.post, it) },
+                                onPerson = { openPerson(f.post.authorId) },
+                                onComments = { comments = f.post.id }
+                            )
+                        }
+                    }
+                }
             kind == "IMAGE" -> if (flat.isEmpty()) empty(stringResource(R.string.r1_explore_no_images))
                 else LazyVerticalGrid(GridCells.Fixed(3), contentPadding = PaddingValues(start = 2.dp, end = 2.dp, top = 8.dp, bottom = 24.dp), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     itemsIndexed(flat, key = { _, f -> f.item.path }) { i, f ->
@@ -251,6 +297,42 @@ fun ExploreScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Unit
                     }
                 }
         }
+    }
+    if (showMiniBar) {
+        val mv = activeVideo!!
+        val who = mv.post.listingTitle ?: mv.post.authorName
+        val title = mv.post.headline(stringResource(R.string.r1_explore_video_by, who))
+        GlassSurface(
+            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                .padding(horizontal = Gutter, vertical = 10.dp)
+                .clickable { kind = "VIDEO"; videoMinimized = false },
+            tier = GlassTier.THICK,
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(18.dp),
+            elevated = true
+        ) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(
+                    Modifier.size(width = 64.dp, height = 38.dp)
+                        .clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
+                        .background(Brush.linearGradient(listOf(Color(0xFF2B1B4D), Color(0xFF0E0A18)))),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (!mv.item.poster.isNullOrBlank()) SignedImage(vm, "posts", mv.item.poster, Modifier.fillMaxSize())
+                    Icon(Icons.Rounded.PlayArrow, null, Modifier.size(18.dp), tint = Color.White)
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Muted(who, maxLines = 1)
+                }
+                IconButton({ kind = "VIDEO"; videoMinimized = false }) {
+                    Icon(Icons.Rounded.KeyboardArrowUp, "Expand video")
+                }
+                IconButton({ activeVideo = null; videoMinimized = false }) {
+                    Icon(Icons.Rounded.Close, "Close video")
+                }
+            }
+        }
+    }
     }
     comments?.let { id -> CommentsSheet(vm, id) { comments = null } }
     viewing?.takeIf { it in flat.indices }?.let { start ->
@@ -306,6 +388,92 @@ private object ExplorePosterCache {
         val s = sec.coerceAtLeast(0)
         val h = s / 3600; val m = (s % 3600) / 60; val r = s % 60
         return if (h > 0) "%d:%02d:%02d".format(h, m, r) else "%d:%02d".format(m, r)
+    }
+}
+
+/** In-place pinned 16:9 video stage inside Explore with compact actions and local shop CTA. */
+@Composable
+private fun ExplorePinnedPlayer(
+    vm: BucksViewModel,
+    post: FeedRow,
+    item: PostMediaItem,
+    onMinimize: () -> Unit,
+    onClose: () -> Unit,
+    onFullscreen: () -> Unit,
+    onVote: (Int) -> Unit,
+    onComments: () -> Unit,
+    onPerson: () -> Unit,
+    onListing: (String) -> Unit,
+) {
+    val ctx = LocalContext.current
+    val hasPage = !post.listingId.isNullOrBlank()
+    val pageId = post.listingId.orEmpty()
+    val who = post.listingTitle ?: post.authorName
+    val title = post.headline(stringResource(R.string.r1_explore_video_by, who))
+    val videoUrl by produceState<String?>(null, item.path) {
+        value = runCatching { vm.social.fileUrl("posts", item.path) }.getOrNull()
+    }
+    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)) {
+        Box(
+            Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black),
+            contentAlignment = Alignment.Center
+        ) {
+            val u = videoUrl
+            if (u != null) {
+                MomentVideo(u, paused = false, modifier = Modifier.fillMaxSize(), loop = false, showControls = true, onFullscreen = onFullscreen)
+            } else {
+                if (!item.poster.isNullOrBlank()) SignedImage(vm, "posts", item.poster, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                CircularProgressIndicator(Modifier.size(28.dp), color = Color.White, strokeWidth = 2.5.dp)
+            }
+            Row(
+                Modifier.align(Alignment.TopEnd).padding(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                IconButton(
+                    onClick = onMinimize,
+                    modifier = Modifier.size(34.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.56f))
+                ) { Icon(Icons.Rounded.KeyboardArrowDown, "Minimize player", Modifier.size(20.dp), tint = Color.White) }
+                IconButton(
+                    onClick = onClose,
+                    modifier = Modifier.size(34.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.56f))
+                ) { Icon(Icons.Rounded.Close, "Close player", Modifier.size(18.dp), tint = Color.White) }
+            }
+        }
+        Column(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(Modifier.clip(CircleShape).clickable { if (hasPage) onListing(pageId) else onPerson() }) {
+                    Avatar(initials(who.ifBlank { "?" }), size = 34, photoUrl = vm.social.photoOf(post.authorId))
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(title, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Muted(listOfNotNull(who, ago(post.createdAt), post.area.ifBlank { null }).joinToString(" · "), maxLines = 1)
+                }
+            }
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                VotePill(post.myVote ?: 0, post.up, post.down, onVote = onVote)
+                SmallButton(if (post.comments > 0) "Comments (${post.comments})" else "Comments", tonal = true, onClick = onComments)
+                SmallButton(stringResource(R.string.g8_share), tonal = true) {
+                    shareText(ctx, "$title · $who")
+                }
+                if (hasPage) {
+                    Button(
+                        onClick = { onListing(pageId) },
+                        shape = CircleShape,
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                        modifier = Modifier.heightIn(min = 38.dp)
+                    ) {
+                        Icon(Icons.Rounded.Storefront, null, Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Open shop", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
+                    }
+                }
+            }
+        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
     }
 }
 

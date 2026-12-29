@@ -53,6 +53,8 @@ struct ExploreScreen: View {
     @State private var places: [ForYouItem] = []
     @State private var commentsFor: String?
     @State private var viewing: Int?
+    @State private var activeVideo: Flat?
+    @State private var videoMinimized = false
     @State private var matchedPeople: [PersonHit] = []
     /// Phase 1b cold start (explore_v2 switch): pages near me that are popular and not mine or synced (popular_pages_near).
     @State private var popularPages: [PopularPage] = []
@@ -72,20 +74,44 @@ struct ExploreScreen: View {
         return hits.enumerated().sorted { a, b in a.element.recommenders != b.element.recommenders ? a.element.recommenders > b.element.recommenders : a.offset < b.offset }.map(\.element)
     }
 
+    private var showExpandedPlayer: Bool { activeVideo != nil && !videoMinimized && kind == .video }
+    private var showMiniBar: Bool { activeVideo != nil && (videoMinimized || kind != .video) }
+
     var body: some View {
-        ContentColumn {
-            VStack(spacing: 0) {
-                // Glass Explore (board "Explore"): large title with Inbox, the search capsule, then the kinds as chips that wrap.
-                GlassHeader(large: "Explore", onPro: openMenu, proDot: session.listings.pendingCount > 0 || session.providerOnline) {
-                    let n = session.chat.unread + session.chat.notesUnread
-                    HeaderIconButton("tray", label: n > 0 ? "Inbox, \(n) new" : "Inbox", dot: n > 0) { router.push(.messages) }
-                }
-                searchField
-                FlowLayout(spacing: 8) { ForEach(ExploreKind.shown, id: \.self) { k in BucksChip(k.label, selected: kind == k, systemImage: k.icon) { kind = k } } }
-                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, Gutter).padding(.vertical, 6)
-                if loading && kind.placeKind == nil { ProgressView().progressViewStyle(.linear).tint(BucksColor.onSurface).padding(.horizontal, Gutter) }
-                page.frame(maxHeight: .infinity, alignment: .top)
-            }.frame(maxHeight: .infinity, alignment: .top)
+        ZStack(alignment: .bottom) {
+            ContentColumn {
+                VStack(spacing: 0) {
+                    // Glass Explore (board "Explore"): large title with Inbox, the search capsule, then the kinds as chips that wrap.
+                    GlassHeader(large: "Explore", onPro: openMenu, proDot: session.listings.pendingCount > 0 || session.providerOnline) {
+                        let n = session.chat.unread + session.chat.notesUnread
+                        HeaderIconButton("tray", label: n > 0 ? "Inbox, \(n) new" : "Inbox", dot: n > 0) { router.push(.messages) }
+                    }
+                    searchField
+                    FlowLayout(spacing: 8) { ForEach(ExploreKind.shown, id: \.self) { k in BucksChip(k.label, selected: kind == k, systemImage: k.icon) { kind = k } } }
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, Gutter).padding(.vertical, 6)
+                    if loading && kind.placeKind == nil { ProgressView().progressViewStyle(.linear).tint(BucksColor.onSurface).padding(.horizontal, Gutter) }
+                    if showExpandedPlayer, let av = activeVideo {
+                        let livePost = rows?.first { $0.id == av.post.id } ?? av.post
+                        ExplorePinnedPlayer(
+                            post: livePost,
+                            item: av.item,
+                            onMinimize: { videoMinimized = true },
+                            onClose: { activeVideo = nil; videoMinimized = false },
+                            onFullscreen: {
+                                if let idx = flat.firstIndex(where: { $0.item.path == av.item.path }) { viewing = idx }
+                            },
+                            onVote: { vote(livePost, $0) },
+                            onComments: { commentsFor = livePost.id },
+                            onPerson: { router.push(.person(livePost.authorId)) },
+                            onListing: { router.push(.listing($0)) }
+                        )
+                    }
+                    page.frame(maxHeight: .infinity, alignment: .top)
+                }.frame(maxHeight: .infinity, alignment: .top)
+            }
+            if showMiniBar, let mv = activeVideo {
+                miniPlayerBar(mv)
+            }
         }
         .bucksBackground().bucksHideNavigationBar()
         .task(id: "\(session.me?.id ?? "")|\(kind.rawValue)|\(q)") { await load() }
@@ -99,6 +125,42 @@ struct ExploreScreen: View {
         .bucksFullScreenCover(isPresented: Binding(get: { viewing != nil }, set: { if !$0 { viewing = nil } })) {
             if let start = viewing, !flat.isEmpty { ExploreViewer(items: flat, start: min(start, flat.count - 1), votes: { id in list.first { $0.id == id } }, onVote: vote, onClose: { viewing = nil }) }
         }
+    }
+
+    private func miniPlayerBar(_ mv: Flat) -> some View {
+        let title = mv.post.headline("Video by \(mv.post.who)")
+        return Button {
+            kind = .video
+            videoMinimized = false
+        } label: {
+            HStack(spacing: 10) {
+                Color.clear
+                    .frame(width: 64, height: 38)
+                    .background(LinearGradient(colors: [Color(hex: 0x2B1B4D), Color(hex: 0x0E0A18)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                    .overlay {
+                        if !mv.item.poster.isEmpty { SignedImage(bucket: "posts", path: mv.item.poster) }
+                        Image(systemName: "play.fill").font(.system(size: 13)).foregroundStyle(.white)
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title).bucks(.titleSmall).foregroundStyle(BucksColor.onSurface).lineLimit(1)
+                    Muted(mv.post.who, maxLines: 1)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Button { kind = .video; videoMinimized = false } label: {
+                    Image(systemName: "chevron.up").font(.system(size: 14, weight: .semibold)).foregroundStyle(BucksColor.onSurface)
+                        .frame(width: 36, height: 36).contentShape(Rectangle())
+                }.buttonStyle(.plain).accessibilityLabel("Expand video")
+                Button { activeVideo = nil; videoMinimized = false } label: {
+                    Image(systemName: "xmark").font(.system(size: 14, weight: .semibold)).foregroundStyle(BucksColor.onSurfaceVariant)
+                        .frame(width: 36, height: 36).contentShape(Rectangle())
+                }.buttonStyle(.plain).accessibilityLabel("Close video")
+            }
+            .padding(.horizontal, 10).padding(.vertical, 8)
+            .bucksGlass(.thick, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .padding(.horizontal, Gutter).padding(.bottom, 10)
+        }
+        .buttonStyle(.plain)
     }
 
     private var searchField: some View {
@@ -129,9 +191,28 @@ struct ExploreScreen: View {
             switch kind {
             case .video:
                 if flat.isEmpty { empty("No videos to show yet.") } else {
-                    ScrollView { LazyVStack(spacing: 0) { ForEach(Array(flat.enumerated()), id: \.element.id) { i, f in
-                        VideoCard(post: f.post, item: f.item, onOpen: { viewing = i }, onVote: { vote(f.post, $0) }, onPerson: { router.push(.person(f.post.authorId)) }, onComments: { commentsFor = f.post.id })
-                    } }.padding(.top, 10) }
+                    let queue = showExpandedPlayer ? flat.filter { $0.item.path != activeVideo?.item.path } : flat
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 0) {
+                            if showExpandedPlayer && !queue.isEmpty {
+                                Text("Up next")
+                                    .bucks(.titleMedium).fontWeight(.bold).foregroundStyle(BucksColor.onSurface)
+                                    .padding(.horizontal, Gutter).padding(.bottom, 10)
+                                    .accessibilityAddTraits(.isHeader)
+                            }
+                            ForEach(queue) { f in
+                                VideoCard(
+                                    post: f.post, item: f.item,
+                                    onOpen: { activeVideo = f; videoMinimized = false },
+                                    onVote: { vote(f.post, $0) },
+                                    onPerson: { router.push(.person(f.post.authorId)) },
+                                    onComments: { commentsFor = f.post.id }
+                                )
+                            }
+                        }
+                        .padding(.top, 10)
+                        .padding(.bottom, showMiniBar ? 88 : 16)
+                    }
                 }
             case .image:
                 if flat.isEmpty { empty("No photos to show yet.") } else {
@@ -318,6 +399,92 @@ struct RecommendedBy: View {
                 Text(text).bucks(.labelMedium).foregroundStyle(BucksColor.onPrimaryContainer).lineLimit(1)
             }
             .padding(.horizontal, 10).padding(.vertical, 5).background(Capsule().fill(BucksColor.primaryContainer.opacity(0.6)))
+        }
+    }
+}
+
+/// In-place pinned 16:9 video stage inside Explore with compact actions and local shop CTA.
+private struct ExplorePinnedPlayer: View {
+    @Environment(AppSession.self) private var session
+    let post: FeedRow, item: PostMediaItem
+    let onMinimize: () -> Void, onClose: () -> Void, onFullscreen: () -> Void
+    let onVote: (Int) -> Void, onComments: () -> Void, onPerson: () -> Void, onListing: (String) -> Void
+    @State private var videoURL: URL?
+
+    var body: some View {
+        let lid = post.listingId ?? ""
+        let hasPage = !lid.isEmpty
+        let title = post.headline("Video by \(post.who)")
+        VStack(alignment: .leading, spacing: 0) {
+            ZStack(alignment: .topTrailing) {
+                Color.clear
+                    .aspectRatio(16 / 9, contentMode: .fit)
+                    .frame(maxWidth: .infinity)
+                    .background(Color.black)
+                    .overlay {
+                        if let videoURL {
+                            MomentVideo(url: videoURL, paused: false, loop: false, showControls: true, onFullscreen: onFullscreen)
+                        } else {
+                            if !item.poster.isEmpty { SignedImage(bucket: "posts", path: item.poster) }
+                            BucksLoader(color: .white)
+                        }
+                    }
+                    .clipped()
+                HStack(spacing: 6) {
+                    Button(action: onMinimize) {
+                        Image(systemName: "chevron.down").font(.system(size: 14, weight: .bold)).foregroundStyle(.white)
+                            .frame(width: 34, height: 34).background(Circle().fill(.black.opacity(0.56)))
+                    }.buttonStyle(.plain).accessibilityLabel("Minimize player")
+                    Button(action: onClose) {
+                        Image(systemName: "xmark").font(.system(size: 13, weight: .bold)).foregroundStyle(.white)
+                            .frame(width: 34, height: 34).background(Circle().fill(.black.opacity(0.56)))
+                    }.buttonStyle(.plain).accessibilityLabel("Close player")
+                }
+                .padding(8)
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 10) {
+                    Button {
+                        if hasPage { onListing(lid) } else { onPerson() }
+                    } label: {
+                        Avatar(initials: initials(post.who.isEmpty ? "?" : post.who), size: 34, photoUrl: session.photos[post.authorId] ?? nil)
+                    }.buttonStyle(.plain)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(title).bucks(.titleSmall).fontWeight(.bold).foregroundStyle(BucksColor.onSurface).lineLimit(2)
+                        Muted([post.who, feedAgo(post.createdAt), post.area.isEmpty ? nil : post.area].compactMap { $0 }.joined(separator: " · "), maxLines: 1)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        VotePill(my: post.myVote ?? 0, up: post.up, down: post.down, onVote: onVote)
+                        SmallButton(post.comments > 0 ? "Comments (\(post.comments))" : "Comments", tonal: true, action: onComments)
+                        ShareLink(item: "\(title) · \(post.who)") {
+                            Text("Share").font(.bucks(.labelMedium)).fontWeight(.bold).foregroundStyle(BucksColor.onSecondaryContainer)
+                                .padding(.horizontal, 14).frame(minHeight: 38)
+                                .background(Capsule().fill(BucksColor.secondaryContainer))
+                        }.buttonStyle(.plain)
+                        if hasPage {
+                            Button { onListing(lid) } label: {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "storefront").font(.system(size: 13, weight: .semibold))
+                                    Text("Open shop").font(.bucks(.labelLarge)).fontWeight(.bold)
+                                }
+                                .foregroundStyle(BucksColor.onPrimary)
+                                .padding(.horizontal, 14).frame(minHeight: 38)
+                                .background(Capsule().fill(BucksColor.primary))
+                            }.buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, Gutter).padding(.vertical, 10)
+            .background(BucksColor.surface)
+            BucksDivider()
+        }
+        .task(id: item.path) {
+            videoURL = nil
+            videoURL = try? await Backend.shared.signedURL(bucket: "posts", path: item.path)
         }
     }
 }
