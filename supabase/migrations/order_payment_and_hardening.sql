@@ -51,12 +51,17 @@ begin
     raise exception 'wait until the shop accepts the order before paying';
   end if;
   if o.payment_state = 'CONFIRMED' then return 'CONFIRMED'; end if;
+  if o.payment_state = 'DISPUTED' and (ref_clean is null or ref_clean is not distinct from o.payment_ref) then
+    raise exception 'enter a new payment reference (UTR) to re-confirm';
+  end if;
 
   update public.orders
      set payment_state = 'CLAIMED',
          payment_ref = ref_clean,
          payment_claimed_at = now(),
-         issue_flag = case when issue_flag = 'PAYMENT_ISSUE' then null else issue_flag end
+         issue_flag = case when issue_flag = 'PAYMENT_ISSUE' then null else issue_flag end,
+         issue_note = case when issue_flag = 'PAYMENT_ISSUE' then null else issue_note end,
+         issue_raised_by = case when issue_flag = 'PAYMENT_ISSUE' then null else issue_raised_by end
    where id = o.id;
 
   perform public.push_note_team(
@@ -93,7 +98,9 @@ begin
        set payment_state = 'CONFIRMED',
            payment_confirmed_at = now(),
            payment_confirmed_by = my,
-           issue_flag = case when issue_flag = 'PAYMENT_ISSUE' then null else issue_flag end
+           issue_flag = case when issue_flag = 'PAYMENT_ISSUE' then null else issue_flag end,
+           issue_note = case when issue_flag = 'PAYMENT_ISSUE' then null else issue_note end,
+           issue_raised_by = case when issue_flag = 'PAYMENT_ISSUE' then null else issue_raised_by end
      where id = o.id;
     perform public.push_note(
       o.buyer_id, 'ORDER_RESILIENCE',
@@ -105,7 +112,8 @@ begin
     update public.orders
        set payment_state = 'DISPUTED',
            issue_flag = 'PAYMENT_ISSUE',
-           issue_note = 'Shop has not received payment yet.'
+           issue_note = 'Shop has not received payment yet.',
+           issue_raised_by = 'SHOP'
      where id = o.id;
     perform public.push_note(
       o.buyer_id, 'ORDER_RESILIENCE',

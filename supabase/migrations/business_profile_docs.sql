@@ -91,6 +91,14 @@ begin
            expires_on = ld.expires_on,
            updated_at = now()
      where id = sd_id;
+    if vis = 'PRIVATE' then
+      update public.doc_access_requests
+         set status = 'REVOKED',
+             decided_by = public.me(),
+             decided_at = now()
+       where doc_id = sd_id
+         and status in ('PENDING', 'APPROVED');
+    end if;
     return sd_id;
   end if;
 

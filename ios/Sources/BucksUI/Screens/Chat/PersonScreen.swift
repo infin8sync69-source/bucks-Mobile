@@ -97,7 +97,12 @@ struct PersonScreen: View {
         if let posts {
             if posts.isEmpty { StateView(icon: "square.text.square", title: "Nothing to show yet", message: "Posts \(firstName ?? "they") share with you show here.").padding(Gutter) }
             ForEach(posts) { p in
-                PostCard(post: p, onVote: { v in Task { await vote(p, v) } }, onComments: { commentsFor = p.id }, onDelete: {})
+                PostCard(post: p, onVote: { v in Task { await vote(p, v) } }, onComments: { commentsFor = p.id }, onDelete: {
+                    Task {
+                        do { try await Backend.shared.deletePost(p.id); posts?.removeAll { $0.id == p.id } }
+                        catch { session.toast(friendlyError(error)) }
+                    }
+                })
             }
         } else {
             ProgressView().frame(maxWidth: .infinity).padding(32)

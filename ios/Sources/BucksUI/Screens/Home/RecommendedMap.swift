@@ -196,7 +196,12 @@ struct PlacePostsSheet: View {
             Group {
                 if let rows {
                     if rows.isEmpty { Muted("No posts to show here right now.").padding(Gutter).frame(maxHeight: .infinity, alignment: .top) }
-                    else { ScrollView { LazyVStack(spacing: 0) { ForEach(rows) { p in PostCard(post: p, onVote: { vote(p, $0) }, onComments: { commentsFor = p.id }, onDelete: {}) } }.padding(.bottom, 24) } }
+                    else { ScrollView { LazyVStack(spacing: 0) { ForEach(rows) { p in PostCard(post: p, onVote: { vote(p, $0) }, onComments: { commentsFor = p.id }, onDelete: {
+                        Task {
+                            do { try await Backend.shared.deletePost(p.id); self.rows?.removeAll { $0.id == p.id } }
+                            catch { session.toast(friendlyError(error)) }
+                        }
+                    }) } }.padding(.bottom, 24) } }
                 } else { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) }
             }
             .navigationTitle("Posts about \(place.name)")

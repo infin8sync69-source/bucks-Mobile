@@ -149,9 +149,11 @@ end $$;
 do $$ begin
   if to_regclass('storage.objects') is not null and to_regclass('storage.buckets') is not null then
     -- (a) chat: the bucket insert in schema.sql uses "on conflict do nothing", so an existing bucket never got a type list. Set it now.
-    -- Allowed: photos, mp4 video, pdf, plain text, docx/xlsx/pptx. Not allowed: apk, html, js, svg, zip, unknown binaries.
+    -- Allowed: photos, mp4 video, voice notes / audio, pdf, plain text, docx/xlsx/pptx. Not allowed: apk, html, js, svg, zip, unknown binaries.
     insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types) values
-      ('chat', 'chat', false, 26214400, array['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'video/mp4', 'application/pdf', 'text/plain',
+      ('chat', 'chat', false, 26214400, array['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'video/mp4',
+        'audio/mp4', 'audio/m4a', 'audio/x-m4a', 'audio/aac', 'audio/ogg', 'audio/webm', 'audio/mpeg', 'audio/wav', 'audio/3gpp',
+        'application/pdf', 'text/plain',
         'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         'application/vnd.openxmlformats-officedocument.presentationml.presentation'])
     on conflict (id) do update set allowed_mime_types = excluded.allowed_mime_types, file_size_limit = excluded.file_size_limit, public = false;

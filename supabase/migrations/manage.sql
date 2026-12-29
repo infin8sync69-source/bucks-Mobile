@@ -69,7 +69,7 @@ language plpgsql security definer set search_path = public, extensions as $$
 declare n_orders int; n_open int;
 begin
   if coalesce(listing_role(p_listing), '') <> 'OWNER' then raise exception 'only the owner can delete a listing'; end if;
-  select count(*), count(*) filter (where status in ('PLACED', 'ACCEPTED', 'READY', 'PICKED_UP')) into n_orders, n_open from orders where listing_id = p_listing;
+  select count(*), count(*) filter (where status in ('PLACED', 'FINDING_RIDER', 'ACCEPTED', 'READY', 'PICKED_UP', 'SHIPPED', 'DELIVERY_FAILED')) into n_orders, n_open from orders where listing_id = p_listing;
   if n_open > 0 then raise exception 'this shop has orders in progress; finish or reject them first'; end if;
   if n_orders = 0 then delete from listings where id = p_listing; return; end if;
   delete from items where listing_id = p_listing;
