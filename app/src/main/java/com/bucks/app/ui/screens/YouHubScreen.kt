@@ -200,10 +200,6 @@ fun YouHubScreen(
 
             HubGroupCard {
                 HubMenuRow("My Pro profile (CV)", badge = "Work & skills") { onOpen(Routes.PRO_PROFILE) }
-                me?.let { m ->
-                    Divider()
-                    HubMenuRow("My moments", icon = Icons.Rounded.AutoAwesome) { onOpen(Routes.moments(m.id)) }
-                }
                 Divider()
                 HubMenuRow(stringResource(R.string.you_row_create_biz), badge = if (isPro) stringResource(R.string.you_row_create_biz_sub) else "PRO") { onOpen(Routes.PRO_ONBOARD) }
                 Divider()

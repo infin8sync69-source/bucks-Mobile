@@ -55,6 +55,8 @@ struct AccountProfileView: View {
             actions: [],
             tabs: ProfileTabs.of(kind: "PERSON", hasProducts: false, hasServices: false, hasJobs: false), tab: $tab,
             onEditPhoto: session.me == nil || mediaBusy ? nil : { mediaSlot = .photo }, onEditCover: session.me == nil || mediaBusy ? nil : { mediaSlot = .cover },
+            hasMoments: session.me.map { me in session.feed.tray.contains { $0.authorId == me.id } } ?? false,
+            onOpenMoments: session.me.map { me in { router.push(.moments(me.id)) } },
             bottomEnd: {
                 HStack(spacing: 8) {
                     Button { router.push(.editProfile) } label: {

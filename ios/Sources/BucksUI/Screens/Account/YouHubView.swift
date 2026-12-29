@@ -317,10 +317,6 @@ struct YouHubView: View {
     private var menuList: some View {
         VStack(spacing: 0) {
             hubRow("My Pro profile (CV)", badge: "Work & skills") { router.push(.proProfile) }
-            if let myId = session.me?.id {
-                BucksDivider()
-                hubRow("My moments", icon: "sparkles") { router.push(.moments(myId)) }
-            }
             BucksDivider()
             if onboarded {
                 hubRow("Create a business", badge: "Products & Services") { router.push(.proOnboard) }
