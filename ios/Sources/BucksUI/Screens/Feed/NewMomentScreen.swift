@@ -26,7 +26,7 @@ struct NewMomentScreen: View {
                 Text("New moment").bucks(.titleMedium).foregroundStyle(.white).frame(maxWidth: .infinity, alignment: .leading)
                 if picked != nil { Button("Change") { picked = nil; previewURL = nil }.buttonStyle(.plain).bucksFont(.labelLarge).foregroundStyle(.white).padding(.horizontal, 12).frame(minHeight: 44) }
             }.padding(8)
-            preview.frame(maxWidth: .infinity, maxHeight: .infinity)
+            preview.frame(maxWidth: .infinity, maxHeight: .infinity).onTapGesture { captionFocused = false }
             if picked != nil { controls }
         }
         .background(Color.black.ignoresSafeArea())
@@ -79,6 +79,7 @@ struct NewMomentScreen: View {
             }
             TextField("", text: $caption, prompt: Text("Add a caption").foregroundStyle(.white.opacity(0.6)))
                 .font(.bucks(.bodyLarge)).foregroundStyle(.white).tint(.white).focused($captionFocused)
+                .submitLabel(.done).onSubmit { captionFocused = false }
                 .onChange(of: caption) { _, v in if v.count > 200 { caption = String(v.prefix(200)) } }
                 .padding(.horizontal, 14).frame(height: 56)
                 .overlay(RoundedRectangle(cornerRadius: BucksRadius.medium, style: .continuous).strokeBorder(captionFocused ? .white : .white.opacity(0.5), lineWidth: captionFocused ? 2 : 1))

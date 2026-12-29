@@ -22,19 +22,18 @@ extension DispatchTests {
         #expect(Prefs.TextSize.small.scale == 0.9); #expect(Prefs.TextSize.large.scale == 1.15)
     }
 
-    /// Glass redesign: a new install starts on Graphite ("Glass"); someone who already chose a theme keeps it.
-    @Test func accentDefaultsToGlassAndKeepsASavedChoice() {
+    /// New installs start on Purple; someone who already chose a theme keeps it (including Graphite / "Glass").
+    @Test func accentDefaultsToPurpleAndKeepsASavedChoice() {
         let suite = "bucks.prefs.accent.\(UUID().uuidString)"
         let d = UserDefaults(suiteName: suite)!
         defer { d.removePersistentDomain(forName: suite) }
-        #expect(Prefs(defaults: d, glass: true).accent == .graphite)
-        // With the glass switch off, the old UI's default stays.
-        #expect(Prefs(defaults: d, glass: false).accent == .purple)
-        #expect(Prefs.Accent.graphite.label == "Glass")
-        d.set("PURPLE", forKey: "accent")
         #expect(Prefs(defaults: d, glass: true).accent == .purple)
-        d.set("garbage", forKey: "accent")
+        #expect(Prefs(defaults: d, glass: false).accent == .purple)
+        #expect(Prefs.Accent.graphite.label == "Mono ink")
+        d.set("GRAPHITE", forKey: "accent")
         #expect(Prefs(defaults: d, glass: true).accent == .graphite)
+        d.set("garbage", forKey: "accent")
+        #expect(Prefs(defaults: d, glass: true).accent == .purple)
     }
 
     /// The glass switch: a stable 0–99 bucket per account, and a rollout percentage from settings.glass_ui_ios.

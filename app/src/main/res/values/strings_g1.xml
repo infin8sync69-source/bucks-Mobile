@@ -122,7 +122,7 @@
     <string name="g1_accent_sapphire">Sapphire</string>
     <string name="g1_accent_emerald">Emerald</string>
     <string name="g1_accent_ruby">Ruby</string>
-    <string name="g1_accent_graphite">Glass</string>
+    <string name="g1_accent_graphite">Mono ink</string>
     <string name="g1_app_text_size">Text size</string>
     <string name="g1_app_motion">Reduce motion</string>
     <string name="g1_app_motion_detail">Turns off pulses and looping animations.</string>

@@ -92,8 +92,18 @@ val MeColor: Color @Composable @androidx.compose.runtime.ReadOnlyComposable get(
 
 @Composable
 fun SearchBar(hint: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Surface(modifier.fillMaxWidth().heightIn(min = 56.dp).clip(CircleShape).clickable(onClick = onClick), shape = CircleShape, color = MaterialTheme.colorScheme.surface, border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline)) {
-        Row(Modifier.padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Rounded.Search, null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(24.dp)); Spacer(Modifier.width(16.dp)); Text(hint, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+    GlassSurface(
+        modifier = modifier.fillMaxWidth().heightIn(min = 52.dp).clip(CircleShape).clickable(onClick = onClick),
+        tier = GlassTier.REGULAR,
+        shape = CircleShape,
+        elevated = false,
+    ) {
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.Search, null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(10.dp))
+            Text(hint, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Icon(Icons.Rounded.Tune, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+        }
     }
 }
 
@@ -279,16 +289,14 @@ private fun HomeTopBar(vm: BucksViewModel, source: GlassSource?, unread: Int, on
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         ProHubButton(liveDot = hasLive, onClick = onYouHub)
         Spacer(Modifier.weight(1f))
-        GlassSurface(tier = GlassTier.REGULAR, shape = RoundedCornerShape(28.dp), source = source) {
-            Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                // The cart is always here, empty or not, so shopping is one tap from Home (QA BUG-061).
-                LocalCartAction.current?.let { c -> IconButton(onClick = c.open) { BadgedIcon(Icons.Outlined.ShoppingCart, pluralStringResource(R.plurals.g4_cd_cart_items, c.count, c.count), c.count, size = 22) } }
-                // Inbox (Messages + Alerts in one place): one icon, its badge counts both; alerts-only opens on the Alerts side.
-                val alerts = LocalNotifAction.current
-                val total = unread + (alerts?.count ?: 0)
-                IconButton(onClick = { if (unread == 0 && alerts != null && alerts.count > 0) alerts.open() else onMessages() }) {
-                    BadgedIcon(Icons.Outlined.Inbox, if (total > 0) pluralStringResource(R.plurals.gl_cd_inbox_new, total, total) else stringResource(R.string.gl_inbox_title), total, size = 22, ring = true)
-                }
+        Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+            // The cart is always here, empty or not, so shopping is one tap from Home (QA BUG-061).
+            LocalCartAction.current?.let { c -> IconButton(onClick = c.open) { BadgedIcon(Icons.Outlined.ShoppingCart, pluralStringResource(R.plurals.g4_cd_cart_items, c.count, c.count), c.count, size = 23) } }
+            // Inbox (Messages + Alerts in one place): one icon, its badge counts both; alerts-only opens on the Alerts side.
+            val alerts = LocalNotifAction.current
+            val total = unread + (alerts?.count ?: 0)
+            IconButton(onClick = { if (unread == 0 && alerts != null && alerts.count > 0) alerts.open() else onMessages() }) {
+                BadgedIcon(Icons.Outlined.Inbox, if (total > 0) pluralStringResource(R.plurals.gl_cd_inbox_new, total, total) else stringResource(R.string.gl_inbox_title), total, size = 23, ring = true)
             }
         }
     }
@@ -702,20 +710,14 @@ fun HomeScreen(
                         Icon(Icons.Rounded.KeyboardArrowDown, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-                Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    shadowElevation = 4.dp,
-                    color = MaterialTheme.colorScheme.surface
-                ) {
-                    Row(Modifier.heightIn(min = 44.dp).padding(horizontal = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                        cart?.let { c ->
-                            IconButton(onClick = c.open) {
-                                BadgedIcon(Icons.Outlined.ShoppingCart, pluralStringResource(R.plurals.g4_cd_cart_items, c.count, c.count), c.count, size = 21)
-                            }
+                Row(Modifier.heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
+                    cart?.let { c ->
+                        IconButton(onClick = c.open) {
+                            BadgedIcon(Icons.Outlined.ShoppingCart, pluralStringResource(R.plurals.g4_cd_cart_items, c.count, c.count), c.count, size = 22)
                         }
-                        IconButton(onClick = { if (unread == 0 && alerts != null && alerts.count > 0) alerts.open() else onMessages() }) {
-                            BadgedIcon(Icons.Outlined.Inbox, stringResource(R.string.gl_inbox_title), totalAlerts, size = 21, ring = true)
-                        }
+                    }
+                    IconButton(onClick = { if (unread == 0 && alerts != null && alerts.count > 0) alerts.open() else onMessages() }) {
+                        BadgedIcon(Icons.Outlined.Inbox, stringResource(R.string.gl_inbox_title), totalAlerts, size = 22, ring = true)
                     }
                 }
             }
@@ -1005,22 +1007,23 @@ fun HomeScreen(
 
             MapAttribution(Modifier.align(Alignment.End))
 
-            // Docked Live Keyword Search Bar (replaces voice assistant bar)
-            Surface(
-                modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp).shadow(10.dp, RoundedCornerShape(27.dp)),
-                shape = RoundedCornerShape(27.dp),
-                color = MaterialTheme.colorScheme.surface,
-                border = androidx.compose.foundation.BorderStroke(1.5.dp, if (keywordActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant)
+            // Unified frosted-glass search pill (matches iOS Home & Services searchbars).
+            GlassSurface(
+                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+                    .then(if (keywordActive) Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary, CircleShape) else Modifier),
+                tier = GlassTier.REGULAR,
+                shape = CircleShape,
+                elevated = true,
             ) {
-                Row(Modifier.padding(start = 16.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.Search, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurface)
+                Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.Search, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurface)
                     Spacer(Modifier.width(10.dp))
                     BasicTextField(
                         value = keyword,
                         onValueChange = { keyword = it },
                         modifier = Modifier.weight(1f).padding(vertical = 12.dp),
                         singleLine = true,
-                        textStyle = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface),
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface),
                         cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(onSearch = {
@@ -1033,8 +1036,8 @@ fun HomeScreen(
                         decorationBox = { inner ->
                             Box {
                                 if (keyword.isEmpty()) Text(
-                                    stringResource(R.string.hc_ask_hint),
-                                    style = MaterialTheme.typography.bodyLarge,
+                                    "Search shops, products, services, auto…",
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -1329,17 +1332,8 @@ fun ServicesScreen(
                     .padding(bottom = tabBarPadding + if ((cart?.count ?: 0) > 0) 76.dp else 16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                // Quick search trigger across shops, local services, autos, cabs and parcel bikes
-                Surface(
-                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable(onClick = onSearch),
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh
-                ) {
-                    Row(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Icon(Icons.Rounded.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text("Search shops, services, auto, parcel…", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
+                // Quick search trigger (unified frosted-glass pill matching Home & iOS)
+                SearchBar("Search shops, products, services, auto…", onClick = onSearch)
 
                 // 1. Vehicles & Rides Hub (Book rides, parcels, rent/offer bookings, or attach a vehicle)
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1355,17 +1349,17 @@ fun ServicesScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         VehicleQuickTile(
-                            icon = Icons.Rounded.ElectricRickshaw,
+                            artworkKind = "AUTO",
                             title = "Auto",
                             sub = if (autoCount > 0) "$autoCount online · ₹${VehicleKind.AUTO.farePerKm}/km+" else "Book · ₹${VehicleKind.AUTO.farePerKm}/km+"
                         ) { vm.setRideKind(VehicleKind.AUTO); onRide() }
                         VehicleQuickTile(
-                            icon = Icons.Rounded.LocalTaxi,
+                            artworkKind = "CAB",
                             title = "Cab",
                             sub = if (cabCount > 0) "$cabCount online · ₹${VehicleKind.CAB.farePerKm}/km+" else "Book · ₹${VehicleKind.CAB.farePerKm}/km+"
                         ) { vm.setRideKind(VehicleKind.CAB); onRide() }
                         VehicleQuickTile(
-                            icon = Icons.Rounded.DeliveryDining,
+                            artworkKind = "BIKE",
                             title = "Send parcel",
                             sub = if (bikeCount > 0) "$bikeCount bikes · Pickup & drop" else "Bike pickup & drop"
                         ) { if (bookingsOn) vm.open(com.bucks.app.ui.nav.Routes.book("GOODS")) else onOpenService("PARCEL") }
@@ -1524,7 +1518,7 @@ fun ServicesScreen(
 }
 
 @Composable
-private fun VehicleQuickTile(icon: ImageVector, title: String, sub: String, onClick: () -> Unit) {
+private fun VehicleQuickTile(icon: ImageVector? = null, title: String, sub: String, artworkKind: String? = null, onClick: () -> Unit) {
     Surface(
         modifier = Modifier.width(136.dp).clip(RoundedCornerShape(18.dp)).clickable(onClick = onClick),
         shape = RoundedCornerShape(18.dp),
@@ -1532,11 +1526,15 @@ private fun VehicleQuickTile(icon: ImageVector, title: String, sub: String, onCl
         border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Box(
-                Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.secondaryContainer),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(icon, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
+            if (artworkKind != null) {
+                VehicleArtwork(artworkKind, width = 46.dp, height = 34.dp, framed = false)
+            } else if (icon != null) {
+                Box(
+                    Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.secondaryContainer),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(icon, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
+                }
             }
             Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(sub, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)

@@ -1,5 +1,9 @@
 import Foundation
 import Observation
+import AVFoundation
+import CoreGraphics
+import ImageIO
+import UniformTypeIdentifiers
 
 /// "now", "2m", "3h", "Yesterday", "12 Mar" from an ISO timestamp (ago() in CloudSocialScreens.kt); "" when it can't be read.
 public func feedAgo(_ iso: String, now: Date = Date()) -> String {
@@ -130,21 +134,48 @@ public final class FeedStore {
         } catch { report(error) }
     }
 
-    /// Uploads the attachments to the posts bucket, then writes the post. Reports "Posted." and reloads the feed.
+    /// Uploads the attachments to the posts bucket (plus a JPEG poster frame for each video), then writes the post.
     public func post(body: String, media: [Picked], visibility: String, area: String, listingId: String? = nil) async {
         guard let me else { return }
         busy = true; defer { busy = false }
         do {
             var paths: [(path: String, mime: String)] = []
+            var posters: [String: String] = [:]
             for f in media {
                 let path = "\(me)/\(f.objectName())"
                 try await Backend.shared.upload(bucket: "posts", path: path, data: f.data, contentType: f.mime)
                 paths.append((path, f.mime))
+                if f.isVideo, let jpg = await Self.videoPosterJPEG(data: f.data) {
+                    let base = (path as NSString).deletingPathExtension
+                    let posterPath = "\(base)-poster.jpg"
+                    if (try? await Backend.shared.upload(bucket: "posts", path: posterPath, data: jpg, contentType: "image/jpeg")) != nil {
+                        posters[path] = posterPath
+                    }
+                }
             }
-            try await Backend.shared.post(me: me, body: body, media: paths, visibility: visibility, at: here, area: area, listingId: listingId)
+            try await Backend.shared.post(me: me, body: body, media: paths, visibility: visibility, at: here, area: area, listingId: listingId, posters: posters)
             session.toast("Posted.")
         } catch { report(error); return }
         await refreshFeed()
+    }
+
+    /// Extracts a JPEG poster frame (~1 s into the clip) on device so Explore & Feed show instant video thumbnails.
+    private static func videoPosterJPEG(data: Data, maxPx: CGFloat = 960) async -> Data? {
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("poster_\(UUID().uuidString).mp4")
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        guard (try? data.write(to: tmp, options: .atomic)) != nil else { return nil }
+        let asset = AVURLAsset(url: tmp)
+        let gen = AVAssetImageGenerator(asset: asset)
+        gen.appliesPreferredTrackTransform = true
+        gen.maximumSize = CGSize(width: maxPx, height: maxPx)
+        let seconds = (try? await asset.load(.duration)).map(CMTimeGetSeconds) ?? 0
+        let at = CMTime(seconds: seconds > 1.2 ? 1.0 : (seconds > 0.3 ? 0.2 : 0), preferredTimescale: 600)
+        guard let cg = try? await gen.image(at: at).image else { return nil }
+        let out = NSMutableData()
+        guard let dest = CGImageDestinationCreateWithData(out, UTType.jpeg.identifier as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(dest, cg, [kCGImageDestinationLossyCompressionQuality: 0.78] as CFDictionary)
+        guard CGImageDestinationFinalize(dest) else { return nil }
+        return out as Data
     }
 
     public func deletePost(_ id: String) async {

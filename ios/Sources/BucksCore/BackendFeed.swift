@@ -21,17 +21,22 @@ extension Backend {
     }
 
     /// `media`: storage path in the posts bucket with its mime type (image/jpeg, video/mp4), so the feed knows what to show.
-    public func post(me: String, body: String, media: [(path: String, mime: String)], visibility: String, at: LatLng?, area: String, listingId: String? = nil) async throws {
-        var row: [String: Any?] = ["author_id": me, "body": body, "visibility": visibility, "area": area,
-                                   "media": media.map { ["path": $0.path, "mime": $0.mime] }]
+    /// `posters`: optional map from a video's path to its uploaded JPEG poster frame path (shown as thumbnail in Feed & Explore).
+    public func post(me: String, body: String, media: [(path: String, mime: String)], visibility: String, at: LatLng?, area: String, listingId: String? = nil, posters: [String: String] = [:]) async throws {
+        let encoded: [[String: String]] = media.map { item in
+            var obj = ["path": item.path, "mime": item.mime]
+            if let poster = posters[item.path], !poster.isEmpty { obj["poster"] = poster }
+            return obj
+        }
+        var row: [String: Any?] = ["author_id": me, "body": body, "visibility": visibility, "area": area, "media": encoded]
         if let listingId { row["listing_id"] = listingId }
         if let at { row["location"] = Backend.point(at) }
         try await insertVoid("posts", row)
     }
 
     public func deletePost(_ id: String) async throws { try await delete("posts", filters: [.eq("id", id)]) }
-    /// The author changes a post's words (policy posts_edit; guard_post keeps everything else as it was).
-    public func editPost(_ id: String, body: String) async throws { try await update("posts", ["body": body], filters: [.eq("id", id)]) }
+    /// The author changes a post's words via edit_post so edited_at is stamped on the server.
+    public func editPost(_ id: String, body: String) async throws { try await rpcVoid("edit_post", ["p_post": id, "p_body": body]) }
     /// My comment, or any comment on my post (policy comments_delete); the post's count follows on the server.
     public func deleteComment(_ id: String) async throws { try await delete("post_comments", filters: [.eq("id", id)]) }
 

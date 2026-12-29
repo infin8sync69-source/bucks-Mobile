@@ -54,7 +54,7 @@ fun JobScreen(vm: BucksViewModel, jobId: String, onBack: () -> Unit, onOpenListi
             else -> Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = Gutter, vertical = 8.dp)) {
                 JobDetails(job)
                 BusinessCard(job) { onOpenListing(job.listingId) }
-                if (manager) ManagerSection(vm, job, onOpenListing, onOpenChat, onConfirm = { confirm = it })
+                if (manager) ManagerSection(vm, job, onOpenListing, onOpenChat, onDeleted = onBack, onConfirm = { confirm = it })
                 else ApplicantSection(vm, job, onApply = { applySheet = true }, onOpenChat = onOpenChat, onConfirm = { confirm = it })
                 Spacer(Modifier.height(32.dp))
             }
@@ -92,7 +92,7 @@ private fun BusinessCard(job: JobPageRow, onClick: () -> Unit) {
 /* ---------- the business side: applications and decisions ---------- */
 
 @Composable
-private fun ManagerSection(vm: BucksViewModel, job: JobPageRow, onOpenListing: (String) -> Unit, onOpenChat: (String) -> Unit, onConfirm: (Confirm) -> Unit) {
+private fun ManagerSection(vm: BucksViewModel, job: JobPageRow, onOpenListing: (String) -> Unit, onOpenChat: (String) -> Unit, onDeleted: () -> Unit, onConfirm: (Confirm) -> Unit) {
     val jobs = vm.jobs
     val apps = jobs.applications.filter { it.jobId == job.id }
     val active = apps.filter { it.status != "WITHDRAWN" }; val withdrawn = apps.filter { it.status == "WITHDRAWN" }
@@ -113,6 +113,14 @@ private fun ManagerSection(vm: BucksViewModel, job: JobPageRow, onOpenListing: (
         Muted(stringResource(R.string.g1_job_closed_note))
         SmallButton(stringResource(R.string.g1_job_reopen), Modifier.padding(top = 10.dp), tonal = true, enabled = !jobs.busy) { jobs.reopenJob(job.id) }
     }
+    TextButton(
+        onClick = {
+            if (!jobs.busy) onConfirm(Confirm("Delete this job?", "This permanently removes the job posting and its applications.", "Delete job", destructive = true) { jobs.deleteJob(job.id, onDeleted) })
+        },
+        enabled = !jobs.busy,
+        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+        modifier = Modifier.padding(top = 8.dp).heightIn(min = 48.dp)
+    ) { Text("Delete job") }
 }
 
 private fun statusRank(s: String) = when (s) { "HIRED" -> 0; "SHORTLISTED" -> 1; "APPLIED" -> 2; "REJECTED" -> 3; else -> 4 }

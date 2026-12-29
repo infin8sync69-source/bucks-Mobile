@@ -29,6 +29,7 @@ struct NewGroupScreen: View {
             }
         }
         .bucksBackground().bucksHideNavigationBar()
+        .scrollDismissesKeyboard(.interactively)
         .task { session.social.refreshSyncs() }
     }
 

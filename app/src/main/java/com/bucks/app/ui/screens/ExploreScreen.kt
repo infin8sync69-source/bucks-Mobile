@@ -1,5 +1,10 @@
 package com.bucks.app.ui.screens
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
+import android.util.LruCache
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -28,6 +33,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -52,13 +58,18 @@ import com.bucks.app.ui.FileOpener
 import com.bucks.app.ui.MediaViewer
 import com.bucks.app.ui.ViewerMedia
 import com.bucks.app.ui.ViewerVote
+import com.bucks.app.ui.shareText
 import com.bucks.app.ui.components.*
 import com.bucks.app.ui.social.CommentsSheet
 import com.bucks.app.ui.social.LocalOpenPerson
 import com.bucks.app.ui.social.SocialPostCard
 import com.bucks.app.ui.social.VotePill
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
+import java.io.File
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
@@ -110,6 +121,8 @@ fun ExploreScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Unit
     var rows by remember { mutableStateOf<List<FeedRow>?>(null) }; var loading by remember { mutableStateOf(false) }
     var places by remember { mutableStateOf<List<ForYouItem>>(emptyList()) }
     var comments by remember { mutableStateOf<String?>(null) }; var viewing by remember { mutableStateOf<Int?>(null) }
+    var activeVideo by remember { mutableStateOf<Flat?>(null) }
+    var videoMinimized by remember { mutableStateOf(false) }
     val postKind = if (kind == "VIDEO" || kind == "IMAGE" || kind == "FILE") kind else "ALL"
     LaunchedEffect(Unit) { ExploreHandoff.take(people = false)?.let { (k, w) -> kind = k; q = w.take(60) } }
     // Phase 1b (B3, switch app_explore_v2): explore_v2 with a Nearby tab (public and local posts near me, not from syncs) and
@@ -158,6 +171,10 @@ fun ExploreScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Unit
     val placeKind = when (kind) { "PLACES" -> "LISTING"; "PRODUCTS" -> "PRODUCT"; else -> null }
     val shownPlaces = places.filter { (placeKind == null || it.kind == placeKind) && (q.isBlank() || it.title.contains(q.trim(), true) || it.subtitle.contains(q.trim(), true)) }
 
+    val showExpandedPlayer = activeVideo != null && !videoMinimized && kind == "VIDEO"
+    val showMiniBar = activeVideo != null && (videoMinimized || kind != "VIDEO")
+
+    Box(Modifier.fillMaxSize()) {
     ContentColumn(Modifier.fillMaxHeight()) {
         // Explore board: large title, a soft search pill, then the kind pills (exclusive, filled ink when on).
         GlassLargeTitle(stringResource(R.string.g3_foryou_title)) {
@@ -165,14 +182,32 @@ fun ExploreScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Unit
         }
         Muted(stringResource(R.string.gl_explore_sub), Modifier.padding(horizontal = Gutter).padding(bottom = 8.dp))
         val hint = stringResource(R.string.r1_explore_search_hint)
-        Row(Modifier.padding(horizontal = Gutter).padding(bottom = 10.dp).fillMaxWidth().heightIn(min = 46.dp).clip(CircleShape).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)).padding(start = 16.dp, end = 4.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Rounded.Search, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant); Spacer(Modifier.width(10.dp))
-            androidx.compose.foundation.text.BasicTextField(q, { q = it.take(60) }, Modifier.weight(1f).padding(vertical = 10.dp).semantics { contentDescription = hint }, singleLine = true,
-                textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface), cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.onSurface),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
-                decorationBox = { inner -> Box { if (q.isEmpty()) Text(hint, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1); inner() } })
-            if (q.isNotEmpty()) IconButton({ q = "" }) { Icon(Icons.Rounded.Close, stringResource(R.string.g3_cd_clear)) }
+        GlassSurface(
+            modifier = Modifier.padding(horizontal = Gutter).padding(bottom = 10.dp).fillMaxWidth().heightIn(min = 52.dp),
+            tier = GlassTier.REGULAR,
+            shape = CircleShape,
+            elevated = false
+        ) {
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.Search, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurface)
+                Spacer(Modifier.width(10.dp))
+                androidx.compose.foundation.text.BasicTextField(
+                    q, { q = it.take(60) },
+                    Modifier.weight(1f).padding(vertical = 12.dp).semantics { contentDescription = hint },
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface),
+                    cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
+                    decorationBox = { inner ->
+                        Box {
+                            if (q.isEmpty()) Text(hint, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            inner()
+                        }
+                    }
+                )
+                if (q.isNotEmpty()) IconButton({ q = "" }) { Icon(Icons.Rounded.Close, stringResource(R.string.g3_cd_clear), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+            }
         }
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Gutter), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             (listOf(Triple("ALL", stringResource(R.string.g3_foryou_all), Icons.Rounded.AutoAwesome)) + (if (v2) listOf(Triple("NEARBY", stringResource(R.string.gl_nearby), Icons.Rounded.NearMe)) else emptyList()) + listOf(Triple("VIDEO", stringResource(R.string.r1_explore_videos), Icons.Rounded.PlayCircleOutline),
@@ -206,15 +241,54 @@ fun ExploreScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Unit
             )
         }
         if (failed && placeKind == null) LoadFailedBar(kept = !rows.isNullOrEmpty(), Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 6.dp)) { retry++ }
+        if (showExpandedPlayer) {
+            val av = activeVideo!!
+            val livePost = rows?.firstOrNull { it.id == av.post.id } ?: av.post
+            ExplorePinnedPlayer(
+                vm = vm,
+                post = livePost,
+                item = av.item,
+                onMinimize = { videoMinimized = true },
+                onClose = { activeVideo = null; videoMinimized = false },
+                onFullscreen = {
+                    val idx = flat.indexOfFirst { it.item.path == av.item.path }
+                    if (idx >= 0) viewing = idx
+                },
+                onVote = { vote(livePost, it) },
+                onComments = { comments = livePost.id },
+                onPerson = { openPerson(livePost.authorId) },
+                onListing = onListing,
+            )
+        }
         when {
             failed && placeKind == null && rows.isNullOrEmpty() -> Spacer(Modifier.height(1.dp))
             placeKind != null -> if (shownPlaces.isEmpty()) empty(stringResource(if (kind == "PLACES") R.string.r1_explore_no_places else R.string.r1_explore_no_products))
-                else LazyColumn(contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp)) { items(shownPlaces, key = { it.kind + it.id }) { r -> PlaceRow(vm, r) { r.listingId?.let(onListing) } } }
+                else LazyColumn(contentPadding = PaddingValues(top = 8.dp, bottom = if (showMiniBar) 92.dp else 24.dp)) { items(shownPlaces, key = { it.kind + it.id }) { r -> PlaceRow(vm, r) { r.listingId?.let(onListing) } } }
             rows == null -> Spacer(Modifier.height(1.dp))
             kind == "VIDEO" -> if (flat.isEmpty()) empty(stringResource(R.string.r1_explore_no_videos))
-                else LazyColumn(contentPadding = PaddingValues(top = 10.dp, bottom = 24.dp)) {
-                    items(flat.size, key = { flat[it].item.path }) { i -> val f = flat[i]
-                        VideoCard(vm, f.post, f.item, onOpen = { viewing = i }, onVote = { vote(f.post, it) }, onPerson = { openPerson(f.post.authorId) }, onComments = { comments = f.post.id }) } }
+                else {
+                    val queue = if (showExpandedPlayer) flat.filterNot { it.item.path == activeVideo?.item?.path } else flat
+                    LazyColumn(contentPadding = PaddingValues(top = 10.dp, bottom = if (showMiniBar) 92.dp else 24.dp)) {
+                        if (showExpandedPlayer && queue.isNotEmpty()) {
+                            item(key = "up-next") {
+                                Text(
+                                    "Up next",
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                    modifier = Modifier.padding(start = Gutter, end = Gutter, bottom = 10.dp).semantics { heading() }
+                                )
+                            }
+                        }
+                        items(queue, key = { it.item.path }) { f ->
+                            VideoCard(
+                                vm, f.post, f.item,
+                                onOpen = { activeVideo = f; videoMinimized = false },
+                                onVote = { vote(f.post, it) },
+                                onPerson = { openPerson(f.post.authorId) },
+                                onComments = { comments = f.post.id }
+                            )
+                        }
+                    }
+                }
             kind == "IMAGE" -> if (flat.isEmpty()) empty(stringResource(R.string.r1_explore_no_images))
                 else LazyVerticalGrid(GridCells.Fixed(3), contentPadding = PaddingValues(start = 2.dp, end = 2.dp, top = 8.dp, bottom = 24.dp), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     itemsIndexed(flat, key = { _, f -> f.item.path }) { i, f ->
@@ -265,6 +339,42 @@ fun ExploreScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Unit
                 }
         }
     }
+    if (showMiniBar) {
+        val mv = activeVideo!!
+        val who = mv.post.listingTitle ?: mv.post.authorName
+        val title = mv.post.headline(stringResource(R.string.r1_explore_video_by, who))
+        GlassSurface(
+            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                .padding(horizontal = Gutter, vertical = 10.dp)
+                .clickable { kind = "VIDEO"; videoMinimized = false },
+            tier = GlassTier.THICK,
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(18.dp),
+            elevated = true
+        ) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(
+                    Modifier.size(width = 64.dp, height = 38.dp)
+                        .clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
+                        .background(Brush.linearGradient(listOf(Color(0xFF2B1B4D), Color(0xFF0E0A18)))),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (!mv.item.poster.isNullOrBlank()) SignedImage(vm, "posts", mv.item.poster, Modifier.fillMaxSize())
+                    Icon(Icons.Rounded.PlayArrow, null, Modifier.size(18.dp), tint = Color.White)
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Muted(who, maxLines = 1)
+                }
+                IconButton({ kind = "VIDEO"; videoMinimized = false }) {
+                    Icon(Icons.Rounded.KeyboardArrowUp, "Expand video")
+                }
+                IconButton({ activeVideo = null; videoMinimized = false }) {
+                    Icon(Icons.Rounded.Close, "Close video")
+                }
+            }
+        }
+    }
+    }
     comments?.let { id -> CommentsSheet(vm, id) { comments = null } }
     viewing?.takeIf { it in flat.indices }?.let { start ->
         LaunchedEffect(Unit) { com.bucks.app.data.Analytics.log(com.bucks.app.data.Analytics.EXPLORE_OPEN, "kind" to kind) }
@@ -303,18 +413,191 @@ fun RecommendedBy(name: String?, count: Int, modifier: Modifier = Modifier) {
     }
 }
 
-/** A video the way a video site lists it: the frame edge to edge with a play mark, then who posted it, the first line, and the arrows. */
+private object ExplorePosterCache {
+    private val ram = LruCache<String, Pair<Bitmap, Int>>(40)
+
+    fun get(key: String): Pair<Bitmap, Int>? = ram.get(key)
+    fun put(key: String, bmp: Bitmap, durSec: Int) { ram.put(key, bmp to durSec) }
+
+    fun fileFor(cacheDir: File, key: String): File {
+        val dir = File(cacheDir, "bucks-posters").apply { mkdirs() }
+        val safe = key.replace('/', '_').replace(':', '_')
+        return File(dir, "$safe.jpg")
+    }
+
+    fun clock(sec: Int): String {
+        val s = sec.coerceAtLeast(0)
+        val h = s / 3600; val m = (s % 3600) / 60; val r = s % 60
+        return if (h > 0) "%d:%02d:%02d".format(h, m, r) else "%d:%02d".format(m, r)
+    }
+}
+
+/** In-place pinned 16:9 video stage inside Explore with compact actions and local shop CTA. */
+@Composable
+private fun ExplorePinnedPlayer(
+    vm: BucksViewModel,
+    post: FeedRow,
+    item: PostMediaItem,
+    onMinimize: () -> Unit,
+    onClose: () -> Unit,
+    onFullscreen: () -> Unit,
+    onVote: (Int) -> Unit,
+    onComments: () -> Unit,
+    onPerson: () -> Unit,
+    onListing: (String) -> Unit,
+) {
+    val ctx = LocalContext.current
+    val hasPage = !post.listingId.isNullOrBlank()
+    val pageId = post.listingId.orEmpty()
+    val who = post.listingTitle ?: post.authorName
+    val title = post.headline(stringResource(R.string.r1_explore_video_by, who))
+    val videoUrl by produceState<String?>(null, item.path) {
+        value = runCatching { vm.social.fileUrl("posts", item.path) }.getOrNull()
+    }
+    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)) {
+        Box(
+            Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black),
+            contentAlignment = Alignment.Center
+        ) {
+            val u = videoUrl
+            if (u != null) {
+                MomentVideo(u, paused = false, modifier = Modifier.fillMaxSize(), loop = false, showControls = true, onFullscreen = onFullscreen)
+            } else {
+                if (!item.poster.isNullOrBlank()) SignedImage(vm, "posts", item.poster, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                CircularProgressIndicator(Modifier.size(28.dp), color = Color.White, strokeWidth = 2.5.dp)
+            }
+            Row(
+                Modifier.align(Alignment.TopEnd).padding(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                IconButton(
+                    onClick = onMinimize,
+                    modifier = Modifier.size(34.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.56f))
+                ) { Icon(Icons.Rounded.KeyboardArrowDown, "Minimize player", Modifier.size(20.dp), tint = Color.White) }
+                IconButton(
+                    onClick = onClose,
+                    modifier = Modifier.size(34.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.56f))
+                ) { Icon(Icons.Rounded.Close, "Close player", Modifier.size(18.dp), tint = Color.White) }
+            }
+        }
+        Column(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(Modifier.clip(CircleShape).clickable { if (hasPage) onListing(pageId) else onPerson() }) {
+                    Avatar(initials(who.ifBlank { "?" }), size = 34, photoUrl = vm.social.photoOf(post.authorId))
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(title, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Muted(listOfNotNull(who, ago(post.createdAt), post.area.ifBlank { null }).joinToString(" · "), maxLines = 1)
+                }
+            }
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                VotePill(post.myVote ?: 0, post.up, post.down, onVote = onVote)
+                SmallButton(if (post.comments > 0) "Comments (${post.comments})" else "Comments", tonal = true, onClick = onComments)
+                SmallButton(stringResource(R.string.g8_share), tonal = true) {
+                    shareText(ctx, "$title · $who")
+                }
+                if (hasPage) {
+                    Button(
+                        onClick = { onListing(pageId) },
+                        shape = CircleShape,
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                        modifier = Modifier.heightIn(min = 38.dp)
+                    ) {
+                        Icon(Icons.Rounded.Storefront, null, Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Open shop", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
+                    }
+                }
+            }
+        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+    }
+}
+
+/** A video the way a video site lists it: 16:9 thumbnail (poster JPEG, or cached frame fallback), duration pill, play mark, title & votes. */
 @Composable
 private fun VideoCard(vm: BucksViewModel, p: FeedRow, m: PostMediaItem, onOpen: () -> Unit, onVote: (Int) -> Unit, onPerson: () -> Unit, onComments: () -> Unit) {
+    val ctx = LocalContext.current
     val openListing = com.bucks.app.ui.social.LocalOpenListing.current
     val hasPage = !p.listingId.isNullOrBlank(); val pageId = p.listingId.orEmpty()
     val who = p.listingTitle ?: p.authorName; val title = p.headline(stringResource(R.string.r1_explore_video_by, who))
+    val posterUrl by produceState<String?>(null, m.poster) {
+        value = m.poster?.let { runCatching { vm.social.fileUrl("posts", it) }.getOrNull() }
+    }
+    val fallback by produceState<Pair<Bitmap, Int>?>(null, m.path, m.poster) {
+        if (!m.poster.isNullOrBlank()) { value = null; return@produceState }
+        ExplorePosterCache.get(m.path)?.let { value = it; return@produceState }
+        val disk = ExplorePosterCache.fileFor(ctx.cacheDir, m.path)
+        val cachedBmp = withContext(Dispatchers.IO) {
+            if (disk.exists()) runCatching { BitmapFactory.decodeFile(disk.absolutePath) }.getOrNull() else null
+        }
+        if (cachedBmp != null) {
+            val entry = cachedBmp to 0
+            ExplorePosterCache.put(m.path, cachedBmp, 0)
+            value = entry
+            return@produceState
+        }
+        val videoUrl = runCatching { vm.social.fileUrl("posts", m.path) }.getOrNull() ?: return@produceState
+        val extracted = withContext(Dispatchers.IO) {
+            val r = MediaMetadataRetriever()
+            try {
+                r.setDataSource(videoUrl, emptyMap())
+                val durMs = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                val durSec = (durMs / 1000L).toInt().coerceAtLeast(0)
+                val atUs = if (durMs > 1000L) 500_000L else 0L
+                val raw = r.getFrameAtTime(atUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC) ?: r.frameAtTime
+                if (raw == null) null else {
+                    val scale = 640f / maxOf(raw.width, raw.height).coerceAtLeast(1)
+                    val scaled = if (scale < 1f) Bitmap.createScaledBitmap(raw, (raw.width * scale).toInt().coerceAtLeast(1), (raw.height * scale).toInt().coerceAtLeast(1), true) else raw
+                    runCatching {
+                        val bos = ByteArrayOutputStream()
+                        scaled.compress(Bitmap.CompressFormat.JPEG, 76, bos)
+                        disk.writeBytes(bos.toByteArray())
+                    }
+                    scaled to durSec
+                }
+            } catch (_: Throwable) {
+                null
+            } finally {
+                runCatching { r.release() }
+            }
+        }
+        if (extracted != null) {
+            ExplorePosterCache.put(m.path, extracted.first, extracted.second)
+            value = extracted
+        }
+    }
     Column(Modifier.fillMaxWidth().padding(bottom = 20.dp)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Brush.linearGradient(listOf(Color(0xFF2B1B4D), Color(0xFF0E0A18)))).clickable(onClickLabel = stringResource(R.string.g2_cd_play_video), onClick = onOpen), contentAlignment = Alignment.Center) {
-            // The still frame, when the post has one and it can be read; otherwise the plain dark card (older posts, and before explore.sql is applied).
-            val poster by produceState<String?>(null, m.poster) { value = m.poster?.let { runCatching { vm.social.fileUrl("posts", it) }.getOrNull() } }
-            if (poster != null) AsyncImage(poster, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-            Box(Modifier.size(56.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.PlayArrow, null, Modifier.size(34.dp), tint = Color.White) }
+        Box(
+            Modifier.fillMaxWidth().aspectRatio(16f / 9f)
+                .background(Brush.linearGradient(listOf(Color(0xFF2B1B4D), Color(0xFF0E0A18))))
+                .clickable(onClickLabel = stringResource(R.string.g2_cd_play_video), onClick = onOpen),
+            contentAlignment = Alignment.Center
+        ) {
+            when {
+                posterUrl != null -> AsyncImage(posterUrl, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                fallback != null -> Image(fallback!!.first.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            }
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.45f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.34f))))
+            Box(Modifier.size(56.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.58f)), contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.PlayArrow, null, Modifier.size(34.dp), tint = Color.White)
+            }
+            val dur = fallback?.second ?: 0
+            if (dur > 0) {
+                Text(
+                    ExplorePosterCache.clock(dur),
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = Color.White,
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(10.dp)
+                        .clip(androidx.compose.foundation.shape.RoundedCornerShape(6.dp))
+                        .background(Color.Black.copy(alpha = 0.72f))
+                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                )
+            }
         }
         Row(Modifier.padding(start = Gutter, end = 8.dp, top = 10.dp), verticalAlignment = Alignment.Top) {
             Box(Modifier.clip(CircleShape).clickable(onClickLabel = stringResource(R.string.g1_cd_open_profile_of, who)) {

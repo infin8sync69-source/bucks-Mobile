@@ -167,20 +167,27 @@ private fun AccentPicker() {
     }
     Label(stringResource(R.string.g1_app_colour))
     Column(Modifier.fillMaxWidth().padding(bottom = 16.dp).clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.surface).border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(20.dp)).selectableGroup()) {
-        com.bucks.app.ui.theme.Accent.entries.forEachIndexed { i, a ->
-            val on = a == Prefs.accent; val glass = a == com.bucks.app.ui.theme.Accent.GRAPHITE
+        val orderedAccents = listOf(
+            com.bucks.app.ui.theme.Accent.PURPLE,
+            com.bucks.app.ui.theme.Accent.SAPPHIRE,
+            com.bucks.app.ui.theme.Accent.EMERALD,
+            com.bucks.app.ui.theme.Accent.RUBY,
+            com.bucks.app.ui.theme.Accent.GRAPHITE,
+        )
+        orderedAccents.forEachIndexed { i, a ->
+            val on = a == Prefs.accent; val mono = a == com.bucks.app.ui.theme.Accent.GRAPHITE
             Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).selectable(selected = on, role = Role.RadioButton) { Prefs.chooseAccent(a) }.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(32.dp).clip(CircleShape).background(if (glass) androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color.White, Color(0xFFD9D6DE))) else androidx.compose.ui.graphics.SolidColor(a.colour(dark).colour))
+                Box(Modifier.size(32.dp).clip(CircleShape).background(if (mono) androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color(0xFF46464B), Color(0xFF111318))) else androidx.compose.ui.graphics.SolidColor(a.colour(dark).colour))
                     .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f), CircleShape))
                 Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
-                    Text(accentLabel(a), style = MaterialTheme.typography.titleMedium)
-                    Text(stringResource(if (glass) R.string.gl_theme_glass_note else R.string.gl_theme_colour_note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(if (a == com.bucks.app.ui.theme.Accent.PURPLE) "${accentLabel(a)} (Default)" else accentLabel(a), style = MaterialTheme.typography.titleMedium)
+                    Text(stringResource(if (mono) R.string.gl_theme_glass_note else R.string.gl_theme_colour_note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                // The chosen row shows a filled dot with a tick; the others an empty ring (shape, not colour alone).
-                Box(Modifier.size(24.dp).clip(CircleShape).then(if (on) Modifier.background(MaterialTheme.colorScheme.onSurface) else Modifier.border(2.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f), CircleShape)), contentAlignment = Alignment.Center) {
-                    if (on) Icon(Icons.Rounded.Check, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.surface) }
+                // The chosen row shows a filled dot with a tick in the accent colour; the others an empty ring.
+                Box(Modifier.size(24.dp).clip(CircleShape).then(if (on) Modifier.background(a.colour(dark).colour) else Modifier.border(2.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f), CircleShape)), contentAlignment = Alignment.Center) {
+                    if (on) Icon(Icons.Rounded.Check, null, Modifier.size(14.dp), tint = a.colour(dark).on) }
             }
-            if (i < com.bucks.app.ui.theme.Accent.entries.size - 1) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            if (i < orderedAccents.size - 1) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         }
     }
 }

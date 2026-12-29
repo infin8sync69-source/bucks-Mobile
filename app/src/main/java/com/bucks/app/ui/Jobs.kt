@@ -100,6 +100,13 @@ class Jobs(private val scope: CoroutineScope, private val social: Social, privat
         job?.let { j -> if (j.id == jobId) job = j.copy(open = true) }
         jobs = jobs.map { if (it.id == jobId) it.copy(open = true) else it }
     } }
+    fun deleteJob(jobId: String, then: () -> Unit) = go { write {
+        Backend.deleteJob(jobId)
+        toast("Job deleted.")
+        if (job?.id == jobId) job = null
+        jobs = jobs.filterNot { it.id == jobId }
+        then()
+    } }
 
     // ---------- one job ----------
     fun loadJob(jobId: String) = go {

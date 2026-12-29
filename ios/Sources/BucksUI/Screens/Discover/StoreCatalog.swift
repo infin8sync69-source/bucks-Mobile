@@ -320,11 +320,11 @@ private struct CategoryTab: View {
             // out and stood far apart down the rail.
             VStack(spacing: 0) {
                 ZStack {
-                    Circle().fill(BucksColor.surfaceContainer)
-                    if let u = sized(photo, 150) { ShimmerImage(url: u).clipShape(Circle()) } else { Image(systemName: "storefront").foregroundStyle(c) }
+                    RoundedRectangle(cornerRadius: 12, style: .continuous).fill(BucksColor.surfaceContainer)
+                    if let u = sized(photo, 150) { ShimmerImage(url: u).clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous)) } else { Image(systemName: "storefront").foregroundStyle(c) }
                 }
                 .frame(width: 52, height: 52)
-                .overlay(Circle().strokeBorder(selected ? BucksColor.primary : .clear, lineWidth: 2))
+                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(selected ? BucksColor.primary : .clear, lineWidth: 2))
                 Text(name).font(.bucks(.labelSmall)).fontWeight(selected ? .semibold : .regular).foregroundStyle(c)
                     .multilineTextAlignment(.center).lineLimit(2).padding(.top, 4)
             }

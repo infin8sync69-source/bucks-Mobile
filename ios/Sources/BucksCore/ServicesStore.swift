@@ -14,12 +14,16 @@ public struct ServiceDef: Hashable, Sendable, Identifiable {
     /// Categories a business of this service can pick (empty for services that are not businesses).
     public var categories: [String] = []
     public var id: String { key }
+    /// Bundled studio vehicle artwork key for taxi, auto and parcel tiles (avoids car look-alikes on Auto).
+    public var artworkKind: String? {
+        switch key { case "AUTO": "AUTO"; case "TAXI": "CAB"; case "PARCEL": "BIKE"; default: nil }
+    }
 }
 
 public let serviceCatalog: [ServiceDef] = [
     ServiceDef(key: "TAXI", label: "Taxi", icon: "car.fill", joinPrompt: "Drive a cab?", joinAction: "Add your cab"),
-    ServiceDef(key: "AUTO", label: "Auto", icon: "car.side.fill", joinPrompt: "Drive an auto?", joinAction: "Add your auto"),
-    ServiceDef(key: "PARCEL", label: "Parcel", icon: "scooter", joinPrompt: "Ride a bike?", joinAction: "Add your bike"),
+    ServiceDef(key: "AUTO", label: "Auto", icon: "scooter", joinPrompt: "Drive an auto?", joinAction: "Add your auto"),
+    ServiceDef(key: "PARCEL", label: "Parcel", icon: "shippingbox.fill", joinPrompt: "Ride a bike?", joinAction: "Add your bike"),
     ServiceDef(key: "FOOD", label: "Food", icon: "fork.knife", joinPrompt: "Run a restaurant?", joinAction: "List it", categories: ["Restaurant", "Bakery", "Cafe", "Sweets", "Cloud kitchen", "Tiffin"]),
     ServiceDef(key: "GROCERY", label: "Grocery", icon: "cart.fill", joinPrompt: "Run a grocery store?", joinAction: "List it", categories: ["Grocery", "Supermarket", "Dairy"]),
     ServiceDef(key: "VEGETABLES", label: "Vegetables", icon: "leaf.fill", joinPrompt: "Sell vegetables or fruit?", joinAction: "List your stall", categories: ["Vegetables", "Fruits"]),

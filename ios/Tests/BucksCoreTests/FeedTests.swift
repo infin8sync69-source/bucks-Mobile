@@ -106,6 +106,7 @@ import Testing
             case "/rest/v1/rpc/moments_tray": return (200, [])
             case "/rest/v1/post_comments": return (201, [])
             case "/rest/v1/posts": return (204, [:])
+            case "/rest/v1/rpc/edit_post": return (200, [:])
             case "/rest/v1/profiles": return (200, [["id": "u9", "short_code": "CU0009", "name": "Meera Shah"]])
             default: return (404, ["message": "no stub for \(path)"])
             }
@@ -119,10 +120,10 @@ import Testing
         _ = try await f.comments("p1")
         let list = try #require(call("/rest/v1/post_comments").last)
         #expect(list.method == "GET"); #expect(list.query.contains("post_id=eq.p1")); #expect(list.query.contains("order=created_at.asc"))
-        // QA BUG-041: my post's words change in place; a comment goes and the count follows.
+        // QA BUG-041 / post_creation_p1: my post's words change via edit_post RPC (stamps edited_at); a comment goes and the count follows.
         #expect(await f.editPost("p1", body: "Fixed typo"))
-        let ed = try #require(call("/rest/v1/posts").last)
-        #expect(ed.method == "PATCH"); #expect(ed.query.contains("id=eq.p1")); #expect(ed.body as NSDictionary == ["body": "Fixed typo"] as NSDictionary)
+        let ed = try #require(call("/rest/v1/rpc/edit_post").last)
+        #expect(ed.method == "POST"); #expect(ed.body as NSDictionary == ["p_post": "p1", "p_body": "Fixed typo"] as NSDictionary)
         #expect(f.feed[0].body == "Fixed typo")
         #expect(await f.deleteComment(postId: "p1", "c1"))
         let dc = try #require(call("/rest/v1/post_comments").last)

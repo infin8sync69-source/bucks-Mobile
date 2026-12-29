@@ -237,8 +237,7 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, startAutoAnswer: 
             val a = com.bucks.app.data.MapServices.areaName(at) ?: return@LaunchedEffect
             vm.setHomeArea(a.take(60), at) }
         LaunchedEffect(vm.social.me?.id) { if (vm.social.me != null) safety.refresh() }
-        // The glass UI switch (settings.glass_ui_android); what it says now applies at the next start.
-        LaunchedEffect(vm.social.me?.id) { GlassUi.refresh(vm.social.me?.id) }
+        // Glass is always enabled across all installs (no remote legacy UI fallback).
         var updateNeeded by remember { mutableStateOf<String?>(null) }
         var updateDismissed by remember { mutableStateOf(false) }
         LaunchedEffect(vm.social.me?.id) {
