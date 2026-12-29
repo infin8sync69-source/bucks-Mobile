@@ -60,7 +60,7 @@ begin
          payment_ref = ref_clean,
          payment_claimed_at = now(),
          issue_flag = case when issue_flag = 'PAYMENT_ISSUE' then null else issue_flag end,
-         issue_note = case when issue_flag = 'PAYMENT_ISSUE' then null else issue_note end,
+         issue_note = case when issue_flag = 'PAYMENT_ISSUE' then '' else issue_note end,
          issue_raised_by = case when issue_flag = 'PAYMENT_ISSUE' then null else issue_raised_by end
    where id = o.id;
 
@@ -99,7 +99,7 @@ begin
            payment_confirmed_at = now(),
            payment_confirmed_by = my,
            issue_flag = case when issue_flag = 'PAYMENT_ISSUE' then null else issue_flag end,
-           issue_note = case when issue_flag = 'PAYMENT_ISSUE' then null else issue_note end,
+           issue_note = case when issue_flag = 'PAYMENT_ISSUE' then '' else issue_note end,
            issue_raised_by = case when issue_flag = 'PAYMENT_ISSUE' then null else issue_raised_by end
      where id = o.id;
     perform public.push_note(
