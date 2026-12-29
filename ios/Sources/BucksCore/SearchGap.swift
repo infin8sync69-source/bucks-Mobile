@@ -325,7 +325,7 @@ public enum SearchGapClassifier {
                 case .driver: return "\(gap.place) ൽ നിങ്ങളുടെ ഓട്ടോ/ക്യാബ് Bucks-ൽ ചേർക്കൂ — 0% കമ്മീഷൻ, നേരിട്ടുള്ള UPI."
                 case .deliveryRider: return "\(gap.place) സമീപം ഡെലിവറി റൈഡർമാരെ ആവശ്യമുണ്ട്. 100% ഡെലിവറി ഫീസും നിങ്ങൾക്ക് തന്നെ."
                 case .jobEmployer: return "\(gap.place) ൽ ജോലിക്കാരെ ആവശ്യമുണ്ടോ? Bucks-ൽ സൗജന്യമായി പോസ്റ്റ് ചെയ്യൂ."
-                case .people, .explore, .coldArea: return "\(gap.place} ലെ കടകൾക്കും യാത്രകൾക്കും ഞാൻ Bucks ഉപയോഗിക്കുന്നു. നിങ്ങളും ചേരൂ!"
+                case .people, .explore, .coldArea: return "\(gap.place) ലെ കടകൾക്കും യാത്രകൾക്കും ഞാൻ Bucks ഉപയോഗിക്കുന്നു. നിങ്ങളും ചേരൂ!"
                 default:
                     if let q = gap.sanitizedQuery { return "\(gap.place) ൽ ആളുകൾ Bucks-ൽ \"\(q)\" തിരയുന്നു. നിങ്ങളുടെ കട/സേവനം സൗജന്യമായി ചേർക്കൂ (0% കമ്മീഷൻ)." }
                     return "\(gap.place) ൽ നിങ്ങളുടെ കട അല്ലെങ്കിൽ സേവനം Bucks-ൽ സൗജന്യമായി ചേർക്കൂ — 0% കമ്മീഷൻ."
