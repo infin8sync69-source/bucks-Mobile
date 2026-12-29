@@ -287,7 +287,7 @@ private fun HomeTopBar(vm: BucksViewModel, source: GlassSource?, unread: Int, on
     val s by vm.state.collectAsState()
     val hasLive = vm.myListings.pendingCount > 0 || vm.myListings.activity.any { it.ordersWaiting > 0 } || s.vehicleOnline || s.driverRide != null
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        ProHubButton(liveDot = hasLive, onClick = onYouHub)
+        ProHubButton(liveDot = hasLive, photoUrl = vm.social.me?.photoUrl, name = vm.social.me?.name?.ifBlank { null } ?: s.user?.name.orEmpty(), onClick = onYouHub)
         Spacer(Modifier.weight(1f))
         Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
             // The cart is always here, empty or not, so shopping is one tap from Home (QA BUG-061).
@@ -694,7 +694,7 @@ fun HomeScreen(
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 val hasLivePro = vm.myListings.pendingCount > 0 || vm.myListings.activity.any { it.ordersWaiting > 0 } || s.vehicleOnline || s.driverRide != null
-                ProHubButton(liveDot = hasLivePro, onClick = onYouHub)
+                ProHubButton(liveDot = hasLivePro, photoUrl = vm.social.me?.photoUrl, name = vm.social.me?.name?.ifBlank { null } ?: s.user?.name.orEmpty(), onClick = onYouHub)
                 Surface(
                     shape = CircleShape,
                     shadowElevation = 4.dp,
@@ -749,27 +749,15 @@ fun HomeScreen(
                 .padding(horizontal = Gutter).padding(bottom = tabBarPadding),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (activity.isNotEmpty()) {
-                    ActivityFab(activity) { if (activity.size == 1) vm.open(activity[0].route) else showActivity = true }
-                } else {
-                    Surface(shape = CircleShape, shadowElevation = 3.dp, color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)) {
-                        Row(Modifier.padding(horizontal = 10.dp, vertical = 5.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(8.dp).clip(CircleShape).background(onlineGreen))
-                            Text(stringResource(R.string.hmap_legend_online), style = MaterialTheme.typography.labelSmall)
-                            Box(Modifier.size(8.dp).clip(CircleShape).background(vehicleAmber))
-                            Text(stringResource(R.string.hmap_legend_vehicles), style = MaterialTheme.typography.labelSmall)
-                        }
+            if (activity.isNotEmpty() || (cartItems > 0 && cart != null)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (activity.isNotEmpty()) {
+                        ActivityFab(activity) { if (activity.size == 1) vm.open(activity[0].route) else showActivity = true }
                     }
-                }
-                Spacer(Modifier.weight(1f))
-                if (cartItems > 0 && cart != null) {
-                    V1CartPill(cartItems, vm.commerce.subtotal, cart.open)
-                } else if (vm.providerOnline || vm.canGoOnline) {
-                    SmallButton(
-                        if (vm.providerOnline) "Online · Manage" else "Go online",
-                        tonal = !vm.providerOnline
-                    ) { showOnline = true }
+                    Spacer(Modifier.weight(1f))
+                    if (cartItems > 0 && cart != null) {
+                        V1CartPill(cartItems, vm.commerce.subtotal, cart.open)
+                    }
                 }
             }
 
@@ -961,109 +949,177 @@ fun HomeScreen(
                         }
                     }
                 }
-            } else if (selectedListing == null && selectedVehicle == null && Prefs.recentSearches.isNotEmpty()) {
-                Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        Icons.Rounded.History,
-                        contentDescription = "Recent searches",
-                        modifier = Modifier.size(16.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Prefs.recentSearches.forEach { kw ->
-                        Surface(
-                            shape = CircleShape,
-                            shadowElevation = 2.dp,
-                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                            modifier = Modifier.clip(CircleShape).combinedClickable(
-                                onClick = {
-                                    Prefs.recordSearch(kw)
-                                    keyword = kw
-                                },
-                                onLongClick = { Prefs.removeSearch(kw) }
-                            )
-                        ) {
-                            Text(
-                                kw,
-                                style = MaterialTheme.typography.labelLarge,
-                                maxLines = 1,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
-                            )
-                        }
-                    }
-                    Text(
-                        stringResource(R.string.hc_clear),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.clip(CircleShape).clickable { Prefs.clearSearches() }
-                            .padding(horizontal = 10.dp, vertical = 7.dp)
-                    )
-                }
             }
 
             MapAttribution(Modifier.align(Alignment.End))
 
-            // Unified frosted-glass search pill (matches iOS Home & Services searchbars).
+            // Unified iOS-style frosted glass bottom search card: recent chips, inset search capsule, live summary + Go online switch.
             GlassSurface(
-                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
-                    .then(if (keywordActive) Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary, CircleShape) else Modifier),
-                tier = GlassTier.REGULAR,
-                shape = CircleShape,
+                modifier = Modifier.fillMaxWidth(),
+                tier = GlassTier.THICK,
+                shape = RoundedCornerShape(28.dp),
                 elevated = true,
             ) {
-                Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.Search, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurface)
-                    Spacer(Modifier.width(10.dp))
-                    BasicTextField(
-                        value = keyword,
-                        onValueChange = { keyword = it },
-                        modifier = Modifier.weight(1f).padding(vertical = 12.dp),
-                        singleLine = true,
-                        textStyle = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface),
-                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        keyboardActions = KeyboardActions(onSearch = {
-                            focusMgr.clearFocus()
-                            if (trimmedKw.isNotEmpty()) {
-                                Prefs.recordSearch(trimmedKw)
-                                onQuery(trimmedKw)
+                Column(
+                    Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    if (!keywordActive && selectedListing == null && selectedVehicle == null && Prefs.recentSearches.isNotEmpty()) {
+                        Row(
+                            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                Icons.Rounded.History,
+                                contentDescription = "Recent searches",
+                                modifier = Modifier.size(16.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Prefs.recentSearches.forEach { kw ->
+                                Surface(
+                                    shape = CircleShape,
+                                    shadowElevation = 1.dp,
+                                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                    modifier = Modifier.clip(CircleShape).combinedClickable(
+                                        onClick = {
+                                            Prefs.recordSearch(kw)
+                                            keyword = kw
+                                        },
+                                        onLongClick = { Prefs.removeSearch(kw) }
+                                    )
+                                ) {
+                                    Text(
+                                        kw,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        maxLines = 1,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                                    )
+                                }
                             }
-                        }),
-                        decorationBox = { inner ->
-                            Box {
-                                if (keyword.isEmpty()) Text(
-                                    "Search shops, products, services, auto…",
-                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                            Text(
+                                stringResource(R.string.hc_clear),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.clip(CircleShape).clickable { Prefs.clearSearches() }
+                                    .padding(horizontal = 10.dp, vertical = 7.dp)
+                            )
+                        }
+                    }
+
+                    // Inset hairline search capsule inside the frosted dock card.
+                    Box(
+                        Modifier.fillMaxWidth().heightIn(min = 50.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.45f))
+                            .border(
+                                if (keywordActive) 1.5.dp else 1.dp,
+                                if (keywordActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                                CircleShape,
+                            )
+                    ) {
+                        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.Search, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurface)
+                            Spacer(Modifier.width(10.dp))
+                            BasicTextField(
+                                value = keyword,
+                                onValueChange = { keyword = it },
+                                modifier = Modifier.weight(1f).padding(vertical = 12.dp),
+                                singleLine = true,
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface),
+                                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                keyboardActions = KeyboardActions(onSearch = {
+                                    focusMgr.clearFocus()
+                                    if (trimmedKw.isNotEmpty()) {
+                                        Prefs.recordSearch(trimmedKw)
+                                        onQuery(trimmedKw)
+                                    }
+                                }),
+                                decorationBox = { inner ->
+                                    Box {
+                                        if (keyword.isEmpty()) Text(
+                                            "Search shops, products, services…",
+                                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        inner()
+                                    }
+                                }
+                            )
+                            if (keyword.isNotEmpty()) {
+                                IconButton(onClick = { keyword = ""; selectedListing = null; selectedVehicle = null }) {
+                                    Icon(Icons.Rounded.Close, stringResource(R.string.g3_cd_clear), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                IconButton(onClick = {
+                                    focusMgr.clearFocus()
+                                    if (trimmedKw.isNotEmpty()) {
+                                        Prefs.recordSearch(trimmedKw)
+                                        onQuery(trimmedKw)
+                                    }
+                                }) {
+                                    Box(Modifier.size(34.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary), contentAlignment = Alignment.Center) {
+                                        Icon(Icons.AutoMirrored.Rounded.ArrowForward, stringResource(R.string.gl_search_hint), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onPrimary)
+                                    }
+                                }
+                            } else {
+                                IconButton(onClick = onSearch) {
+                                    Icon(Icons.Rounded.Tune, stringResource(R.string.g5_cd_more_filters), Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
+                    }
+
+                    // Status summary + Go online switch (matches iOS bottom dock row).
+                    val onlineShops = remember(mapHits) { mapHits.count { it.online && it.kind == "BUSINESS" } }
+                    val onlineServices = remember(mapHits) { mapHits.count { it.online && it.kind == "SKILL" } }
+                    val liveSummary = when {
+                        onlineShops > 0 || onlineServices > 0 ->
+                            "$onlineShops shop${if (onlineShops == 1) "" else "s"} · $onlineServices service${if (onlineServices == 1) "" else "s"} online"
+                        else -> "Explore shops, services & rides nearby"
+                    }
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            liveSummary,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (vm.providerOnline || vm.canGoOnline) {
+                            Row(
+                                Modifier.clip(CircleShape).clickable { showOnline = true }.padding(start = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    if (vm.providerOnline) "Online" else "Go online",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = if (vm.providerOnline) MaterialTheme.status.good else MaterialTheme.colorScheme.onSurface,
                                 )
-                                inner()
+                                Switch(
+                                    checked = vm.providerOnline,
+                                    onCheckedChange = { showOnline = true },
+                                    modifier = Modifier.height(28.dp),
+                                )
                             }
-                        }
-                    )
-                    if (keyword.isNotEmpty()) {
-                        IconButton(onClick = { keyword = ""; selectedListing = null; selectedVehicle = null }) {
-                            Icon(Icons.Rounded.Close, stringResource(R.string.g3_cd_clear), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        IconButton(onClick = {
-                            focusMgr.clearFocus()
-                            if (trimmedKw.isNotEmpty()) {
-                                Prefs.recordSearch(trimmedKw)
-                                onQuery(trimmedKw)
+                        } else {
+                            Row(
+                                Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.7f))
+                                    .clickable { onRide() }.padding(horizontal = 12.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(Icons.Rounded.DirectionsCar, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurface)
+                                Text("Book ride", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.onSurface)
                             }
-                        }) {
-                            Box(Modifier.size(34.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary), contentAlignment = Alignment.Center) {
-                                Icon(Icons.AutoMirrored.Rounded.ArrowForward, stringResource(R.string.gl_search_hint), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onPrimary)
-                            }
-                        }
-                    } else {
-                        IconButton(onClick = onSearch) {
-                            Icon(Icons.Rounded.Tune, stringResource(R.string.g5_cd_more_filters), Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -1091,11 +1147,11 @@ private fun V1CartPill(count: Int, subtotal: Int, onClick: () -> Unit) {
         color = MaterialTheme.accent.colour
     ) {
         Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Icon(Icons.Rounded.ShoppingCart, null, Modifier.size(18.dp), tint = Color.White)
+            Icon(Icons.Rounded.ShoppingCart, null, Modifier.size(18.dp), tint = MaterialTheme.accent.on)
             Text(
                 if (subtotal > 0) "$count · ${Money.format(subtotal)}" else "$count in cart",
                 style = MaterialTheme.typography.labelLarge,
-                color = Color.White
+                color = MaterialTheme.accent.on
             )
         }
     }

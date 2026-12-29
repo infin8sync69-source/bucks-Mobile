@@ -65,6 +65,8 @@ struct UniversalProfile<BottomEnd: View, Extra: View, Content: View>: View {
     /// My own profile: a small camera button on the photo and on the cover opens these (QA BUG-038 / BUG-069). Nil hides them.
     let onEditPhoto: (() -> Void)?
     let onEditCover: (() -> Void)?
+    let hasMoments: Bool
+    let onOpenMoments: (() -> Void)?
     let bottomEnd: BottomEnd
     let extra: Extra
     let content: (String) -> Content
@@ -74,10 +76,11 @@ struct UniversalProfile<BottomEnd: View, Extra: View, Content: View>: View {
     init(coverPhoto: URL? = nil, onBack: (() -> Void)? = nil, coverButtons: [ProfileCoverButton] = [], initials: String, photo: URL? = nil, square: Bool = false,
          name: String, line: String, verified: Bool = false, trust: ProfileTrust? = nil, stats: [ProfileStat], actions: [ProfileAction],
          tabs: [(key: String, label: String)], tab: Binding<String>, onEditPhoto: (() -> Void)? = nil, onEditCover: (() -> Void)? = nil,
+         hasMoments: Bool = false, onOpenMoments: (() -> Void)? = nil,
          @ViewBuilder bottomEnd: () -> BottomEnd, @ViewBuilder extra: () -> Extra, @ViewBuilder content: @escaping (String) -> Content) {
         self.coverPhoto = coverPhoto; self.onBack = onBack; self.coverButtons = coverButtons; self.initials = initials; self.photo = photo; self.square = square
         self.name = name; self.line = line; self.verified = verified; self.trust = trust; self.stats = stats; self.actions = actions
-        self.tabs = tabs; self._tab = tab; self.onEditPhoto = onEditPhoto; self.onEditCover = onEditCover; self.bottomEnd = bottomEnd(); self.extra = extra(); self.content = content
+        self.tabs = tabs; self._tab = tab; self.onEditPhoto = onEditPhoto; self.onEditCover = onEditCover; self.hasMoments = hasMoments; self.onOpenMoments = onOpenMoments; self.bottomEnd = bottomEnd(); self.extra = extra(); self.content = content
     }
 
     /// The open tab; an unknown key (a hidden type tab) falls back to the first.
@@ -140,8 +143,27 @@ struct UniversalProfile<BottomEnd: View, Extra: View, Content: View>: View {
 
             HStack(alignment: .bottom, spacing: 12) {
                 ZStack(alignment: .bottomTrailing) {
+                    let showMoments = hasMoments && onOpenMoments != nil
                     Group {
-                        if let photo {
+                        if showMoments, let onOpenMoments {
+                            Button(action: onOpenMoments) {
+                                avatarFace
+                                    .overlay {
+                                        if let photo {
+                                            Color.clear.frame(width: 84, height: 84)
+                                                .overlay { RemotePhoto(url: photo) { face } }
+                                                .clipped()
+                                        }
+                                    }
+                                    .frame(width: 84, height: 84)
+                                    .clipShape(shape)
+                                    .contentShape(shape)
+                            }
+                            .buttonStyle(.plain)
+                            .frame(width: 84, height: 84)
+                            .contentShape(shape)
+                            .accessibilityLabel("View moments")
+                        } else if let photo {
                             Button { openMedia?(.remote(url: photo, title: headerTitle)) } label: {
                                 avatarFace
                                     .overlay {
@@ -163,8 +185,10 @@ struct UniversalProfile<BottomEnd: View, Extra: View, Content: View>: View {
                     }
                     .frame(width: 84, height: 84)
                     .clipShape(shape)
-                    .padding(4)
-                    .background(shape.fill(BucksColor.surfaceVariant))
+                    .padding(showMoments ? 2 : 4)
+                    .background(shape.fill(BucksColor.background))
+                    .padding(showMoments ? 2.5 : 0)
+                    .background(shape.fill(showMoments ? BucksColor.primary : BucksColor.surfaceVariant))
 
                     if let onEditPhoto {
                         CameraBadge(label: photo == nil ? "Add a profile photo" : "Change profile photo", action: onEditPhoto)
@@ -291,10 +315,12 @@ extension UniversalProfile where BottomEnd == EmptyView {
     init(coverPhoto: URL? = nil, onBack: (() -> Void)? = nil, coverButtons: [ProfileCoverButton] = [], initials: String, photo: URL? = nil, square: Bool = false,
          name: String, line: String, verified: Bool = false, trust: ProfileTrust? = nil, stats: [ProfileStat], actions: [ProfileAction],
          tabs: [(key: String, label: String)], tab: Binding<String>, onEditPhoto: (() -> Void)? = nil, onEditCover: (() -> Void)? = nil,
+         hasMoments: Bool = false, onOpenMoments: (() -> Void)? = nil,
          @ViewBuilder extra: () -> Extra, @ViewBuilder content: @escaping (String) -> Content) {
         self.init(coverPhoto: coverPhoto, onBack: onBack, coverButtons: coverButtons, initials: initials, photo: photo, square: square,
                   name: name, line: line, verified: verified, trust: trust, stats: stats, actions: actions,
                   tabs: tabs, tab: tab, onEditPhoto: onEditPhoto, onEditCover: onEditCover,
+                  hasMoments: hasMoments, onOpenMoments: onOpenMoments,
                   bottomEnd: { EmptyView() }, extra: extra, content: content)
     }
 }

@@ -129,6 +129,8 @@ fun PersonScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onOpenChat:
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
             item {
                 ProfileMediaHeader(vm, p?.name.orEmpty(), p?.photoUrl, p?.coverUrl, avatarSize = 88.dp,
+                    hasMoments = social.tray.any { it.authorId == id },
+                    onOpenMoments = if (p != null) ({ vm.open(com.bucks.app.ui.nav.Routes.moments(id)) }) else null,
                     topStart = { Box(Modifier.padding(8.dp)) { GlassBackButton(onBack) } },
                     topEnd = {
                         Box {
@@ -148,7 +150,6 @@ fun PersonScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onOpenChat:
                         SyncTile(syncState, Modifier.weight(1f)) { if (incoming) social.acceptSync(id) else if (!synced) { requested = true; social.syncWith(id, p?.name.orEmpty()) } }
                         ActionTile(Icons.Rounded.ChatBubbleOutline, stringResource(R.string.gl_message), Modifier.weight(1f), enabled = p != null) { social.openDirect(id, onOpenChat) }
                         ActionTile(Icons.Rounded.IosShare, stringResource(R.string.gl_share), Modifier.weight(1f), enabled = p != null) { shareText(ctx, shareMsg) }
-                        ActionTile(Icons.Rounded.AutoAwesome, "Moments", Modifier.weight(1f), enabled = p != null) { vm.open(com.bucks.app.ui.nav.Routes.moments(id)) }
                         // The one type action for a person: their Pro profile, when they have one.
                         if (hasPro) ActionTile(Icons.Rounded.Work, stringResource(R.string.gl_pro_profile), Modifier.weight(1f)) { onOpenPro(id) }
                     },

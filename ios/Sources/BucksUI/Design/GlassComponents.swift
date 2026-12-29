@@ -52,26 +52,33 @@ public struct HeaderIconButton: View {
     }
 }
 
-/// Consistent rounded-square Bucks Pro & Activity Hub emblem shared across all 4 discovery tabs.
+/// Consistent squircle user avatar button opening You Hub across all 4 discovery tabs.
 public struct ProHubButton: View {
+    @Environment(AppSession.self) private var session: AppSession?
     var dot: Bool = false
+    var photoUrl: String?
+    var name: String
     let action: () -> Void
-    public init(dot: Bool = false, action: @escaping () -> Void) {
-        self.dot = dot; self.action = action
+    public init(dot: Bool = false, photoUrl: String? = nil, name: String = "", action: @escaping () -> Void) {
+        self.dot = dot; self.photoUrl = photoUrl; self.name = name; self.action = action
     }
     public var body: some View {
+        let resolvedPhoto = photoUrl ?? session?.me?.photoUrl
+        let resolvedName = name.isEmpty ? (session?.me?.name ?? session?.user?.name ?? "") : name
         Button(action: action) {
-            Text("PRO")
-                .font(.bucks(.labelSmall)).fontWeight(.black).tracking(0.6)
-                .foregroundStyle(.white)
-                .frame(width: 44, height: 44)
-                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(BucksColor.ink))
-                .overlay(alignment: .topTrailing) {
-                    if dot { Circle().fill(BucksColor.good).frame(width: 9, height: 9).overlay(Circle().stroke(.white, lineWidth: 1.5)).padding(4) }
+            Group {
+                if resolvedPhoto != nil || !resolvedName.isEmpty {
+                    Avatar(initials: initials(resolvedName.isEmpty ? "?" : resolvedName), size: 44, photoUrl: resolvedPhoto)
+                } else {
+                    Avatar(systemImage: "person.fill", size: 44, tinted: false)
                 }
-                .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            }
+            .overlay(alignment: .topTrailing) {
+                if dot { Circle().fill(BucksColor.good).frame(width: 9, height: 9).overlay(Circle().stroke(BucksColor.background, lineWidth: 1.5)).padding(3) }
+            }
+            .contentShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
         }
-        .buttonStyle(.plain).accessibilityLabel("Bucks Pro & Activity Hub")
+        .buttonStyle(.plain).accessibilityLabel("You Hub")
     }
 }
 

@@ -95,24 +95,25 @@ enum class Width { COMPACT, MEDIUM, EXPANDED }
 class CartAction(val count: Int, val open: () -> Unit)
 val LocalCartAction = androidx.compose.runtime.compositionLocalOf<CartAction?> { null }
 
-/** Consistent rounded-square Bucks Pro & Activity Hub emblem shared across all 4 discovery tabs. */
+/** Consistent squircle user avatar button opening You Hub across all 4 discovery tabs. */
 @Composable
-fun ProHubButton(liveDot: Boolean = false, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun ProHubButton(liveDot: Boolean = false, photoUrl: String? = null, name: String = "", onClick: () -> Unit, modifier: Modifier = Modifier) {
     Box(
         modifier.size(44.dp).clip(RoundedCornerShape(12.dp))
-            .background(MaterialTheme.colorScheme.inverseSurface)
-            .clickable(role = Role.Button, onClickLabel = "Bucks Pro & Activity Hub", onClick = onClick),
+            .clickable(role = Role.Button, onClickLabel = "You Hub", onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Text(
-            "PRO",
-            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black, letterSpacing = 0.6.sp),
-            color = MaterialTheme.colorScheme.inverseOnSurface,
-            maxLines = 1
-        )
+        if (photoUrl != null || name.isNotBlank()) {
+            Avatar(initials(name.ifBlank { "?" }), size = 44, photoUrl = photoUrl)
+        } else {
+            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.inverseSurface), contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.Person, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.inverseOnSurface)
+            }
+        }
         if (liveDot) {
             Box(
-                Modifier.align(Alignment.TopEnd).padding(5.dp).size(8.dp)
+                Modifier.align(Alignment.TopEnd).padding(4.dp).size(9.dp)
+                    .clip(CircleShape).background(MaterialTheme.colorScheme.background).padding(1.5.dp)
                     .clip(CircleShape).background(MaterialTheme.status.good)
             )
         }

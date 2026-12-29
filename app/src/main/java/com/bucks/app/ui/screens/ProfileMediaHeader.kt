@@ -61,6 +61,9 @@ fun ProfileMediaHeader(
     bottomEnd: @Composable () -> Unit = {},
     /** Rounded square for all profiles (personal, skill, and business). */
     avatarShape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(22.dp),
+    /** When true with [onOpenMoments], renders an active purple ring and tapping the avatar opens Moments. */
+    hasMoments: Boolean = false,
+    onOpenMoments: (() -> Unit)? = null,
 ) {
     val ctx = LocalContext.current; val scope = rememberCoroutineScope()
     var viewing by remember { mutableStateOf<ProfileMedia.Slot?>(null) }
@@ -92,10 +95,21 @@ fun ProfileMediaHeader(
         }
         Row(Modifier.fillMaxWidth().statusBarsPadding().padding(4.dp)) { topStart(); Spacer(Modifier.weight(1f)); topEnd() }
         // Profile picture
+        val showMoments = hasMoments && onOpenMoments != null
+        val ringColor = if (showMoments) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.background
         Box(Modifier.padding(start = Gutter).align(Alignment.BottomStart)) {
-            Box(Modifier.size(avatarSize).clip(avatarShape).background(MaterialTheme.colorScheme.background).padding(4.dp).clip(avatarShape)
-                .background(MaterialTheme.colorScheme.onSurface)
-                .clickable(enabled = photoUrl != null || editable, role = Role.Image, onClickLabel = if (photoUrl != null) stringResource(R.string.g6_media_view_photo) else stringResource(R.string.g6_media_add_photo)) { tap(ProfileMedia.Slot.PHOTO) },
+            Box(Modifier.size(avatarSize).clip(avatarShape).background(ringColor).padding(if (showMoments) 3.dp else 4.dp)
+                .clip(avatarShape).background(MaterialTheme.colorScheme.background).padding(if (showMoments) 2.dp else 0.dp)
+                .clip(avatarShape).background(MaterialTheme.colorScheme.onSurface)
+                .clickable(
+                    enabled = showMoments || photoUrl != null || editable,
+                    role = if (showMoments) Role.Button else Role.Image,
+                    onClickLabel = when {
+                        showMoments -> "View moments"
+                        photoUrl != null -> stringResource(R.string.g6_media_view_photo)
+                        else -> stringResource(R.string.g6_media_add_photo)
+                    },
+                ) { if (showMoments) onOpenMoments?.invoke() else tap(ProfileMedia.Slot.PHOTO) },
                 contentAlignment = Alignment.Center) {
                 if (fallbackIcon != null) Icon(fallbackIcon, null, Modifier.size(avatarSize * 0.45f), tint = MaterialTheme.colorScheme.surface)
                 else Text(initials(name.ifBlank { "?" }), style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.surface)

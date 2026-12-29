@@ -41,6 +41,8 @@ struct PersonScreen: View {
                 + (trust?.shown == true ? trust?.pct.map { [ProfileStat(value: "\($0)%", label: "recommend")] } ?? [] : []),
             actions: missing ? [] : actions,
             tabs: ProfileTabs.of(kind: "PERSON", hasProducts: false, hasServices: false, hasJobs: false), tab: $tab,
+            hasMoments: session.feed.tray.contains { $0.authorId == id },
+            onOpenMoments: person != nil ? { router.push(.moments(id)) } : nil,
             extra: {
                 VStack(alignment: .leading, spacing: BucksSpace.s) {
                     if let bio = person?.bio, !bio.isEmpty { Text(bio).glass(.body).foregroundStyle(BucksColor.onSurface).fixedSize(horizontal: false, vertical: true) }
@@ -84,7 +86,6 @@ struct PersonScreen: View {
         else { sync = ProfileAction(systemImage: "arrow.triangle.2.circlepath", label: "Sync") { if person != nil { requested = true; social.syncWith(id, name: name) } } }
         var out = [sync,
                    ProfileAction(systemImage: "message", label: "Message") { Task { if let c = await session.chat.openDirect(id) { router.push(.chat(c)) } } },
-                   ProfileAction(systemImage: "sparkles", label: "Moments") { router.push(.moments(id)) },
                    ProfileAction(systemImage: "square.and.arrow.up", label: "Share", share: "\(name) on Bucks" + (person.map { " · Bucks ID \($0.shortCode)" } ?? ""))]
         if hasPro {
             out.append(ProfileAction(systemImage: "briefcase", label: "Pro profile", on: tab == "about") { withAnimation { tab = "about" } })

@@ -214,7 +214,7 @@ struct HomeScreen: View {
         VStack(spacing: BucksSpace.s) {
             HStack(spacing: BucksSpace.s) {
                 let hasLivePro = session.listings.pendingCount > 0 || session.listings.activity.contains { $0.ordersWaiting > 0 } || session.providerOnline || session.dispatch.driverRide != nil
-                ProHubButton(dot: hasLivePro) { if router.path.last != .proHub { router.push(.proHub) } }
+                ProHubButton(dot: hasLivePro, photoUrl: session.me?.photoUrl, name: session.me?.name ?? session.user?.name ?? "") { if router.path.last != .proHub { router.push(.proHub) } }
 
                 if let loc = session.hereLabel ?? session.me?.area, !loc.isEmpty {
                     let badge = session.herePincode.map { "\(loc) · \($0)" } ?? loc
