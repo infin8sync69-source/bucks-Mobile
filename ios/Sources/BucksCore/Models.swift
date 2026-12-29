@@ -10,7 +10,7 @@ public enum VehicleKind: String, CaseIterable, Codable, Sendable {
     /// All attached local commute vehicles (bike, auto, cab) can list custom per-km pricing and accept ride requests.
     public var carriesPassengers: Bool { true }
     public var maxPassengers: Int { switch self { case .bike: 1; case .auto: 3; case .cab: 4 } }
-    public var systemImage: String { switch self { case .bike: "bicycle"; case .auto: "car.side"; case .cab: "car.fill" } }
+    public var systemImage: String { switch self { case .bike: "bicycle"; case .auto: "scooter"; case .cab: "car.fill" } }
     public static var passenger: [VehicleKind] { allCases }
     /// Unknown server values fall back to an auto, as Android does.
     public init(serverValue: String) { self = VehicleKind(rawValue: serverValue) ?? .auto }
