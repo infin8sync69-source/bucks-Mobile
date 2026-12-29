@@ -37,12 +37,12 @@ struct ServicesScreen: View {
         ScrollView {
             VStack(alignment: .leading, spacing: BucksSpace.l) {
                 GlassHeader(large: "Services", onPro: openMenu, proDot: session.listings.pendingCount > 0 || session.providerOnline) {
-                    HStack(spacing: 8) {
-                        GlassIconButton("magnifyingglass", label: "Search services") { session.discover.useService(nil); router.push(.search) }
+                    HStack(spacing: 2) {
+                        HeaderIconButton("magnifyingglass", label: "Search services") { session.discover.useService(nil); router.push(.search) }
                         if session.commerce.count > 0 {
-                            GlassIconButton("cart", label: "Cart, \(session.commerce.count) items", dot: true) { router.push(.cart) }
+                            HeaderIconButton("cart", label: "Cart, \(session.commerce.count) items", dot: true) { router.push(.cart) }
                         }
-                        GlassIconButton("tray", label: inboxCount > 0 ? "Inbox, \(inboxCount) new" : "Inbox", dot: inboxCount > 0) { router.push(.messages) }
+                        HeaderIconButton("tray", label: inboxCount > 0 ? "Inbox, \(inboxCount) new" : "Inbox", dot: inboxCount > 0) { router.push(.messages) }
                     }
                 }
                 .padding(.horizontal, -BucksSpace.edge)
@@ -107,19 +107,19 @@ struct ServicesScreen: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 10) {
                     VehicleQuickTile(
-                        icon: "car.side.fill",
+                        artworkKind: "AUTO",
                         title: "Auto",
                         sub: autoCount > 0 ? "\(autoCount) online · ₹\(VehicleKind.auto.farePerKm)/km+" : "Book · ₹\(VehicleKind.auto.farePerKm)/km+"
                     ) { startRide(session, router, kind: .auto) }
 
                     VehicleQuickTile(
-                        icon: "car.fill",
+                        artworkKind: "CAB",
                         title: "Cab",
                         sub: cabCount > 0 ? "\(cabCount) online · ₹\(VehicleKind.cab.farePerKm)/km+" : "Book · ₹\(VehicleKind.cab.farePerKm)/km+"
                     ) { startRide(session, router, kind: .cab) }
 
                     VehicleQuickTile(
-                        icon: "shippingbox.fill",
+                        artworkKind: "BIKE",
                         title: "Send parcel",
                         sub: bikeCount > 0 ? "\(bikeCount) bikes · Pickup & drop" : "Bike pickup & drop"
                     ) { sendParcel() }
@@ -340,17 +340,22 @@ struct ServicesScreen: View {
 }
 
 private struct VehicleQuickTile: View {
-    let icon: String
+    var icon: String? = nil
+    var artworkKind: String? = nil
     let title: String
     let sub: String
     let action: () -> Void
     var body: some View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 6) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous).fill(BucksColor.secondaryContainer)
-                    Image(systemName: icon).font(.system(size: 18, weight: .semibold)).foregroundStyle(BucksColor.onSecondaryContainer)
-                }.frame(width: 36, height: 36)
+                if let artworkKind {
+                    VehicleArtwork(kind: artworkKind, size: CGSize(width: 46, height: 34), framed: false)
+                } else if let icon {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous).fill(BucksColor.secondaryContainer)
+                        Image(systemName: icon).font(.system(size: 18, weight: .semibold)).foregroundStyle(BucksColor.onSecondaryContainer)
+                    }.frame(width: 36, height: 36)
+                }
                 Text(title).bucks(.titleSmall).foregroundStyle(BucksColor.onSurface).lineLimit(1)
                 Text(sub).bucks(.labelSmall).foregroundStyle(BucksColor.onSurfaceVariant).lineLimit(2).multilineTextAlignment(.leading)
             }
