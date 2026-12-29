@@ -1,3 +1,4 @@
+import AVFoundation
 import SwiftUI
 import BucksCore
 
@@ -321,22 +322,53 @@ struct RecommendedBy: View {
     }
 }
 
-/// A video the way a video site lists it: the frame edge to edge with a play mark, then who posted it, the first line, and the arrows.
+/// A video the way a video site lists it: 16:9 thumbnail (server poster JPEG, or cached extracted frame fallback), duration pill,
+/// play mark, then who posted it, the first line, and the arrows.
 private struct VideoCard: View {
     @Environment(AppSession.self) private var session
     @Environment(\.openListing) private var openListing
     let post: FeedRow, item: PostMediaItem
     let onOpen: () -> Void, onVote: (Int) -> Void, onPerson: () -> Void, onComments: () -> Void
+    @State private var fallbackPoster: CGImage?
+    @State private var duration: String?
 
     var body: some View {
         let hasPage = !(post.listingId?.isEmpty ?? true)
         VStack(alignment: .leading, spacing: 0) {
             Button(action: onOpen) {
-                ZStack {
-                    LinearGradient(colors: [Color(hex: 0x2B1B4D), Color(hex: 0x0E0A18)], startPoint: .topLeading, endPoint: .bottomTrailing)
-                    Image(systemName: "play.fill").font(.system(size: 26)).foregroundStyle(.white).frame(width: 56, height: 56).background(Circle().fill(.black.opacity(0.55)))
-                }.aspectRatio(16 / 9, contentMode: .fit).frame(maxWidth: .infinity)
-            }.buttonStyle(.plain).accessibilityLabel("Play video")
+                Color.clear
+                    .aspectRatio(16 / 9, contentMode: .fit)
+                    .frame(maxWidth: .infinity)
+                    .background(LinearGradient(colors: [Color(hex: 0x2B1B4D), Color(hex: 0x0E0A18)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                    .overlay {
+                        if !item.poster.isEmpty {
+                            SignedImage(bucket: "posts", path: item.poster)
+                        } else if let fallbackPoster {
+                            Color.clear.overlay { Image(decorative: fallbackPoster, scale: 1).resizable().scaledToFill() }.clipped()
+                        }
+                    }
+                    .overlay {
+                        LinearGradient(colors: [.clear, .black.opacity(0.32)], startPoint: .center, endPoint: .bottom)
+                        Image(systemName: "play.fill").font(.system(size: 26)).foregroundStyle(.white)
+                            .frame(width: 56, height: 56).background(Circle().fill(.black.opacity(0.58)))
+                            .overlay(Circle().strokeBorder(.white.opacity(0.22), lineWidth: 1))
+                    }
+                    .overlay(alignment: .bottomTrailing) {
+                        if let duration {
+                            Text(duration).bucks(.labelSmall).fontWeight(.bold).monospacedDigit().foregroundStyle(.white)
+                                .padding(.horizontal, 8).padding(.vertical, 3)
+                                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(.black.opacity(0.72)))
+                                .padding(10)
+                        }
+                    }
+                    .clipped()
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(duration.map { "Play video, \($0)" } ?? "Play video")
+            .task(id: item.path) {
+                if item.poster.isEmpty { await loadFallbackPoster() }
+            }
             HStack(alignment: .top, spacing: 12) {
                 Button {
                     if let lid = post.listingId, !lid.isEmpty { openListing?(lid) } else { onPerson() }
@@ -373,6 +405,27 @@ private struct VideoCard: View {
             HStack(spacing: 2) { Image(systemName: icon).font(.system(size: 18, weight: .semibold)); Text(" \(n)").bucks(.labelLarge) }
                 .foregroundStyle(color).padding(6).frame(minWidth: 48, minHeight: 44).contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityLabel("\(label), \(n)")
+    }
+
+    private func loadFallbackPoster() async {
+        if let hit = VideoPosters.get(item.path) { fallbackPoster = hit.image; duration = hit.duration; return }
+        if let disk = VideoPosters.readDisk(item.path) { fallbackPoster = disk; return }
+        guard let url = try? await Backend.shared.signedURL(bucket: "posts", path: item.path) else { return }
+        let asset = AVURLAsset(url: url)
+        let gen = AVAssetImageGenerator(asset: asset)
+        gen.appliesPreferredTrackTransform = true
+        gen.maximumSize = CGSize(width: 640, height: 640)
+        let seconds = (try? await asset.load(.duration)).map(CMTimeGetSeconds) ?? 0
+        let at = CMTime(seconds: seconds > 1 ? 0.5 : 0, preferredTimescale: 600)
+        let frame = try? await gen.image(at: at).image
+        let length = seconds.isFinite && seconds > 0 ? VideoPosters.clock(seconds) : nil
+        if Task.isCancelled { return }
+        if let frame {
+            VideoPosters.put(item.path, image: frame, duration: length)
+            VideoPosters.writeDisk(item.path, image: frame)
+        }
+        fallbackPoster = frame
+        duration = length
     }
 }
 
