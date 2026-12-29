@@ -96,8 +96,8 @@
     <string name="gl_theme_title">Theme</string>
     <string name="gl_theme_appearance">Appearance</string>
     <string name="gl_theme_preview_book">Book</string>
-    <string name="gl_theme_glass_note">Default · ink on clear glass</string>
-    <string name="gl_theme_colour_note">Selected tab, Book button, your pin</string>
+    <string name="gl_theme_glass_note">Minimalist neutral ink on frosted glass</string>
+    <string name="gl_theme_colour_note">Minimalist accent on frosted glass</string>
     <!-- Inbox -->
     <string name="gl_inbox_title">Inbox</string>
     <string name="gl_inbox_alerts">Alerts</string>

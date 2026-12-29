@@ -157,6 +157,8 @@ public extension Backend {
         try await insertVoid("jobs", ["listing_id": listingId, "created_by": me, "title": title, "description": description, "pay": pay, "job_type": type])
     }
     func closeJob(_ id: String) async throws { try await update("jobs", ["open": false], filters: [.eq("id", id)]) }
+    /// A manager permanently deletes a job (policy jobs_delete).
+    func deleteJob(_ id: String) async throws { try await delete("jobs", filters: [.eq("id", id)]) }
     /// A manager edits a job (policy jobs_update); the new title and description are screened again on the server.
     func updateJob(_ id: String, title: String, description: String, pay: String, type: String) async throws {
         try await update("jobs", ["title": title, "description": description, "pay": pay, "job_type": type], filters: [.eq("id", id)])

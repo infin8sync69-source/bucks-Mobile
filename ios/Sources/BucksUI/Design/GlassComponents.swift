@@ -31,6 +31,27 @@ public struct GlassIconButton: View {
     }
 }
 
+/// Clean flat top-bar icon button (no circle/capsule backdrop) for Search, Cart, and Inbox.
+public struct HeaderIconButton: View {
+    let systemImage: String; let label: String; var size: CGFloat; var dot: Bool; let action: () -> Void
+    public init(_ systemImage: String, label: String, size: CGFloat = 44, dot: Bool = false, action: @escaping () -> Void) {
+        self.systemImage = systemImage; self.label = label; self.size = size; self.dot = dot; self.action = action
+    }
+    public var body: some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.system(size: 21, weight: .medium))
+                .foregroundStyle(BucksColor.onSurface)
+                .frame(width: size, height: size)
+                .overlay(alignment: .topTrailing) {
+                    if dot { Circle().fill(BucksColor.unread).frame(width: 9, height: 9).overlay(Circle().stroke(BucksColor.surface, lineWidth: 1.5)).padding(8) }
+                }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).accessibilityLabel(label)
+    }
+}
+
 /// Consistent rounded-square Bucks Pro & Activity Hub emblem shared across all 4 discovery tabs.
 public struct ProHubButton: View {
     var dot: Bool = false

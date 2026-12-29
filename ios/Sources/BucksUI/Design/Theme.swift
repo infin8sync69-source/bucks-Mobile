@@ -17,12 +17,11 @@ public enum BucksColor {
     public static let accent = Color(tones: [(0x811FF0, 0xA874FF), (0x1D4ED8, 0x8FB0FF), (0x0A7A5A, 0x5FD3A8), (0xBE185D, 0xFF8FB8), (0x26262C, 0xD6D6DE)])
     public static let onAccent = Color(tones: [(0xFFFFFF, 0x23074F), (0xFFFFFF, 0x0A2463), (0xFFFFFF, 0x033526), (0xFFFFFF, 0x4F0625), (0xFFFFFF, 0x1A1A1F)])
 
-    // Neutral roles: Stitch Liquid Glass palette (ink #111318 on #F8F9FA / #FFFFFF; dark #F2F2F5 on #141314).
-    /// Ink: links, icons, toggles and the "primary" of older screens. Not the theme colour (that is `accent`).
-    public static let primary = Color(light: 0x111318, dark: 0xE2E2E9)
-    public static let onPrimary = Color(light: 0xFFFFFF, dark: 0x111318)
-    public static let primaryContainer = Color(light: 0xEEEEF1, dark: 0x2E3036)
-    public static let onPrimaryContainer = Color(light: 0x111318, dark: 0xF0F0F7)
+    // Brand roles follow the active Accent (Purple #811FF0 / #A874FF default; order matches Prefs.Accent.allCases).
+    public static let primary = Color(tones: [(0x811FF0, 0xA874FF), (0x1D4ED8, 0x8FB0FF), (0x0A7A5A, 0x5FD3A8), (0xBE185D, 0xFF8FB8), (0x111318, 0xE2E2E9)])
+    public static let onPrimary = Color(tones: [(0xFFFFFF, 0x23074F), (0xFFFFFF, 0x0A2463), (0xFFFFFF, 0x033526), (0xFFFFFF, 0x4F0625), (0xFFFFFF, 0x111318)])
+    public static let primaryContainer = Color(tones: [(0xEFE6FE, 0x2A1D45), (0xE4ECFE, 0x1A2847), (0xE2F5EE, 0x113328), (0xFCE4EE, 0x3D1728), (0xEEEEF1, 0x2E3036)])
+    public static let onPrimaryContainer = Color(tones: [(0x4A0AA6, 0xD2B8FF), (0x123A9E, 0xB8D0FF), (0x064E3B, 0xA7F3D0), (0x831843, 0xFFC2DA), (0x111318, 0xF0F0F7)])
     /// Dark buttons: ink in light mode, near-white in dark mode.
     public static let secondary = Color(light: 0x5E5E61, dark: 0xC7C6C9)
     public static let onSecondary = Color(light: 0xFFFFFF, dark: 0x1C1B1C)
@@ -62,8 +61,8 @@ public enum BucksColor {
         }
     }
 
-    // Status colours: foreground and pill tint.
-    public static let good = Color(light: 0x18985B, dark: 0x6FD39B)
+    // Status colours: foreground and pill tint (darkened for AA contrast on light surfaces).
+    public static let good = Color(light: 0x147A49, dark: 0x6FD39B)
     public static let goodTint = Color(light: 0xE6F4EC, dark: 0x12301F)
     public static let warn = Color(light: 0x9A6A12, dark: 0xE8B962)
     public static let warnTint = Color(light: 0xFBF3E2, dark: 0x3A2E12)
@@ -71,10 +70,10 @@ public enum BucksColor {
     public static let badTint = Color(light: 0xFBEAEA, dark: 0x3A1717)
 
     // Semantic live-map & primary decision tokens (single source instead of scattered hex literals).
-    public static let shopLive = Color(hex: 0x16A34A)
+    public static let shopLive = Color(hex: 0x15803D)
     public static let serviceLive = Color(hex: 0x4F46E5)
     public static let vehicleLive = Color(hex: 0xD97706)
-    public static let ctaAccept = Color(hex: 0x16A34A)
+    public static let ctaAccept = Color(hex: 0x15803D)
     public static let ctaDecline = Color(hex: 0xDC2626)
 }
 

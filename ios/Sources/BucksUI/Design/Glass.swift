@@ -23,6 +23,7 @@ public struct BucksGlass<S: InsettableShape>: ViewModifier {
     let tier: GlassTier
     let shape: S
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorScheme) private var colorScheme
 
     public init(tier: GlassTier, shape: S) { self.tier = tier; self.shape = shape }
 
@@ -44,23 +45,48 @@ public struct BucksGlass<S: InsettableShape>: ViewModifier {
     #if compiler(>=6.2)
     @available(iOS 26, macOS 26, *)
     @ViewBuilder private func liquid(_ content: Content) -> some View {
+        let dark = colorScheme == .dark
+        let rim = LinearGradient(
+            colors: dark
+                ? [.white.opacity(0.28), .white.opacity(0.06), .white.opacity(0.14)]
+                : [.white.opacity(0.90), .white.opacity(0.16), .white.opacity(0.36)],
+            startPoint: .top, endPoint: .bottom
+        )
         switch tier {
-        case .clear: content.glassEffect(.clear, in: shape)
-        case .regular: content.glassEffect(.regular, in: shape)
-        // Liquid Glass has no thicker variant: a surface wash under the text keeps body copy at 4.5:1 over any map colour.
-        case .thick: content.background(shape.fill(BucksColor.surface.opacity(0.6))).glassEffect(.regular, in: shape)
+        case .clear:
+            content.glassEffect(.clear, in: shape)
+                .overlay(shape.strokeBorder(rim, lineWidth: 0.75))
+        case .regular:
+            content.background(shape.fill(BucksColor.surface.opacity(dark ? 0.14 : 0.18)))
+                .glassEffect(.regular, in: shape)
+                .overlay(shape.strokeBorder(rim, lineWidth: 0.9))
+        // Higher-intensity frosted wash under Liquid Glass keeps body copy crisp over busy maps & photos.
+        case .thick:
+            content.background(shape.fill(BucksColor.surface.opacity(dark ? 0.54 : 0.62)))
+                .glassEffect(.regular, in: shape)
+                .overlay(shape.strokeBorder(rim, lineWidth: 1))
         }
     }
     #endif
 
     private func material(_ content: Content) -> some View {
-        content
+        let dark = colorScheme == .dark
+        let frostTop = dark ? Color(hex: 0x22202B).opacity(tier == .thick ? 0.34 : 0.22) : Color.white.opacity(tier == .thick ? 0.42 : 0.28)
+        let frostBot = dark ? Color(hex: 0x100F16).opacity(tier == .thick ? 0.22 : 0.12) : BucksColor.surface.opacity(tier == .thick ? 0.24 : 0.10)
+        let rim = LinearGradient(
+            colors: dark
+                ? [.white.opacity(0.30), .white.opacity(0.06), .white.opacity(0.16)]
+                : [.white.opacity(0.95), .white.opacity(0.14), .white.opacity(0.45)],
+            startPoint: .top, endPoint: .bottom
+        )
+        return content
             .background {
                 shape.fill(materialStyle)
-                    .shadow(color: .black.opacity(tier == .thick ? 0.16 : 0.12), radius: tier == .thick ? 20 : 14, y: tier == .thick ? -2 : 6)
+                    .overlay(shape.fill(LinearGradient(colors: [frostTop, frostBot], startPoint: .top, endPoint: .bottom)))
+                    .shadow(color: .black.opacity(tier == .thick ? (dark ? 0.48 : 0.18) : (dark ? 0.36 : 0.14)), radius: tier == .thick ? 24 : 16, y: tier == .thick ? -2 : 8)
             }
-            // The 1 px top highlight of the boards.
-            .overlay(shape.strokeBorder(LinearGradient(colors: [.white.opacity(0.7), .white.opacity(0.15)], startPoint: .top, endPoint: .bottom), lineWidth: 1))
+            // High-intensity specular rim: bright top reflection fading to a subtle bottom glint.
+            .overlay(shape.strokeBorder(rim, lineWidth: 1))
     }
 
     private var materialStyle: Material {

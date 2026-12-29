@@ -158,7 +158,7 @@ internal fun messageSummary(m: MessageRow): String = when {
     m.deletedAt != null -> stringResource(R.string.g2_message_deleted)
     m.body.isNotBlank() -> m.body
     else -> m.attachment?.let { a -> val mime = a.str("mime")
-        when { mime.startsWith("image/") -> stringResource(R.string.chat_photo); mime.startsWith("video/") -> stringResource(R.string.chat_video); else -> a.str("name").ifBlank { stringResource(R.string.chat_attachment) } } }
+        when { mime.startsWith("image/") -> stringResource(R.string.chat_photo); mime.startsWith("video/") -> stringResource(R.string.chat_video); mime.startsWith("audio/") -> { val sec = parseVoiceDurationSec(a.str("name")); if (sec > 0) "Voice message · ${formatVoiceClock(sec)}" else "Voice message" }; else -> a.str("name").ifBlank { stringResource(R.string.chat_attachment) } } }
         ?: stringResource(R.string.chat_attachment)
 }
 

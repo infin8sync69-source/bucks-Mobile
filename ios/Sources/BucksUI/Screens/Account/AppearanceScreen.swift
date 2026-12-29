@@ -49,21 +49,22 @@ struct AppearanceScreen: View {
         .bucksBackground().bucksHideNavigationBar()
     }
 
-    /// Glass first (the default), then the four colours. Each says where the colour shows; the chosen row is ticked, not only tinted.
-    private static let order: [Prefs.Accent] = [.graphite, .purple, .sapphire, .emerald, .ruby]
+    /// Purple first (default minimalist accent on frosted glass), then optional tints. Glass is always on everywhere.
+    private static let order: [Prefs.Accent] = [.purple, .sapphire, .emerald, .ruby, .graphite]
 
     private var accentPicker: some View {
         VStack(spacing: 0) {
             ForEach(Self.order, id: \.self) { a in
                 let on = a == prefs.accent
+                let mono = a == .graphite
                 Button { prefs.chooseAccent(a) } label: {
                     HStack(spacing: 14) {
-                        Circle().fill(a == .graphite ? AnyShapeStyle(LinearGradient(colors: [.white, Color(hex: 0xD9D6DE)], startPoint: .topLeading, endPoint: .bottomTrailing)) : AnyShapeStyle(BucksColor.swatch(a)))
+                        Circle().fill(mono ? AnyShapeStyle(LinearGradient(colors: [Color(hex: 0x46464B), Color(hex: 0x111318)], startPoint: .topLeading, endPoint: .bottomTrailing)) : AnyShapeStyle(BucksColor.swatch(a)))
                             .overlay(Circle().strokeBorder(BucksColor.onSurface.opacity(0.12), lineWidth: 1))
                             .frame(width: 32, height: 32).accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 0) {
-                            Text(a.label).bucks(.titleMedium).fontWeight(.bold).foregroundStyle(BucksColor.onSurface)
-                            Text(a == .graphite ? "Default · ink on clear glass" : "Selected tab, Book button, your pin").bucks(.bodySmall).foregroundStyle(BucksColor.onSurfaceVariant)
+                            Text(a == .purple ? "\(a.label) (Default)" : a.label).bucks(.titleMedium).fontWeight(.bold).foregroundStyle(BucksColor.onSurface)
+                            Text(mono ? "Minimalist neutral ink on frosted glass" : "Minimalist accent on frosted glass").bucks(.bodySmall).foregroundStyle(BucksColor.onSurfaceVariant)
                         }.frame(maxWidth: .infinity, alignment: .leading)
                         ZStack {
                             Circle().strokeBorder(BucksColor.onSurface.opacity(on ? 0 : 0.25), lineWidth: 2)

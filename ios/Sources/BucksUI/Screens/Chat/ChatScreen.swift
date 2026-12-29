@@ -53,6 +53,11 @@ struct ChatScreen: View {
     @State private var infoFor: MessageRow?
     @State private var conv: ConversationRow?
     @State private var members: [ConversationMemberRow] = []
+    @State private var recordingVoice = false
+    @State private var voiceElapsed = 0
+    #if os(iOS)
+    @State private var voiceRecorder = VoiceRecorder()
+    #endif
     @State private var showMembers = false
     @State private var pickPhoto = false
     @State private var pickFile = false
@@ -306,28 +311,111 @@ struct ChatScreen: View {
     }
 
     private var composer: some View {
-        HStack(alignment: .bottom, spacing: 6) {
-            Menu {
-                Button { pickPhoto = true } label: { Label("Photo or video", systemImage: "photo") }
-                Button { takePhoto = true } label: { Label("Take photo", systemImage: "camera") }
-                Button { recordVideo = true } label: { Label("Record video", systemImage: "video") }
-                Button { pickFile = true } label: { Label("Document or PDF", systemImage: "doc") }
-            } label: {
-                Image(systemName: "plus.circle.fill").font(.system(size: 28)).foregroundStyle(BucksColor.primary.opacity(chat.uploading || editing != nil ? 0.4 : 1))
-                    .frame(width: 44, height: 48).contentShape(Rectangle())
-            }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().disabled(chat.uploading || editing != nil).accessibilityLabel("Attach")
-            TextField("", text: $text, prompt: Text("Message").foregroundStyle(BucksColor.onSurfaceVariant), axis: .vertical)
-                .textFieldStyle(.plain).lineLimit(1...5).font(.bucks(.bodyLarge)).foregroundStyle(BucksColor.onSurface).focused($composing)
-                .padding(.horizontal, 16).padding(.vertical, 12).frame(minHeight: 48)
-                .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(BucksColor.surfaceContainerHigh))
-            let empty = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            Button(action: sendTapped) {
-                Image(systemName: editing != nil ? "checkmark" : "paperplane.fill").font(.system(size: 18, weight: .semibold)).foregroundStyle(BucksColor.onPrimary).frame(width: 48, height: 48)
-                    .background(Circle().fill(empty || sending ? BucksColor.onSurface.opacity(0.12) : BucksColor.primary))
-            }.buttonStyle(.plain).disabled(empty || sending).accessibilityLabel(editing != nil ? "Save edit" : "Send")
+        let empty = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return Group {
+            if recordingVoice {
+                HStack(spacing: 10) {
+                    Button {
+                        #if os(iOS)
+                        voiceRecorder.cancel()
+                        #endif
+                        recordingVoice = false
+                        voiceElapsed = 0
+                    } label: {
+                        Image(systemName: "trash.fill").font(.system(size: 18)).foregroundStyle(BucksColor.bad)
+                            .frame(width: 44, height: 48).contentShape(Rectangle())
+                    }.buttonStyle(.plain).accessibilityLabel("Discard voice message")
+
+                    HStack(spacing: 8) {
+                        Circle().fill(BucksColor.bad).frame(width: 10, height: 10)
+                        Text("Recording · \(formatVoiceClock(voiceElapsed))")
+                            .bucks(.labelLarge).fontWeight(.bold).foregroundStyle(BucksColor.bad)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 14).frame(minHeight: 44)
+                    .background(Capsule().fill(BucksColor.badTint))
+
+                    Button {
+                        recordingVoice = false
+                        voiceElapsed = 0
+                        #if os(iOS)
+                        if let clip = voiceRecorder.stopAndBuild() {
+                            Task { if let m = await chat.sendFile(id, clip) { append(m) } }
+                        } else {
+                            session.toast("Recording too short.")
+                        }
+                        #endif
+                    } label: {
+                        Image(systemName: "paperplane.fill").font(.system(size: 18, weight: .semibold)).foregroundStyle(BucksColor.onPrimary)
+                            .frame(width: 48, height: 48).background(Circle().fill(BucksColor.primary))
+                    }.buttonStyle(.plain).accessibilityLabel("Send voice message")
+                }
+            } else {
+                HStack(alignment: .bottom, spacing: 6) {
+                    Menu {
+                        Button { pickPhoto = true } label: { Label("Photo or video", systemImage: "photo") }
+                        Button { takePhoto = true } label: { Label("Take photo", systemImage: "camera") }
+                        Button { recordVideo = true } label: { Label("Record video", systemImage: "video") }
+                        Button { pickFile = true } label: { Label("Document or PDF", systemImage: "doc") }
+                    } label: {
+                        Image(systemName: "plus.circle.fill").font(.system(size: 28)).foregroundStyle(BucksColor.primary.opacity(chat.uploading || editing != nil ? 0.4 : 1))
+                            .frame(width: 44, height: 48).contentShape(Rectangle())
+                    }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().disabled(chat.uploading || editing != nil).accessibilityLabel("Attach")
+                    TextField("", text: $text, prompt: Text("Message").foregroundStyle(BucksColor.onSurfaceVariant), axis: .vertical)
+                        .textFieldStyle(.plain).lineLimit(1...5).font(.bucks(.bodyLarge)).foregroundStyle(BucksColor.onSurface).focused($composing)
+                        .padding(.horizontal, 16).padding(.vertical, 12).frame(minHeight: 48)
+                        .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(BucksColor.surfaceContainerHigh))
+                    if empty && editing == nil {
+                        Button {
+                            #if os(iOS)
+                            voiceRecorder.start { ok in
+                                if ok {
+                                    recordingVoice = true
+                                    voiceElapsed = 0
+                                } else {
+                                    session.toast("Allow microphone permission to send voice messages.")
+                                }
+                            }
+                            #else
+                            session.toast("Voice recording is available on iPhone.")
+                            #endif
+                        } label: {
+                            Image(systemName: "mic.fill").font(.system(size: 18, weight: .semibold)).foregroundStyle(BucksColor.onPrimary)
+                                .frame(width: 48, height: 48)
+                                .background(Circle().fill(chat.uploading ? BucksColor.onSurface.opacity(0.12) : BucksColor.primary))
+                        }.buttonStyle(.plain).disabled(chat.uploading).accessibilityLabel("Record voice message")
+                    } else {
+                        Button(action: sendTapped) {
+                            Image(systemName: editing != nil ? "checkmark" : "paperplane.fill").font(.system(size: 18, weight: .semibold)).foregroundStyle(BucksColor.onPrimary).frame(width: 48, height: 48)
+                                .background(Circle().fill(empty || sending ? BucksColor.onSurface.opacity(0.12) : BucksColor.primary))
+                        }.buttonStyle(.plain).disabled(empty || sending).accessibilityLabel(editing != nil ? "Save edit" : "Send")
+                    }
+                }
+            }
         }
         .padding(.horizontal, 8).padding(.vertical, 8)
         .background(BucksColor.surfaceContainerLow.ignoresSafeArea(edges: .bottom))
+        .task(id: recordingVoice) {
+            while recordingVoice && !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1))
+                guard recordingVoice && !Task.isCancelled else { break }
+                voiceElapsed += 1
+                if voiceElapsed >= 300 {
+                    recordingVoice = false
+                    voiceElapsed = 0
+                    #if os(iOS)
+                    if let clip = voiceRecorder.stopAndBuild() {
+                        if let m = await chat.sendFile(id, clip) { append(m) }
+                    }
+                    #endif
+                }
+            }
+        }
+        .onDisappear {
+            #if os(iOS)
+            voiceRecorder.cancel()
+            #endif
+        }
     }
 
     // MARK: actions
@@ -523,6 +611,8 @@ private struct MessageBubble: View {
             SignedImage(bucket: "chat", path: a.path).frame(width: 240, height: 240)
                 .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous)).contentShape(Rectangle())
                 .onTapGesture { onOpen(a) }.accessibilityLabel("Photo").accessibilityAddTraits(.isButton)
+        } else if a.isAudio {
+            VoiceNoteBubble(a: a, fg: fg, accent: mine ? BucksColor.onPrimary : BucksColor.primary)
         } else if a.isPDF {
             PdfCard(a: a, fg: fg) { onOpen(a) }
         } else {
