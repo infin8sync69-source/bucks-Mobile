@@ -105,6 +105,7 @@ files=(
   migrations/invite_by_ref.sql
   migrations/order_issue_resolve.sql
   migrations/agent_catalogue.sql
+  migrations/order_payment_and_hardening.sql
 )
 
 case "${1:-}" in

@@ -249,12 +249,13 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, startAutoAnswer: 
         val appFg = com.bucks.app.data.AppLife.foreground.collectAsState().value
         var pendingShopOrders by remember { mutableStateOf<List<com.bucks.app.data.PendingShopOrder>>(emptyList()) }
         val snoozedOrderUntil = remember { mutableStateMapOf<String, Long>() }
-        LaunchedEffect(vm.social.me?.id, appFg) {
+        LaunchedEffect(vm.social.me?.id, appFg, vm.myListings.listings.size) {
             if (!com.bucks.app.data.Backend.enabled || vm.social.me == null || !appFg) { pendingShopOrders = emptyList(); return@LaunchedEffect }
+            runCatching { com.bucks.app.data.Backend.pendingShopOrders() }.onSuccess { pendingShopOrders = it }
+            if (vm.myListings.listings.isEmpty()) return@LaunchedEffect
             while (appFg) {
+                kotlinx.coroutines.delay(6_000L)
                 runCatching { com.bucks.app.data.Backend.pendingShopOrders() }.onSuccess { pendingShopOrders = it }
-                val intervalMs = if (vm.myListings.listings.isEmpty()) 15_000L else 6_000L
-                kotlinx.coroutines.delay(intervalMs)
             }
         }
         LaunchedEffect(Unit) {

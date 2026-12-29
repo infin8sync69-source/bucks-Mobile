@@ -29,6 +29,8 @@ struct CloudOrderScreen: View {
     @State private var showUnavailable = false
     @State private var showPinEntry = false
     @State private var showMore = false
+    @State private var showClaimPay = false
+    @State private var payRefInput = ""
     @State private var supply: DeliverySupply?
     @State private var admins: [TeamAdmin] = []
     @State private var resBusy = false
@@ -255,7 +257,13 @@ struct CloudOrderScreen: View {
                         Text(" For \(customer ?? "a customer")").bucks(.titleSmall).foregroundStyle(BucksColor.onSurface)
                     }.padding(.top, 12)
                 }
-                HStack(spacing: 8) { OrderStatusPill(o.status, o.deliveryMode); PillGrey(paymentLabel(o.payment)) }.padding(.top, 12)
+                HStack(spacing: 8) {
+                    OrderStatusPill(o.status, o.deliveryMode)
+                    PillGrey(paymentLabel(o.payment))
+                    if o.paymentState == "CONFIRMED" { BrandPill("Paid") }
+                    else if o.paymentState == "CLAIMED" { PillGrey("Sent · verify") }
+                    else if o.paymentState == "DISPUTED" { PillGrey("Not received") }
+                }.padding(.top, 12)
                 OrderStepStrip(status: o.status, mode: o.deliveryMode).padding(.top, 12)
                 if let flag = o.issueFlag, !flag.isEmpty {
                     VStack(alignment: .leading, spacing: 6) {
@@ -334,7 +342,7 @@ struct CloudOrderScreen: View {
                 SectionTitle("Progress").padding(.top, 22).padding(.bottom, 10)
                 OrderTimeline(status: o.status, mode: o.deliveryMode, task: task, forShop: vendor, cancelledBy: o.cancelledBy, carrier: o.carrier, ringWindowS: session.dispatch.ringWindowS)
 
-                if !vendor { buyerActions(o, title) } else { vendorActions(o, acting) }
+                if !vendor { buyerActions(o, title) } else { vendorActions(o, acting); vendorPaymentCard(o) }
                 if vendor && o.status == "DELIVERED" && Features.shared.isOn(.personTrust) { BuyerVoteCard(orderId: o.id).padding(.top, 14) }
                 if hasContact(o) { callButton(vendor: vendor, title: title, customer: customer) }
                 Button { showMore = true } label: {
@@ -361,6 +369,39 @@ struct CloudOrderScreen: View {
                   : contact == nil ? "Getting the shop's payment details…"
                   : "\(title) hasn't added a UPI QR yet. Pay them directly when you receive the order.\(riderNote)", align: .center)
                 .frame(maxWidth: .infinity).padding(.top, 6)
+            if o.paymentState == "CONFIRMED" {
+                Notice("Payment confirmed by \(title).").padding(.top, 10)
+            } else if o.paymentState == "CLAIMED" {
+                let refNote = (o.paymentRef ?? "").isEmpty ? "" : " (Ref: \(o.paymentRef ?? ""))"
+                Notice("Payment marked sent\(refNote) — waiting for \(title) to confirm.").padding(.top, 10)
+            } else if o.paymentState == "DISPUTED" {
+                Notice("\(title) hasn't received payment yet. Check your UPI app or call the shop.").padding(.top, 10)
+            }
+            if o.paymentState != "CONFIRMED" {
+                SmallButton(resBusy ? "Updating…" : (o.paymentState == "CLAIMED" ? "Update payment reference" : "I've paid"), tonal: true, enabled: !resBusy) {
+                    payRefInput = o.paymentRef ?? ""
+                    showClaimPay = true
+                }
+                .frame(maxWidth: .infinity).padding(.top, 8)
+                .alert("Confirm payment sent", isPresented: $showClaimPay) {
+                    TextField("Reference / UTR (optional)", text: $payRefInput)
+                    Button("Mark as paid") {
+                        guard !resBusy else { return }
+                        resBusy = true
+                        Task {
+                            defer { resBusy = false }
+                            do {
+                                _ = try await Backend.shared.buyerClaimPayment(o.id, ref: String(payRefInput.prefix(64)))
+                                _ = try? await commerce.order(id)
+                                session.toast("Shop alerted to confirm payment.")
+                            } catch { session.toast(friendlyError(error)) }
+                        }
+                    }
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text("Add your UPI transaction reference so the shop can verify quickly (optional).")
+                }
+            }
         } else if o.payment == "UPI" && o.status == "PLACED" {
             Muted("You can pay by UPI once \(title) accepts.\(riderNote)", align: .center).frame(maxWidth: .infinity).padding(.top, 18)
         } else if o.payment == "COD" && orderLive(o.status) {
@@ -437,6 +478,54 @@ struct CloudOrderScreen: View {
                     Task { defer { resBusy = false }; do { _ = try await Backend.shared.buyerEscapeOrder(orderId: o.id, action: "CANCEL", boost: 0); _ = try? await commerce.order(id); session.toast("Order cancelled free.") } catch { session.toast(friendlyError(error)) } }
                 }
             ).padding(.top, 10)
+        }
+    }
+
+    @ViewBuilder private func vendorPaymentCard(_ o: CloudOrderRow) -> some View {
+        if !["CANCELLED", "REJECTED"].contains(o.status) {
+            if o.paymentState == "CONFIRMED" {
+                let refNote = (o.paymentRef ?? "").isEmpty ? "" : " (Ref: \(o.paymentRef ?? ""))"
+                Notice("Payment confirmed\(refNote).").padding(.top, 10)
+            } else if o.status != "PLACED" || o.paymentState == "CLAIMED" {
+                BucksCard {
+                    Text(o.paymentState == "CLAIMED" ? "Customer says they paid \(rupees(o.toShop))"
+                         : o.paymentState == "DISPUTED" ? "Payment not verified yet"
+                         : "Payment confirmation (\(paymentLabel(o.payment)))")
+                        .bucks(.titleSmall).foregroundStyle(BucksColor.onSurface)
+                    let refTxt = o.paymentRef ?? ""
+                    Muted(!refTxt.isEmpty ? "Reference: \(refTxt) · check your bank/UPI app before confirming."
+                          : "Confirm once you receive \(rupees(o.payment == "COD" ? o.total : o.toShop)).")
+                        .padding(.top, 2)
+                    HStack(spacing: 8) {
+                        SmallButton(resBusy ? "Saving…" : "Payment received", enabled: !resBusy) {
+                            guard !resBusy else { return }
+                            resBusy = true
+                            Task {
+                                defer { resBusy = false }
+                                do {
+                                    _ = try await Backend.shared.vendorConfirmPayment(o.id, received: true)
+                                    _ = try? await commerce.order(id)
+                                    session.toast("Payment confirmed.")
+                                } catch { session.toast(friendlyError(error)) }
+                            }
+                        }.frame(maxWidth: .infinity)
+                        if o.paymentState == "CLAIMED" {
+                            SmallButton("Not received", tonal: true, enabled: !resBusy) {
+                                guard !resBusy else { return }
+                                resBusy = true
+                                Task {
+                                    defer { resBusy = false }
+                                    do {
+                                        _ = try await Backend.shared.vendorConfirmPayment(o.id, received: false)
+                                        _ = try? await commerce.order(id)
+                                        session.toast("Customer notified to check payment.")
+                                    } catch { session.toast(friendlyError(error)) }
+                                }
+                            }.frame(maxWidth: .infinity)
+                        }
+                    }.padding(.top, 10)
+                }.padding(.top, 10)
+            }
         }
     }
 

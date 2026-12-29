@@ -57,6 +57,10 @@ public struct CloudOrderRow: Codable, Hashable, Sendable, Identifiable {
     public var ringBell: Bool
     public var proofPhotoUrl: String?
     public var returnStatus: String?
+    public var paymentState: String
+    public var paymentRef: String?
+    public var paymentClaimedAt: String?
+    public var paymentConfirmedAt: String?
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: K.self)
         id = try c.decode(String.self, forKey: .id); listingId = try c.decode(String.self, forKey: .listingId); buyerId = try c.decode(String.self, forKey: .buyerId)
@@ -86,12 +90,17 @@ public struct CloudOrderRow: Codable, Hashable, Sendable, Identifiable {
         ringBell = (try? c.decodeIfPresent(Bool.self, forKey: .ringBell)) ?? true
         proofPhotoUrl = (try? c.decodeIfPresent(String.self, forKey: .proofPhotoUrl)) ?? nil
         returnStatus = (try? c.decodeIfPresent(String.self, forKey: .returnStatus)) ?? nil
+        paymentState = (try? c.decodeIfPresent(String.self, forKey: .paymentState)) ?? "UNPAID"
+        paymentRef = (try? c.decodeIfPresent(String.self, forKey: .paymentRef)) ?? nil
+        paymentClaimedAt = (try? c.decodeIfPresent(String.self, forKey: .paymentClaimedAt)) ?? nil
+        paymentConfirmedAt = (try? c.decodeIfPresent(String.self, forKey: .paymentConfirmedAt)) ?? nil
     }
     private enum K: String, CodingKey {
         case id, listingId, buyerId, lines, subtotal, deliveryFee, feePaidBy, deliveryMode, payment, dropLabel, status, acceptBy, createdAt, cancelledBy
         case shipTo, carrier, trackingNo, trackingUrl, shippedAt, deliveredAt
         case acceptedAt, assignedTo, boostFee, allowAutoDelivery, pickupOfferedAt, itemChange, issueFlag, issueNote, locationNote, resolutionActor
         case handoverMode, ringBell, proofPhotoUrl, returnStatus
+        case paymentState, paymentRef, paymentClaimedAt, paymentConfirmedAt
     }
 
     public var shipped: Bool { deliveryMode == "SHIP" }
@@ -264,6 +273,14 @@ extension Backend {
     public func markDelivered(_ orderId: String) async throws { try await rpcVoid("mark_delivered", ["p_order": orderId]) }
     /// Live PLACED orders across all shops where the signed-in user is owner, admin, or assigned handler.
     public func pendingShopOrders() async throws -> [PendingShopOrder] { try await rpcList("pending_shop_orders", [:]) }
+    /// Buyer marks a UPI order as paid with an optional UTR / transaction reference.
+    public func buyerClaimPayment(_ orderId: String, ref: String = "") async throws -> String {
+        try await rpc("buyer_claim_payment", ["p_order": orderId, "p_ref": ref.trimmingCharacters(in: .whitespacesAndNewlines)])
+    }
+    /// Shop owner/admin confirms payment received (true) or not received yet (false).
+    public func vendorConfirmPayment(_ orderId: String, received: Bool) async throws -> String {
+        try await rpc("vendor_confirm_payment", ["p_order": orderId, "p_received": received])
+    }
 }
 
 /// Compact row returned by `pending_shop_orders()` for the global in-app order ring banner.
