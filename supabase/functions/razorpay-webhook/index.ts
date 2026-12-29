@@ -17,6 +17,19 @@ const WEBHOOK_SECRET = Deno.env.get("RAZORPAY_WEBHOOK_SECRET") ?? "";
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 const hex = (buf: ArrayBuffer) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
 
+/** Matches billing_licences.code format in supabase/migrations/billing.sql:billing_apply_event. */
+const LICENCE_CODE_RE = /^(SK|TX|BZ)[2-9A-HJKMNP-Z]{6}$/;
+
+function hasBillingLicenceCode(notes: unknown): boolean {
+  if (!notes || typeof notes !== "object" || Array.isArray(notes)) return false;
+  for (const v of Object.values(notes as Record<string, unknown>)) {
+    if (typeof v !== "string") continue;
+    const norm = v.replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+    if (LICENCE_CODE_RE.test(norm)) return true;
+  }
+  return false;
+}
+
 /** Razorpay signs the raw request body with HMAC-SHA256 and the webhook secret, hex encoded, in X-Razorpay-Signature. */
 async function signatureOk(rawBody: string, given: string | null): Promise<boolean> {
   if (!WEBHOOK_SECRET || !given) return false;
@@ -66,6 +79,7 @@ Deno.serve(async (req: Request) => {
       const checkRes = await fetch(`${SUPABASE_URL}/rest/v1/pro_orders?order_id=eq.${encodeURIComponent(orderId)}&select=order_id&limit=1`, {
         headers: { apikey: SERVICE_KEY, Authorization: `Bearer ${SERVICE_KEY}` },
       });
+      if (!checkRes.ok) throw new Error(`pro_orders lookup: ${checkRes.status}`);
       const matched = (await checkRes.json().catch(() => [])) as Array<{ order_id: string }>;
       if (matched.length > 0 && typeof paymentId === "string") {
         const proResult = await rpc("pro_activate_order", { p_order_id: orderId, p_payment_id: paymentId, p_signature: null });
@@ -74,8 +88,14 @@ Deno.serve(async (req: Request) => {
       }
     }
 
-    // Also match direct payments made via https://razorpay.me/@buckstech/<amount> (₹499 / ₹2,499 / ₹4,499)
-    if (event.event === "payment.captured" && typeof paymentId === "string" && typeof payEntity?.amount === "number") {
+    // Also match direct payments made via https://razorpay.me/@buckstech/<amount> (₹199 / ₹499 / ₹699 / ₹1,299).
+    // Skip when notes carry a billing_licences code (SK/TX/BZ + 6 chars) so TAXI 1M / SKILL 6M renewals reach billing_apply_event.
+    if (
+      event.event === "payment.captured" &&
+      typeof paymentId === "string" &&
+      typeof payEntity?.amount === "number" &&
+      !hasBillingLicenceCode(payEntity?.notes)
+    ) {
       const linkResult = await rpc("pro_activate_link_payment", {
         p_payment_id: paymentId,
         p_amount_paise: payEntity.amount,

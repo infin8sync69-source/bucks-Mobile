@@ -76,6 +76,13 @@ suspend fun Backend.recommendationCounts(listingIds: Collection<String>): Map<St
 
 // ---------- invites and members ----------
 suspend fun Backend.invitesForMe(): List<InviteForMe> = mdb.rpc("my_invites").decodeList()
+suspend fun Backend.inviteByRef(listingId: String?, vehicleId: String?, ref: String, role: String): String =
+    mdb.rpc("invite_by_ref", buildJsonObject {
+        put("p_listing", listingId)
+        put("p_vehicle", vehicleId)
+        put("p_ref", ref.trim())
+        put("p_role", role)
+    }).decodeAs()
 suspend fun Backend.revokeInvite(id: String) { mdb.from("invites").update({ set("status", "REVOKED") }) { filter { eq("id", id) } } }
 suspend fun Backend.vehicleMembers(vehicleId: String): List<VehicleMemberRow> = mdb.from("vehicle_members").select { filter { eq("vehicle_id", vehicleId) } }.decodeList()
 suspend fun Backend.removeVehicleMember(vehicleId: String, profileId: String) { mdb.from("vehicle_members").delete { filter { eq("vehicle_id", vehicleId); eq("profile_id", profileId) } } }

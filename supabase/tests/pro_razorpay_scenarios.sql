@@ -44,15 +44,15 @@ insert into vehicles (owner_id, kind, model, plate, base_price, per_km_price)
 select pg_temp.check('business listing created without payment', exists (select 1 from listings where owner_id = me() and title = 'Priya Mart'));
 select pg_temp.check('vehicle attached without payment', exists (select 1 from vehicles where owner_id = me() and plate = 'KA03PR1001'));
 
-\echo '== 2. Rejected and cancelled orders do not eat into the 100 free orders'
+\echo '== 2. Rejected, cancelled, and pending orders do not deduct from the 100 successful orders'
 reset role;
 insert into orders (listing_id, buyer_id, lines, subtotal, delivery_fee, payment, delivery_mode, status, accept_by)
 select l.id, pg_temp.pid('pb'), '[]'::jsonb, 100, 0, 'COD', 'PICKUP', s, now() + interval '10 minutes'
-from listings l, unnest(array['REJECTED', 'CANCELLED', 'REJECTED']) as s
+from listings l, unnest(array['REJECTED', 'CANCELLED', 'REJECTED', 'PLACED', 'ACCEPTED', 'READY']) as s
 where l.owner_id = pg_temp.pid('po') and l.title = 'Priya Mart';
 set role authenticated;
 select pg_temp.as_user('po');
-select pg_temp.check('cancelled and rejected orders stay at 0 used', (select orders_used = 0 and orders_remaining = 100 and is_pro from my_pro_status()));
+select pg_temp.check('unsuccessful and pending orders stay at 0 used', (select orders_used = 0 and orders_remaining = 100 and is_pro from my_pro_status()));
 
 \echo '== 3. Up to 99 active/fulfilled orders remains free; self-delivered task does not double-count'
 reset role;
@@ -74,15 +74,15 @@ insert into listings (kind, owner_id, title, category, area, location)
   values ('SKILL', me(), 'Priya Tailoring', 'Tailor', 'Indiranagar', geo(12.9716, 77.5946));
 select pg_temp.check('99 orders still allows creating a listing', exists (select 1 from listings where owner_id = me() and title = 'Priya Tailoring'));
 
-\echo '== 4. Reaching 100 orders starts the Pro milestone notification (sent once) and flags subscription_required'
+\echo '== 4. Reaching 100 successful orders starts the Pro milestone notification (sent once) and flags subscription_required'
 reset role;
 insert into orders (listing_id, buyer_id, lines, subtotal, delivery_fee, payment, delivery_mode, status, accept_by)
-select l.id, pg_temp.pid('pb'), '[]'::jsonb, 120, 0, 'COD', 'PICKUP', 'PLACED', now() + interval '15 minutes'
+select l.id, pg_temp.pid('pb'), '[]'::jsonb, 120, 0, 'COD', 'PICKUP', 'DELIVERED', now() + interval '15 minutes'
 from listings l
 where l.owner_id = pg_temp.pid('po') and l.title = 'Priya Mart';
--- 101st order must not send a second duplicate notification.
+-- 101st successful order must not send a second duplicate notification.
 insert into orders (listing_id, buyer_id, lines, subtotal, delivery_fee, payment, delivery_mode, status, accept_by)
-select l.id, pg_temp.pid('pb'), '[]'::jsonb, 120, 0, 'COD', 'PICKUP', 'PLACED', now() + interval '15 minutes'
+select l.id, pg_temp.pid('pb'), '[]'::jsonb, 120, 0, 'COD', 'PICKUP', 'DELIVERED', now() + interval '15 minutes'
 from listings l
 where l.owner_id = pg_temp.pid('po') and l.title = 'Priya Mart';
 set role authenticated;
@@ -120,7 +120,7 @@ reset role;
 select (pro_activate_link_payment('pay_test_100_unlock', 49900, '', jsonb_build_object('note', (select short_code from profiles where id = pg_temp.pid('po'))))->>'matched')::boolean as link_matched;
 set role authenticated;
 select pg_temp.as_user('po');
-select pg_temp.check('paid subscription restores is_pro = true past 100 orders', (select is_pro and paid_active and not subscription_required and orders_used = 101 and orders_remaining = 0 and plan_code = 'PRO_1M' and valid_till > now() + interval '25 days' from my_pro_status()));
+select pg_temp.check('paid 499 subscription activates PRO_3M past 100 orders', (select is_pro and paid_active and not subscription_required and orders_used = 101 and orders_remaining = 0 and plan_code = 'PRO_3M' and valid_till > now() + interval '80 days' from my_pro_status()));
 insert into listings (kind, owner_id, title, category, area, location)
   values ('BUSINESS', me(), 'Unlocked Bakery', 'Food', 'Indiranagar', geo(12.9716, 77.5946));
 select pg_temp.check('paid subscriber can create new listing after 100 orders', exists (select 1 from listings where owner_id = me() and title = 'Unlocked Bakery'));

@@ -115,6 +115,7 @@ fun CloudCartScreen(vm: BucksViewModel, onBack: () -> Unit, onPlaced: (List<Stri
             "MARKETPLACE" -> when (r.marketplaceState) {
                 "NO_LOCAL_SUPPLY" -> "No delivery riders registered within $km km yet"
                 "OFFLINE_NOW" -> "Delivery riders here are offline right now"
+                "AUTO_ONLY" -> null
                 else -> null
             }
             "STORE_RIDER" -> when (r.storeRiderState) {
@@ -127,7 +128,8 @@ fun CloudCartScreen(vm: BucksViewModel, onBack: () -> Unit, onPlaced: (List<Stri
     }
     fun modeOf(st: Commerce.StoreCart): String {
         val r = readiness[st.listing.id]
-        // What I chose last time at this shop comes first (fewer taps); otherwise ship when it's far, else a Bucks rider.
+        val mpAllowed = r == null || r.marketplaceState == "AVAILABLE" || r.marketplaceState == "AUTO_ONLY"
+        // What I chose last time at this shop comes first (fewer taps); otherwise ship when it's far, else a Bucks rider (Bike first).
         val m = modes[st.listing.id] ?: Prefs.checkoutMode(st.listing.id) ?: if (!near(st) && ships(st)) "SHIP" else "MARKETPLACE"
         val candidate = when {
             m == "SHIP" && !ships(st) -> "MARKETPLACE"
@@ -135,7 +137,7 @@ fun CloudCartScreen(vm: BucksViewModel, onBack: () -> Unit, onPlaced: (List<Stri
             m != "SHIP" && !near(st) && ships(st) -> "SHIP"
             else -> m
         }
-        if (candidate == "MARKETPLACE" && near(st) && r != null && r.marketplaceState != "AVAILABLE") {
+        if (candidate == "MARKETPLACE" && near(st) && r != null && !mpAllowed) {
             return when {
                 r.storeRiderState == "AVAILABLE" -> "STORE_RIDER"
                 ships(st) -> "SHIP"
@@ -144,7 +146,7 @@ fun CloudCartScreen(vm: BucksViewModel, onBack: () -> Unit, onPlaced: (List<Stri
         }
         if (candidate == "STORE_RIDER" && near(st) && r != null && r.storeRiderState != "AVAILABLE") {
             return when {
-                r.marketplaceState == "AVAILABLE" -> "MARKETPLACE"
+                mpAllowed -> "MARKETPLACE"
                 ships(st) -> "SHIP"
                 else -> "PICKUP"
             }
@@ -211,9 +213,15 @@ fun CloudCartScreen(vm: BucksViewModel, onBack: () -> Unit, onPlaced: (List<Stri
                         "PICKUP" -> stringResource(R.string.g7_cart_mode_pickup)
                         else -> stringResource(R.string.g7_cart_mode_marketplace)
                     }
+                    val r = readiness[shop.id]
+                    val autoOnly = near(st) && r?.marketplaceState == "AUTO_ONLY"
+                    val noBike = r != null && r.bikesOnline == 0
+                    val isLargeOrder = st.count >= 8 || st.amount >= 1500
+                    val suggestAuto = near(st) && mode == "MARKETPLACE" && !autoOnly && (r?.autoSuggested == true || (noBike && (r?.autosOnline ?: 0) > 0) || isLargeOrder)
                     val modeSub = when {
                         mode == "SHIP" -> if (shipFee(st) == 0) stringResource(R.string.g7_cart_ship_free) else stringResource(R.string.g7_cart_ship_fee, rupees(shipFee(st)))
                         mode == "PICKUP" -> shop.area.ifBlank { "No delivery fee" }
+                        mode == "MARKETPLACE" && autoOnly -> "Bike first · Auto approval available on order screen"
                         freeDelivery -> "Free delivery"
                         else -> localFee(st)?.let { "${rupees(it)} delivery" } ?: "Fee calculated at checkout"
                     }
@@ -248,7 +256,11 @@ fun CloudCartScreen(vm: BucksViewModel, onBack: () -> Unit, onPlaced: (List<Stri
                         if (ships(st)) CartChoiceRow(Icons.Rounded.LocalShipping, stringResource(R.string.g7_cart_mode_ship), if (shipFee(st) == 0) stringResource(R.string.g7_cart_ship_free) else stringResource(R.string.g7_cart_ship_fee, rupees(shipFee(st))), mode == "SHIP") { modes[shop.id] = "SHIP"; showModeSheet = false }
                         if (near(st)) {
                             val mpReason = modeUnavailableReason(st, "MARKETPLACE")
-                            CartChoiceRow(Icons.Rounded.TwoWheeler, stringResource(R.string.g7_cart_mode_marketplace), mpReason ?: if (freeDelivery) "Free delivery" else localFee(st)?.let { "${rupees(it)} · paid to rider at door" } ?: "Fee calculated from drop pin", mode == "MARKETPLACE", enabled = mpReason == null) { modes[shop.id] = "MARKETPLACE"; showModeSheet = false }
+                            val mpAutoSub = if (autoOnly) {
+                                val nAutos = r?.autosOnline ?: 0
+                                "No bikes online · $nAutos auto${if (nAutos == 1) "" else "s"} nearby. Bike first; Auto requires your approval at the upfront price."
+                            } else null
+                            CartChoiceRow(Icons.Rounded.TwoWheeler, stringResource(R.string.g7_cart_mode_marketplace), mpReason ?: mpAutoSub ?: if (freeDelivery) "Free delivery" else localFee(st)?.let { "${rupees(it)} · paid to rider at door" } ?: "Fee calculated from drop pin", mode == "MARKETPLACE", enabled = mpReason == null) { modes[shop.id] = "MARKETPLACE"; showModeSheet = false }
                             if (hasRiders[shop.id] == true || (readiness[shop.id]?.storeRidersTotal ?: 0) > 0) {
                                 val srReason = modeUnavailableReason(st, "STORE_RIDER")
                                 CartChoiceRow(Icons.Rounded.Storefront, stringResource(R.string.g7_cart_mode_store_rider), srReason ?: if (freeDelivery) "Free delivery" else localFee(st)?.let { "${rupees(it)} · with order" } ?: "Shop's own rider", mode == "STORE_RIDER", enabled = srReason == null) { modes[shop.id] = "STORE_RIDER"; showModeSheet = false }
@@ -260,11 +272,36 @@ fun CloudCartScreen(vm: BucksViewModel, onBack: () -> Unit, onPlaced: (List<Stri
                         CartChoiceRow(Icons.Rounded.QrCode2, "Pay online (UPI)", "GPay, PhonePe, Paytm or BHIM · 0% fee", payment == "UPI") { payments[shop.id] = "UPI"; showPaySheet = false }
                         CartChoiceRow(Icons.Rounded.Payments, "Cash on delivery (COD)", "Pay cash when your order arrives", payment == "COD") { payments[shop.id] = "COD"; showPaySheet = false }
                     }
-                    // Surface real local delivery supply gap even after auto-switching safely to Pick-up.
-                    (modeUnavailableReason(st, "MARKETPLACE") ?: noRiderWarning(shop.title, mode, near(st), riderIds[shop.id], agents[shop.id], commerce.deliveryRadiusLabel))?.let { w ->
-                        Notice("$w. Order for pick-up or invite a rider to unlock delivery here.", Modifier.padding(top = 10.dp))
-                        SmallButton("Invite a delivery rider", Modifier.padding(top = 6.dp), tonal = true) {
+                    // Bike-first policy: surface voluntary Auto approval upfront when only autos are online or order is large; otherwise surface true supply gaps.
+                    if (autoOnly) {
+                        val nAutos = r?.autosOnline ?: 0
+                        Notice(
+                            "No delivery bikes online right now ($nAutos auto${if (nAutos == 1) "" else "s"} nearby). We try bike riders first — Auto delivery only happens if you voluntarily approve the upfront price on your order screen.",
+                            Modifier.padding(top = 10.dp)
+                        )
+                        SmallButton("Invite a bike rider", Modifier.padding(top = 6.dp), tonal = true) {
                             com.bucks.app.ui.Invite.share(ctx, scope, com.bucks.app.ui.Invite.deliveryAgent(shop.area.ifBlank { shop.title }))
+                        }
+                    } else {
+                        if (suggestAuto) {
+                            val suggestText = when {
+                                r?.autoSuggestReason == "NO_BIKE" || (noBike && (r?.autosOnline ?: 0) > 0) ->
+                                    "No bike riders nearby. Bike riders are tried first, and you can approve Auto delivery at an upfront price on your order screen."
+                                isLargeOrder || r?.autoSuggestReason == "LARGE_ORDER" ->
+                                    "Large order (${st.count} items · ${rupees(st.amount)}). Bike riders are tried first — Auto delivery is also suggested if you approve the upfront price on your order screen."
+                                else ->
+                                    "Bike riders are tried first. Optional Auto delivery is available by your approval at an upfront price on your order screen."
+                            }
+                            Notice(suggestText, Modifier.padding(top = 10.dp))
+                        }
+                        val gapWarning = modeUnavailableReason(st, "MARKETPLACE")
+                            ?: if (r?.marketplaceState == "AVAILABLE") null
+                            else noRiderWarning(shop.title, mode, near(st), riderIds[shop.id], agents[shop.id], commerce.deliveryRadiusLabel)
+                        gapWarning?.let { w ->
+                            Notice("$w. Order for pick-up or invite a rider to unlock delivery here.", Modifier.padding(top = 10.dp))
+                            SmallButton("Invite a delivery rider", Modifier.padding(top = 6.dp), tonal = true) {
+                                com.bucks.app.ui.Invite.share(ctx, scope, com.bucks.app.ui.Invite.deliveryAgent(shop.area.ifBlank { shop.title }))
+                            }
                         }
                     }
                     // Each shop is its own cart (QA BUG-062/063): with more than one, any shop can be checked out on its own; the rest stay here.

@@ -41,6 +41,7 @@ import com.bucks.app.ui.KindFilter
 import com.bucks.app.ui.RADIUS_CHOICES
 import com.bucks.app.ui.components.*
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private val RIDE_WORDS = Regex("\\b(auto|cab|taxi|ride|rickshaw|bike|scooter|commute|vehicle|tempo|van)\\b", RegexOption.IGNORE_CASE)
 
@@ -91,6 +92,17 @@ fun CloudSearchScreen(vm: BucksViewModel, onBack: () -> Unit, onOpenListing: (St
     val wantsRide = d.kind == KindFilter.DRIVERS || RIDE_WORDS.containsMatchIn(d.query)
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
+    var inviteGap by remember { mutableStateOf<com.bucks.app.ui.SearchGap?>(null) }
+    val gapArea = s.hereLabel ?: s.user?.area ?: social.me?.area
+    inviteGap?.let { gap ->
+        ContextualInviteSheet(
+            gap = gap,
+            shortCode = social.me?.shortCode.orEmpty(),
+            uuid = social.me?.id.orEmpty(),
+            onDismiss = { inviteGap = null },
+            onToast = { vm.toast(it) },
+        )
+    }
     // List or map (QA BUG-072): on the map every result is a dot, the nearest with a small label; a tap opens its card.
     var onMap by rememberSaveable { mutableStateOf(false) }
     var compareSort by rememberSaveable { mutableStateOf("BEST") }
@@ -124,8 +136,11 @@ fun CloudSearchScreen(vm: BucksViewModel, onBack: () -> Unit, onOpenListing: (St
             Column(Modifier.padding(start = Gutter, end = Gutter, top = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Notice(stringResource(R.string.g1_search_no_riders))
                 SmallButton("Invite a delivery rider", tonal = true) {
-                    val area = s.hereLabel?.substringBefore(',') ?: s.user?.area?.substringBefore(',') ?: "you"
-                    com.bucks.app.ui.Invite.share(ctx, scope, com.bucks.app.ui.Invite.deliveryAgent(area))
+                    inviteGap = com.bucks.app.ui.SearchGapClassifier.classify(
+                        surface = "DELIVERY",
+                        serviceKey = d.service,
+                        area = gapArea,
+                    )
                 }
             }
         }
@@ -150,10 +165,16 @@ fun CloudSearchScreen(vm: BucksViewModel, onBack: () -> Unit, onOpenListing: (St
                 val autoFilter = when {
                     "auto" in queryLower || "rickshaw" in queryLower -> VehicleKind.AUTO
                     "cab" in queryLower || "taxi" in queryLower -> VehicleKind.CAB
-                    "bike" in queryLower || "scooter" in queryLower -> VehicleKind.BIKE
                     else -> null
                 }
-                NearbyVehiclesSearchCard(vm, s.me ?: vm.mePos, autoFilter, onRide)
+                NearbyVehiclesSearchCard(
+                    vm = vm,
+                    near = s.me ?: vm.mePos,
+                    initialKind = autoFilter,
+                    area = gapArea,
+                    onRide = onRide,
+                    onInvite = { inviteGap = it },
+                )
             }
             if (peopleFailed || people.isNotEmpty()) {
                 item {
@@ -212,7 +233,15 @@ fun CloudSearchScreen(vm: BucksViewModel, onBack: () -> Unit, onOpenListing: (St
                     ) { onOpenListing(h.id) }
                 }
             }
-            if (d.searched && !d.searching && d.results.isEmpty() && people.isEmpty() && !peopleFailed) item { EmptyResults(vm) }
+            if (d.searched && !d.searching && d.results.isEmpty() && people.isEmpty() && !peopleFailed) item {
+                EmptyResults(
+                    vm = vm,
+                    area = gapArea,
+                    suppressInvite = wantsRide,
+                    center = d.area?.second ?: s.me ?: vm.mePos,
+                    onInvite = { inviteGap = it },
+                )
+            }
             if (places.isNotEmpty()) {
                 item { Text(stringResource(R.string.g1_search_places), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = Gutter, vertical = 8.dp)) }
                 items(places, key = { "p" + it.name + it.at.lat + it.at.lng }) { h ->
@@ -232,19 +261,23 @@ private fun NearbyVehiclesSearchCard(
     vm: BucksViewModel,
     near: com.bucks.app.data.LatLng,
     initialKind: VehicleKind?,
+    area: String?,
     onRide: (VehicleKind) -> Unit,
+    onInvite: (com.bucks.app.ui.SearchGap) -> Unit,
 ) {
     var selectedKind by remember(initialKind) { mutableStateOf(initialKind) }
     var sortMode by remember { mutableStateOf("NEAREST") }
+    var readiness by remember { mutableStateOf<com.bucks.app.data.LocalityReadiness?>(null) }
 
     LaunchedEffect(near.lat, near.lng) {
+        readiness = com.bucks.app.data.ResilienceBackend.localityReadiness(near.lat, near.lng)
         while (true) {
             vm.dispatch.loadRideOptions(near, null)
             delay(15_000)
         }
     }
 
-    val all = vm.dispatch.rideOptions
+    val all = vm.dispatch.rideOptions.filter { it.vehicle.carriesPassengers }
     val filtered = remember(all, selectedKind, sortMode) {
         val f = if (selectedKind == null) all else all.filter { it.vehicle == selectedKind }
         when (sortMode) {
@@ -322,21 +355,68 @@ private fun NearbyVehiclesSearchCard(
                     }
                 }
             } else {
-                Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SmallButton(stringResource(R.string.g1_ride_auto)) { vm.dispatch.clearPicks(); onRide(VehicleKind.AUTO) }
-                    SmallButton(stringResource(R.string.g3_vehicle_bike), tonal = true) { vm.dispatch.clearPicks(); onRide(VehicleKind.BIKE) }
-                    SmallButton(stringResource(R.string.g1_ride_cab), tonal = true) { vm.dispatch.clearPicks(); onRide(VehicleKind.CAB) }
+                val rideState: String?
+                val rideReg: Int
+                when (selectedKind) {
+                    VehicleKind.AUTO -> { rideState = readiness?.autoRideState; rideReg = readiness?.autosRegistered ?: 0 }
+                    VehicleKind.CAB -> { rideState = readiness?.cabRideState; rideReg = readiness?.cabsRegistered ?: 0 }
+                    else -> {
+                        val aReg = readiness?.autosRegistered ?: 0
+                        val cReg = readiness?.cabsRegistered ?: 0
+                        rideReg = aReg + cReg
+                        rideState = when {
+                            readiness == null -> null
+                            readiness?.autoRideState == "AVAILABLE" || readiness?.cabRideState == "AVAILABLE" -> "AVAILABLE"
+                            rideReg > 0 -> "OFFLINE_NOW"
+                            else -> "NO_LOCAL_SUPPLY"
+                        }
+                    }
+                }
+                val gap = com.bucks.app.ui.SearchGapClassifier.classify(
+                    surface = "RIDE",
+                    kindFilter = selectedKind?.name,
+                    readinessState = rideState,
+                    registeredCount = rideReg,
+                    area = area,
+                )
+                Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Muted(gap.headline)
+                    Muted(gap.subtitle)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SmallButton(stringResource(R.string.g1_ride_auto)) { vm.dispatch.clearPicks(); onRide(VehicleKind.AUTO) }
+                        SmallButton(stringResource(R.string.g1_ride_cab), tonal = true) { vm.dispatch.clearPicks(); onRide(VehicleKind.CAB) }
+                    }
+                    SmallButton(gap.ctaLabel, tonal = true) { onInvite(gap) }
                 }
             }
         }
     }
 }
 
-/** No results: says why and offers the next step (widen the radius, drop the kind filter, or list yourself). */
+/** No results: says why and offers the next step (widen the radius, drop the kind filter, notify me, or invite). */
 @Composable
-private fun EmptyResults(vm: BucksViewModel) {
+private fun EmptyResults(
+    vm: BucksViewModel,
+    area: String?,
+    suppressInvite: Boolean,
+    center: com.bucks.app.data.LatLng,
+    onInvite: (com.bucks.app.ui.SearchGap) -> Unit,
+) {
     val d = vm.discover; val wider = d.widerRadius; val q = d.query.trim()
-    Column(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    val scope = rememberCoroutineScope()
+    var notifying by remember(q, d.kind, d.service, d.radiusKm) { mutableStateOf(false) }
+    var notified by remember(q, d.kind, d.service, d.radiusKm) { mutableStateOf(false) }
+    val gap = remember(q, d.kind, d.service, area) {
+        com.bucks.app.ui.SearchGapClassifier.classify(
+            query = q,
+            surface = "SEARCH",
+            kindFilter = d.kind.name,
+            serviceKey = d.service,
+            serviceLabel = d.service?.let { com.bucks.app.ui.serviceDef(it)?.label },
+            area = area,
+        )
+    }
+    Column(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Icon(Icons.Rounded.SearchOff, null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(if (q.isBlank()) stringResource(R.string.g1_search_empty_all, d.radiusKm) else stringResource(R.string.g1_search_empty_query, q, d.radiusKm), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 12.dp))
         Muted(when {
@@ -346,6 +426,35 @@ private fun EmptyResults(vm: BucksViewModel) {
         }, Modifier.padding(top = 6.dp), align = TextAlign.Center)
         if (wider != null) SmallButton(stringResource(R.string.g1_search_wider, wider), Modifier.padding(top = 14.dp)) { d.setRadius(wider) }
         if (d.kind != KindFilter.ALL) TextButton({ d.selectKind(KindFilter.ALL) }, Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.g1_search_show_all)) }
+        if (!suppressInvite) {
+            SearchGapInviteCard(
+                gap = gap,
+                modifier = Modifier.padding(top = 14.dp),
+                showHeadline = false,
+                notifying = notifying,
+                notified = notified,
+                onNotify = if (gap.canNotify && vm.social.me != null && gap.sanitizedQuery != null) {
+                    {
+                        val wantQ = gap.sanitizedQuery
+                        scope.launch {
+                            notifying = true
+                            try {
+                                com.bucks.app.data.ResilienceBackend.wantNotify(wantQ, center.lat, center.lng, d.radiusKm * 1000)
+                                notified = true
+                                vm.toast("We'll notify you when \"$wantQ\" joins nearby.")
+                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                throw e
+                            } catch (t: Throwable) {
+                                vm.toast(t.message?.take(90) ?: "Couldn't save notification.")
+                            } finally {
+                                notifying = false
+                            }
+                        }
+                    }
+                } else null,
+                onInvite = { onInvite(gap) },
+            )
+        }
     }
 }
 

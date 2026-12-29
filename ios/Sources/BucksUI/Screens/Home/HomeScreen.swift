@@ -232,14 +232,12 @@ struct HomeScreen: View {
                 }
 
                 Spacer(minLength: 0)
-                HStack(spacing: 4) {
+                HStack(spacing: 2) {
                     if let cart {
-                        GlassIconButton("cart", label: cart.count > 0 ? "Cart, \(cart.count) \(cart.count == 1 ? "item" : "items")" : "Cart", size: 44, dot: cart.count > 0, action: cart.open)
+                        HeaderIconButton("cart", label: cart.count > 0 ? "Cart, \(cart.count) \(cart.count == 1 ? "item" : "items")" : "Cart", dot: cart.count > 0, action: cart.open)
                     }
-                    GlassIconButton("tray", label: inboxCount > 0 ? "Inbox, \(inboxCount) new" : "Inbox", size: 44, dot: inboxCount > 0) { router.push(.messages) }
+                    HeaderIconButton("tray", label: inboxCount > 0 ? "Inbox, \(inboxCount) new" : "Inbox", dot: inboxCount > 0) { router.push(.messages) }
                 }
-                .padding(.horizontal, 4)
-                .bucksGlass(.regular, in: Capsule(style: .continuous))
             }
             if d.online {
                 HStack {
@@ -366,11 +364,17 @@ struct HomeScreen: View {
                 } label: {
                     Image(systemName: "slider.horizontal.3").font(.system(size: 16, weight: .semibold)).foregroundStyle(BucksColor.onSurfaceVariant)
                         .frame(width: 40, height: 40)
+                        .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain).accessibilityLabel("Search filters").padding(.trailing, 4)
+                .buttonStyle(.plain).accessibilityLabel("Filters and full search").padding(.trailing, 4)
             }
         }
+        .frame(minHeight: 52)
         .bucksGlass(.regular, in: Capsule(style: .continuous))
+        .overlay(
+            Capsule(style: .continuous)
+                .strokeBorder(searchFocused || !keyword.isEmpty ? BucksColor.primary : Color.clear, lineWidth: 1.5)
+        )
     }
 
     private var keywordShowcaseSection: some View {

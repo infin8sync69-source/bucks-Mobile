@@ -49,8 +49,8 @@ on conflict (key) do update set value = excluded.value;
 --   Leave at 1 until older client builds have upgraded, then switch old builds to synced-only Feed:
 --   update public.settings set value = 0 where key = 'feed_legacy_public';
 
--- 4. Push notifications for Phase 1b & Phase 2 notices (PAGE_SYNC_*, SYNC_AUTO, BOOKING_*).
---    Filtered strictly to new kinds so existing triggers on messages/orders/tasks/syncs never double-send.
+-- 4. Push notifications for Phase 1b, Phase 2 & resilience/billing notices.
+--    Filtered strictly to explicit kinds so existing triggers on messages/orders/tasks/syncs never double-send.
 drop trigger if exists push_notifications_v2 on public.notifications;
 create trigger push_notifications_v2
   after insert on public.notifications
@@ -63,7 +63,14 @@ create trigger push_notifications_v2
     'BOOKING_DECLINED',
     'BOOKING_CONFIRMED',
     'BOOKING_COMPLETED',
-    'BOOKING_CANCELLED'
+    'BOOKING_CANCELLED',
+    'ORDER_REMIND',
+    'ORDER_READY',
+    'ORDER_RESILIENCE',
+    'LISTING_PAUSED',
+    'RIDE_WAVE',
+    'TASK_NUDGE',
+    'PRO'
   ))
   execute function public.push_notify();
 

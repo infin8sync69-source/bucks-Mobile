@@ -116,7 +116,7 @@ public final class Push {
         if exactRoutes.contains(r) { return r }
         return routePrefixes.contains { r.hasPrefix($0) && r.count > $0.count } ? r : nil
     }
-    public nonisolated static let exactRoutes: Set<String> = ["home", "feed", "sync", "messages", "invites", "my/orders", "my/applications", "my/listings", "jobs-near", "bucks-id"]
+    public nonisolated static let exactRoutes: Set<String> = ["home", "feed", "sync", "messages", "invites", "my/orders", "my/applications", "my/listings", "my/vehicles", "jobs-near", "bucks-id"]
     public nonisolated static let routePrefixes = ["call/", "room/", "chat/", "cloud-order/", "orders-for/", "delivery/", "moments/", "l/", "listing/", "job/", "jobs-of/", "members/", "studio/", "listing-docs/", "post/", "page_sync/", "booking/"]
 }
 

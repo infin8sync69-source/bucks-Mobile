@@ -242,7 +242,7 @@ fun UnavailableItemsSheet(o: CloudOrderRow, busy: Boolean, onDismiss: () -> Unit
     var note by remember { mutableStateOf("") }
     val ids = o.lines.filter { picked[it.itemId] == true && it.itemId.isNotBlank() }.map { it.itemId }
     ModalBottomSheet(onDismissRequest = onDismiss, dragHandle = { SheetCloseHandle(onDismiss) }) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = Gutter).padding(bottom = 28.dp)) {
+        Column(Modifier.imePadding().verticalScroll(rememberScrollState()).padding(horizontal = Gutter).padding(bottom = 28.dp)) {
             Text("Item not available?", style = MaterialTheme.typography.titleLarge)
             Muted("Tick what's out of stock. The customer gets a choice to continue with the lower bill or cancel free.", Modifier.padding(top = 4.dp, bottom = 10.dp))
             o.lines.forEach { ln ->
@@ -277,7 +277,7 @@ fun SelfDeliveryPinDialog(busy: Boolean, onDismiss: () -> Unit, onSubmit: (Strin
                 OutlinedTextField(
                     pin, { v -> pin = v.filter { it.isDigit() }.take(4) },
                     modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-                    placeholder = { Text("1234") },
+                    placeholder = { Text("4-digit PIN") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword)
                 )

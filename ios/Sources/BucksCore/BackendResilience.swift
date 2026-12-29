@@ -81,6 +81,22 @@ public struct AutoDeliveryQuote: Codable, Hashable, Sendable {
     public var autoFee: Int
     public var extraFee: Int
     public var autosOnline: Int
+    public var autoSuggested: Bool
+    public var autoSuggestReason: String?
+
+    public init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: K.self)
+        distanceKm = (try? c.decodeIfPresent(Double.self, forKey: .distanceKm)) ?? 0
+        bikeFee = (try? c.decodeIfPresent(Int.self, forKey: .bikeFee)) ?? 0
+        autoFee = (try? c.decodeIfPresent(Int.self, forKey: .autoFee)) ?? 0
+        extraFee = (try? c.decodeIfPresent(Int.self, forKey: .extraFee)) ?? 0
+        autosOnline = (try? c.decodeIfPresent(Int.self, forKey: .autosOnline)) ?? 0
+        autoSuggested = (try? c.decodeIfPresent(Bool.self, forKey: .autoSuggested)) ?? false
+        autoSuggestReason = (try? c.decodeIfPresent(String.self, forKey: .autoSuggestReason)) ?? nil
+    }
+    private enum K: String, CodingKey {
+        case distanceKm, bikeFee, autoFee, extraFee, autosOnline, autoSuggested, autoSuggestReason
+    }
 }
 
 public struct DeliveryBriefItem: Codable, Hashable, Sendable, Identifiable {
@@ -189,6 +205,28 @@ public struct ShopDeliveryReadiness: Codable, Hashable, Sendable {
     public var storeRiderState: String
     public var shipsIndia: Bool
     public var deliveryRadiusM: Int
+    public var autoSuggested: Bool
+    public var autoSuggestReason: String?
+
+    public init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: K.self)
+        bikesRegistered = (try? c.decodeIfPresent(Int.self, forKey: .bikesRegistered)) ?? 0
+        bikesOnline = (try? c.decodeIfPresent(Int.self, forKey: .bikesOnline)) ?? 0
+        autosOnline = (try? c.decodeIfPresent(Int.self, forKey: .autosOnline)) ?? 0
+        storeRidersTotal = (try? c.decodeIfPresent(Int.self, forKey: .storeRidersTotal)) ?? 0
+        storeRidersOnline = (try? c.decodeIfPresent(Int.self, forKey: .storeRidersOnline)) ?? 0
+        marketplaceState = (try? c.decodeIfPresent(String.self, forKey: .marketplaceState)) ?? "NO_LOCAL_SUPPLY"
+        storeRiderState = (try? c.decodeIfPresent(String.self, forKey: .storeRiderState)) ?? "NO_LOCAL_SUPPLY"
+        shipsIndia = (try? c.decodeIfPresent(Bool.self, forKey: .shipsIndia)) ?? false
+        deliveryRadiusM = (try? c.decodeIfPresent(Int.self, forKey: .deliveryRadiusM)) ?? 6000
+        autoSuggested = (try? c.decodeIfPresent(Bool.self, forKey: .autoSuggested)) ?? false
+        autoSuggestReason = (try? c.decodeIfPresent(String.self, forKey: .autoSuggestReason)) ?? nil
+    }
+    private enum K: String, CodingKey {
+        case bikesRegistered, bikesOnline, autosOnline, storeRidersTotal, storeRidersOnline
+        case marketplaceState, storeRiderState, shipsIndia, deliveryRadiusM
+        case autoSuggested, autoSuggestReason
+    }
 }
 
 public struct InviteLink: Codable, Hashable, Sendable {
@@ -208,8 +246,59 @@ public struct InviteProgress: Codable, Hashable, Sendable {
     public var createdAt: String
 }
 
-/// RPC wrappers for supabase/migrations/marketplace_resilience.sql, delivery_p1.sql, locality_readiness.sql, and referral_invites.sql (matches BackendResilience.kt).
+public struct ReferralPreview: Codable, Hashable, Sendable {
+    public var valid: Bool = false
+    public var reason: String? = nil
+    public var referrerId: String? = nil
+    public var displayName: String? = nil
+    public var area: String = ""
+    public var source: String = ""
+    public var role: String = ""
+}
+
+public struct ReferralClaimResult: Codable, Hashable, Sendable {
+    public var ok: Bool = false
+    public var alreadyClaimed: Bool = false
+    public var referrerId: String? = nil
+    public var displayName: String? = nil
+    public var source: String = ""
+    public var status: String = "JOINED"
+}
+
+public struct ReferralEntry: Codable, Hashable, Sendable, Identifiable {
+    public var displayName: String = "Bucks member"
+    public var area: String = ""
+    public var source: String = ""
+    public var status: String = "JOINED"
+    public var claimedAt: String = ""
+    public var id: String { "\(displayName)-\(claimedAt)" }
+}
+
+public struct ReferralHub: Codable, Hashable, Sendable {
+    public var myUuid: String = ""
+    public var myShortCode: String = ""
+    public var totalJoined: Int = 0
+    public var totalQualified: Int = 0
+    public var canClaim: Bool = false
+    public var alreadyClaimed: Bool = false
+    public var claimedByName: String? = nil
+    public var claimedByArea: String? = nil
+    public var recent: [ReferralEntry] = []
+}
+
+/// RPC wrappers for supabase/migrations/marketplace_resilience.sql, delivery_p1.sql, locality_readiness.sql, referral_invites.sql, and referral_engine.sql (matches BackendResilience.kt).
 extension Backend {
+    public func previewReferral(_ ref: String) async throws -> ReferralPreview {
+        try await rpc("preview_referral", ["p_ref": ref.trimmingCharacters(in: .whitespacesAndNewlines)])
+    }
+
+    public func claimReferral(_ ref: String, source: String = "MANUAL") async throws -> ReferralClaimResult {
+        try await rpc("claim_referral", ["p_ref": ref.trimmingCharacters(in: .whitespacesAndNewlines), "p_source": source])
+    }
+
+    public func myReferralHub() async -> ReferralHub? {
+        try? await rpc("my_referral_hub")
+    }
     public func createInviteLink(role: String, service: String = "", area: String = "", lat: Double? = nil, lng: Double? = nil, listingId: String? = nil) async -> InviteLink? {
         var params: [String: Any?] = ["p_role": role, "p_service": service, "p_area": area]
         if let lat { params["p_lat"] = lat }
@@ -235,6 +324,12 @@ extension Backend {
 
     public func reportSupplyGap(kind: String, lat: Double, lng: Double) async {
         try? await rpcVoid("report_supply_gap", ["p_kind": kind, "p_lat": lat, "p_lng": lng])
+    }
+
+    /// Existing demand_loop.sql RPC: notify when a matching live listing joins within radiusM.
+    public func wantNotify(q: String, lat: Double, lng: Double, radiusM: Int = 10_000) async throws -> String {
+        let clamped = min(max(radiusM, 1_000), 50_000)
+        return try await rpc("want_notify", ["q": q.trimmingCharacters(in: .whitespacesAndNewlines), "lat": lat, "lng": lng, "radius_m": clamped])
     }
     public func deliveryTaskBrief(taskId: String) async -> DeliveryBrief? {
         try? await rpc("delivery_task_brief", ["p_task": taskId])
@@ -338,6 +433,13 @@ extension Backend {
         try await rpcVoid("report_order_issue", [
             "p_order": orderId,
             "p_issue": issue,
+            "p_note": note.trimmingCharacters(in: .whitespacesAndNewlines),
+        ])
+    }
+
+    public func resolveOrderIssue(orderId: String, note: String = "") async throws {
+        try await rpcVoid("resolve_order_issue", [
+            "p_order": orderId,
             "p_note": note.trimmingCharacters(in: .whitespacesAndNewlines),
         ])
     }

@@ -56,6 +56,10 @@ import Testing
         #expect(own.total == 276); #expect(own.feeAtDoor == 0); #expect(own.toShop == 276)
         #expect(try row("MARKETPLACE", "BUYER").lines.first?.itemId == "i1")
         #expect(buyerTotal(100, 20, "VENDOR") == 100); #expect(buyerTotal(100, 20, "BUYER") == 120)
+        #expect(buyerTotal(100, 20, "VENDOR", 15) == 115); #expect(buyerTotal(100, 20, "BUYER", 15) == 135)
+        var boosted = orderJSON(mode: "MARKETPLACE", paidBy: "BUYER"); boosted["boost_fee"] = 20; boosted["allow_auto_delivery"] = true
+        let bRow = try Backend.decoder.decode(CloudOrderRow.self, from: JSONSerialization.data(withJSONObject: boosted))
+        #expect(bRow.boostFee == 20); #expect(bRow.allowAutoDelivery); #expect(bRow.total == 296); #expect(bRow.feeAtDoor == 56); #expect(bRow.toShop == 240)
     }
 
     @Test func checkoutSendsTheServersParametersAndClearsTheCart() async throws {

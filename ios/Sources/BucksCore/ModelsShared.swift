@@ -205,6 +205,7 @@ public struct OrderRow: Codable, Hashable, Sendable, Identifiable {
     public var buyerId: String
     public var subtotal: Int
     public var deliveryFee: Int
+    public var boostFee: Int
     public var feePaidBy: String
     public var deliveryMode: String
     public var payment: String
@@ -215,10 +216,10 @@ public struct OrderRow: Codable, Hashable, Sendable, Identifiable {
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: K.self)
         id = try c.decode(String.self, forKey: .id); listingId = try c.decode(String.self, forKey: .listingId); buyerId = try c.decode(String.self, forKey: .buyerId); subtotal = c.int(.subtotal)
-        deliveryFee = c.int(.deliveryFee); feePaidBy = c.str(.feePaidBy, "BUYER"); deliveryMode = c.str(.deliveryMode, "MARKETPLACE"); payment = c.str(.payment, "UPI"); dropLabel = c.str(.dropLabel)
+        deliveryFee = c.int(.deliveryFee); boostFee = c.int(.boostFee); feePaidBy = c.str(.feePaidBy, "BUYER"); deliveryMode = c.str(.deliveryMode, "MARKETPLACE"); payment = c.str(.payment, "UPI"); dropLabel = c.str(.dropLabel)
         status = c.str(.status); acceptBy = c.str(.acceptBy); createdAt = c.str(.createdAt)
     }
-    private enum K: String, CodingKey { case id, listingId, buyerId, subtotal, deliveryFee, feePaidBy, deliveryMode, payment, dropLabel, status, acceptBy, createdAt }
+    private enum K: String, CodingKey { case id, listingId, buyerId, subtotal, deliveryFee, boostFee, feePaidBy, deliveryMode, payment, dropLabel, status, acceptBy, createdAt }
 }
 
 public struct ReviewRow: Codable, Hashable, Sendable, Identifiable {

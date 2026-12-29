@@ -796,6 +796,48 @@ object CatalogueCsv {
         return records
     }
 
+    /** Pre-built Town #1 starter packs so local shops can go live in ~5 minutes (edit prices/items before uploading). */
+    val STARTER_PACKS: List<Pair<String, String>> = listOf(
+        "KIRANA" to "Kirana",
+        "BAKERY" to "Bakery",
+        "HARDWARE" to "Hardware",
+        "SALON" to "Salon",
+    )
+
+    fun exportStarterPack(pack: String): String {
+        val rows = when (pack.uppercase(Locale.ROOT)) {
+            "BAKERY" -> listOf(
+                listOf("", "BAK-001", "PRODUCT", "Milk Bread", "", "", "", "", "Breads", "400 g", "Fresh daily soft loaf", "45", "50", "20", "true", "true", "bread,fresh", "Shelf life: 3 days", "", "0"),
+                listOf("", "BAK-002", "PRODUCT", "Veg Puff", "", "", "", "", "Savories", "1 pc", "Flaky baked vegetable puff", "25", "", "30", "true", "true", "puff,snack", "Served: Warm", "", "1"),
+                listOf("", "BAK-003", "PRODUCT", "Butter Croissant", "", "", "", "", "Pastries", "1 pc", "Crisp layered butter pastry", "65", "", "15", "true", "true", "pastry,bakery", "Best: Same day", "", "2"),
+                listOf("", "BAK-004", "PRODUCT", "Black Forest Cake - 500 g", "Black Forest Cake", "500 g", "bf-cake", "", "Cakes", "500 g", "Classic chocolate sponge with cream & cherries", "450", "500", "5", "true", "true", "cake,birthday", "Eggless: Available", "", "3"),
+                listOf("", "BAK-005", "PRODUCT", "Rusk Packet", "", "", "", "", "Biscuits", "200 g", "Twice-baked tea rusk", "40", "45", "25", "true", "true", "rusk,tea", "Shelf life: 30 days", "", "4"),
+            )
+            "HARDWARE" -> listOf(
+                listOf("", "HW-001", "PRODUCT", "LED Bulb 9W", "", "", "", "", "Electrical", "1 pc", "Warm/Cool white energy-saving bulb", "85", "110", "40", "true", "", "led,bulb,light", "Wattage: 9W | Warranty: 1 yr", "", "0"),
+                listOf("", "HW-002", "PRODUCT", "Extension Cord 4-Socket", "", "", "", "", "Electrical", "1 pc", "Surge-protected 2m cord", "320", "399", "12", "true", "", "cord,socket", "Length: 2m", "", "1"),
+                listOf("", "HW-003", "PRODUCT", "Teflon Tape", "", "", "", "", "Plumbing", "1 roll", "Leak-seal thread tape", "25", "30", "50", "true", "", "tape,plumbing", "Width: 12mm", "", "2"),
+                listOf("", "HW-004", "PRODUCT", "Claw Hammer", "", "", "", "", "Tools", "1 pc", "Forged steel head with grip handle", "260", "310", "10", "true", "", "hammer,tool", "Weight: 500g", "", "3"),
+                listOf("", "HW-005", "PRODUCT", "Interior Emulsion Paint - 1 L", "Interior Emulsion Paint", "1 L", "emulsion", "", "Paints", "1 L", "Washable matte interior wall paint", "380", "450", "15", "true", "", "paint,wall", "Finish: Matte", "", "4"),
+            )
+            "SALON" -> listOf(
+                listOf("", "SLN-001", "SERVICE", "Haircut & Styling", "", "", "", "", "Hair", "per visit", "Wash, precision cut and basic styling", "200", "", "", "true", "", "haircut,grooming", "Takes: 30 mins | Pricing: FIXED", "", "0"),
+                listOf("", "SLN-002", "SERVICE", "Beard Trim & Shape", "", "", "", "", "Grooming", "per visit", "Clean trim and razor outline", "120", "", "", "true", "", "beard,trim", "Takes: 20 mins | Pricing: FIXED", "", "1"),
+                listOf("", "SLN-003", "SERVICE", "Head Massage", "", "", "", "", "Wellness", "per visit", "Relaxing oil scalp massage", "250", "", "", "true", "", "massage,relax", "Takes: 25 mins | Pricing: FIXED", "", "2"),
+                listOf("", "SLN-004", "SERVICE", "Basic Cleanup Facial", "", "", "", "", "Skin", "per visit", "Gentle cleansing, scrub and soothing pack", "499", "600", "", "true", "", "facial,skin", "Takes: 45 mins | Pricing: FIXED", "", "3"),
+                listOf("", "SLN-005", "SERVICE", "Manicure", "", "", "", "", "Nails", "per visit", "Nail shaping, soak, cuticle care and massage", "350", "", "", "true", "", "manicure,nails", "Takes: 35 mins | Pricing: FIXED", "", "4"),
+            )
+            else -> listOf(
+                listOf("", "KIR-001", "PRODUCT", "Sona Masoori Rice - 1 kg", "Sona Masoori Rice", "1 kg", "rice-sona", "", "Rice & Grains", "1 kg", "Aged daily-use raw rice", "68", "78", "40", "true", "true", "rice,staple", "Packing: Loose/Bag", "", "0"),
+                listOf("", "KIR-002", "PRODUCT", "Toor Dal - 1 kg", "Toor Dal", "1 kg", "toor-dal", "", "Pulses", "1 kg", "Unpolished protein-rich split pigeon peas", "165", "185", "25", "true", "true", "dal,pulses", "Shelf life: 6 months", "", "1"),
+                listOf("", "KIR-003", "PRODUCT", "Sunflower Oil - 1 L", "Sunflower Oil", "1 L", "sunflower-oil", "", "Cooking Oils", "1 L", "Refined cooking oil pouch", "135", "155", "30", "true", "true", "oil,cooking", "Pack: Pouch", "", "2"),
+                listOf("", "KIR-004", "PRODUCT", "Full Cream Milk - 500 ml", "Full Cream Milk", "500 ml", "milk-fc", "", "Dairy", "500 ml", "Fresh pasteurized milk packet", "28", "", "35", "true", "true", "milk,dairy", "Keep: Chilled", "", "3"),
+                listOf("", "KIR-005", "PRODUCT", "White Sugar - 1 kg", "White Sugar", "1 kg", "sugar", "", "Staples", "1 kg", "Fine crystal household sugar", "46", "50", "50", "true", "true", "sugar,staple", "Pack: Sealed", "", "4"),
+            )
+        }
+        return serializeCsv(listOf(NATIVE_HEADERS) + rows)
+    }
+
     internal fun serializeCsv(rows: List<List<String>>): String = buildString {
         append('\uFEFF')
         rows.forEachIndexed { rIdx, cols ->

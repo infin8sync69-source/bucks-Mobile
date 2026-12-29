@@ -412,9 +412,14 @@ public final class ListingsStore {
     // MARK: admins, store riders and drivers
 
     public func invite(listingId: String?, vehicleId: String?, bucksId: String, role: String) {
+        let clean = bucksId.trimmingCharacters(in: .whitespacesAndNewlines)
         go { [self] in
-            _ = try await ListingsAPI.invite(listingId: listingId, vehicleId: vehicleId, bucksId: bucksId, role: role)
-            session.toast("Invite sent to \(bucksId.trimmingCharacters(in: .whitespaces).uppercased()). They'll see it under Invites."); try await loadInvites()
+            if BucksQr.needsRefInvite(clean) {
+                _ = try await Backend.shared.inviteByRef(listingId: listingId, vehicleId: vehicleId, ref: clean, role: role)
+            } else {
+                _ = try await ListingsAPI.invite(listingId: listingId, vehicleId: vehicleId, bucksId: bucksId, role: role)
+            }
+            session.toast("Invite sent to \(String(clean.uppercased().prefix(18))). They'll see it under Invites."); try await loadInvites()
         }
     }
     public func revokeInvite(_ id: String) {
@@ -511,9 +516,37 @@ public final class ListingsStore {
                         if imageCache[src] == nil { imageCache[src] = MediaPhoto(url: src) }
                     }
                 }
+                var prevById: [String: ItemRow] = [:]
+                var skuBuckets: [String: [ItemRow]] = [:]
+                for prev in previousItems {
+                    if let pid = prev.id { prevById[pid] = prev }
+                    if let s = prev.details.str("sku")?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), !s.isEmpty {
+                        skuBuckets[s, default: []].append(prev)
+                    }
+                }
+                let prevBySku: [String: ItemRow] = skuBuckets.compactMapValues { $0.count == 1 ? $0[0] : nil }
                 let rpcRows: [[String: Any?]] = plan.rows.map { row in
                     let resolved = row.imageSources.compactMap { imageCache[$0] }
-                    return row.rpcDictionary(resolvedPhotos: resolved)
+                    var finalPhotos = Array(resolved.prefix(8))
+                    if !row.imageSources.isEmpty && resolved.count < row.imageSources.count {
+                        let rowSku = row.details.str("sku")?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                        let prevItem = row.existingId.flatMap { prevById[$0] } ?? rowSku.flatMap { prevBySku[$0] }
+                        let existingPhotos: [MediaPhoto] = prevItem.map { p in
+                            if !p.photos.isEmpty { return p.photos }
+                            if let u = p.photoUrl, !u.isEmpty { return [MediaPhoto(url: u)] }
+                            return []
+                        } ?? []
+                        if !existingPhotos.isEmpty {
+                            var seen = Set(resolved.map(\.url))
+                            let kept = existingPhotos.filter { seen.insert($0.url).inserted }
+                            let failedCount = row.imageSources.count - resolved.count
+                            if !kept.isEmpty {
+                                imageWarnings.append("Row \(row.rowNumber) (\(row.name)): kept \(kept.count) existing photo(s) because \(failedCount) image(s) failed to download.")
+                            }
+                            finalPhotos = Array((resolved + kept).prefix(8))
+                        }
+                    }
+                    return row.rpcDictionary(resolvedPhotos: finalPhotos)
                 }
                 let batchSize = 100
                 let totalBatches = (rpcRows.count + batchSize - 1) / batchSize

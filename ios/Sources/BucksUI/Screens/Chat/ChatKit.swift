@@ -109,6 +109,7 @@ func messageSummary(_ m: MessageRow) -> String {
     guard let a = ChatAttachment(m.attachment) else { return "Attachment" }
     if a.isImage { return "Photo" }
     if a.isVideo { return "Video" }
+    if a.isAudio { return a.voiceDurationSec > 0 ? "Voice message · \(formatVoiceClock(a.voiceDurationSec))" : "Voice message" }
     return a.name.isEmpty ? "Attachment" : a.name
 }
 

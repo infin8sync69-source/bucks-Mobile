@@ -356,9 +356,19 @@ class Dispatch(private val scope: CoroutineScope, private val social: Social, pr
         go { runCatching { Backend.passTask(cur.id, false) }; nudges.trySend(Unit) } }
 
     /** Lists all live waiting tasks this driver can claim right now, ignoring the 30s local popup pass list. */
-    suspend fun openJobs(): List<TaskRow> =
-        if (!enabled || !online || !social.hereKnown) emptyList()
-        else runCatching { Backend.openTasksNear(here) }.getOrDefault(emptyList())
+    suspend fun openJobs(): List<TaskRow> = openJobsResult().getOrDefault(emptyList())
+
+    /** Result-returning variant so AvailableJobsSheet surfaces real server/network errors instead of an empty list. */
+    suspend fun openJobsResult(): Result<List<TaskRow>> {
+        if (!enabled || !online || !social.hereKnown) return Result.success(emptyList())
+        return try {
+            Result.success(Backend.openTasksNear(here))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            Result.failure(t)
+        }
+    }
 
     /** Claims a waiting delivery or ride directly from the Available Deliveries sheet. */
     fun acceptOpenJob(t: TaskRow, onDone: (Boolean) -> Unit = {}) {

@@ -128,6 +128,15 @@ public final class JobsStore {
             setOpen(jobId, true)
         } }
     }
+    @discardableResult public func deleteJob(_ jobId: String, then: @escaping () -> Void) -> Task<Void, Never> {
+        go { [self] in try await write {
+            try await Backend.shared.deleteJob(jobId)
+            session.toast("Job deleted.")
+            if job?.id == jobId { job = nil }
+            jobs = jobs.filter { $0.id != jobId }
+            then()
+        } }
+    }
     private func setOpen(_ jobId: String, _ open: Bool) {
         if job?.id == jobId { job?.open = open }
         jobs = jobs.map { var j = $0; if j.id == jobId { j.open = open }; return j }

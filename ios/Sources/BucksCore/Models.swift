@@ -7,11 +7,11 @@ public enum VehicleKind: String, CaseIterable, Codable, Sendable {
     case bike = "BIKE", auto = "AUTO", cab = "CAB"
     public var label: String { switch self { case .bike: "Bike"; case .auto: "Auto"; case .cab: "Cab" } }
     public var farePerKm: Int { switch self { case .bike: 8; case .auto: 12; case .cab: 18 } }
-    /// All attached local commute vehicles (bike, auto, cab) can list custom per-km pricing and accept ride requests.
-    public var carriesPassengers: Bool { true }
+    /// Passenger rides offer Auto and Car/Cab only; Bikes handle parcel & shop deliveries.
+    public var carriesPassengers: Bool { self != .bike }
     public var maxPassengers: Int { switch self { case .bike: 1; case .auto: 3; case .cab: 4 } }
-    public var systemImage: String { switch self { case .bike: "bicycle"; case .auto: "car.side"; case .cab: "car.fill" } }
-    public static var passenger: [VehicleKind] { allCases }
+    public var systemImage: String { switch self { case .bike: "bicycle"; case .auto: "scooter"; case .cab: "car.fill" } }
+    public static var passenger: [VehicleKind] { [.auto, .cab] }
     /// Unknown server values fall back to an auto, as Android does.
     public init(serverValue: String) { self = VehicleKind(rawValue: serverValue) ?? .auto }
 }

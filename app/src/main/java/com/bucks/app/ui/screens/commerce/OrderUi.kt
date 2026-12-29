@@ -83,8 +83,12 @@ fun OrderTotals(o: CloudOrderRow, forShop: Boolean = false) {
     Row(Modifier.padding(top = 6.dp)) { Muted(stringResource(R.string.g6_order_items), Modifier.weight(1f)); Muted(rupees(o.subtotal)) }
     if (o.deliveryMode == "SHIP") Row(Modifier.padding(top = 4.dp)) { Muted(stringResource(R.string.g6_order_shipping), Modifier.weight(1f)); Muted(if (o.deliveryFee == 0) stringResource(R.string.g6_order_free) else rupees(o.deliveryFee)) }
     else if (o.deliveryMode != "PICKUP") Row(Modifier.padding(top = 4.dp)) {
-        Muted(if (o.feeAtDoor > 0) stringResource(R.string.g6_order_fee_to_rider) else stringResource(R.string.g6_order_fee), Modifier.weight(1f))
+        Muted(if (o.deliveryMode == "MARKETPLACE" && o.feePaidBy == "BUYER") stringResource(R.string.g6_order_fee_to_rider) else stringResource(R.string.g6_order_fee), Modifier.weight(1f))
         Muted(if (o.feePaidBy == "VENDOR") stringResource(if (forShop) R.string.g6_order_fee_paid_by_you else R.string.g6_order_fee_paid_by_shop, rupees(o.deliveryFee)) else rupees(o.deliveryFee))
+    }
+    if (o.boostFee > 0 && o.deliveryMode != "PICKUP" && o.deliveryMode != "SHIP") Row(Modifier.padding(top = 4.dp)) {
+        Muted(if (forShop) "Rider boost (added by customer)" else "Rider boost tip", Modifier.weight(1f))
+        Muted(rupees(o.boostFee))
     }
     Divider()
     Row(Modifier.padding(top = 8.dp)) {

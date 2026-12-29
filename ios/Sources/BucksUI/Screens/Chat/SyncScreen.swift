@@ -35,6 +35,7 @@ struct SyncScreen: View {
     @State private var menuFor: ProfileRow?
     @State private var linkFor: ProfileRow?
     @State private var scanning = false
+    @State private var inviteGap: SearchGap?
 
     private var social: SocialStore { session.social }
 
@@ -67,7 +68,13 @@ struct SyncScreen: View {
                             ForEach(social.suggestions.prefix(8)) { s in suggestion(s) }
                         }
                         SectionTitle("Synced with you").padding(.top, 24).padding(.bottom, 6)
-                        if social.synced.isEmpty { Muted("Nobody yet. Share your Bucks ID or scan a friend's.") }
+                        if social.synced.isEmpty {
+                            let gap = SearchGapClassifier.classify(surface: "PEOPLE", area: session.hereLabel ?? session.me?.area)
+                            VStack(alignment: .leading, spacing: 10) {
+                                Muted("Nobody yet. Share your Bucks ID or scan a friend's.")
+                                SearchGapInviteCard(gap: gap) { inviteGap = gap }
+                            }
+                        }
                         else { Muted("Tap the three dots, then Contact details, to attach a number, email or company you already have for someone. Only you see it.").padding(.bottom, 4) }
                         ForEach(social.synced) { p in syncedRow(p) }
                         Spacer().frame(height: 24)
@@ -88,6 +95,7 @@ struct SyncScreen: View {
             Button("Close", role: .cancel) {}
         }
         .sheet(item: $linkFor) { p in ContactLinkSheet(person: p) { linkFor = nil }.presentationDetents([.large]) }
+        .sheet(item: $inviteGap) { gap in ContextualInviteSheet(gap: gap) }
         #if os(iOS)
         .sheet(isPresented: $scanning) {
             QRScannerSheet(onResult: scanned, onUnavailable: { session.toast("The scanner isn't available on this phone yet. Type the code instead.") })

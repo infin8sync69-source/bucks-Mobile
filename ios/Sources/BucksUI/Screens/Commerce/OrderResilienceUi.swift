@@ -418,6 +418,28 @@ struct ReportIssueSheet: View {
     }
 }
 
+/// Optional note input before calling resolve_order_issue.
+struct ResolveIssueSheet: View {
+    let busy: Bool
+    let onSubmit: (String) -> Void
+    @State private var note = ""
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Mark issue resolved").bucks(.titleLarge).foregroundStyle(BucksColor.onSurface)
+            Muted("Add an optional note explaining how this issue was resolved.")
+            BucksField(Binding(get: { note }, set: { note = String($0.prefix(300)) }),
+                       label: "Resolution note (optional)", placeholder: "e.g. Refund sent via UPI", singleLine: false, minLines: 2)
+            PrimaryButton(busy ? "Updating…" : "Mark resolved", enabled: !busy) {
+                onSubmit(note.trimmingCharacters(in: .whitespacesAndNewlines))
+            }.frame(minHeight: 52)
+            Spacer(minLength: 0)
+        }
+        .padding(Gutter).padding(.top, 16)
+        .background(BucksColor.surface.ignoresSafeArea())
+        .presentationDetents([.medium])
+    }
+}
+
 /// Displays active order issue banner so both sides see it clearly.
 struct IssueFlagBanner: View {
     let issueFlag: String?

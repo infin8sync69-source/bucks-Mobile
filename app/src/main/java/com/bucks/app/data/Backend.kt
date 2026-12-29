@@ -262,6 +262,8 @@ object Backend {
         db.from("jobs").insert(buildJsonObject { put("listing_id", listingId); put("created_by", me); put("title", title); put("description", description); put("pay", pay); put("job_type", type) })
     }
     suspend fun closeJob(id: String) { db.from("jobs").update({ set("open", false) }) { filter { eq("id", id) } } }
+    /** A manager permanently deletes a job (policy jobs_delete). */
+    suspend fun deleteJob(id: String) { db.from("jobs").delete { filter { eq("id", id) } } }
     /** A manager edits a job (policy jobs_update); the new title and description are screened again on the server. */
     suspend fun updateJob(id: String, title: String, description: String, pay: String, type: String) {
         db.from("jobs").update({ set("title", title); set("description", description); set("pay", pay); set("job_type", type) }) { filter { eq("id", id) } }
@@ -354,8 +356,8 @@ object Backend {
         })
     }
     suspend fun deletePost(id: String) { db.from("posts").delete { filter { eq("id", id) } } }
-    /** The author changes a post's words (policy posts_edit; guard_post keeps everything else as it was). */
-    suspend fun editPost(id: String, body: String) { db.from("posts").update({ set("body", body) }) { filter { eq("id", id) } } }
+    /** The author changes a post's words via edit_post so edited_at is stamped on the server. */
+    suspend fun editPost(id: String, body: String) { db.rpc("edit_post", buildJsonObject { put("p_post", id); put("p_body", body) }) }
     /** My comment, or any comment on my post (policy comments_delete); the post's count follows on the server. */
     suspend fun deleteComment(id: String) { db.from("post_comments").delete { filter { eq("id", id) } } }
     suspend fun vote(postId: String, me: String, vote: Int) {
@@ -449,6 +451,7 @@ object Backend {
     @SerialName("created_at") val createdAt: String = "", @SerialName("status_at") val statusAt: String = "")
 @Serializable data class ContactRow(val phone: String? = null, @SerialName("upi_uri") val upiUri: String? = null)
 @Serializable data class OrderRow(val id: String, @SerialName("listing_id") val listingId: String, @SerialName("buyer_id") val buyerId: String, val subtotal: Int, @SerialName("delivery_fee") val deliveryFee: Int = 0,
+    @SerialName("boost_fee") val boostFee: Int = 0,
     @SerialName("fee_paid_by") val feePaidBy: String = "BUYER", @SerialName("delivery_mode") val deliveryMode: String = "MARKETPLACE", val payment: String = "UPI",
     @SerialName("drop_label") val dropLabel: String = "", val status: String, @SerialName("accept_by") val acceptBy: String, @SerialName("created_at") val createdAt: String)
 @Serializable data class ReviewRow(val id: String, @SerialName("listing_id") val listingId: String, @SerialName("author_id") val authorId: String, val vote: Int, val comment: String, @SerialName("created_at") val createdAt: String,

@@ -194,7 +194,7 @@ struct MyOrdersScreen: View {
                     Muted("\(orderAgo(o.createdAt)) · \(deliveryModeLabel(o.deliveryMode)) · \(shortOrderId(o.id))")
                 }.frame(maxWidth: .infinity, alignment: .leading)
                 VStack(alignment: .trailing, spacing: 4) {
-                    Text(rupees(buyerTotal(o.subtotal, o.deliveryFee, o.feePaidBy))).bucks(.titleMedium).fontWeight(.semibold).foregroundStyle(BucksColor.onSurface)
+                    Text(rupees(buyerTotal(o.subtotal, o.deliveryFee, o.feePaidBy, (o.deliveryMode == "PICKUP" || o.deliveryMode == "SHIP") ? 0 : o.boostFee))).bucks(.titleMedium).fontWeight(.semibold).foregroundStyle(BucksColor.onSurface)
                     OrderStatusPill(o.status, o.deliveryMode)
                 }
             }

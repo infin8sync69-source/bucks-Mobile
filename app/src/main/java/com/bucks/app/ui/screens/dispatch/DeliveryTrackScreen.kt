@@ -94,10 +94,16 @@ private fun DeliveryBody(vm: BucksViewModel, t: TaskGeoRow, rider: TaskDriverRow
     Column(modifier.fillMaxWidth()) {
         Box(Modifier.weight(1f).fillMaxWidth()) { BucksMap(Modifier.fillMaxSize(), pins, zoom = 14.0, route = if (route.size >= 2) route else emptyList()); MapAttribution(Modifier.align(Alignment.BottomEnd).padding(8.dp)) }
         Sheet { Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
+            val actualVehicle = rider?.kind?.takeIf { it.isNotBlank() } ?: t.vehicleKind.takeIf { it.isNotBlank() } ?: "BIKE"
+            val vehicleLabel = when (actualVehicle.trim().uppercase()) {
+                "AUTO" -> "Auto"
+                "CAB" -> "Cab"
+                else -> stringResource(R.string.g3_vehicle_bike)
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 when {
-                    t.status == "SEARCHING" && !stale -> PulseRings(Modifier.size(52.dp)) { VehicleArtwork("BIKE", width = 42.dp, height = 30.dp, framed = false) }
-                    t.status in setOf("MATCHED", "ARRIVED", "IN_PROGRESS") -> VehicleArtwork("BIKE", width = 56.dp, height = 40.dp)
+                    t.status == "SEARCHING" && !stale -> PulseRings(Modifier.size(52.dp)) { VehicleArtwork(actualVehicle, width = 42.dp, height = 30.dp, framed = false) }
+                    t.status in setOf("MATCHED", "ARRIVED", "IN_PROGRESS") -> VehicleArtwork(actualVehicle, width = 56.dp, height = 40.dp)
                     else -> Avatar(icon = when (t.status) { "COMPLETED", "PAID" -> Icons.Rounded.CheckCircle; else -> Icons.Rounded.Block }, size = 48)
                 }
                 Column(Modifier.padding(start = 12.dp).weight(1f)) { Text(headline, style = MaterialTheme.typography.titleLarge); Muted(detail) }
@@ -105,7 +111,7 @@ private fun DeliveryBody(vm: BucksViewModel, t: TaskGeoRow, rider: TaskDriverRow
             HorizontalDivider(Modifier.padding(vertical = 12.dp), color = MaterialTheme.colorScheme.outline)
             if (rider != null) {
                 Row(verticalAlignment = Alignment.CenterVertically) { Avatar(initials(rider.name.ifBlank { stringResource(R.string.g3_dt_rider) }), size = 44)
-                    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) { Text(rider.name.ifBlank { stringResource(R.string.g3_dt_your_rider) }, style = MaterialTheme.typography.titleSmall); Muted(listOf(rider.model, rider.plate).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { stringResource(R.string.g3_vehicle_bike) }) }
+                    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) { Text(rider.name.ifBlank { stringResource(R.string.g3_dt_your_rider) }, style = MaterialTheme.typography.titleSmall); Muted(listOf(rider.model, rider.plate).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { vehicleLabel }) }
                     TrustBadge(Trust(rider.up, rider.down), compact = true) }
                 if (moving) Box(Modifier.padding(top = 12.dp)) { MessageBar(stringResource(R.string.g3_dt_message_rider), onCall = onCall, onMessage = onMessage) }
             } else if (t.status == "SEARCHING" && !stale) Muted(stringResource(R.string.g3_dt_rider_pending))

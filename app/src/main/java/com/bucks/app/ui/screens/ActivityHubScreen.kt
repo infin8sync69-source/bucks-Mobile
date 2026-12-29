@@ -344,7 +344,7 @@ private fun ShopInboxCard(title: String, waiting: Int, active: Int, onClick: () 
 
 @Composable
 private fun UnifiedOrderRow(vm: BucksViewModel, o: OrderRow, onClick: () -> Unit) {
-    val total = buyerTotal(o.subtotal, o.deliveryFee, o.feePaidBy)
+    val total = buyerTotal(o.subtotal, o.deliveryFee, o.feePaidBy, if (o.deliveryMode in setOf("PICKUP", "SHIP")) 0 else o.boostFee)
     BucksCard(onClick = onClick) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Avatar(icon = Icons.Rounded.Storefront, tinted = false, size = 42)

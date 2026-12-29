@@ -65,11 +65,11 @@ fun MyListingsScreen(vm: BucksViewModel, onBack: () -> Unit, onEdit: (kind: Stri
                 val tint = if (warn || reached) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary
                 BucksCard(padding = 14) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text(if (reached) "100 free orders reached" else "${pro.ordersUsed} / $limit free orders used", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                        Muted(if (reached) "₹499/mo Pro" else "${(limit - pro.ordersUsed).coerceAtLeast(0)} left")
+                        Text(if (reached) "100 successful orders reached" else "${pro.ordersRemaining} / $limit orders left", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                        Muted(if (reached) "₹199/mo Pro" else "${pro.ordersUsed} used")
                     }
                     LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp), color = tint)
-                    if (warn || reached) Muted(if (reached) "Your Pro milestone notice is active. Check Bucks ID anytime." else "Approaching your $limit free starter orders. ₹499/mo Pro applies after $limit.", Modifier.padding(top = 6.dp))
+                    if (warn || reached) Muted(if (reached) "Your Pro milestone notice is active. Check Bucks ID anytime." else "Auto-deducts per completed order. ₹199/mo Pro applies after $limit.", Modifier.padding(top = 6.dp))
                 }
             }
             if (rows.isEmpty() && m.loaded) item { EmptyListings(kind) { onEdit(kind, null) } }

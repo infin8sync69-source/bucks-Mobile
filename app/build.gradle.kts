@@ -113,6 +113,7 @@ dependencies {
     implementation(libs.androidx.biometric)
     implementation(libs.androidx.fragment.ktx)
     implementation(libs.play.services.location)
+    implementation(libs.play.installreferrer)
     implementation(libs.play.services.code.scanner)
     implementation(libs.osmdroid)
     implementation(libs.haze)

@@ -14,8 +14,10 @@ public struct OrderLine: Codable, Hashable, Sendable {
     private enum K: String, CodingKey { case itemId, name, price, qty }
 }
 
-/// Items plus the delivery fee when the buyer pays it; the same rule for [CloudOrderRow] and [OrderRow] lists.
-public func buyerTotal(_ subtotal: Int, _ deliveryFee: Int, _ feePaidBy: String) -> Int { subtotal + (feePaidBy == "BUYER" ? deliveryFee : 0) }
+/// Items plus the delivery fee when the buyer pays it, plus any voluntary rider boost; the same rule for [CloudOrderRow] and [OrderRow] lists.
+public func buyerTotal(_ subtotal: Int, _ deliveryFee: Int, _ feePaidBy: String, _ boostFee: Int = 0) -> Int {
+    subtotal + (feePaidBy == "BUYER" ? deliveryFee : 0) + max(boostFee, 0)
+}
 
 /// An orders row including its lines; `OrderRow` leaves them out.
 public struct CloudOrderRow: Codable, Hashable, Sendable, Identifiable {
@@ -44,6 +46,7 @@ public struct CloudOrderRow: Codable, Hashable, Sendable, Identifiable {
     public var acceptedAt: String?
     public var assignedTo: String?
     public var boostFee: Int
+    public var allowAutoDelivery: Bool
     public var pickupOfferedAt: String?
     public var itemChange: JSONValue?
     public var issueFlag: String?
@@ -76,6 +79,7 @@ public struct CloudOrderRow: Codable, Hashable, Sendable, Identifiable {
         acceptedAt = (try? c.decodeIfPresent(String.self, forKey: .acceptedAt)) ?? nil
         assignedTo = (try? c.decodeIfPresent(String.self, forKey: .assignedTo)) ?? nil
         boostFee = (try? c.decodeIfPresent(Int.self, forKey: .boostFee)) ?? 0
+        allowAutoDelivery = (try? c.decodeIfPresent(Bool.self, forKey: .allowAutoDelivery)) ?? false
         pickupOfferedAt = (try? c.decodeIfPresent(String.self, forKey: .pickupOfferedAt)) ?? nil
         itemChange = (try? c.decodeIfPresent(JSONValue.self, forKey: .itemChange)) ?? nil
         issueFlag = (try? c.decodeIfPresent(String.self, forKey: .issueFlag)) ?? nil
@@ -94,7 +98,7 @@ public struct CloudOrderRow: Codable, Hashable, Sendable, Identifiable {
     private enum K: String, CodingKey {
         case id, listingId, buyerId, lines, subtotal, deliveryFee, feePaidBy, deliveryMode, payment, dropLabel, status, acceptBy, createdAt, cancelledBy
         case shipTo, carrier, trackingNo, trackingUrl, shippedAt, deliveredAt
-        case acceptedAt, assignedTo, boostFee, pickupOfferedAt, itemChange, issueFlag, issueNote, locationNote, resolutionActor
+        case acceptedAt, assignedTo, boostFee, allowAutoDelivery, pickupOfferedAt, itemChange, issueFlag, issueNote, locationNote, resolutionActor
         case handoverMode, ringBell, proofPhotoUrl, returnStatus
         case paymentState, paymentRef, paymentClaimedAt, paymentConfirmedAt
     }
@@ -108,12 +112,12 @@ public struct CloudOrderRow: Codable, Hashable, Sendable, Identifiable {
         return [f("name"), f("phone"), f("line1"), f("line2"), place.trimmingCharacters(in: .whitespaces)].filter { !$0.isEmpty }.joined(separator: "\n")
     }
 
-    /// Everything the buyer pays for this order: items plus the rider's fee unless the shop offers free delivery.
-    public var total: Int { buyerTotal(subtotal, deliveryFee, feePaidBy) }
-    /// The part of `total` the buyer pays the Bucks rider directly at the door (UPI or cash): the fee of a marketplace delivery.
-    /// The rider is independent of the shop and collects their own fare, so it never goes into the shop's UPI amount. With free delivery it is 0.
-    public var feeAtDoor: Int { deliveryMode == "MARKETPLACE" && feePaidBy == "BUYER" ? deliveryFee : 0 }
-    /// What the buyer pays the shop: items, plus the delivery fee only when the shop's own rider delivers (the shop pays that rider).
+    /// Everything the buyer pays for this order: items plus the rider's fee (unless the shop offers free delivery) plus any voluntary rider boost.
+    public var total: Int { buyerTotal(subtotal, deliveryFee, feePaidBy, (deliveryMode == "PICKUP" || deliveryMode == "SHIP") ? 0 : boostFee) }
+    /// The part of `total` the buyer pays the Bucks rider directly at the door (UPI or cash): the fee and any boost of a marketplace delivery.
+    /// The rider is independent of the shop and collects their own fare, so it never goes into the shop's UPI amount. With free delivery and no boost it is 0.
+    public var feeAtDoor: Int { deliveryMode == "MARKETPLACE" ? ((feePaidBy == "BUYER" ? deliveryFee : 0) + max(boostFee, 0)) : 0 }
+    /// What the buyer pays the shop: items, plus the delivery fee and boost only when the shop's own rider delivers (the shop pays that rider).
     public var toShop: Int { total - feeAtDoor }
 }
 

@@ -1,6 +1,6 @@
 -- Bucks Pro Membership & Razorpay Standard Checkout:
---   * Everyone has full Bucks Pro access FREE for their first 100 orders (shop orders + driver rides/deliveries + fleet bookings).
---   * After 100 orders, monthly subscription applies: ₹499/mo · ₹2,499/6 mo (Save 16%) · ₹4,499/12 mo (Save 25%).
+--   * Everyone has full Bucks Pro access FREE for their first 100 successful orders (delivered shop orders + completed driver rides/deliveries + completed fleet bookings).
+--   * After 100 successful orders, subscription applies: ₹199/mo · ₹499/3 mo (Save 16%) · ₹699/6 mo (Save 41%) · ₹1,299/12 mo (Save 46%).
 --   * Single unified plan covers Businesses, Services & attaching Vehicles.
 -- Safe to run more than once. Registered in supabase/apply_all.sh after calls.sql.
 set search_path = public, extensions;
@@ -9,10 +9,7 @@ set search_path = public, extensions;
 insert into public.billing_config (key, value) values
   ('enforce_pro_gate', 'off'),   -- 'off': no upfront block or payment nag; notify automatically after 100 orders
   ('free_orders_limit', '100')   -- every user gets full Pro access free up to this many orders
-on conflict (key) do update set value = case
-  when billing_config.key = 'enforce_pro_gate' then excluded.value
-  else billing_config.value
-end;
+on conflict (key) do nothing;
 
 -- ---------- Pro membership plans (GST included, paise) ----------
 create table if not exists public.pro_plans (
@@ -36,12 +33,13 @@ create policy pro_plans_read on public.pro_plans for select to authenticated usi
 grant select on public.pro_plans to authenticated;
 
 insert into public.pro_plans (code, track, label, months, price_paise, badge, sort_order, active, payment_url) values
-  ('PRO_1M',   'BUSINESS', '1 month',   1,  49900, null,                     1, true,  'https://razorpay.me/@buckstech/499'),
-  ('PRO_6M',   'BUSINESS', '6 months',  6, 249900, 'Save 16% · Popular',     2, true,  'https://razorpay.me/@buckstech/2499'),
-  ('PRO_12M',  'BUSINESS', '12 months', 12, 449900, 'Save 25% · Best value', 3, true,  'https://razorpay.me/@buckstech/4499'),
-  ('BIKE_1M',  'BIKE',     '1 month',   1,  19900, null,                     4, false, null),
-  ('BIKE_6M',  'BIKE',     '6 months',  6,  99900, 'Save 16% · Popular',     5, false, null),
-  ('BIKE_12M', 'BIKE',     '12 months', 12, 179900, 'Save 25% · Best value', 6, false, null)
+  ('PRO_1M',   'BUSINESS', '1 month',   1,  19900, null,                     1, true,  'https://razorpay.me/@buckstech/199'),
+  ('PRO_3M',   'BUSINESS', '3 months',  3,  49900, 'Save 16%',               2, true,  'https://razorpay.me/@buckstech/499'),
+  ('PRO_6M',   'BUSINESS', '6 months',  6,  69900, 'Save 41% · Popular',     3, true,  'https://razorpay.me/@buckstech/699'),
+  ('PRO_12M',  'BUSINESS', '12 months', 12, 129900, 'Save 46% · Best value', 4, true,  'https://razorpay.me/@buckstech/1299'),
+  ('BIKE_1M',  'BIKE',     '1 month',   1,  19900, null,                     5, false, null),
+  ('BIKE_6M',  'BIKE',     '6 months',  6,  99900, 'Save 16% · Popular',     6, false, null),
+  ('BIKE_12M', 'BIKE',     '12 months', 12, 179900, 'Save 25% · Best value', 7, false, null)
 on conflict (code) do update set
   track = excluded.track,
   label = excluded.label,
@@ -101,6 +99,7 @@ create table if not exists public.pro_orders (
   created_at   timestamptz not null default now()
 );
 create index if not exists pro_orders_profile_idx on public.pro_orders (profile_id, created_at desc);
+create unique index if not exists pro_orders_payment_id_uq on public.pro_orders (payment_id) where payment_id is not null;
 alter table public.pro_orders enable row level security;
 revoke all on public.pro_orders from public, anon;
 drop policy if exists pro_orders_read on public.pro_orders;
@@ -125,12 +124,12 @@ language sql stable security definer set search_path = public, extensions as $$
         from public.orders o
         join public.listings l on l.id = o.listing_id
        where l.owner_id = (select uid from target)
-         and o.status not in ('REJECTED', 'CANCELLED')
+         and o.status = 'DELIVERED'
     ) + (
       select count(*)::int
         from public.tasks t
        where t.driver_id = (select uid from target)
-         and t.status in ('MATCHED', 'ARRIVED', 'IN_PROGRESS', 'COMPLETED', 'PAID')
+         and t.status in ('COMPLETED', 'PAID')
          and (
            t.order_id is null
            or not exists (
@@ -143,7 +142,7 @@ language sql stable security definer set search_path = public, extensions as $$
       select count(*)::int
         from public.bookings b
        where (b.owner_id = (select uid from target) or b.driver_id = (select uid from target))
-         and b.status in ('BOOKED', 'IN_PROGRESS', 'COMPLETED')
+         and b.status = 'COMPLETED'
     )
   end
 $$;
@@ -276,7 +275,7 @@ begin
   if my is null then raise exception 'not signed in'; end if;
   used := public.pro_orders_used(my);
   if used >= lim and not public.pro_has_paid(my, 'BUSINESS') then
-    raise exception 'Free limit of % orders reached. Subscribe to Bucks Pro (₹499/mo · 6 & 12 month packages) to continue.', lim;
+    raise exception 'Free limit of % orders reached. Subscribe to Bucks Pro (₹199/mo · 3, 6 & 12 month packages) to continue.', lim;
   end if;
   return jsonb_build_object(
     'ok', true,
@@ -379,7 +378,7 @@ begin
       p_profile,
       'PRO',
       '100 orders milestone reached',
-      format('You have completed %s orders on Bucks. Your Bucks Pro monthly subscription starts from here.', lim),
+      format('You have completed %s successful orders on Bucks. Your Bucks Pro plan starts at ₹199/mo.', lim),
       'bucks-id'
     );
   end if;
@@ -390,7 +389,7 @@ create or replace function public.on_order_pro_limit() returns trigger
 language plpgsql security definer set search_path = public, extensions as $$
 declare v_owner uuid;
 begin
-  if new.status not in ('REJECTED', 'CANCELLED') then
+  if new.status = 'DELIVERED' then
     select owner_id into v_owner from public.listings where id = new.listing_id;
     perform public.pro_maybe_notify_limit(v_owner);
   end if;
@@ -403,7 +402,7 @@ create trigger zz_order_pro_limit after insert or update of status on public.ord
 create or replace function public.on_task_pro_limit() returns trigger
 language plpgsql security definer set search_path = public, extensions as $$
 begin
-  if new.driver_id is not null and new.status in ('MATCHED', 'ARRIVED', 'IN_PROGRESS', 'COMPLETED', 'PAID') then
+  if new.driver_id is not null and new.status in ('COMPLETED', 'PAID') then
     perform public.pro_maybe_notify_limit(new.driver_id);
   end if;
   return null;
@@ -415,7 +414,7 @@ create trigger zz_task_pro_limit after insert or update of status, driver_id on 
 create or replace function public.on_booking_pro_limit() returns trigger
 language plpgsql security definer set search_path = public, extensions as $$
 begin
-  if new.status in ('BOOKED', 'IN_PROGRESS', 'COMPLETED') then
+  if new.status = 'COMPLETED' then
     perform public.pro_maybe_notify_limit(new.owner_id);
     if new.driver_id is distinct from new.owner_id then
       perform public.pro_maybe_notify_limit(new.driver_id);
@@ -435,7 +434,7 @@ begin
      and public.pro_gate_on()
      and new.kind in ('BUSINESS', 'SKILL')
      and not public.is_pro(new.owner_id, 'BUSINESS') then
-    raise exception 'Free limit of % orders reached. Subscribe to Bucks Pro (₹499/mo · 6 & 12 month packages) to list a business.', public.pro_free_orders_limit();
+    raise exception 'Free limit of % orders reached. Subscribe to Bucks Pro (₹199/mo · 3, 6 & 12 month packages) to list a business.', public.pro_free_orders_limit();
   end if;
   return new;
 end $$;
@@ -449,7 +448,7 @@ begin
   if current_user = 'authenticated'
      and public.pro_gate_on()
      and not public.is_pro(new.owner_id, 'BUSINESS') then
-    raise exception 'Free limit of % orders reached. Subscribe to Bucks Pro (₹499/mo · 6 & 12 month packages) to attach a vehicle.', public.pro_free_orders_limit();
+    raise exception 'Free limit of % orders reached. Subscribe to Bucks Pro (₹199/mo · 3, 6 & 12 month packages) to attach a vehicle.', public.pro_free_orders_limit();
   end if;
   return new;
 end $$;

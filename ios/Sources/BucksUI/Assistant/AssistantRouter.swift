@@ -99,7 +99,7 @@ public final class AssistantRouter {
         if !panel && CloudGate.isClassicSearch(intent) && session.pendingAction == nil && messages.count == shown {
             thinking = false; messages.removeLast(); openSearch(q); return .search(q)
         }
-        var (reply, then) = execute(intent, raw: q)
+        var (reply, then) = execute(intent, raw: q, spoken: spoken)
         reply.tier = "phone"
         thinking = false
         append(reply); if spoken { speak = reply.text }
@@ -121,20 +121,32 @@ public final class AssistantRouter {
         }
         guard quota.canAsk(route) else { if route == .reason { append(quotaOut(quota, gemini: false)) }; return nil }
         defer { streaming = nil }
+        var extraCtx: [String: String] = ["active_role": "CONSUMER"]
+        if session.commerce.count > 0 {
+            extraCtx["cart_summary"] = "\(session.commerce.count) items totaling ₹\(session.commerce.subtotal)"
+        }
+        if let oid = session.commerce.myOrders.first?.id { extraCtx["last_order_id"] = oid }
+        if let lastPrompt = messages.last(where: { !$0.mine })?.text, !lastPrompt.isEmpty {
+            extraCtx["pending_slot_prompt"] = String(lastPrompt.prefix(120))
+        }
         let r0 = await CloudAssistant.ask(q, route: route, voice: spoken, area: session.me?.area, at: session.hereKnown ? session.here : nil,
-                                          pending: session.pendingAction?.title, lang: lang) { [weak self] t in Task { @MainActor in self?.streaming = t } }
+                                          pending: session.pendingAction?.title, lang: lang, extraContext: extraCtx) { [weak self] t in Task { @MainActor in self?.streaming = t } }
         guard let r = r0 else { return nil }
         let tier = r.route == "lite" ? "gemini" : "claude"
         if let left = r.remaining { cloud?.remaining = left; if let l = r.limit { cloud?.limit = l }; if let p = r.pro { cloud?.pro = p } }
         if r.quotaOut && route == .reason && !messages.contains(where: { $0.text.hasPrefix("You've used today's") }) { append(quotaOut(quota, gemini: true)) }
         switch r.status {
         case "ok":
+            if let a = r.action, let extra = executeExtraConsumerTool(a, cloudText: r.text, choices: r.choices, tier: tier) {
+                return extra
+            }
             if let a = r.action.flatMap(CloudAssistant.accept) {
-                let (m, then) = execute(a, raw: q)
-                return (AgentMessage(mine: false, text: r.text.isEmpty ? m.text : r.text + "\n\n" + m.text, actions: m.actions, links: m.links, tier: tier), then)
+                let (m, then) = execute(a, raw: q, spoken: spoken)
+                let mergedActions = m.actions + r.choices.filter { !m.actions.contains($0) }
+                return (AgentMessage(mine: false, text: r.text.isEmpty ? m.text : r.text + "\n\n" + m.text, actions: mergedActions, links: m.links, tier: tier), then)
             }
             let links = r.cards.map { AgentLink(title: $0.title, detail: $0.detail, cta: "Open", route: .listing($0.id)) }
-            return (AgentMessage(mine: false, text: r.text.isEmpty ? "Here is what I found nearby." : r.text, links: links, tier: tier), nil)
+            return (AgentMessage(mine: false, text: r.text.isEmpty ? "Here is what I found nearby." : r.text, actions: r.choices, links: links, tier: tier), nil)
         case "blocked": return (AgentMessage(mine: false, text: r.text.isEmpty ? "I can't help with that on Bucks." : r.text, tier: tier), nil)
         case "quota": append(quotaOut(quota, gemini: false)); return nil
         case "consent": cloud?.consented = false; return nil
@@ -149,6 +161,28 @@ public final class AssistantRouter {
         return AgentMessage(mine: false, text: text, links: links)
     }
 
+    /// Routes extra consumer tools proposed by Gemini Flash lite without ever auto-confirming T2 money writes.
+    private func executeExtraConsumerTool(_ i: ParsedIntent, cloudText: String, choices: [String], tier: String) -> (AgentMessage, (() -> Void)?)? {
+        func card(_ fallback: String, _ cta: String, _ route: Route) -> AgentMessage {
+            AgentMessage(mine: false, text: cloudText.isEmpty ? fallback : cloudText, actions: choices,
+                         links: [AgentLink(title: cta, detail: fallback, cta: cta, route: route)], tier: tier)
+        }
+        switch i.tool {
+        case "set_location": return (card("Pick or confirm your location on the map.", "Set location", .destination), nil)
+        case "save_named_address": return (card("Save your preferred address.", "Open map", .destination), nil)
+        case "add_to_cart":
+            let q = (i.args["query"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            return (card(q.isEmpty ? "Browse shops to add items." : "Browse \"\(q)\" and tap Add to cart.", "Search", .search), q.isEmpty ? nil : { [openSearch] in openSearch(q) })
+        case "stage_checkout": return (card("Review your cart and tap Place order to confirm.", "Review cart", .cart), nil)
+        case "reorder_last": return (card("Open your past orders to repeat an order at live prices.", "My orders", .myOrders), nil)
+        case "check_order_status": return (card("Check live status of your orders.", "View orders", .myOrders), nil)
+        case "order_issue_action": return (card("Open your order to report or resolve an issue.", "Open orders", .myOrders), nil)
+        case "want_notify_alert": return (card("Search nearby and tap Notify me when available.", "Open search", .search), nil)
+        case "send_contextual_invite": return (card("Share an invite link for missing shops or drivers.", "Invite", .referrals), nil)
+        default: return nil
+        }
+    }
+
     /// Fire-and-forget form for button handlers.
     public func send(_ raw: String, spoken: Bool = false) { Task { await submit(raw, spoken: spoken) } }
 
@@ -160,12 +194,13 @@ public final class AssistantRouter {
         return Geo.places.first { $0.name.caseInsensitiveCompare(d) == .orderedSame || $0.name.lowercased().contains(head) }
     }
 
-    private func execute(_ i: ParsedIntent, raw: String) -> (AgentMessage, (() -> Void)?) {
+    private func execute(_ i: ParsedIntent, raw: String, spoken: Bool = false) -> (AgentMessage, (() -> Void)?) {
         let via = ""
         func say(_ t: String, _ actions: [String] = []) -> AgentMessage { AgentMessage(mine: false, text: t, actions: actions) }
         switch i.tool {
         case Tools.confirm:
             guard let p = session.pendingAction else { return (say("Nothing is waiting for confirmation."), nil) }
+            if spoken || i.source != "rules" { return (say("For safety, please tap Confirm on the card to continue."), nil) }
             if p.needsBiometric { return (say("This one needs your fingerprint or PIN — tap Confirm on the card."), nil) }
             return (say("Confirmed. \(p.title)."), { [session] in session.confirmPendingAction(p) })
         case Tools.cancel:
