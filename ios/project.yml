@@ -99,6 +99,8 @@ targets:
         GrievanceOfficer: $(GRIEVANCE_OFFICER)
         CFBundleURLTypes:
           - CFBundleURLSchemes: [$(REVERSED_CLIENT_ID)]
+          - CFBundleURLName: com.bucksios.app
+            CFBundleURLSchemes: [bucks]
         LSApplicationQueriesSchemes: [upi, tez, phonepe, paytmmp, gpay, tel, sms]
         ITSAppUsesNonExemptEncryption: false
         FirebaseAppDelegateProxyEnabled: false

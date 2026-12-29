@@ -72,6 +72,8 @@ data class AutoDeliveryQuote(
     @SerialName("auto_fee") val autoFee: Int = 0,
     @SerialName("extra_fee") val extraFee: Int = 0,
     @SerialName("autos_online") val autosOnline: Int = 0,
+    @SerialName("auto_suggested") val autoSuggested: Boolean = false,
+    @SerialName("auto_suggest_reason") val autoSuggestReason: String? = null,
 )
 
 @Serializable
@@ -145,6 +147,8 @@ data class ShopDeliveryReadiness(
     @SerialName("store_rider_state") val storeRiderState: String = "NO_LOCAL_SUPPLY",
     @SerialName("ships_india") val shipsIndia: Boolean = false,
     @SerialName("delivery_radius_m") val deliveryRadiusM: Int = 6000,
+    @SerialName("auto_suggested") val autoSuggested: Boolean = false,
+    @SerialName("auto_suggest_reason") val autoSuggestReason: String? = null,
 )
 
 @Serializable

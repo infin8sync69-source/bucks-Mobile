@@ -71,7 +71,7 @@ public struct VendorDiffSnapshot: Hashable, Sendable {
 }
 
 public struct VendorDiffRow: Hashable, Sendable, Identifiable {
-    public var id: String { "\(op)-\(itemId ?? name)" }
+    public var id: String
     public var op: String
     public var itemId: String?
     public var name: String
@@ -80,6 +80,12 @@ public struct VendorDiffRow: Hashable, Sendable, Identifiable {
     public var after: VendorDiffSnapshot
     public var priceChangePct: Double?
     public var highRisk: Bool
+    public init(id: String? = nil, op: String, itemId: String? = nil, name: String, unit: String = "",
+                before: VendorDiffSnapshot? = nil, after: VendorDiffSnapshot, priceChangePct: Double? = nil, highRisk: Bool = false) {
+        self.id = id ?? "\(op)-\(itemId ?? name)-\(unit)-\(after.mrp.map(String.init) ?? "")"
+        self.op = op; self.itemId = itemId; self.name = name; self.unit = unit
+        self.before = before; self.after = after; self.priceChangePct = priceChangePct; self.highRisk = highRisk
+    }
 }
 
 public struct VendorStagedDiff: Hashable, Sendable {
@@ -132,13 +138,17 @@ public struct VendorUndoResult: Decodable, Sendable {
     public var logId: String
     public var restoredCount: Int
     public var summary: String
+    public var stockAdjusted: Bool
+    public var stockNote: String?
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: K.self)
         logId = (try? c.decodeIfPresent(String.self, forKey: .logId)) ?? ""
         restoredCount = (try? c.decodeIfPresent(Int.self, forKey: .restoredCount)) ?? 0
         summary = (try? c.decodeIfPresent(String.self, forKey: .summary)) ?? ""
+        stockAdjusted = (try? c.decodeIfPresent(Bool.self, forKey: .stockAdjusted)) ?? false
+        stockNote = (try? c.decodeIfPresent(String.self, forKey: .stockNote)) ?? nil
     }
-    private enum K: String, CodingKey { case logId, restoredCount, summary }
+    private enum K: String, CodingKey { case logId, restoredCount, summary, stockAdjusted, stockNote }
 }
 
 /// Client for the Vendor Catalogue & Price Agent (supabase/migrations/agent_catalogue.sql).
@@ -157,11 +167,17 @@ public extension Backend {
         guard enabled else { return VendorAgentReply(status: "unavailable", text: "Assistant isn't connected right now.") }
         let ctx: [String: Any] = ["active_role": "VENDOR", "active_listing_id": listingId, "lang": lang, "voice_lang": lang]
         let params: [String: Any?] = ["text": text, "route": "lite", "voice": voice, "context": ctx, "stream": false]
-        guard let data = try? await invoke("assistant", params, timeout: 45),
-              let j = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+        do {
+            let data = try await invoke("assistant", params, timeout: 45)
+            guard let j = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+                return VendorAgentReply(status: "unavailable", text: "Couldn't reach Bucks Shop Assistant right now.")
+            }
+            return Self.parseVendorAgentReply(j)
+        } catch BackendError.http(status: 401, _) {
+            return VendorAgentReply(status: "unauthorized", text: "Please sign in again to use Bucks Shop Assistant.")
+        } catch {
             return VendorAgentReply(status: "unavailable", text: "Couldn't reach Bucks Shop Assistant right now.")
         }
-        return Self.parseVendorAgentReply(j)
     }
 
     private static func parseVendorAgentReply(_ j: [String: Any]) -> VendorAgentReply {
@@ -173,6 +189,7 @@ public extension Backend {
         case "off": text = "Cloud AI is currently turned off."
         case "minor": text = "Cloud AI is only available for adult accounts."
         case "slow": text = "Too many requests — wait a moment and try again."
+        case "unauthorized": text = rawText.isEmpty ? "Please sign in again to use Bucks Shop Assistant." : rawText
         default: text = rawText
         }
         var reply = VendorAgentReply(status: status, text: text)
@@ -184,18 +201,25 @@ public extension Backend {
             reply.actionArgs = (a["args"] as? [String: Any] ?? [:]).mapValues { "\($0)" }
         }
         if let s = j["staged"] as? [String: Any], let sid = s["staged_id"] as? String, !sid.isEmpty {
-            let rows = (s["diff_rows"] as? [[String: Any]] ?? []).map { r -> VendorDiffRow in
+            let rows = (s["diff_rows"] as? [[String: Any]] ?? []).enumerated().map { idx, r -> VendorDiffRow in
                 func snap(_ d: [String: Any]?) -> VendorDiffSnapshot? {
                     guard let d else { return nil }
                     return VendorDiffSnapshot(price: d["price"] as? Int, mrp: d["mrp"] as? Int, stock: d["stock"] as? Int, inStock: d["in_stock"] as? Bool)
                 }
+                let op = r["op"] as? String ?? "UPDATE"
+                let itemId = r["item_id"] as? String
+                let name = r["name"] as? String ?? ""
+                let unit = r["unit"] as? String ?? ""
+                let afterSnap = snap(r["after"] as? [String: Any]) ?? VendorDiffSnapshot()
+                let mrpKey = afterSnap.mrp.map(String.init) ?? ""
                 return VendorDiffRow(
-                    op: r["op"] as? String ?? "UPDATE",
-                    itemId: r["item_id"] as? String,
-                    name: r["name"] as? String ?? "",
-                    unit: r["unit"] as? String ?? "",
+                    id: "\(idx)-\(op)-\(itemId ?? name)-\(unit)-\(mrpKey)",
+                    op: op,
+                    itemId: itemId,
+                    name: name,
+                    unit: unit,
                     before: snap(r["before"] as? [String: Any]),
-                    after: snap(r["after"] as? [String: Any]) ?? VendorDiffSnapshot(),
+                    after: afterSnap,
                     priceChangePct: (r["price_change_pct"] as? NSNumber)?.doubleValue,
                     highRisk: r["high_risk"] as? Bool ?? false
                 )
@@ -211,7 +235,7 @@ public extension Backend {
         }
         if let d = j["daily_summary"] as? [String: Any] {
             var undo: VendorUndoBanner?
-            if let u = d["last_undo"] as? [String: Any], let lid = u["log_id"] as? String {
+            if let u = d["last_undo"] as? [String: Any], let lid = u["log_id"] as? String, !lid.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 undo = VendorUndoBanner(logId: lid, summary: u["summary"] as? String ?? "", itemCount: u["item_count"] as? Int ?? 0, undoUntil: u["undo_until"] as? String ?? "")
             }
             reply.dailySummary = VendorDailySummary(

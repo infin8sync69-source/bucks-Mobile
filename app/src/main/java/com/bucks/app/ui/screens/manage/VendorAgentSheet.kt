@@ -34,6 +34,7 @@ private data class VendorTurn(
     val id: String,
     val mine: Boolean,
     val text: String,
+    val status: String = "ok",
     val choices: List<String> = emptyList(),
     val items: List<VendorAgentItem> = emptyList(),
     val actionTool: String? = null,
@@ -91,6 +92,7 @@ fun VendorAgentSheet(
                 id = "a-${System.nanoTime()}",
                 mine = false,
                 text = r.text,
+                status = r.status,
                 choices = r.choices,
                 items = r.items,
                 actionTool = r.actionTool,
@@ -166,7 +168,9 @@ fun VendorAgentSheet(
                                     scope.launch {
                                         runCatching { BackendAgent.undoChange(undo.logId) }
                                             .onSuccess { res ->
-                                                vm.toast("Reverted ${res.restoredCount} item(s).")
+                                                val baseMsg = "Reverted ${res.restoredCount} item(s)."
+                                                val note = res.stockNote?.trim().orEmpty()
+                                                vm.toast(if (note.isNotEmpty()) "$baseMsg $note" else baseMsg)
                                                 vm.myListings.loadItems(listing.id)
                                                 loadSummary()
                                             }
@@ -277,11 +281,16 @@ fun VendorAgentSheet(
                                 }
                             }
                         }
+                        if (t.status == "consent") {
+                            SmallButton("Open Cloud AI Settings") {
+                                onDismiss()
+                                vm.open(com.bucks.app.ui.nav.Routes.AI_CONSENT)
+                            }
+                        }
                         if (t.actionTool == "vendor_toggle_open") {
                             val targetOnline = t.actionArgs["online"]?.toBooleanStrictOrNull() ?: !listing.online
                             SmallButton(if (targetOnline) "Switch shop open" else "Switch shop closed") {
                                 vm.myListings.setOnline(listing.id, targetOnline)
-                                vm.toast(if (targetOnline) "Shop is now open." else "Shop is now closed.")
                             }
                         }
                         if (t.actionTool == "vendor_order_action") {
@@ -405,6 +414,13 @@ private fun StagedDiffCard(
                 }
                 val beforeP = row.before?.price
                 val afterP = row.after.price
+                val beforeMrp = row.before?.mrp
+                val afterMrp = row.after.mrp
+                val mrpNote = when {
+                    row.op == "INSERT" && afterMrp != null && afterMrp > 0 -> " · MRP ₹$afterMrp"
+                    beforeMrp != afterMrp && afterMrp != null -> if (beforeMrp != null) " · MRP ₹$beforeMrp → ₹$afterMrp" else " · MRP ₹$afterMrp"
+                    else -> ""
+                }
                 val stockNote = when {
                     row.after.inStock == false -> " · Out of stock"
                     row.after.stock != null && row.after.stock != row.before?.stock -> " · Qty ${row.after.stock}"
@@ -412,9 +428,9 @@ private fun StagedDiffCard(
                 }
                 Text(
                     when {
-                        row.op == "INSERT" -> "₹${afterP ?: 0}$stockNote"
-                        beforeP != null && afterP != null && beforeP != afterP -> "₹$beforeP → ₹$afterP$stockNote"
-                        else -> "₹${afterP ?: beforeP ?: 0}$stockNote"
+                        row.op == "INSERT" -> "₹${afterP ?: 0}$mrpNote$stockNote"
+                        beforeP != null && afterP != null && beforeP != afterP -> "₹$beforeP → ₹$afterP$mrpNote$stockNote"
+                        else -> "₹${afterP ?: beforeP ?: 0}$mrpNote$stockNote"
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold,
@@ -422,7 +438,7 @@ private fun StagedDiffCard(
                 )
             }
         }
-        if (isHigh && staged.riskReasons.isNotEmpty()) {
+        if (isHigh) {
             Spacer(Modifier.height(8.dp))
             Column(
                 Modifier
@@ -433,8 +449,12 @@ private fun StagedDiffCard(
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Text("Large change warning", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onErrorContainer)
-                staged.riskReasons.forEach { reason ->
-                    Text("• $reason", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer)
+                if (staged.riskReasons.isEmpty()) {
+                    Text("• This update was flagged as high risk. Please review each row carefully.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer)
+                } else {
+                    staged.riskReasons.forEach { reason ->
+                        Text("• $reason", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer)
+                    }
                 }
             }
             Row(

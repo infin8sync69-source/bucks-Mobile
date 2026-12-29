@@ -80,14 +80,14 @@ struct MyListingsScreen: View {
                     Text(reached ? "100 successful orders reached" : "\(pro.ordersRemaining) / \(limit) orders left")
                         .bucks(.titleSmall).foregroundStyle(reached || nearLimit ? BucksColor.warn : BucksColor.onSurface)
                     Spacer(minLength: 0)
-                    Text(reached ? "₹199/mo Pro" : "\(pro.ordersUsed) used")
+                    Text(reached ? "Pro milestone" : "\(pro.ordersUsed) used")
                         .bucks(.labelSmall).foregroundStyle(BucksColor.onSurfaceVariant)
                 }
                 ProgressView(value: progress)
                     .tint(reached || nearLimit ? BucksColor.warn : BucksColor.primary)
                     .padding(.top, 8)
                 if reached || nearLimit {
-                    Muted(reached ? "Your Pro milestone notice is active. Check Bucks ID anytime." : "Auto-deducts per completed order. ₹199/mo Pro applies after \(limit).").padding(.top, 6)
+                    Muted(reached ? "Your Pro milestone notice is active. Check Bucks ID anytime." : "Counts each completed order toward your \(limit)-order free quota. Check Bucks ID for status.").padding(.top, 6)
                 }
             }
         }

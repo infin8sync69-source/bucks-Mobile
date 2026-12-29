@@ -5,6 +5,7 @@
 set search_path = public, extensions;
 
 alter table public.pro_plans add column if not exists payment_url text;
+create unique index if not exists pro_orders_payment_id_uq on public.pro_orders (payment_id) where payment_id is not null;
 
 -- Activate unified Pro packages with razorpay.me/@buckstech links; disable legacy separate BIKE track plans.
 insert into public.pro_plans (code, track, label, months, price_paise, badge, sort_order, active, payment_url) values
@@ -81,23 +82,27 @@ begin
   end if;
 
   if v_profile is null and length(digits) = 10 then
-    select pp.profile_id into v_profile
+    select case when count(*) = 1 then min(pp.profile_id::text)::uuid end
+      into v_profile
       from public.profile_private pp
-     where right(regexp_replace(coalesce(pp.phone, ''), '\D', '', 'g'), 10) = digits
-     limit 1;
+     where right(regexp_replace(coalesce(pp.phone, ''), '\D', '', 'g'), 10) = digits;
   end if;
 
   if v_profile is null then
-    return jsonb_build_object('matched', false, 'reason', 'no profile found for note or contact');
+    return jsonb_build_object('matched', false, 'reason', 'no unique profile found for note or contact');
+  end if;
+
+  -- Claim payment_id/order_id atomically before locking pro_memberships or sending push.
+  insert into public.pro_orders (order_id, profile_id, plan_code, amount_paise, currency, status, payment_id, paid_at)
+  values ('link_' || p_payment_id, v_profile, plan.code, plan.price_paise, 'INR', 'PAID', p_payment_id, now())
+  on conflict do nothing;
+  if not found then
+    return jsonb_build_object('matched', true, 'already_paid', true);
   end if;
 
   select * into existing from public.pro_memberships where profile_id = v_profile and track = 'BUSINESS' for update;
   base_ts := case when found and existing.valid_till > now() then existing.valid_till else now() end;
   new_till := base_ts + make_interval(months => plan.months);
-
-  insert into public.pro_orders (order_id, profile_id, plan_code, amount_paise, currency, status, payment_id, paid_at)
-  values ('link_' || p_payment_id, v_profile, plan.code, plan.price_paise, 'INR', 'PAID', p_payment_id, now())
-  on conflict (order_id) do nothing;
 
   insert into public.pro_memberships (profile_id, track, plan_code, status, is_trial, valid_from, valid_till, last_order_id, last_payment_id, updated_at)
   values (v_profile, 'BUSINESS', plan.code, 'ACTIVE', false, coalesce(existing.valid_from, now()), new_till, 'link_' || p_payment_id, p_payment_id, now())

@@ -63,6 +63,7 @@ fun CloudOrderScreen(vm: BucksViewModel, orderId: String, onBack: () -> Unit, on
     var proofUrl by remember { mutableStateOf<String?>(null) }
     var showNoteEdit by remember { mutableStateOf(false) }
     var showIssue by remember { mutableStateOf(false) }
+    var showResolveIssue by remember { mutableStateOf(false) }
     var showSmartAccept by remember { mutableStateOf(false) }
     var showAssign by remember { mutableStateOf(false) }
     var showUnavailable by remember { mutableStateOf(false) }
@@ -129,13 +130,30 @@ fun CloudOrderScreen(vm: BucksViewModel, orderId: String, onBack: () -> Unit, on
                 OrderStepStrip(o.status, o.deliveryMode, Modifier.padding(top = 12.dp))
                 if (!o.issueFlag.isNullOrBlank()) Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     IssueFlagBanner(o.issueFlag, o.issueNote)
-                    SmallButton(if (resBusy) "Updating…" else "Mark issue resolved", tonal = true, enabled = !resBusy) {
-                        resBusy = true
-                        scope.launch {
-                            runCatching { ResilienceBackend.resolveOrderIssue(o.id, "Confirmed resolved") }
-                                .onSuccess { reload(); vm.toast("Order issue marked resolved.") }
-                                .onFailure { vm.toast(resilienceErr(it)) }
-                            resBusy = false
+                    if (o.issueFlag != "ITEM_UNAVAILABLE") {
+                        SmallButton(if (resBusy) "Updating…" else "Mark issue resolved", tonal = true, enabled = !resBusy) {
+                            showResolveIssue = true
+                        }
+                    }
+                } else if (o.issueNote.isNotBlank() || (!o.resolutionActor.isNullOrBlank() && o.status !in setOf("CANCELLED", "REJECTED", "DELIVERY_FAILED"))) {
+                    BucksCard(Modifier.padding(top = 10.dp), padding = 12) {
+                        Row(verticalAlignment = Alignment.Top) {
+                            Icon(Icons.Rounded.CheckCircle, null, Modifier.size(18.dp), tint = MaterialTheme.status.good)
+                            Column(Modifier.padding(start = 8.dp)) {
+                                val actorLabel = when (o.resolutionActor) {
+                                    "BUYER" -> "customer"
+                                    "SHOP" -> "shop"
+                                    "DRIVER" -> "driver"
+                                    "SYSTEM" -> "system"
+                                    else -> o.resolutionActor?.lowercase().orEmpty()
+                                }
+                                Text(
+                                    if (actorLabel.isNotBlank()) "Issue resolved by $actorLabel" else "Issue resolved",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.status.good
+                                )
+                                if (o.issueNote.isNotBlank()) Muted(o.issueNote, Modifier.padding(top = 2.dp))
+                            }
                         }
                     }
                 }
@@ -153,7 +171,7 @@ fun CloudOrderScreen(vm: BucksViewModel, orderId: String, onBack: () -> Unit, on
                     }, modifier = Modifier.padding(top = 10.dp))
                 }
                 val itemOffer = o.itemChange?.asItemChangeOffer()
-                if (!vendor && itemOffer != null) {
+                if (!vendor && orderLive(o.status) && itemOffer != null) {
                     ItemChangeBanner(itemOffer, busy = resBusy, onAccept = {
                         resBusy = true; scope.launch { runCatching { ResilienceBackend.approveOrderItemChange(o.id, true) }.onSuccess { reload(); vm.toast("Updated order confirmed.") }.onFailure { vm.toast(resilienceErr(it)) }; resBusy = false }
                     }, onCancel = {
@@ -172,21 +190,27 @@ fun CloudOrderScreen(vm: BucksViewModel, orderId: String, onBack: () -> Unit, on
                     (o.status in setOf("ACCEPTED", "READY") && curTask != null && curTask.status in setOf("NO_DRIVER", "SEARCHING") && taskWaitS >= 90L) ||
                     (o.deliveryMode == "SHIP" && o.status == "ACCEPTED" && shipAgeS >= 48L * 3600L)
                 )
-                if (canEscape) {
-                    val canBoost = curTask != null && curTask.status in setOf("SEARCHING", "NO_DRIVER")
-                    val canPickup = o.deliveryMode in setOf("MARKETPLACE", "STORE_RIDER", "SELF_DELIVERY")
+                val totalQty = o.lines.sumOf { it.qty }
+                val isLargeOrder = totalQty >= 8 || o.subtotal >= 1500
+                val canAutoOffer = !vendor && !o.allowAutoDelivery && o.deliveryMode == "MARKETPLACE" &&
+                    o.status in setOf("PLACED", "FINDING_RIDER", "ACCEPTED", "READY") &&
+                    curTask != null && curTask.status in setOf("SEARCHING", "NO_DRIVER")
+                if (canAutoOffer) {
                     var autoQuote by remember(o.id, curTask?.status) { mutableStateOf<com.bucks.app.data.AutoDeliveryQuote?>(null) }
-                    LaunchedEffect(o.id, canBoost, o.deliveryMode) {
-                        if (canBoost && o.deliveryMode == "MARKETPLACE") {
-                            autoQuote = ResilienceBackend.autoDeliveryQuote(o.id)
-                        }
+                    LaunchedEffect(o.id, curTask?.status, o.deliveryMode, o.allowAutoDelivery) {
+                        autoQuote = ResilienceBackend.autoDeliveryQuote(o.id)
                     }
                     autoQuote?.let { q ->
                         if (q.autoFee > 0 && q.autosOnline > 0) {
+                            val titleText = when {
+                                q.autoSuggestReason == "LARGE_ORDER" || isLargeOrder -> "Large order — optional Auto delivery"
+                                q.autoSuggestReason == "NO_BIKE" || q.autoSuggested -> "No bike rider nearby — voluntary Auto delivery"
+                                else -> "Optional Auto delivery"
+                            }
                             BucksCard(Modifier.padding(top = 10.dp), padding = 14) {
-                                Text("No bike rider nearby — voluntary Auto delivery", style = MaterialTheme.typography.titleSmall)
+                                Text(titleText, style = MaterialTheme.typography.titleSmall)
                                 Muted(
-                                    "Upfront price: ₹${q.autoFee} (${if (q.extraFee > 0) "+₹${q.extraFee} vs bike ₹${q.bikeFee}" else "same as bike"}) · ${q.distanceKm} km · ${q.autosOnline} auto${if (q.autosOnline == 1) "" else "s"} online. We only switch if you approve.",
+                                    "Bike riders are tried first. Upfront Auto price: ₹${q.autoFee} (${if (q.extraFee > 0) "+₹${q.extraFee} vs bike ₹${q.bikeFee}" else "same as bike"}) · ${q.distanceKm} km · ${q.autosOnline} auto${if (q.autosOnline == 1) "" else "s"} online. We only switch if you approve.",
                                     Modifier.padding(top = 4.dp)
                                 )
                                 SmallButton(
@@ -209,6 +233,12 @@ fun CloudOrderScreen(vm: BucksViewModel, orderId: String, onBack: () -> Unit, on
                             }
                         }
                     }
+                } else if (!vendor && o.allowAutoDelivery && curTask != null && curTask.status in setOf("SEARCHING", "NO_DRIVER")) {
+                    Notice("Auto delivery approved — ringing nearby autos.", Modifier.padding(top = 10.dp))
+                }
+                if (canEscape) {
+                    val canBoost = curTask != null && curTask.status in setOf("SEARCHING", "NO_DRIVER")
+                    val canPickup = o.deliveryMode in setOf("MARKETPLACE", "STORE_RIDER", "SELF_DELIVERY")
                     BuyerEscapePanel(canBoost = canBoost, canPickup = canPickup, boostTotal = o.boostFee, busy = resBusy,
                         onBoost = { amt -> resBusy = true; scope.launch { runCatching { ResilienceBackend.buyerEscapeOrder(o.id, "BOOST", amt) }.onSuccess { reload(); task = runCatching { commerce.taskForOrder(orderId) }.getOrNull(); vm.toast("Added +₹$amt — ringing riders again!") }.onFailure { vm.toast(resilienceErr(it)) }; resBusy = false } },
                         onPickup = { resBusy = true; scope.launch { runCatching { ResilienceBackend.buyerEscapeOrder(o.id, "PICKUP", 0) }.onSuccess { reload(); vm.toast("Switched to Pickup (₹0 fee).") }.onFailure { vm.toast(resilienceErr(it)) }; resBusy = false } },
@@ -388,6 +418,33 @@ fun CloudOrderScreen(vm: BucksViewModel, orderId: String, onBack: () -> Unit, on
     }
     if (showIssue) ReportIssueSheet(busy = resBusy, onDismiss = { showIssue = false }) { issue, note ->
         resBusy = true; scope.launch { runCatching { ResilienceBackend.reportOrderIssue(orderId, issue, note) }.onSuccess { showIssue = false; reload(); vm.toast("Issue reported — the other side was alerted.") }.onFailure { vm.toast(resilienceErr(it)) }; resBusy = false }
+    }
+    if (showResolveIssue && o != null) {
+        var resolveNote by remember(o.id) { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { if (!resBusy) showResolveIssue = false },
+            title = { Text("Mark issue resolved") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Muted("Add an optional note (for example, UPI reference or what was settled). Both sides will see it.")
+                    BucksField(resolveNote, { resolveNote = it.take(260) }, "Resolution note (optional)", "e.g. UPI received · Ref 1234", singleLine = false, minLines = 2)
+                }
+            },
+            confirmButton = {
+                Button({
+                    resBusy = true
+                    scope.launch {
+                        runCatching { ResilienceBackend.resolveOrderIssue(o.id, resolveNote.trim()) }
+                            .onSuccess { showResolveIssue = false; reload(); vm.toast("Order issue marked resolved.") }
+                            .onFailure { vm.toast(resilienceErr(it)) }
+                        resBusy = false
+                    }
+                }, enabled = !resBusy) { Text(if (resBusy) "Updating…" else "Resolve") }
+            },
+            dismissButton = {
+                TextButton({ showResolveIssue = false }, enabled = !resBusy) { Text("Cancel") }
+            }
+        )
     }
     if (showSmartAccept && o != null) SmartAcceptSheet(supply, busy = resBusy, onDismiss = { showSmartAccept = false }, onChoice = { mode ->
         resBusy = true; scope.launch { runCatching { ResilienceBackend.acceptOrderSmart(orderId, mode, null) }.onSuccess { showSmartAccept = false; reload(); vm.toast("Order updated.") }.onFailure { vm.toast(resilienceErr(it)) }; resBusy = false }

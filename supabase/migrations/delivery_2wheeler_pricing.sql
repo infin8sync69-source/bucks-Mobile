@@ -20,7 +20,8 @@ alter table public.vehicles add constraint vehicles_per_km_price_range
 insert into public.settings (key, value) values ('delivery_radius_m', 3000)
 on conflict (key) do nothing;
 
--- Ensure push_tasks fires on every new DELIVERY task insert and when only_riders widens after exclusive timeout.
+-- Ensure push_tasks fires on every new DELIVERY task insert, when only_riders widens after exclusive timeout,
+-- and when wave_sent expands to Wave 2/3.
 drop trigger if exists push_tasks on public.tasks;
-create trigger push_tasks after insert or update of status, only_riders on public.tasks
+create trigger push_tasks after insert or update of status, only_riders, wave_sent on public.tasks
   for each row execute function public.push_notify();

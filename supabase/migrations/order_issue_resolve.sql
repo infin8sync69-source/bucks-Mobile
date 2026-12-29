@@ -6,6 +6,11 @@
 -- ============================================================================
 set search_path = public, extensions;
 
+alter table public.orders add column if not exists issue_raised_by text;
+alter table public.orders drop constraint if exists orders_issue_raised_by_ok;
+alter table public.orders add constraint orders_issue_raised_by_ok
+  check (issue_raised_by is null or issue_raised_by in ('BUYER', 'SHOP', 'DRIVER', 'SYSTEM'));
+
 create or replace function public.resolve_order_issue(
   p_order uuid,
   p_note text default ''
@@ -35,6 +40,15 @@ begin
   end if;
 
   old_flag := o.issue_flag;
+  if actor = 'BUYER' then
+    if old_flag = 'PAYMENT_ISSUE' and coalesce(o.issue_raised_by, 'SHOP') <> 'BUYER' then
+      raise exception 'only the shop can confirm a payment issue is resolved';
+    end if;
+    if old_flag = 'ITEM_UNAVAILABLE' and o.item_change is not null then
+      raise exception 'respond to the item update before resolving this issue';
+    end if;
+  end if;
+
   target_note := case
     when clean_note <> '' then 'Resolved (' || actor || '): ' || clean_note
     else ''
@@ -43,6 +57,7 @@ begin
   update public.orders
      set issue_flag = null,
          issue_note = target_note,
+         issue_raised_by = null,
          resolution_actor = actor
    where id = o.id;
 

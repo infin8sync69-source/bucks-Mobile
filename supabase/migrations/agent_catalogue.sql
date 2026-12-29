@@ -83,7 +83,7 @@ begin
         from public.items i
        where i.listing_id = p_listing
        order by i.sort, i.name
-       limit 40;
+       limit 51;
   else
     return query
       select i.id, i.kind, i.name, i.price, i.mrp, i.unit,
@@ -102,7 +102,7 @@ begin
               else 3 end,
          extensions.similarity(lower(i.name), lower(q)) desc,
          i.name
-       limit 25;
+       limit 51;
   end if;
 end $$;
 
@@ -131,29 +131,29 @@ begin
   end if;
 
   select
-    count(*) filter (where (o.created_at at time zone 'Asia/Kolkata')::date = v_today),
+    coalesce(count(*) filter (where (o.created_at at time zone 'Asia/Kolkata')::date = v_today), 0),
     coalesce(sum(o.subtotal) filter (
       where (o.created_at at time zone 'Asia/Kolkata')::date = v_today
-        and o.status in ('ACCEPTED', 'READY', 'PICKED_UP', 'DELIVERED')
+        and o.status in ('ACCEPTED', 'READY', 'PICKED_UP', 'SHIPPED', 'DELIVERED')
     ), 0),
-    count(*) filter (where o.status in ('PLACED', 'FINDING_RIDER')),
-    count(*) filter (where o.status in ('ACCEPTED', 'READY', 'PICKED_UP')),
-    count(*) filter (
+    coalesce(count(*) filter (where o.status in ('PLACED', 'FINDING_RIDER')), 0),
+    coalesce(count(*) filter (where o.status in ('ACCEPTED', 'READY', 'PICKED_UP', 'SHIPPED')), 0),
+    coalesce(count(*) filter (
       where (o.created_at at time zone 'Asia/Kolkata')::date = v_today
         and o.status = 'DELIVERED'
-    ),
-    count(*) filter (
+    ), 0),
+    coalesce(count(*) filter (
       where (o.created_at at time zone 'Asia/Kolkata')::date = v_today
         and o.status in ('CANCELLED', 'REJECTED')
-    )
+    ), 0)
   into v_orders_today, v_revenue_today, v_pending, v_active, v_delivered, v_cancelled
   from public.orders o
   where o.listing_id = p_listing;
 
   select
-    count(*),
-    count(*) filter (where not i.in_stock or coalesce(i.stock, 1) = 0),
-    count(*) filter (where i.stock is not null and i.stock between 1 and 5)
+    coalesce(count(*), 0),
+    coalesce(count(*) filter (where not i.in_stock or coalesce(i.stock, 1) = 0), 0),
+    coalesce(count(*) filter (where i.stock is not null and i.stock between 1 and 5), 0)
   into v_total_items, v_oos, v_low
   from public.items i
   where i.listing_id = p_listing;
@@ -179,15 +179,15 @@ begin
   return jsonb_build_object(
     'listing_id', p_listing,
     'date_ist', v_today,
-    'orders_today', v_orders_today,
-    'revenue_today', v_revenue_today,
-    'pending_orders', v_pending,
-    'active_orders', v_active,
-    'delivered_today', v_delivered,
-    'cancelled_today', v_cancelled,
-    'total_items', v_total_items,
-    'out_of_stock_count', v_oos,
-    'low_stock_count', v_low,
+    'orders_today', coalesce(v_orders_today, 0),
+    'revenue_today', coalesce(v_revenue_today, 0),
+    'pending_orders', coalesce(v_pending, 0),
+    'active_orders', coalesce(v_active, 0),
+    'delivered_today', coalesce(v_delivered, 0),
+    'cancelled_today', coalesce(v_cancelled, 0),
+    'total_items', coalesce(v_total_items, 0),
+    'out_of_stock_count', coalesce(v_oos, 0),
+    'low_stock_count', coalesce(v_low, 0),
     'last_undo', v_undo
   );
 end $$;
@@ -441,6 +441,12 @@ declare
   v_id uuid;
   cur public.items;
   v_after jsonb;
+  v_new_price int;
+  v_new_mrp int;
+  v_new_stock int;
+  v_new_in_stock boolean;
+  v_pct numeric;
+  v_row_high boolean;
   v_before_snap jsonb := '[]'::jsonb;
   v_after_snap jsonb := '[]'::jsonb;
   v_applied int := 0;
@@ -474,31 +480,53 @@ begin
        where id = v_id and listing_id = st.listing_id for update;
       if not found then continue; end if;
 
+      v_new_price := (v_after->>'price')::int;
+      v_new_mrp := case when v_after->'mrp' = 'null'::jsonb or v_after->>'mrp' is null
+                        then null else (v_after->>'mrp')::int end;
+      v_new_stock := case when v_after->'stock' = 'null'::jsonb or v_after->>'stock' is null
+                          then null else (v_after->>'stock')::int end;
+      v_new_in_stock := coalesce((v_after->>'in_stock')::boolean, cur.in_stock);
+
+      v_pct := null;
+      v_row_high := false;
+      if cur.price > 0 and v_new_price <> cur.price then
+        v_pct := round((((v_new_price - cur.price)::numeric / cur.price::numeric) * 100)::numeric, 1);
+        if abs(v_pct) > 25 then
+          v_row_high := true;
+        end if;
+      end if;
+      if v_new_price < 5 and v_new_price <> cur.price then
+        v_row_high := true;
+      end if;
+      if v_row_high and st.risk_level <> 'HIGH' and not coalesce(p_ack_high_risk, false) then
+        raise exception 'price changed since preview; please preview again';
+      end if;
+
       v_before_snap := v_before_snap || jsonb_build_array(jsonb_build_object(
         'op', 'UPDATE',
         'item_id', cur.id,
         'price', cur.price,
         'mrp', cur.mrp,
         'stock', cur.stock,
+        'before_stock', cur.stock,
+        'after_stock', v_new_stock,
         'in_stock', cur.in_stock
       ));
 
       update public.items
-         set price = (v_after->>'price')::int,
-             mrp = case when v_after->'mrp' = 'null'::jsonb or v_after->>'mrp' is null
-                        then null else (v_after->>'mrp')::int end,
-             stock = case when v_after->'stock' = 'null'::jsonb or v_after->>'stock' is null
-                          then null else (v_after->>'stock')::int end,
-             in_stock = coalesce((v_after->>'in_stock')::boolean, cur.in_stock)
+         set price = v_new_price,
+             mrp = v_new_mrp,
+             stock = v_new_stock,
+             in_stock = v_new_in_stock
        where id = cur.id and listing_id = st.listing_id;
 
       v_after_snap := v_after_snap || jsonb_build_array(jsonb_build_object(
         'op', 'UPDATE',
         'item_id', cur.id,
-        'price', (v_after->>'price')::int,
-        'mrp', v_after->'mrp',
-        'stock', v_after->'stock',
-        'in_stock', coalesce((v_after->>'in_stock')::boolean, cur.in_stock)
+        'price', v_new_price,
+        'mrp', v_new_mrp,
+        'stock', v_new_stock,
+        'in_stock', v_new_in_stock
       ));
       v_applied := v_applied + 1;
     else
@@ -560,6 +588,15 @@ declare
   r jsonb;
   v_op text;
   v_id uuid;
+  cur public.items;
+  v_before_stock int;
+  v_after_stock_json jsonb;
+  v_after_stock int;
+  v_target_stock int;
+  v_target_in_stock boolean;
+  v_stock_adjusted boolean := false;
+  v_adjusted_count int := 0;
+  v_stock_note text := null;
   v_restored int := 0;
 begin
   if my is null then raise exception 'sign in first'; end if;
@@ -578,15 +615,60 @@ begin
     v_op := r->>'op';
     v_id := (r->>'item_id')::uuid;
     if v_op = 'UPDATE' then
+      select * into cur from public.items
+       where id = v_id and listing_id = lg.listing_id for update;
+      if not found then continue; end if;
+
+      v_before_stock := case
+        when r ? 'before_stock' then
+          case when r->'before_stock' = 'null'::jsonb or r->>'before_stock' is null
+               then null else (r->>'before_stock')::int end
+        when r->'stock' = 'null'::jsonb or r->>'stock' is null then null
+        else (r->>'stock')::int
+      end;
+
+      if r ? 'after_stock' then
+        v_after_stock_json := r->'after_stock';
+      else
+        select a->'stock' into v_after_stock_json
+          from jsonb_array_elements(lg.after_snapshot) a
+         where a->>'op' = 'UPDATE' and a->>'item_id' = r->>'item_id'
+         limit 1;
+      end if;
+      v_after_stock := case
+        when v_after_stock_json is null or v_after_stock_json = 'null'::jsonb
+          or nullif(btrim(coalesce(v_after_stock_json #>> '{}', '')), '') is null
+        then null
+        else (v_after_stock_json #>> '{}')::int
+      end;
+
+      if cur.stock is distinct from v_after_stock then
+        v_stock_adjusted := true;
+        v_adjusted_count := v_adjusted_count + 1;
+        if cur.stock is not null and v_before_stock is not null and v_after_stock is not null then
+          v_target_stock := greatest(0, cur.stock + (v_before_stock - v_after_stock));
+          v_target_in_stock := case
+            when v_target_stock = 0 then false
+            when v_before_stock = v_after_stock then cur.in_stock
+            else coalesce((r->>'in_stock')::boolean, true)
+          end;
+        else
+          v_target_stock := cur.stock;
+          v_target_in_stock := case when cur.stock = 0 then false else cur.in_stock end;
+        end if;
+      else
+        v_target_stock := v_before_stock;
+        v_target_in_stock := coalesce((r->>'in_stock')::boolean, true);
+      end if;
+
       update public.items
          set price = (r->>'price')::int,
              mrp = case when r->'mrp' = 'null'::jsonb or r->>'mrp' is null
                         then null else (r->>'mrp')::int end,
-             stock = case when r->'stock' = 'null'::jsonb or r->>'stock' is null
-                          then null else (r->>'stock')::int end,
-             in_stock = coalesce((r->>'in_stock')::boolean, true)
-       where id = v_id and listing_id = lg.listing_id;
-      if found then v_restored := v_restored + 1; end if;
+             stock = v_target_stock,
+             in_stock = v_target_in_stock
+       where id = cur.id and listing_id = lg.listing_id;
+      v_restored := v_restored + 1;
     elsif v_op = 'INSERT' then
       delete from public.items where id = v_id and listing_id = lg.listing_id;
       if found then v_restored := v_restored + 1; end if;
@@ -595,11 +677,18 @@ begin
 
   update public.catalogue_change_log set undone_at = now() where id = lg.id;
 
+  if v_stock_adjusted then
+    v_stock_note := 'Stock changed since apply — adjusted safely for ' || v_adjusted_count ||
+      ' item' || case when v_adjusted_count = 1 then '' else 's' end || '; please review stock.';
+  end if;
+
   return jsonb_build_object(
     'log_id', lg.id,
     'listing_id', lg.listing_id,
     'restored_count', v_restored,
-    'summary', lg.summary
+    'summary', lg.summary,
+    'stock_adjusted', v_stock_adjusted,
+    'stock_note', v_stock_note
   );
 end $$;
 

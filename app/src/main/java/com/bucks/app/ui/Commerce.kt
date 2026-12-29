@@ -100,6 +100,9 @@ class Commerce(private val scope: CoroutineScope, private val social: Social, pr
         if (listing == null || listing.status != "LIVE") {
             toast("This shop isn't accepting orders right now."); return@go
         }
+        if (!listing.online) {
+            toast("This shop is closed right now."); return@go
+        }
         val liveItems = runCatching { Backend.items(order.listingId) }.getOrNull()
         if (liveItems == null) {
             toast("Couldn't check live stock. Try again."); return@go
@@ -274,7 +277,7 @@ class Commerce(private val scope: CoroutineScope, private val social: Social, pr
         if (liveListing != listingId) { stopOrders(); vendorOrders = emptyList(); vendorLoaded = false }
         go { val rows = Backend.vendorOrders(listingId); vendorOrders = rows; vendorLoaded = true; social.namesFor(rows.map { it.buyerId }); rows.forEach { orders[it.id] = it }
             // Each local delivery in progress: who has it, or that nobody does yet (the shop can ring again or send its rider).
-            rows.filter { it.status in setOf("ACCEPTED", "READY", "PICKED_UP") && it.deliveryMode !in setOf("PICKUP", "SHIP") }.forEach { runCatching { refreshDelivery(it.id) } }
+            rows.filter { it.status in setOf("FINDING_RIDER", "ACCEPTED", "READY", "PICKED_UP") && it.deliveryMode !in setOf("PICKUP", "SHIP") }.forEach { runCatching { refreshDelivery(it.id) } }
             runCatching { riders[listingId] = DeliveryBackend.storeRiders(listingId) } }
         if (liveListing == listingId && liveJob?.isActive == true) return
         stopOrders()   // a channel whose collector died is closed before a new one opens

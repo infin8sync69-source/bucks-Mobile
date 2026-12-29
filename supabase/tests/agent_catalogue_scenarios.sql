@@ -8,6 +8,7 @@ declare
   v_rice uuid; v_oil uuid;
   v_st jsonb; v_app jsonb; v_undo jsonb; v_sum jsonb;
   v_err boolean;
+  v_err_msg text;
 begin
   perform set_config('request.jwt.claims', json_build_object('sub', 'ag_owner')::text, true);
   v_owner := (public.ensure_profile('Agent Owner', '9000099001')).id;
@@ -48,7 +49,8 @@ begin
     raise exception 'FAIL fuzzy lookup missed Sona Masoori Rice';
   end if;
   v_sum := public.vendor_daily_summary(v_listing);
-  if (v_sum->>'total_items')::int <> 2 or (v_sum->>'low_stock_count')::int <> 1 then
+  if (v_sum->>'total_items')::int <> 2 or (v_sum->>'low_stock_count')::int <> 1
+     or (v_sum->>'orders_today')::int <> 0 or (v_sum->>'revenue_today')::bigint <> 0 then
     raise exception 'FAIL summary mismatch: %', v_sum;
   end if;
 
@@ -79,11 +81,109 @@ begin
   exception when others then v_err := true; end;
   if not v_err then raise exception 'FAIL nonce replay succeeded'; end if;
 
-  -- Undo restores Rice back to 60
+  -- Undo restores Rice back to 60 (no concurrent stock change)
   v_undo := public.undo_catalogue_change((v_app->>'log_id')::uuid);
   if (select price from public.items where id = v_rice) <> 60 then
     raise exception 'FAIL undo did not restore price to 60';
   end if;
+  if coalesce((v_undo->>'stock_adjusted')::boolean, true) or v_undo->'stock_note' <> 'null'::jsonb then
+    raise exception 'FAIL unexpected stock_adjusted on clean undo: %', v_undo;
+  end if;
+
+  -- TOCTOU circuit breaker: MEDIUM (>15%, <=25%) escalates to HIGH (>25%) after concurrent price change
+  v_st := public.stage_vendor_catalogue_diff(
+    v_listing,
+    jsonb_build_array(jsonb_build_object('item_id', v_rice, 'price', 50)),
+    'medium drop'
+  );
+  if (v_st->>'risk_level') <> 'MEDIUM' then
+    raise exception 'FAIL expected MEDIUM risk for 60->50: %', v_st;
+  end if;
+  update public.items set price = 100 where id = v_rice;
+  v_err := false; v_err_msg := '';
+  begin
+    perform public.apply_staged_catalogue_action((v_st->>'staged_id')::uuid, false);
+  exception when others then
+    v_err := true; v_err_msg := sqlerrm;
+  end;
+  if not v_err or v_err_msg not like '%price changed since preview; please preview again%' then
+    raise exception 'FAIL TOCTOU >25%% swing did not abort cleanly (err=%, msg=%)', v_err, v_err_msg;
+  end if;
+  if (select price from public.items where id = v_rice) <> 100 then
+    raise exception 'FAIL TOCTOU rollback left wrong price';
+  end if;
+
+  -- TOCTOU circuit breaker: LOW unchanged price <₹5 escalates after concurrent price raise
+  update public.items set price = 4 where id = v_rice;
+  v_st := public.stage_vendor_catalogue_diff(
+    v_listing,
+    jsonb_build_array(jsonb_build_object('item_id', v_rice, 'price', 4, 'stock', 25)),
+    'restock low price'
+  );
+  if (v_st->>'risk_level') <> 'LOW' then
+    raise exception 'FAIL expected LOW risk for unchanged price: %', v_st;
+  end if;
+  update public.items set price = 10 where id = v_rice;
+  v_err := false; v_err_msg := '';
+  begin
+    perform public.apply_staged_catalogue_action((v_st->>'staged_id')::uuid, false);
+  exception when others then
+    v_err := true; v_err_msg := sqlerrm;
+  end;
+  if not v_err or v_err_msg not like '%price changed since preview; please preview again%' then
+    raise exception 'FAIL TOCTOU <₹5 floor did not abort cleanly (err=%, msg=%)', v_err, v_err_msg;
+  end if;
+  update public.items set price = 60, stock = 20, in_stock = true where id = v_rice;
+
+  -- 24h Undo concurrent stock safety: apply 20->50, sell 3 (cur=47), undo -> 47+(20-50)=17
+  v_st := public.stage_vendor_catalogue_diff(
+    v_listing,
+    jsonb_build_array(jsonb_build_object('item_id', v_rice, 'price', 65, 'stock', 50)),
+    'restock and nudge'
+  );
+  v_app := public.apply_staged_catalogue_action((v_st->>'staged_id')::uuid, false);
+  update public.items set stock = 47 where id = v_rice;
+  v_undo := public.undo_catalogue_change((v_app->>'log_id')::uuid);
+  if (select price from public.items where id = v_rice) <> 60
+     or (select stock from public.items where id = v_rice) <> 17
+     or not coalesce((v_undo->>'stock_adjusted')::boolean, false)
+     or coalesce(v_undo->>'stock_note', '') = '' then
+    raise exception 'FAIL delta-stock undo mismatch: rice=(%,%), undo=%',
+      (select price from public.items where id = v_rice),
+      (select stock from public.items where id = v_rice), v_undo;
+  end if;
+
+  -- Price-only undo preserves subsequent order deduction (17 -> 12)
+  v_st := public.stage_vendor_catalogue_diff(
+    v_listing,
+    jsonb_build_array(jsonb_build_object('item_id', v_rice, 'price', 62)),
+    'small nudge'
+  );
+  v_app := public.apply_staged_catalogue_action((v_st->>'staged_id')::uuid, false);
+  update public.items set stock = 12 where id = v_rice;
+  v_undo := public.undo_catalogue_change((v_app->>'log_id')::uuid);
+  if (select price from public.items where id = v_rice) <> 60
+     or (select stock from public.items where id = v_rice) <> 12
+     or not coalesce((v_undo->>'stock_adjusted')::boolean, false) then
+    raise exception 'FAIL price-only undo overwrote concurrent stock: stock=%, undo=%',
+      (select stock from public.items where id = v_rice), v_undo;
+  end if;
+
+  -- Delta-stock undo clamps at 0 and marks in_stock=false
+  v_st := public.stage_vendor_catalogue_diff(
+    v_listing,
+    jsonb_build_array(jsonb_build_object('item_id', v_rice, 'stock', 40)),
+    'big restock'
+  );
+  v_app := public.apply_staged_catalogue_action((v_st->>'staged_id')::uuid, false);
+  update public.items set stock = 5 where id = v_rice;
+  v_undo := public.undo_catalogue_change((v_app->>'log_id')::uuid);
+  if (select stock from public.items where id = v_rice) <> 0
+     or (select in_stock from public.items where id = v_rice)
+     or not coalesce((v_undo->>'stock_adjusted')::boolean, false) then
+    raise exception 'FAIL clamped delta-stock undo mismatch: undo=%', v_undo;
+  end if;
+  update public.items set stock = 20, in_stock = true where id = v_rice;
 
   -- Draft INSERT + Undo deletes draft cleanly
   v_st := public.stage_vendor_catalogue_diff(

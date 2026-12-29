@@ -8,7 +8,18 @@ declare
   v_listing uuid; v_order uuid; v_task uuid;
   v_auto_veh uuid; v_bike_veh uuid;
   v_q record;
+  v_sr_r record;
+  v_q_large record;
+  v_q_boost record;
+  v_order_boost uuid;
+  v_task_boost uuid;
+  v_order_large uuid;
+  v_item_large uuid;
+  v_order_item_large uuid;
+  v_ord_after record;
+  v_task_after record;
   v_res jsonb;
+  v_res_boost jsonb;
   v_refused boolean := false;
 begin
   perform set_config('request.jwt.claims', json_build_object('sub', 'ad_owner')::text, true);
@@ -94,4 +105,84 @@ begin
     raise exception 'FAIL auto could not claim consented delivery';
   end if;
   raise notice 'ok auto claimed consented delivery at upfront fee';
+
+  -- AUTO_ONLY readiness + MARKETPLACE checkout allowed when bikes_online = 0 and autos_online > 0
+  update public.settings set value = 1 where key = 'enforce_supply_gates';
+  update public.driver_presence set online = false where profile_id = v_bike;
+
+  perform set_config('request.jwt.claims', json_build_object('sub', 'ad_buyer')::text, true);
+  select * into v_sr_r from public.shop_delivery_readiness(v_listing);
+  if v_sr_r.bikes_online <> 0 or v_sr_r.autos_online < 1
+     or v_sr_r.marketplace_state <> 'AUTO_ONLY'
+     or not coalesce(v_sr_r.auto_suggested, false)
+     or v_sr_r.auto_suggest_reason <> 'NO_BIKE' then
+    raise exception 'FAIL expected AUTO_ONLY + NO_BIKE readiness, got %', v_sr_r;
+  end if;
+  raise notice 'ok shop_delivery_readiness reports AUTO_ONLY and NO_BIKE';
+
+  insert into public.orders (listing_id, buyer_id, lines, subtotal, delivery_fee, boost_fee, fee_paid_by, delivery_mode, status, allow_auto_delivery, drop_location, drop_label, accept_by)
+  values (v_listing, v_buyer, '[{"name":"Dosa","qty":1,"price":100}]'::jsonb, 100, 36, 20, 'BUYER', 'MARKETPLACE', 'PLACED', true, geo(12.4424, 75.7382), 'Town', now() + interval '10 minutes')
+  returning id into v_order_boost;
+
+  select * into v_ord_after from public.orders where id = v_order_boost;
+  if v_ord_after.allow_auto_delivery then
+    raise exception 'FAIL guard_order_supply did not force allow_auto_delivery = false on insert';
+  end if;
+  if public.order_collect(v_order_boost) <> 56 then
+    raise exception 'FAIL order_collect expected 56 (36 + 20 boost), got %', public.order_collect(v_order_boost);
+  end if;
+  raise notice 'ok AUTO_ONLY checkout allowed with bike-first allow_auto_delivery = false and boost in order_collect';
+
+  insert into public.tasks (type, requester_id, order_id, vehicle_kind, pickup, pickup_label, drop_at, drop_label, km, fare, boost_fee, status, wave_sent, allow_auto)
+  values ('DELIVERY', v_buyer, v_order_boost, 'BIKE', geo(12.4244, 75.7382), 'Fresh Kitchen', geo(12.4424, 75.7382), 'Town', 2.6, 56, 20, 'SEARCHING', 1, false)
+  returning id into v_task_boost;
+
+  select * into v_q_boost from public.auto_delivery_quote(v_order_boost);
+  if v_q_boost.bike_fee <> 56 or v_q_boost.auto_fee < 56
+     or not coalesce(v_q_boost.auto_suggested, false)
+     or v_q_boost.auto_suggest_reason <> 'NO_BIKE' then
+    raise exception 'FAIL auto_delivery_quote NO_BIKE/boost fold mismatch: %', v_q_boost;
+  end if;
+
+  v_res_boost := public.buyer_choose_auto_delivery(v_order_boost);
+  select * into v_ord_after from public.orders where id = v_order_boost;
+  select * into v_task_after from public.tasks where id = v_task_boost;
+  if not v_ord_after.allow_auto_delivery
+     or v_ord_after.delivery_fee <> v_q_boost.auto_fee
+     or v_ord_after.auto_delivery_fee <> v_q_boost.auto_fee
+     or v_ord_after.boost_fee <> 0
+     or not v_task_after.allow_auto
+     or v_task_after.fare <> v_q_boost.auto_fee
+     or v_task_after.boost_fee <> 0
+     or (v_res_boost->>'auto_fee')::int <> v_q_boost.auto_fee
+     or public.order_collect(v_order_boost) <> v_q_boost.auto_fee then
+    raise exception 'FAIL boost_fee reset/fold mismatch: order=% task=% res=% collect=%', v_ord_after, v_task_after, v_res_boost, public.order_collect(v_order_boost);
+  end if;
+  raise notice 'ok buyer_choose_auto_delivery folds prior boost and resets boost_fee = 0';
+
+  -- LARGE_ORDER suggestion when bike IS online (qty >= 8 and item details.size = LARGE)
+  update public.driver_presence set online = true, updated_at = now() where profile_id = v_bike;
+
+  insert into public.orders (listing_id, buyer_id, lines, subtotal, delivery_fee, delivery_mode, status, drop_location, drop_label, accept_by)
+  values (v_listing, v_buyer, '[{"name":"Rice Bag","qty":8,"price":100}]'::jsonb, 800, 36, 'MARKETPLACE', 'FINDING_RIDER', geo(12.4424, 75.7382), 'Town', now() + interval '10 minutes')
+  returning id into v_order_large;
+
+  select * into v_q_large from public.auto_delivery_quote(v_order_large);
+  if not coalesce(v_q_large.auto_suggested, false) or v_q_large.auto_suggest_reason <> 'LARGE_ORDER' then
+    raise exception 'FAIL expected LARGE_ORDER for qty=8, got %', v_q_large;
+  end if;
+
+  insert into public.items (listing_id, name, price, in_stock, details)
+  values (v_listing, 'LPG Cylinder', 100, true, '{"size":"LARGE"}'::jsonb)
+  returning id into v_item_large;
+
+  insert into public.orders (listing_id, buyer_id, lines, subtotal, delivery_fee, delivery_mode, status, drop_location, drop_label, accept_by)
+  values (v_listing, v_buyer, jsonb_build_array(jsonb_build_object('item_id', v_item_large, 'name', 'LPG Cylinder', 'qty', 1, 'price', 100)), 100, 36, 'MARKETPLACE', 'FINDING_RIDER', geo(12.4424, 75.7382), 'Town', now() + interval '10 minutes')
+  returning id into v_order_item_large;
+
+  select * into v_q_large from public.auto_delivery_quote(v_order_item_large);
+  if not coalesce(v_q_large.auto_suggested, false) or v_q_large.auto_suggest_reason <> 'LARGE_ORDER' then
+    raise exception 'FAIL expected LARGE_ORDER for item details.size=LARGE, got %', v_q_large;
+  end if;
+  raise notice 'ok auto_delivery_quote suggests LARGE_ORDER for qty>=8 and size=LARGE';
 end $$;

@@ -110,8 +110,8 @@ public final class CommerceStore {
     public func reorder(_ order: CloudOrderRow, onDone: @escaping @MainActor (Int) -> Void) {
         go { [self] in
             let listing = (try? await Backend.shared.listingsByIds([order.listingId]))?.first
-            guard let listing, listing.status == "LIVE" else {
-                toast("This shop isn't accepting orders right now."); return
+            guard let listing, listing.status == "LIVE", listing.online else {
+                toast("This shop is closed or not accepting orders right now."); return
             }
             guard let liveItems = try? await ListingsAPI.items(listingId: order.listingId) else {
                 toast("Couldn't check live stock. Try again."); return
@@ -326,7 +326,7 @@ public final class CommerceStore {
             self.vendorOrders = rows; self.vendorLoaded = true
             await self.namesFor(rows.map(\.buyerId)); for o in rows { self.orders[o.id] = o }
             // Each local delivery in progress: who has it, or that nobody does yet (the shop can ring again or send its rider).
-            for o in rows where ["ACCEPTED", "READY", "PICKED_UP"].contains(o.status) && !["PICKUP", "SHIP"].contains(o.deliveryMode) { await self.refreshDelivery(o.id) }
+            for o in rows where ["FINDING_RIDER", "ACCEPTED", "READY", "PICKED_UP"].contains(o.status) && !["PICKUP", "SHIP"].contains(o.deliveryMode) { await self.refreshDelivery(o.id) }
             if let r = try? await Backend.shared.storeRiders(listingId) { self.riders[listingId] = r }
         }
         if liveListing == listingId, liveJob != nil { return }

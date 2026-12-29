@@ -9,10 +9,7 @@ set search_path = public, extensions;
 insert into public.billing_config (key, value) values
   ('enforce_pro_gate', 'off'),   -- 'off': no upfront block or payment nag; notify automatically after 100 orders
   ('free_orders_limit', '100')   -- every user gets full Pro access free up to this many orders
-on conflict (key) do update set value = case
-  when billing_config.key = 'enforce_pro_gate' then excluded.value
-  else billing_config.value
-end;
+on conflict (key) do nothing;
 
 -- ---------- Pro membership plans (GST included, paise) ----------
 create table if not exists public.pro_plans (
@@ -102,6 +99,7 @@ create table if not exists public.pro_orders (
   created_at   timestamptz not null default now()
 );
 create index if not exists pro_orders_profile_idx on public.pro_orders (profile_id, created_at desc);
+create unique index if not exists pro_orders_payment_id_uq on public.pro_orders (payment_id) where payment_id is not null;
 alter table public.pro_orders enable row level security;
 revoke all on public.pro_orders from public, anon;
 drop policy if exists pro_orders_read on public.pro_orders;

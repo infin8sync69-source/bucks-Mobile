@@ -93,6 +93,8 @@ data class VendorUndoResult(
     @SerialName("log_id") val logId: String = "",
     @SerialName("restored_count") val restoredCount: Int = 0,
     val summary: String = "",
+    @SerialName("stock_adjusted") val stockAdjusted: Boolean = false,
+    @SerialName("stock_note") val stockNote: String? = null,
 )
 
 /**
@@ -144,10 +146,14 @@ object BackendAgent {
                     c.setRequestProperty("Authorization", "Bearer $token")
                     c.setRequestProperty("Content-Type", "application/json")
                     c.outputStream.use { it.write(payload.toString().toByteArray()) }
-                    if (c.responseCode !in 200..299) {
-                        VendorAgentReply("unavailable", "Couldn't reach Bucks Shop Assistant right now.")
-                    } else {
-                        parseReply(JSONObject(c.inputStream.bufferedReader().readText()))
+                    val code = c.responseCode
+                    when {
+                        code == HttpURLConnection.HTTP_UNAUTHORIZED ->
+                            VendorAgentReply("unauthorized", "Please sign in again to use Bucks Shop Assistant.")
+                        code !in 200..299 ->
+                            VendorAgentReply("unavailable", "Couldn't reach Bucks Shop Assistant right now.")
+                        else ->
+                            parseReply(JSONObject(c.inputStream.bufferedReader().use { it.readText() }))
                     }
                 } finally {
                     c.disconnect()
@@ -163,7 +169,9 @@ object BackendAgent {
         val staged = j.optJSONObject("staged")?.let(::parseStaged)
         val summary = j.optJSONObject("daily_summary")?.let { s ->
             val undo = s.optJSONObject("last_undo")?.let { u ->
-                VendorUndoBanner(u.optString("log_id"), u.optString("summary"), u.optInt("item_count"), u.optString("undo_until"))
+                val logId = u.optString("log_id").trim()
+                if (logId.isBlank()) null
+                else VendorUndoBanner(logId, u.optString("summary"), u.optInt("item_count"), u.optString("undo_until"))
             }
             VendorDailySummary(
                 listingId = s.optString("listing_id"),

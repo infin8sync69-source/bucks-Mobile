@@ -56,7 +56,8 @@ private fun buildDraftMessage(
     includeUuid: Boolean,
 ): String {
     val place = area.substringBefore(',').trim().ifBlank { "your area" }
-    val link = BucksQr.referralUrl(uuid)
+    val linkRef = if (includeUuid) uuid else shortCode.filterNot(Char::isWhitespace).ifBlank { uuid }
+    val link = BucksQr.referralUrl(linkRef)
     val idLine = if (includeUuid) "Referral ID: $shortCode\nUUID: $uuid" else "Referral ID: $shortCode"
     val lead = when (persona) {
         ReferralPersona.FRIEND -> "Hey! I'm using Bucks for local shops, food & rides in $place — run by locals with 0% commission."

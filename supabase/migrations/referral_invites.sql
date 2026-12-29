@@ -79,11 +79,18 @@ language plpgsql security definer
 set search_path = public, extensions as $$
 declare
   my uuid := public.me();
+  me_row public.profiles;
   clean text := upper(btrim(coalesce(p_code, '')));
   inv public.referral_invites;
 begin
   if my is null then raise exception 'sign in first'; end if;
   if clean = '' then raise exception 'enter an invite code'; end if;
+  select * into me_row from public.profiles where id = my;
+  if not found then raise exception 'complete your profile first'; end if;
+  if not exists (select 1 from public.referral_claims where invitee_id = my)
+     and me_row.created_at < now() - interval '7 days' then
+    raise exception 'invite codes can only be claimed within 7 days of joining';
+  end if;
   select * into inv from public.referral_invites where code = clean for update;
   if not found then raise exception 'invite code not found'; end if;
   if inv.inviter_id = my then raise exception 'cannot claim your own invite'; end if;

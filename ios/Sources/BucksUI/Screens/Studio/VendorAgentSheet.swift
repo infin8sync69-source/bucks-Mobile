@@ -5,6 +5,7 @@ private struct VendorTurn: Identifiable {
     let id = UUID()
     let mine: Bool
     let text: String
+    var status: String = ""
     var choices: [String] = []
     var items: [VendorAgentItem] = []
     var actionTool: String?
@@ -18,6 +19,7 @@ struct VendorAgentSheet: View {
     let listing: ListingRow
     let onOpenOrders: () -> Void
     @Environment(AppSession.self) private var session
+    @Environment(Router.self) private var router
     @Environment(\.dismiss) private var dismiss
 
     @State private var recognizer = VoiceRecognizer()
@@ -38,7 +40,7 @@ struct VendorAgentSheet: View {
             langBar
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
-                    if let undo = summary?.lastUndo { undoCard(undo) }
+                    if let undo = summary?.lastUndo, !undo.logId.isEmpty { undoCard(undo) }
                     if let s = summary { summaryCard(s) }
                     if let st = staged { stagedCard(st) }
                     if turns.isEmpty {
@@ -78,6 +80,7 @@ struct VendorAgentSheet: View {
         }
         .bucksBackground()
         .task(id: listing.id) { await loadSummary() }
+        .onDisappear { recognizer.cancel(); Speaker.shared.stop() }
     }
 
     private var header: some View {
@@ -117,11 +120,12 @@ struct VendorAgentSheet: View {
                     Task {
                         do {
                             let res = try await Backend.shared.undoCatalogueChange(logId: undo.logId)
-                            session.toast("Reverted \(res.restoredCount) item(s).")
+                            let note = res.stockNote?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                            session.toast(note.isEmpty ? "Reverted \(res.restoredCount) item(s)." : "Reverted \(res.restoredCount) item(s). \(note)")
                             session.listings.loadItems(listing.id)
                             await loadSummary()
                         } catch {
-                            session.toast("Couldn't undo right now.")
+                            session.toast(friendlyError(error))
                         }
                         applying = false
                     }
@@ -180,11 +184,15 @@ struct VendorAgentSheet: View {
                     }
                     .padding(.vertical, 2)
                 }
-                if isHigh && !st.riskReasons.isEmpty {
+                if isHigh {
                     VStack(alignment: .leading, spacing: 3) {
                         Text("Large change warning").bucks(.labelLarge).foregroundStyle(BucksColor.warn)
-                        ForEach(st.riskReasons, id: \.self) { reason in
-                            Text("• \(reason)").font(.bucks(.bodySmall)).foregroundStyle(BucksColor.onSurface)
+                        if st.riskReasons.isEmpty {
+                            Text("• Please double-check these changes before applying.").font(.bucks(.bodySmall)).foregroundStyle(BucksColor.onSurface)
+                        } else {
+                            ForEach(st.riskReasons, id: \.self) { reason in
+                                Text("• \(reason)").font(.bucks(.bodySmall)).foregroundStyle(BucksColor.onSurface)
+                            }
                         }
                     }
                     .padding(10)
@@ -207,15 +215,20 @@ struct VendorAgentSheet: View {
     }
 
     private func priceLine(_ row: VendorDiffRow) -> String {
-        let stockNote: String
-        if row.after.inStock == false { stockNote = " · Out of stock" }
-        else if let st = row.after.stock, st != row.before?.stock { stockNote = " · Qty \(st)" }
-        else { stockNote = "" }
-        if row.op == "INSERT" { return "₹\(row.after.price ?? 0)\(stockNote)" }
-        if let bp = row.before?.price, let ap = row.after.price, bp != ap {
-            return "₹\(bp) → ₹\(ap)\(stockNote)"
+        var extras: [String] = []
+        if let am = row.after.mrp, let bm = row.before?.mrp, bm != am {
+            extras.append("MRP ₹\(bm) → ₹\(am)")
+        } else if row.before?.mrp == nil, let am = row.after.mrp, am > 0 {
+            extras.append("MRP ₹\(am)")
         }
-        return "₹\(row.after.price ?? row.before?.price ?? 0)\(stockNote)"
+        if row.after.inStock == false { extras.append("Out of stock") }
+        else if let st = row.after.stock, st != row.before?.stock { extras.append("Qty \(st)") }
+        let suffix = extras.isEmpty ? "" : " · " + extras.joined(separator: " · ")
+        if row.op == "INSERT" { return "₹\(row.after.price ?? 0)\(suffix)" }
+        if let bp = row.before?.price, let ap = row.after.price, bp != ap {
+            return "₹\(bp) → ₹\(ap)\(suffix)"
+        }
+        return "₹\(row.after.price ?? row.before?.price ?? 0)\(suffix)"
     }
 
     private func turnView(_ t: VendorTurn) -> some View {
@@ -249,14 +262,16 @@ struct VendorAgentSheet: View {
                     }
                 }
             }
+            if t.status == "consent" {
+                SmallButton("Open Cloud AI Settings") { dismiss(); router.push(.cloudAi) }
+            }
             if t.actionTool == "vendor_toggle_open" {
                 let targetOnline = t.actionArgs["online"].flatMap(Bool.init) ?? !listing.online
                 SmallButton(targetOnline ? "Switch shop open" : "Switch shop closed") {
                     session.listings.setOnline(listing.id, targetOnline)
-                    session.toast(targetOnline ? "Shop is now open." : "Shop is now closed.")
                 }
             }
-            if t.actionTool == "vendor_order_action" {
+            if t.actionTool == "vendor_order_action" && listing.kind == "BUSINESS" {
                 SmallButton("Open Orders") { dismiss(); onOpenOrders() }
             }
         }
@@ -311,7 +326,7 @@ struct VendorAgentSheet: View {
             busy = false
             if let s = r.staged { staged = s }
             if let sum = r.dailySummary { summary = sum }
-            turns = Array((turns + [VendorTurn(mine: false, text: r.text, choices: r.choices, items: r.items, actionTool: r.actionTool, actionArgs: r.actionArgs)]).suffix(12))
+            turns = Array((turns + [VendorTurn(mine: false, text: r.text, status: r.status, choices: r.choices, items: r.items, actionTool: r.actionTool, actionArgs: r.actionArgs)]).suffix(12))
             if fromVoice && !r.text.isEmpty { Speaker.shared.say(r.text, lang: lang) }
         }
     }
@@ -327,7 +342,7 @@ struct VendorAgentSheet: View {
                 await loadSummary()
                 turns = Array((turns + [VendorTurn(mine: false, text: "Applied \(res.appliedCount) item(s). You can undo this from the banner above for 24 hours.")]).suffix(12))
             } catch {
-                session.toast("Could not apply changes.")
+                session.toast(friendlyError(error))
             }
             applying = false
         }

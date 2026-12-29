@@ -99,7 +99,7 @@ public final class AssistantRouter {
         if !panel && CloudGate.isClassicSearch(intent) && session.pendingAction == nil && messages.count == shown {
             thinking = false; messages.removeLast(); openSearch(q); return .search(q)
         }
-        var (reply, then) = execute(intent, raw: q)
+        var (reply, then) = execute(intent, raw: q, spoken: spoken)
         reply.tier = "phone"
         thinking = false
         append(reply); if spoken { speak = reply.text }
@@ -141,8 +141,9 @@ public final class AssistantRouter {
                 return extra
             }
             if let a = r.action.flatMap(CloudAssistant.accept) {
-                let (m, then) = execute(a, raw: q)
-                return (AgentMessage(mine: false, text: r.text.isEmpty ? m.text : r.text + "\n\n" + m.text, actions: m.actions, links: m.links, tier: tier), then)
+                let (m, then) = execute(a, raw: q, spoken: spoken)
+                let mergedActions = m.actions + r.choices.filter { !m.actions.contains($0) }
+                return (AgentMessage(mine: false, text: r.text.isEmpty ? m.text : r.text + "\n\n" + m.text, actions: mergedActions, links: m.links, tier: tier), then)
             }
             let links = r.cards.map { AgentLink(title: $0.title, detail: $0.detail, cta: "Open", route: .listing($0.id)) }
             return (AgentMessage(mine: false, text: r.text.isEmpty ? "Here is what I found nearby." : r.text, actions: r.choices, links: links, tier: tier), nil)
@@ -193,12 +194,13 @@ public final class AssistantRouter {
         return Geo.places.first { $0.name.caseInsensitiveCompare(d) == .orderedSame || $0.name.lowercased().contains(head) }
     }
 
-    private func execute(_ i: ParsedIntent, raw: String) -> (AgentMessage, (() -> Void)?) {
+    private func execute(_ i: ParsedIntent, raw: String, spoken: Bool = false) -> (AgentMessage, (() -> Void)?) {
         let via = ""
         func say(_ t: String, _ actions: [String] = []) -> AgentMessage { AgentMessage(mine: false, text: t, actions: actions) }
         switch i.tool {
         case Tools.confirm:
             guard let p = session.pendingAction else { return (say("Nothing is waiting for confirmation."), nil) }
+            if spoken || i.source != "rules" { return (say("For safety, please tap Confirm on the card to continue."), nil) }
             if p.needsBiometric { return (say("This one needs your fingerprint or PIN — tap Confirm on the card."), nil) }
             return (say("Confirmed. \(p.title)."), { [session] in session.confirmPendingAction(p) })
         case Tools.cancel:

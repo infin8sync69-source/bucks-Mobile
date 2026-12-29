@@ -481,7 +481,7 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, startAutoAnswer: 
                             composable(Routes.MOMENTS, arguments = listOf(navArgument("author") { type = NavType.StringType })) { e -> MomentViewerScreen(vm, e.arguments!!.getString("author")!!, onClose = { nav.popBackStack() }, onOpenChat = { nav.navigate(Routes.chat(it)) { popUpTo(Routes.MOMENTS) { inclusive = true } } }) }
                             composable(Routes.MOMENT_NEW) { NewMomentScreen(vm, onClose = { nav.popBackStack() }) }
                             composable(Routes.ASSISTANT) { LaunchedEffect(Unit) { nav.popBackStack() } }
-                            composable(Routes.AI_CONSENT) { LaunchedEffect(Unit) { nav.popBackStack() } }
+                            composable(Routes.AI_CONSENT) { com.bucks.app.ui.screens.AiConsentScreen(vm, onBack = { nav.popBackStack() }) }
                             composable(Routes.SETTINGS_PRIVACY) { PrivacyScreen(vm, onBack = { nav.popBackStack() }) }
                             composable(Routes.SETTINGS_NOTIFS) { NotificationsScreen(vm, onBack = { nav.popBackStack() }) }
                             composable(Routes.SETTINGS_APPEARANCE) { AppearanceScreen(onBack = { nav.popBackStack() }) }

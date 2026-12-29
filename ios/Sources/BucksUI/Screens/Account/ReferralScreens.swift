@@ -11,7 +11,9 @@ private enum ReferralPersona: String, CaseIterable, Identifiable {
 
 private func buildDraftMessage(persona: ReferralPersona, area: String, shortCode: String, uuid: String, includeUuid: Bool) -> String {
     let place = area.split(separator: ",").first.map { String($0).trimmingCharacters(in: .whitespacesAndNewlines) }.flatMap { $0.isEmpty ? nil : $0 } ?? "your area"
-    let link = BucksQr.referralUrl(uuid)
+    let compactCode = shortCode.replacingOccurrences(of: " ", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
+    let refToken = (includeUuid || compactCode.isEmpty) ? uuid : compactCode
+    let link = BucksQr.referralUrl(refToken)
     let idLine = includeUuid ? "Referral ID: \(shortCode)\nUUID: \(uuid)" : "Referral ID: \(shortCode)"
     let lead: String = {
         switch persona {

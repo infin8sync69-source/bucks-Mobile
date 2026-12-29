@@ -81,6 +81,22 @@ public struct AutoDeliveryQuote: Codable, Hashable, Sendable {
     public var autoFee: Int
     public var extraFee: Int
     public var autosOnline: Int
+    public var autoSuggested: Bool
+    public var autoSuggestReason: String?
+
+    public init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: K.self)
+        distanceKm = (try? c.decodeIfPresent(Double.self, forKey: .distanceKm)) ?? 0
+        bikeFee = (try? c.decodeIfPresent(Int.self, forKey: .bikeFee)) ?? 0
+        autoFee = (try? c.decodeIfPresent(Int.self, forKey: .autoFee)) ?? 0
+        extraFee = (try? c.decodeIfPresent(Int.self, forKey: .extraFee)) ?? 0
+        autosOnline = (try? c.decodeIfPresent(Int.self, forKey: .autosOnline)) ?? 0
+        autoSuggested = (try? c.decodeIfPresent(Bool.self, forKey: .autoSuggested)) ?? false
+        autoSuggestReason = (try? c.decodeIfPresent(String.self, forKey: .autoSuggestReason)) ?? nil
+    }
+    private enum K: String, CodingKey {
+        case distanceKm, bikeFee, autoFee, extraFee, autosOnline, autoSuggested, autoSuggestReason
+    }
 }
 
 public struct DeliveryBriefItem: Codable, Hashable, Sendable, Identifiable {
@@ -189,6 +205,28 @@ public struct ShopDeliveryReadiness: Codable, Hashable, Sendable {
     public var storeRiderState: String
     public var shipsIndia: Bool
     public var deliveryRadiusM: Int
+    public var autoSuggested: Bool
+    public var autoSuggestReason: String?
+
+    public init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: K.self)
+        bikesRegistered = (try? c.decodeIfPresent(Int.self, forKey: .bikesRegistered)) ?? 0
+        bikesOnline = (try? c.decodeIfPresent(Int.self, forKey: .bikesOnline)) ?? 0
+        autosOnline = (try? c.decodeIfPresent(Int.self, forKey: .autosOnline)) ?? 0
+        storeRidersTotal = (try? c.decodeIfPresent(Int.self, forKey: .storeRidersTotal)) ?? 0
+        storeRidersOnline = (try? c.decodeIfPresent(Int.self, forKey: .storeRidersOnline)) ?? 0
+        marketplaceState = (try? c.decodeIfPresent(String.self, forKey: .marketplaceState)) ?? "NO_LOCAL_SUPPLY"
+        storeRiderState = (try? c.decodeIfPresent(String.self, forKey: .storeRiderState)) ?? "NO_LOCAL_SUPPLY"
+        shipsIndia = (try? c.decodeIfPresent(Bool.self, forKey: .shipsIndia)) ?? false
+        deliveryRadiusM = (try? c.decodeIfPresent(Int.self, forKey: .deliveryRadiusM)) ?? 6000
+        autoSuggested = (try? c.decodeIfPresent(Bool.self, forKey: .autoSuggested)) ?? false
+        autoSuggestReason = (try? c.decodeIfPresent(String.self, forKey: .autoSuggestReason)) ?? nil
+    }
+    private enum K: String, CodingKey {
+        case bikesRegistered, bikesOnline, autosOnline, storeRidersTotal, storeRidersOnline
+        case marketplaceState, storeRiderState, shipsIndia, deliveryRadiusM
+        case autoSuggested, autoSuggestReason
+    }
 }
 
 public struct InviteLink: Codable, Hashable, Sendable {

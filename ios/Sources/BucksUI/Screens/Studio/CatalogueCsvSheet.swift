@@ -155,7 +155,10 @@ struct CatalogueCsvSheet: View {
                                     .font(.bucks(.titleMedium)).foregroundStyle(BucksColor.onSurface)
                             }
                             if !done.imageWarnings.isEmpty {
-                                Notice("\(done.imageWarnings.count) photo links could not be fetched (items saved without those images).").padding(.top, 10)
+                                let keptExisting = done.imageWarnings.contains { $0.contains("kept ") }
+                                Notice(keptExisting
+                                       ? "\(done.imageWarnings.count) photo notes (existing photos were kept where downloads failed)."
+                                       : "\(done.imageWarnings.count) photo links could not be fetched (items saved without those images).").padding(.top, 10)
                                 ForEach(Array(done.imageWarnings.prefix(5)), id: \.self) { msg in
                                     Muted(msg).padding(.top, 3)
                                 }

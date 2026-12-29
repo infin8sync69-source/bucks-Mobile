@@ -89,6 +89,12 @@ struct OrderTotals: View {
                     Muted(o.feeAtDoor > 0 ? "Delivery fee · to the driver" : "Delivery fee").frame(maxWidth: .infinity, alignment: .leading)
                     Muted(o.feePaidBy == "VENDOR" ? "\(rupees(o.deliveryFee)) · \(forShop ? "paid by you" : "paid by the shop")" : rupees(o.deliveryFee))
                 }.padding(.top, 4)
+                if o.boostFee > 0 {
+                    HStack {
+                        Muted(o.deliveryMode == "MARKETPLACE" ? "Rider boost · to the driver" : "Rider boost").frame(maxWidth: .infinity, alignment: .leading)
+                        Muted(rupees(o.boostFee))
+                    }.padding(.top, 4)
+                }
             }
             BucksDivider().padding(.top, 8)
             HStack {

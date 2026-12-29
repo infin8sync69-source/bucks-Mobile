@@ -373,7 +373,7 @@ class BucksViewModel(val repo: BucksRepository) : ViewModel() {
             if (!panel && router.isClassicSearch(intent) && !com.bucks.app.ai.AgentGate.hasCommandWord(q) && s.pending == null && s.agent.size == shown) {
                 _s.update { it.copy(thinking = false, query = q, askMode = AskMode.RESULTS, agent = it.agent.dropLast(1)) }; return@launch
             }
-            val reply = execute(intent, q).let { (m, then) -> m.copy(tier = "phone") to then }
+            val reply = execute(intent, q, spoken = spoken).let { (m, then) -> m.copy(tier = "phone") to then }
             _s.update { it.copy(thinking = false, agent = (it.agent + reply.first).takeLast(14), speak = if (spoken) reply.first.text else it.speak) }
             reply.second?.let { then -> delay(700); then() }
         }
@@ -429,7 +429,7 @@ class BucksViewModel(val repo: BucksRepository) : ViewModel() {
                 if (extra != null) return extra.first.copy(tier = tier, actions = extra.first.actions.ifEmpty { r.choices }) to extra.second
                 val a = r.action?.takeIf { it.tool != Tools.CONFIRM && IntentRouter.accept(it, null) }
                     ?.let { it.copy(args = it.args.mapValues { (k, v) -> if (Tools.required[it.tool]?.get(k) != null) v.trim().uppercase() else v.trim() }) }
-                if (a != null) { val (m, then) = execute(a, q); (if (r.text.isNotBlank()) m.copy(text = r.text + "\n\n" + m.text) else m).copy(tier = tier) to then }
+                if (a != null) { val (m, then) = execute(a, q, spoken = spoken); (if (r.text.isNotBlank()) m.copy(text = r.text + "\n\n" + m.text) else m).copy(tier = tier, actions = m.actions.ifEmpty { r.choices }) to then }
                 else AgentMessage(false, r.text.ifBlank { Str.get(R.string.g8_agent_not_understood) }, actions = r.choices, tier = tier, cards = r.cards.map { c ->
                     AgentCard(c.title, c.detail, Str.get(R.string.g8_open), if (social.enabled) AgentAction.Open(Routes.listing(c.id)) else AgentAction.OpenProvider(c.id)) }) to null
             }
@@ -474,13 +474,13 @@ class BucksViewModel(val repo: BucksRepository) : ViewModel() {
     /** The screen read [UiState.speak] aloud. */
     fun spoken() = _s.update { it.copy(speak = null) }
 
-    private fun execute(i: ParsedIntent, raw: String): Pair<AgentMessage, (() -> Unit)?> {
+    private fun execute(i: ParsedIntent, raw: String, spoken: Boolean = false): Pair<AgentMessage, (() -> Unit)?> {
         val onlineFor = { k: VehicleKind -> Geo.ring(mePos, repo.drivers.value, k).size }
         val via = if (i.source == com.bucks.app.ai.FunctionGemmaIntentEngine.SOURCE) Str.get(R.string.g8_agent_via_model) else ""
         return when (i.tool) {
-            // A "yes" the model read (any language) never confirms by itself: it points at the confirm button, whose tap is the person's own.
+            // Voice or any model-read "yes" never confirms by itself: always require a physical tap on Confirm (rides & <₹500 orders included).
             Tools.CONFIRM -> { val p = s.pending; when {
-                p != null && i.source != "rules" -> AgentMessage(false, Str.get(R.string.g8_agent_tap_confirm, p.title), actions = listOf("Yes, ring them", "Cancel")) to null
+                p != null && (spoken || i.source != "rules") -> AgentMessage(false, Str.get(R.string.g8_agent_tap_confirm, p.title), actions = listOf("Yes, ring them", "Cancel")) to null
                 p == null -> AgentMessage(false, Str.get(R.string.g8_agent_nothing_pending)) to null; p.needsBiometric -> AgentMessage(false, Str.get(R.string.g8_agent_needs_biometric)) to null; else -> AgentMessage(false, Str.get(R.string.g8_agent_confirmed, p.title)) to { confirmPending(p) } } }
             Tools.CANCEL -> { cancelPending(); AgentMessage(false, Str.get(R.string.g8_agent_cancelled)) to null }
             Tools.SHOW_MAP -> { s.pendingDest?.let { d -> _s.update { it.copy(pendingDest = null, rideDest = randomPlace(d)) } }; AgentMessage(false, Str.get(R.string.g8_agent_opening_ride)) to { navTo(Routes.CHOOSE_RIDE) } }
