@@ -1046,6 +1046,7 @@ fun CloudChatScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onOpenLi
                                 if (m.deletedAt == null) m.attachment?.let { a -> val path = a.s("path"); val mime = a.s("mime"); val name = a.s("name")
                                     when {
                                         mime.startsWith("image/") -> SignedImage(vm, "chat", path, Modifier.size(240.dp).clip(RoundedCornerShape(16.dp)).clickable { viewing = Triple(path, mime, name) })
+                                        mime.startsWith("audio/") -> VoiceNoteBubble(vm, path, name, fg, accent)
                                         isPdf(a) -> PdfCard(vm, "chat", path, name, humanSize(a.s("size").toLongOrNull() ?: 0), fg) { reading = path to name }
                                         else -> Row(Modifier.clip(RoundedCornerShape(14.dp)).background(fg.copy(alpha = .10f)).clickable {
                                             if (mime.startsWith("video/")) viewing = Triple(path, mime, name)
@@ -1085,21 +1086,93 @@ fun CloudChatScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onOpenLi
         editing?.let { _ -> Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Rounded.Edit, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp)); Muted(stringResource(R.string.g2_editing), Modifier.weight(1f).padding(start = 8.dp))
             IconButton({ editing = null; text = "" }) { Icon(Icons.Rounded.Close, stringResource(R.string.g2_cd_cancel_edit)) } } }
-        Surface(tonalElevation = 2.dp) { Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.Bottom) {
-            Box { IconButton({ attachMenu = true }, enabled = !social.busy && editing == null) { Icon(Icons.Rounded.AddCircleOutline, stringResource(R.string.chat_attach), tint = MaterialTheme.colorScheme.primary) }
-                DropdownMenu(attachMenu, { attachMenu = false }) {
-                    DropdownMenuItem({ Text(stringResource(R.string.chat_attach_gallery)) }, { attachMenu = false; pickImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) }, leadingIcon = { Icon(Icons.Rounded.Image, null) })
-                    DropdownMenuItem({ Text(stringResource(R.string.g2_take_photo)) }, { attachMenu = false; camera.takePhoto() }, leadingIcon = { Icon(Icons.Rounded.PhotoCamera, null) })
-                    DropdownMenuItem({ Text(stringResource(R.string.g2_record_video)) }, { attachMenu = false; camera.recordVideo() }, leadingIcon = { Icon(Icons.Rounded.Videocam, null) })
-                    DropdownMenuItem({ Text(stringResource(R.string.chat_attach_document)) }, { attachMenu = false; pickFile.launch(arrayOf("application/pdf", "*/*")) }, leadingIcon = { Icon(Icons.Rounded.Description, null) })
-                } }
-            TextField(text, { text = it }, placeholder = { Text(stringResource(R.string.g2_message)) }, modifier = Modifier.weight(1f).focusRequester(composerFocus), shape = RoundedCornerShape(24.dp), maxLines = 5,
-                colors = TextFieldDefaults.colors(focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent, disabledIndicatorColor = Color.Transparent,
-                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest, unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest))
-            Spacer(Modifier.width(6.dp))
-            FilledIconButton(onClick = { submit() }, enabled = text.isNotBlank() && !sending, modifier = Modifier.size(52.dp)) {
-                Icon(if (editing != null) Icons.Rounded.Check else Icons.AutoMirrored.Rounded.Send, stringResource(R.string.g2_cd_send)) }
-        } }
+        var recordingVoice by remember { mutableStateOf(false) }
+        var voiceElapsed by remember { mutableIntStateOf(0) }
+        val voiceRecorder = remember(ctx) { VoiceRecorder(ctx) }
+        val micPerm = androidx.activity.compose.rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+            if (ok) {
+                if (voiceRecorder.start()) { recordingVoice = true; voiceElapsed = 0 }
+                else vm.toast("Could not start voice recording.")
+            } else {
+                vm.toast("Allow microphone permission to send voice messages.")
+            }
+        }
+        DisposableEffect(Unit) {
+            onDispose { voiceRecorder.cancel() }
+        }
+        LaunchedEffect(recordingVoice) {
+            while (recordingVoice) {
+                delay(1000)
+                voiceElapsed++
+                if (voiceElapsed >= 300) {
+                    recordingVoice = false
+                    voiceRecorder.stopAndBuild()?.let { social.sendFile(id, it) }
+                }
+            }
+        }
+        Surface(tonalElevation = 2.dp) {
+            if (recordingVoice) {
+                Row(
+                    Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 10.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    IconButton({ voiceRecorder.cancel(); recordingVoice = false }) {
+                        Icon(Icons.Rounded.Delete, "Discard voice message", tint = MaterialTheme.colorScheme.error)
+                    }
+                    Row(
+                        Modifier.weight(1f).heightIn(min = 44.dp).clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.65f))
+                            .padding(horizontal = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Box(Modifier.size(10.dp).clip(CircleShape).background(MaterialTheme.colorScheme.error))
+                        Text("Recording · ${formatVoiceClock(voiceElapsed)}", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.onErrorContainer)
+                    }
+                    FilledIconButton(
+                        onClick = {
+                            recordingVoice = false
+                            val clip = voiceRecorder.stopAndBuild()
+                            if (clip != null) social.sendFile(id, clip) else vm.toast("Recording too short.")
+                        },
+                        modifier = Modifier.size(52.dp)
+                    ) { Icon(Icons.AutoMirrored.Rounded.Send, "Send voice message") }
+                }
+            } else {
+                Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.Bottom) {
+                    Box { IconButton({ attachMenu = true }, enabled = !social.busy && editing == null) { Icon(Icons.Rounded.AddCircleOutline, stringResource(R.string.chat_attach), tint = MaterialTheme.colorScheme.primary) }
+                        DropdownMenu(attachMenu, { attachMenu = false }) {
+                            DropdownMenuItem({ Text(stringResource(R.string.chat_attach_gallery)) }, { attachMenu = false; pickImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) }, leadingIcon = { Icon(Icons.Rounded.Image, null) })
+                            DropdownMenuItem({ Text(stringResource(R.string.g2_take_photo)) }, { attachMenu = false; camera.takePhoto() }, leadingIcon = { Icon(Icons.Rounded.PhotoCamera, null) })
+                            DropdownMenuItem({ Text(stringResource(R.string.g2_record_video)) }, { attachMenu = false; camera.recordVideo() }, leadingIcon = { Icon(Icons.Rounded.Videocam, null) })
+                            DropdownMenuItem({ Text(stringResource(R.string.chat_attach_document)) }, { attachMenu = false; pickFile.launch(arrayOf("application/pdf", "*/*")) }, leadingIcon = { Icon(Icons.Rounded.Description, null) })
+                        } }
+                    TextField(text, { text = it }, placeholder = { Text(stringResource(R.string.g2_message)) }, modifier = Modifier.weight(1f).focusRequester(composerFocus), shape = RoundedCornerShape(24.dp), maxLines = 5,
+                        colors = TextFieldDefaults.colors(focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent, disabledIndicatorColor = Color.Transparent,
+                            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest, unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest))
+                    Spacer(Modifier.width(6.dp))
+                    if (text.isBlank() && editing == null) {
+                        FilledIconButton(
+                            onClick = {
+                                val hasPerm = androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                                if (hasPerm) {
+                                    if (voiceRecorder.start()) { recordingVoice = true; voiceElapsed = 0 }
+                                    else vm.toast("Could not start voice recording.")
+                                } else {
+                                    micPerm.launch(android.Manifest.permission.RECORD_AUDIO)
+                                }
+                            },
+                            enabled = !social.busy,
+                            modifier = Modifier.size(52.dp)
+                        ) { Icon(Icons.Rounded.Mic, "Record voice message") }
+                    } else {
+                        FilledIconButton(onClick = { submit() }, enabled = text.isNotBlank() && !sending, modifier = Modifier.size(52.dp)) {
+                            Icon(if (editing != null) Icons.Rounded.Check else Icons.AutoMirrored.Rounded.Send, stringResource(R.string.g2_cd_send)) }
+                    }
+                }
+            }
+        }
     }
     viewing?.let { (path, mime, _) -> com.bucks.app.ui.AttachmentViewer(vm, "chat", path, mime) { viewing = null } }
     reading?.let { (path, name) -> PdfReader(vm, "chat", path, name) { reading = null } }

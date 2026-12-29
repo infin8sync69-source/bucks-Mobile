@@ -368,20 +368,21 @@ private struct VehicleQuickTile: View {
     }
 }
 
-/// The search pill that opens the search screen (Android's SearchBar).
+/// Unified frosted-glass search pill matching Android `SearchBar` and Home's docked searchbar.
 struct SearchPill: View {
     var hint: String
     var action: () -> Void
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 16) {
-                Image(systemName: "magnifyingglass").font(.system(size: 20)).foregroundStyle(BucksColor.onSurface)
-                Text(hint).bucks(.bodyLarge).foregroundStyle(BucksColor.onSurface).lineLimit(1)
+            HStack(spacing: 10) {
+                Image(systemName: "magnifyingglass").font(.system(size: 17, weight: .semibold)).foregroundStyle(BucksColor.onSurface)
+                Text(hint).bucks(.bodyMedium).fontWeight(.medium).foregroundStyle(BucksColor.glassMuted).lineLimit(1)
                 Spacer(minLength: 0)
+                Image(systemName: "slider.horizontal.3").font(.system(size: 16, weight: .semibold)).foregroundStyle(BucksColor.onSurfaceVariant)
             }
-            .padding(.horizontal, 20).frame(height: 56).frame(maxWidth: .infinity)
-            .background(RoundedRectangle(cornerRadius: BucksRadius.medium, style: .continuous).fill(BucksColor.surfaceContainer))
-            .contentShape(Rectangle())
+            .padding(.leading, 16).padding(.trailing, 14).frame(height: 52).frame(maxWidth: .infinity)
+            .bucksGlass(.regular, in: Capsule(style: .continuous))
+            .contentShape(Capsule())
         }.buttonStyle(.plain).accessibilityLabel(hint)
     }
 }
