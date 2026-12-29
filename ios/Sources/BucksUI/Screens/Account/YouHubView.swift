@@ -67,6 +67,7 @@ struct YouHubView: View {
                     quickTiles
                     if !onboarded { earnCard }
                     menuList
+                    accountFooter
                 }
                 .padding(.horizontal, Gutter)
                 .padding(.top, BucksSpace.s)
@@ -94,7 +95,7 @@ struct YouHubView: View {
     private var header: some View {
         HStack(spacing: BucksSpace.s) {
             if let onBack { GlassIconButton("arrow.left", label: "Back", action: onBack) }
-            Text("Bucks Pro").glass(.title).foregroundStyle(BucksColor.onSurface)
+            Text("You Hub").glass(.title).foregroundStyle(BucksColor.onSurface)
             Spacer(minLength: 0)
             GlassIconButton("qrcode.viewfinder", label: "Scan or show QR") {
                 qrSheetScanTab = true

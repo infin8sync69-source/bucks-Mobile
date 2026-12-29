@@ -287,7 +287,7 @@ private fun HomeTopBar(vm: BucksViewModel, source: GlassSource?, unread: Int, on
     val s by vm.state.collectAsState()
     val hasLive = vm.myListings.pendingCount > 0 || vm.myListings.activity.any { it.ordersWaiting > 0 } || s.vehicleOnline || s.driverRide != null
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        ProHubButton(liveDot = hasLive, onClick = onYouHub)
+        ProHubButton(liveDot = hasLive, photoUrl = vm.social.me?.photoUrl, name = vm.social.me?.name?.ifBlank { null } ?: s.user?.name.orEmpty(), onClick = onYouHub)
         Spacer(Modifier.weight(1f))
         Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
             // The cart is always here, empty or not, so shopping is one tap from Home (QA BUG-061).
@@ -694,7 +694,7 @@ fun HomeScreen(
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 val hasLivePro = vm.myListings.pendingCount > 0 || vm.myListings.activity.any { it.ordersWaiting > 0 } || s.vehicleOnline || s.driverRide != null
-                ProHubButton(liveDot = hasLivePro, onClick = onYouHub)
+                ProHubButton(liveDot = hasLivePro, photoUrl = vm.social.me?.photoUrl, name = vm.social.me?.name?.ifBlank { null } ?: s.user?.name.orEmpty(), onClick = onYouHub)
                 Surface(
                     shape = CircleShape,
                     shadowElevation = 4.dp,

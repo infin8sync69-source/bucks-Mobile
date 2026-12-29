@@ -93,7 +93,7 @@ fun YouHubScreen(
         ) {
             GlassBackButton(onBack)
             Text(
-                "Bucks Pro",
+                "You Hub",
                 style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.weight(1f).padding(start = 12.dp)
@@ -216,6 +216,21 @@ fun YouHubScreen(
                 HubMenuRow("Refer & invite", icon = Icons.Rounded.PersonAddAlt1) { onOpen(Routes.REFERRALS) }
                 Divider()
                 HubMenuRow(stringResource(R.string.you_row_recommend)) { onOpen(Routes.RECOMMEND_SCAN) }
+            }
+
+            HubGroupCard {
+                HubMenuRow("Settings", icon = Icons.Rounded.Settings) { onSettings() }
+                Divider()
+                HubMenuRow("Help and support", icon = Icons.Rounded.HelpOutline) { onOpen(Routes.HELP) }
+                Divider()
+                Row(
+                    Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onLogout).padding(horizontal = 16.dp, vertical = 14.dp).heightIn(min = 26.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(Icons.Rounded.Logout, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.error)
+                    Text("Log out", style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium), color = MaterialTheme.colorScheme.error, modifier = Modifier.weight(1f))
+                }
             }
         }
     }
