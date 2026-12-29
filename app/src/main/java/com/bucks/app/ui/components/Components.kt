@@ -104,7 +104,7 @@ fun ProHubButton(liveDot: Boolean = false, photoUrl: String? = null, name: Strin
         contentAlignment = Alignment.Center
     ) {
         if (photoUrl != null || name.isNotBlank()) {
-            Avatar(initials(name.ifBlank { "?" }), size = 44.dp, photoUrl = photoUrl)
+            Avatar(initials(name.ifBlank { "?" }), size = 44, photoUrl = photoUrl)
         } else {
             Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.inverseSurface), contentAlignment = Alignment.Center) {
                 Icon(Icons.Rounded.Person, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.inverseOnSurface)
