@@ -457,10 +457,24 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, startAutoAnswer: 
                             composable(Routes.RATE_RIDE) { RateRideScreen(vm) }
                             // Manage (cloud): the demo "listings" entry points open the cloud hub / edit screens when Supabase is configured.
                             composable(Routes.PRO_CREATE) {
-                                if (vm.social.enabled) MyListingsScreen(vm, onBack = { nav.popBackStack() }, onEdit = { kind, id -> nav.navigate(Routes.listingEdit(id, kind)) }, onItems = { nav.navigate(Routes.itemEdit(it, null)) }, onMembers = { nav.navigate(Routes.members(it)) }, onRecommend = { nav.navigate(Routes.recommendShow(it)) }, onOrders = { nav.navigate(Routes.vendorOrders(it)) }, onJobs = { nav.navigate(Routes.listingJobs(it)) }, onVehicles = { nav.navigate(Routes.MY_VEHICLES) }, onInvites = { nav.navigate(Routes.INVITES) }, onOpenProfile = { nav.navigate(Routes.listing(it)) }, onScan = { nav.navigate(Routes.RECOMMEND_SCAN) })
+                                if (vm.social.enabled) StudioScreen(vm, onBack = { nav.popBackStack() },
+                                    onOpen = { nav.navigate(Routes.studioListing(it)) },
+                                    onCreate = { kind, typeKey -> when (kind) { "VEHICLE" -> nav.navigate(Routes.vehicleEdit(null)); else -> nav.navigate(Routes.listingEdit(null, kind, type = typeKey)) } },
+                                    onVehicle = { nav.navigate(Routes.vehicleEdit(it)) },
+                                    onVehicles = { nav.navigate(Routes.MY_VEHICLES) },
+                                    onInvites = { nav.navigate(Routes.INVITES) },
+                                    onScan = { nav.navigate(Routes.RECOMMEND_SCAN) },
+                                    onBucksId = { nav.navigate(Routes.BUCKS_ID) })
                                 else ProCreateScreen(vm, onBack = { nav.popBackStack() }, onHome = home, onListings = { t -> nav.navigate("${Routes.LISTINGS}?tab=$t") { popUpTo(Routes.HOME) } }, onVehicleForm = { nav.navigate(Routes.VEHICLE_FORM) }) }
                             composable("${Routes.LISTINGS}?tab={tab}", arguments = listOf(navArgument("tab") { type = NavType.StringType; defaultValue = "vehicles" })) { e ->
-                                if (vm.social.enabled) MyListingsScreen(vm, onBack = { nav.popBackStack() }, onEdit = { kind, id -> nav.navigate(Routes.listingEdit(id, kind)) }, onItems = { nav.navigate(Routes.itemEdit(it, null)) }, onMembers = { nav.navigate(Routes.members(it)) }, onRecommend = { nav.navigate(Routes.recommendShow(it)) }, onOrders = { nav.navigate(Routes.vendorOrders(it)) }, onJobs = { nav.navigate(Routes.listingJobs(it)) }, onVehicles = { nav.navigate(Routes.MY_VEHICLES) }, onInvites = { nav.navigate(Routes.INVITES) }, onOpenProfile = { nav.navigate(Routes.listing(it)) }, onScan = { nav.navigate(Routes.RECOMMEND_SCAN) })
+                                if (vm.social.enabled) StudioScreen(vm, onBack = { nav.popBackStack() },
+                                    onOpen = { nav.navigate(Routes.studioListing(it)) },
+                                    onCreate = { kind, typeKey -> when (kind) { "VEHICLE" -> nav.navigate(Routes.vehicleEdit(null)); else -> nav.navigate(Routes.listingEdit(null, kind, type = typeKey)) } },
+                                    onVehicle = { nav.navigate(Routes.vehicleEdit(it)) },
+                                    onVehicles = { nav.navigate(Routes.MY_VEHICLES) },
+                                    onInvites = { nav.navigate(Routes.INVITES) },
+                                    onScan = { nav.navigate(Routes.RECOMMEND_SCAN) },
+                                    onBucksId = { nav.navigate(Routes.BUCKS_ID) })
                                 else ManageListingsScreen(vm, e.arguments?.getString("tab") ?: "vehicles", onBack = { nav.popBackStack() },
                                     onVehicle = { id -> nav.navigate(if (id == null) Routes.VEHICLE_FORM else "${Routes.VEHICLE_FORM}?id=${Uri.encode(id)}") },
                                     onBusiness = { i -> vm.editBusiness(i); nav.navigate(Routes.PRO_CREATE) },

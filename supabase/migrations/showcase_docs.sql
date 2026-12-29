@@ -101,13 +101,15 @@ begin
 end $$;
 
 -- ---------- owner: add / edit / delete ----------
--- Returns the storage path so the app can remove the file after the row is gone.
+-- Returns the storage path so the app can remove the file after the row is gone (null when still referenced by listing_documents).
 create or replace function public.delete_showcase_doc(p_doc uuid) returns text language plpgsql security definer set search_path = public, extensions as $$
-declare d listing_showcase_docs;
+declare d listing_showcase_docs; is_compliance boolean;
 begin
   select * into d from listing_showcase_docs where id = p_doc for update;
   if not found or not can_manage_listing(d.listing_id) then raise exception 'document not found'; end if;
+  select exists (select 1 from public.listing_documents ld where ld.path = d.path) into is_compliance;
   delete from listing_showcase_docs where id = p_doc;
+  if is_compliance then return null; end if;
   return d.path;
 end $$;
 

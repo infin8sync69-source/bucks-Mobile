@@ -399,7 +399,8 @@ end $$;
 drop trigger if exists listing_guard on public.listings;
 create trigger listing_guard before update on public.listings for each row execute function public.guard_listing();
 
-create policy members_read on public.listing_members for select to authenticated using (true);
+create policy members_read on public.listing_members for select to authenticated
+  using (profile_id = public.me() or public.listing_role(listing_id) is not null or exists (select 1 from public.listings l where l.id = listing_id and l.status = 'LIVE'));
 create policy members_remove on public.listing_members for delete to authenticated
   using ((public.listing_role(listing_id) = 'OWNER' and role <> 'OWNER') or (profile_id = public.me() and role <> 'OWNER'));
 
@@ -840,8 +841,9 @@ create trigger message_touch after insert on public.messages for each row execut
 create or replace function public.guard_message() returns trigger language plpgsql set search_path = public, extensions as $$
 begin
   if current_user = 'authenticated' and (new.sender_id <> old.sender_id or new.conversation_id <> old.conversation_id or new.created_at <> old.created_at) then raise exception 'not allowed'; end if;
-  if new.deleted_at is not null then new.body := ''; new.attachment := null; end if;
-  if new.body <> old.body then new.edited_at := now(); end if;
+  if old.deleted_at is not null then new.deleted_at := old.deleted_at; new.body := ''; new.attachment := null; new.edited_at := old.edited_at; return new; end if;
+  if new.deleted_at is not null then new.body := ''; new.attachment := null; new.edited_at := old.edited_at; return new; end if;
+  if new.body is distinct from old.body then new.edited_at := now(); end if;
   return new;
 end $$;
 drop trigger if exists message_guard on public.messages;
@@ -1081,7 +1083,9 @@ drop trigger if exists block_unsync on public.blocks;
 create trigger block_unsync after insert on public.blocks for each row execute function public.on_block();
 
 create policy conv_read on public.conversations for select to authenticated using (public.is_member(id));
-create policy conv_rename on public.conversations for update to authenticated using (public.is_member(id) and kind = 'GROUP') with check (kind = 'GROUP');
+create policy conv_rename on public.conversations for update to authenticated
+  using (kind = 'GROUP' and exists (select 1 from public.conversation_members cm where cm.conversation_id = id and cm.profile_id = public.me() and cm.role = 'ADMIN'))
+  with check (kind = 'GROUP');
 create policy cm_read on public.conversation_members for select to authenticated using (public.is_member(conversation_id));
 create policy cm_self on public.conversation_members for update to authenticated using (profile_id = public.me()) with check (profile_id = public.me());
 create policy cm_leave on public.conversation_members for delete to authenticated using (profile_id = public.me());

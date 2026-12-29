@@ -173,6 +173,8 @@ fun ExploreScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Unit
 
     val showExpandedPlayer = activeVideo != null && !videoMinimized && kind == "VIDEO"
     val showMiniBar = activeVideo != null && (videoMinimized || kind != "VIDEO")
+    val tabInset = LocalTabBarInset.current
+    val listBottom = tabInset + (if (showMiniBar) 92.dp else 24.dp)
 
     Box(Modifier.fillMaxSize()) {
     ContentColumn(Modifier.fillMaxHeight()) {
@@ -263,12 +265,12 @@ fun ExploreScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Unit
         when {
             failed && placeKind == null && rows.isNullOrEmpty() -> Spacer(Modifier.height(1.dp))
             placeKind != null -> if (shownPlaces.isEmpty()) empty(stringResource(if (kind == "PLACES") R.string.r1_explore_no_places else R.string.r1_explore_no_products))
-                else LazyColumn(contentPadding = PaddingValues(top = 8.dp, bottom = if (showMiniBar) 92.dp else 24.dp)) { items(shownPlaces, key = { it.kind + it.id }) { r -> PlaceRow(vm, r) { r.listingId?.let(onListing) } } }
+                else LazyColumn(contentPadding = PaddingValues(top = 8.dp, bottom = listBottom)) { items(shownPlaces, key = { it.kind + it.id }) { r -> PlaceRow(vm, r) { r.listingId?.let(onListing) } } }
             rows == null -> Spacer(Modifier.height(1.dp))
             kind == "VIDEO" -> if (flat.isEmpty()) empty(stringResource(R.string.r1_explore_no_videos))
                 else {
                     val queue = if (showExpandedPlayer) flat.filterNot { it.item.path == activeVideo?.item?.path } else flat
-                    LazyColumn(contentPadding = PaddingValues(top = 10.dp, bottom = if (showMiniBar) 92.dp else 24.dp)) {
+                    LazyColumn(contentPadding = PaddingValues(top = 10.dp, bottom = listBottom)) {
                         if (showExpandedPlayer && queue.isNotEmpty()) {
                             item(key = "up-next") {
                                 Text(
@@ -290,7 +292,7 @@ fun ExploreScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Unit
                     }
                 }
             kind == "IMAGE" -> if (flat.isEmpty()) empty(stringResource(R.string.r1_explore_no_images))
-                else LazyVerticalGrid(GridCells.Fixed(3), contentPadding = PaddingValues(start = 2.dp, end = 2.dp, top = 8.dp, bottom = 24.dp), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                else LazyVerticalGrid(GridCells.Fixed(3), contentPadding = PaddingValues(start = 2.dp, end = 2.dp, top = 8.dp, bottom = listBottom), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     itemsIndexed(flat, key = { _, f -> f.item.path }) { i, f ->
                         Box(Modifier.aspectRatio(1f).clickable(onClickLabel = stringResource(R.string.g2_cd_view_full_screen)) { viewing = i }) {
                             SignedImage(vm, "posts", f.item.path, Modifier.fillMaxSize())
@@ -299,7 +301,7 @@ fun ExploreScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Unit
                         } } }
             kind == "FILE" -> { val files = list.flatMap { p -> p.mediaItems().filter { it.isFile }.map { p to it } }
                 if (files.isEmpty()) empty(stringResource(R.string.r1_explore_no_files))
-                else LazyColumn(contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp)) { items(files, key = { it.second.path }) { (p, m) ->
+                else LazyColumn(contentPadding = PaddingValues(top = 8.dp, bottom = listBottom)) { items(files, key = { it.second.path }) { (p, m) ->
                     val ext = m.path.substringAfterLast('.', "").uppercase().take(5); val name = p.headline(stringResource(R.string.r1_explore_file_by, p.listingTitle ?: p.authorName))
                     val opening = stringResource(R.string.g5_opening); val cantOpen = stringResource(R.string.g5_cant_open_file)
                     ListRow(name, listOfNotNull(ext.ifBlank { null }, p.listingTitle ?: p.authorName, ago(p.createdAt)).joinToString(" · "),
@@ -308,7 +310,7 @@ fun ExploreScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Unit
                         onClick = { scope.launch { vm.toast(opening); if (!FileOpener.open(ctx, social, "posts", m.path, name + (if (ext.isNotBlank()) ".${ext.lowercase()}" else ""), m.mime)) vm.toast(cantOpen) } })
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant) } } }
             else -> if (list.isEmpty() && shownPlaces.isEmpty() && popular.isEmpty()) empty(stringResource(R.string.r1_explore_empty_body))
-                else LazyColumn(contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp)) {
+                else LazyColumn(contentPadding = PaddingValues(top = 8.dp, bottom = listBottom)) {
                     // Shops, pros and products my people recommend: a row of cards above the posts.
                     if (shownPlaces.isNotEmpty()) {
                         item(key = "places-title") { Text(stringResource(R.string.r1_explore_from_people), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = Gutter, end = Gutter, top = 6.dp, bottom = 8.dp)) }
@@ -323,17 +325,17 @@ fun ExploreScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Unit
                             Text(stringResource(R.string.gl_popular_near), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold), modifier = Modifier.semantics { heading() })
                             Muted(stringResource(R.string.gl_popular_near_note)) } }
                         items(popular.take(8), key = { "pop-" + it.id }) { l -> PopularRow(l) { onListing(l.id) } }
-                        items(popularPosts, key = { "popp-" + it.id }) { p -> SocialPostCard(vm, p, onVote = { vote(p, it) }, onComments = { comments = p.id }, onDelete = {}, onOpenMedia = { i -> openMedia(p, i) }) }
+                        items(popularPosts, key = { "popp-" + it.id }) { p -> SocialPostCard(vm, p, onVote = { vote(p, it) }, onComments = { comments = p.id }, onDelete = { social.deletePost(p.id); rows = rows?.filterNot { it.id == p.id }; popularPosts = popularPosts.filterNot { it.id == p.id } }, onOpenMedia = { i -> openMedia(p, i) }) }
                         item(key = "popular-gap") { Spacer(Modifier.height(12.dp)) }
                     }
                     items(fromSyncs, key = { it.id }) { p ->
-                        SocialPostCard(vm, p, onVote = { vote(p, it) }, onComments = { comments = p.id }, onDelete = {}, onOpenMedia = { i -> openMedia(p, i) },
+                        SocialPostCard(vm, p, onVote = { vote(p, it) }, onComments = { comments = p.id }, onDelete = { social.deletePost(p.id); rows = rows?.filterNot { it.id == p.id }; popularPosts = popularPosts.filterNot { it.id == p.id } }, onOpenMedia = { i -> openMedia(p, i) },
                             header = { RecommendedBy(p.recommenderName, p.recommenders) })
                     }
                     if (others.isNotEmpty() && fromSyncs.isNotEmpty() || (others.isNotEmpty() && popular.isNotEmpty() && q.isBlank())) item(key = "public-title") {
                         Text(stringResource(R.string.gl_public_posts), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold), modifier = Modifier.padding(start = Gutter, end = Gutter, top = 10.dp, bottom = 4.dp).semantics { heading() }) }
                     items(others, key = { it.id }) { p ->
-                        SocialPostCard(vm, p, onVote = { vote(p, it) }, onComments = { comments = p.id }, onDelete = {}, onOpenMedia = { i -> openMedia(p, i) },
+                        SocialPostCard(vm, p, onVote = { vote(p, it) }, onComments = { comments = p.id }, onDelete = { social.deletePost(p.id); rows = rows?.filterNot { it.id == p.id }; popularPosts = popularPosts.filterNot { it.id == p.id } }, onOpenMedia = { i -> openMedia(p, i) },
                             header = if (p.recommenders > 0) ({ RecommendedBy(p.recommenderName, p.recommenders) }) else null)
                     }
                 }
@@ -345,6 +347,7 @@ fun ExploreScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Unit
         val title = mv.post.headline(stringResource(R.string.r1_explore_video_by, who))
         GlassSurface(
             modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                .padding(bottom = tabInset)
                 .padding(horizontal = Gutter, vertical = 10.dp)
                 .clickable { kind = "VIDEO"; videoMinimized = false },
             tier = GlassTier.THICK,

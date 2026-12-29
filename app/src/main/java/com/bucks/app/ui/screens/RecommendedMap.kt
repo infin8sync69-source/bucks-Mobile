@@ -235,7 +235,7 @@ private fun PlacePostsSheet(vm: BucksViewModel, place: MapPlace, onDismiss: () -
             list == null -> LinearProgressIndicator(Modifier.fillMaxWidth().padding(Gutter))
             list.isEmpty() -> Muted(stringResource(R.string.m1_posts_empty), Modifier.padding(Gutter))
             else -> LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
-                items(list, key = { it.id }) { p -> SocialPostCard(vm, p, onVote = { vote(p, it) }, onComments = { comments = p.id }, onDelete = {}) }
+                items(list, key = { it.id }) { p -> SocialPostCard(vm, p, onVote = { vote(p, it) }, onComments = { comments = p.id }, onDelete = { vm.social.deletePost(p.id); rows = rows?.filterNot { it.id == p.id } }) }
             }
         }
     }

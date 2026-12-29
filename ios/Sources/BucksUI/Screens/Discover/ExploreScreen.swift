@@ -188,7 +188,7 @@ struct ExploreScreen: View {
         }
         if let pk = kind.placeKind {
             if shownPlaces.isEmpty { empty(pk == "LISTING" ? "No places recommended by people you're synced with yet." : "No products recommended by people you're synced with yet.") }
-            else { ScrollView { LazyVStack(spacing: 0) { ForEach(shownPlaces) { r in PlaceRow(item: r) { if let l = r.listingId { router.push(.listing(l)) } } } }.padding(.vertical, 8) } }
+            else { ScrollView { LazyVStack(spacing: 0) { ForEach(shownPlaces) { r in PlaceRow(item: r) { if let l = r.listingId { router.push(.listing(l)) } } } }.padding(.top, 8).padding(.bottom, showMiniBar ? 88 : 16) } }
         } else if rows == nil {
             Color.clear.frame(height: 1)
         } else {
@@ -229,7 +229,7 @@ struct ExploreScreen: View {
                                         .overlay(alignment: .bottomLeading) { if f.post.recommenders > 0 { upCount(f.post.recommenders).padding(4) } }
                                 }.buttonStyle(.plain).accessibilityLabel("View full screen")
                             }
-                        }.padding(.horizontal, 2).padding(.top, 8)
+                        }.padding(.horizontal, 2).padding(.top, 8).padding(.bottom, showMiniBar ? 88 : 16)
                     }
                 }
             case .file:
@@ -243,7 +243,7 @@ struct ExploreScreen: View {
                                 leading: { Avatar(systemImage: m.mime == "application/pdf" ? "doc.richtext" : "doc", size: 44) },
                                 trailing: { if p.recommenders > 0 { upCount(p.recommenders, dark: false) } })
                         BucksDivider()
-                    } }.padding(.top, 8) }
+                    } }.padding(.top, 8).padding(.bottom, showMiniBar ? 88 : 16) }
                 }
             default:
                 if list.isEmpty && shownPlaces.isEmpty && nearHits.isEmpty && !(searchingText && kind == .all) { empty("Public posts, and what the people you're synced with recommend, show up here.") } else {
@@ -278,9 +278,14 @@ struct ExploreScreen: View {
                                 .padding(.horizontal, Gutter)
                             }
                             if p.recommenders > 0 { RecommendedBy(name: p.recommenderName, count: p.recommenders).padding(.horizontal, Gutter).padding(.top, 12) }
-                            PostCard(post: p, onVote: { vote(p, $0) }, onComments: { commentsFor = p.id }, onDelete: {})
+                            PostCard(post: p, onVote: { vote(p, $0) }, onComments: { commentsFor = p.id }, onDelete: {
+                                Task {
+                                    do { try await Backend.shared.deletePost(p.id); rows?.removeAll { $0.id == p.id } }
+                                    catch { session.toast(friendlyError(error)) }
+                                }
+                            })
                         }
-                    }.padding(.vertical, 8) }
+                    }.padding(.top, 8).padding(.bottom, showMiniBar ? 88 : 16) }
                 }
             }
         }

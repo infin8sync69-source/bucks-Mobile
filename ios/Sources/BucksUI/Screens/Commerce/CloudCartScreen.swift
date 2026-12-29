@@ -242,7 +242,20 @@ struct CloudCartScreen: View {
     }
     private var needsDrop: Bool { stores.contains { ["MARKETPLACE", "STORE_RIDER"].contains(modeOf($0)) } }
     private var needsAddress: Bool { stores.contains { modeOf($0) == "SHIP" } }
-    private var grand: Int { commerce.subtotal + stores.filter { modeOf($0) == "SHIP" }.reduce(0) { $0 + shipFee($1) } }
+    /// Local delivery fee estimate using the server default rule (₹20 + ₹8/km × 1.3 road factor); 0 when shop pays or pickup/ship.
+    private func localFee(_ st: CommerceStore.StoreCart) -> Int? {
+        guard ["MARKETPLACE", "STORE_RIDER"].contains(modeOf(st)), !st.listing.details.flag("free_delivery") else { return 0 }
+        guard let at = points[st.listing.id], let drop = here else { return nil }
+        let roadKm = (Geo.distanceKm(drop, at) * 1.3 * 10).rounded() / 10.0
+        return Int(20 + 8 * roadKm)
+    }
+    private var localFees: [Int?] { stores.map { localFee($0) } }
+    private var feeUnknown: Bool { localFees.contains { $0 == nil } }
+    private var grand: Int {
+        commerce.subtotal
+            + stores.filter { modeOf($0) == "SHIP" }.reduce(0) { $0 + shipFee($1) }
+            + localFees.reduce(0) { $0 + ($1 ?? 0) }
+    }
 
     // MARK: the cart
 
@@ -260,14 +273,16 @@ struct CloudCartScreen: View {
                         AddressCard(a: address) { addressSheet = true }
                         Spacer().frame(height: 14)
                     }
-                    // Delivery needs the phone's real position AND a full address (door / street / landmark) so local drivers can find it easily.
+                    // Delivery needs the phone's real position AND a saved address (matching Android) so local drivers can reach the exact door.
                     if needsDrop {
                         Text("Delivery address").bucks(.titleMedium).foregroundStyle(BucksColor.onSurface).padding(.bottom, 6).accessibilityAddTraits(.isHeader)
+                        AddressCard(a: address) { addressSheet = true }
+                        Spacer().frame(height: 8)
                         if !commerce.addresses.isEmpty {
                             ScrollView(.horizontal, showsIndicators: false) {
                                 HStack(spacing: 8) {
                                     ForEach(commerce.addresses.prefix(5), id: \.self) { a in
-                                        BucksChip(a.label.isEmpty ? String(a.line1.prefix(16)) : a.label, selected: dropLabel == a.oneLine) {
+                                        BucksChip(a.label.isEmpty ? String(a.line1.prefix(16)) : a.label, selected: address?.id == a.id) {
                                             addressId = a.id
                                             dropLabel = String(a.oneLine.prefix(250))
                                         }
@@ -275,15 +290,11 @@ struct CloudCartScreen: View {
                                 }
                             }.padding(.bottom, 8)
                         }
-                        Button { addressSheet = true } label: {
-                            HStack(spacing: 6) {
-                                Image(systemName: "plus.circle.fill").foregroundStyle(BucksColor.primary)
-                                Text(commerce.addresses.isEmpty ? "Add saved address" : "Manage saved addresses").bucks(.labelLarge).foregroundStyle(BucksColor.primary)
-                            }
-                        }.buttonStyle(.plain).padding(.bottom, 8)
-                        BucksField(Binding(get: { dropLabel }, set: { dropLabel = String($0.prefix(250)) }), label: "Full delivery address (house, street, landmark)", placeholder: "Delivery address")
+                        BucksField(Binding(get: { dropLabel }, set: { dropLabel = String($0.prefix(250)) }), label: "Delivery note / landmark", placeholder: "Add flat, floor, or landmark note")
                         if here == nil {
                             Notice("Turn on location to get it delivered. The driver needs your exact drop point, and the fee is worked out from it. You can still choose \"I'll pick up\".").padding(.bottom, 14)
+                        } else if address == nil {
+                            Notice("Add or pick a saved delivery address so the driver can reach you without delays.").padding(.bottom, 14)
                         } else {
                             Muted("Please enter your full address & landmark so the delivery driver can reach you without delays.").padding(.bottom, 14)
                         }
@@ -293,7 +304,8 @@ struct CloudCartScreen: View {
             }
             .scrollDismissesKeyboard(.interactively)
             VStack(spacing: 0) {
-                PrimaryButton(commerce.placing ? "Placing…" : stores.count == 1 ? "Place order · \(rupees(grand))" : "Place \(stores.count) orders · \(rupees(grand))", enabled: canPlace) { place() }
+                let totalStr = (feeUnknown && needsDrop) ? "About \(rupees(grand))" : rupees(grand)
+                PrimaryButton(commerce.placing ? "Placing…" : stores.count == 1 ? "Place order · \(totalStr)" : "Place \(stores.count) orders · \(totalStr)", enabled: canPlace) { place() }
                 Muted(footNote, align: .center).frame(maxWidth: .infinity).padding(.top, 8)
             }
             .padding(.horizontal, Gutter).padding(.vertical, 12)
@@ -321,7 +333,7 @@ struct CloudCartScreen: View {
 
             if blocked(st) { Notice("\(shop.title) is too far for local delivery and doesn't ship. Remove it from the cart, or ask them to switch on shipping.").padding(.top, 10) }
             let modeTitle = mode == "SHIP" ? "Ship to my address" : mode == "STORE_RIDER" ? "Store's own driver" : mode == "PICKUP" ? "I'll pick up" : "Delivery by a Bucks driver"
-            let modeSub = mode == "SHIP" ? (shipFee(st) == 0 ? "Free shipping" : "Shipping \(rupees(shipFee(st)))") : mode == "PICKUP" ? (shop.area.isEmpty ? "No delivery fee" : shop.area) : (mode == "MARKETPLACE" && isAutoOnly(st)) ? "Auto fallback · voluntary upfront quote" : (freeDelivery ? "Free delivery" : "₹20 + ₹8/km · paid at door")
+            let modeSub = mode == "SHIP" ? (shipFee(st) == 0 ? "Free shipping" : "Shipping \(rupees(shipFee(st)))") : mode == "PICKUP" ? (shop.area.isEmpty ? "No delivery fee" : shop.area) : (mode == "MARKETPLACE" && isAutoOnly(st)) ? "Auto fallback · voluntary upfront quote" : (freeDelivery ? "Free delivery" : (localFee(st).map { "\(rupees($0)) delivery" } ?? "₹20 + ₹8/km · paid at door"))
             let modeIcon = mode == "SHIP" ? "truck.box.fill" : mode == "STORE_RIDER" ? "storefront.fill" : mode == "PICKUP" ? "figure.walk" : "bicycle"
             VStack(spacing: 0) {
                 Button { modeSheetFor = st } label: {
@@ -365,7 +377,8 @@ struct CloudCartScreen: View {
             }
             // Each shop is its own cart (QA BUG-062/063): with more than one, any shop can be checked out on its own; the rest stay here.
             if stores.count > 1 {
-                GhostButton(commerce.placing ? "Placing…" : "Check out \(shop.title) only · \(rupees(st.amount + (mode == "SHIP" ? shipFee(st) : 0)))", enabled: canPlace(st)) { place(only: st) }
+                let oneTotal = st.amount + (mode == "SHIP" ? shipFee(st) : (localFee(st) ?? 0))
+                GhostButton(commerce.placing ? "Placing…" : "Check out \(shop.title) only · \(rupees(oneTotal))", enabled: canPlace(st)) { place(only: st) }
                     .padding(.top, 14)
             }
             if index < stores.count - 1 { BucksDivider().padding(.top, 20) }
@@ -436,11 +449,11 @@ struct CloudCartScreen: View {
             : "\(only.listing.title) has 5 minutes to accept. If they don't, nothing is charged and you can try another shop."
     }
 
-    private var hasFullDrop: Bool { dropLabel.trimmingCharacters(in: .whitespacesAndNewlines).count >= 10 }
+    private var hasDropAddress: Bool { address != nil && !dropLabel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     private var canPlace: Bool {
         !commerce.placing && !stores.contains(where: blocked)
             && !stores.contains(where: { modeUnavailableReason($0, mode: modeOf($0)) != nil })
-            && (!needsDrop || (hasFullDrop && here != nil))
+            && (!needsDrop || (hasDropAddress && here != nil))
             && (!needsAddress || address != nil)
     }
 
@@ -449,7 +462,7 @@ struct CloudCartScreen: View {
         let m = modeOf(st)
         return !commerce.placing && !blocked(st)
             && modeUnavailableReason(st, mode: m) == nil
-            && (!["MARKETPLACE", "STORE_RIDER"].contains(m) || (hasFullDrop && here != nil))
+            && (!["MARKETPLACE", "STORE_RIDER"].contains(m) || (hasDropAddress && here != nil))
             && (m != "SHIP" || address != nil)
     }
 
@@ -458,7 +471,7 @@ struct CloudCartScreen: View {
         var choices: [String: CommerceStore.Choice] = [:]
         for st in stores where only == nil || only?.id == st.id {
             let m = modeOf(st)
-            choices[st.listing.id] = CommerceStore.Choice(mode: m, payment: paymentOf(st), dropLabel: m == "PICKUP" ? st.listing.area : dropLabel, address: m == "SHIP" ? address : nil)
+            choices[st.listing.id] = CommerceStore.Choice(mode: m, payment: paymentOf(st), dropLabel: m == "PICKUP" ? st.listing.area : dropLabel, address: m == "PICKUP" ? nil : address)
         }
         commerce.checkoutAll(choices: choices, drop: here) { ids in
             if only != nil, let id = ids.first { router.push(.order(id)); return }
