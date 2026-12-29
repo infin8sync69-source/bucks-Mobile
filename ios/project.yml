@@ -81,7 +81,7 @@ targets:
         UILaunchScreen:
           UIColorName: AccentColor
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
-        UIBackgroundModes: [location, remote-notification, voip]
+        UIBackgroundModes: [location, remote-notification]
         SupabaseURL: $(SUPABASE_URL)
         SupabaseAnonKey: $(SUPABASE_ANON_KEY)
         NSLocationWhenInUseUsageDescription: Bucks uses your location to find your pick-up point and nearby riders. Drivers who are online share it so riders can see them arrive.
