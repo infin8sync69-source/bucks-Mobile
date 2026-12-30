@@ -53,10 +53,13 @@ fun ProviderRow(p: Provider, trust: Trust = p.trust, onClick: () -> Unit) {
 @Composable
 fun SearchScreen(vm: BucksViewModel, onBack: () -> Unit, onProvider: (String, String) -> Unit, onRequest: (String) -> Unit, onMessages: () -> Unit, onChatWith: (String, String) -> Unit = { _, _ -> }, onCall: (String, String) -> Unit = { _, _ -> }, onCart: () -> Unit = {}, showToast: (String) -> Unit = {}) {
     val s by vm.state.collectAsState(); val ctx = LocalContext.current
+    val focusMgr = androidx.compose.ui.platform.LocalFocusManager.current
+    val kbCtrl = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     var input by remember { mutableStateOf(s.query) }; var advanced by remember { mutableStateOf(false) }
     val results = vm.results()
-    fun submit(q: String) { vm.submitQuery(q); input = q }
+    fun submit(q: String) { focusMgr.clearFocus(); kbCtrl?.hide(); vm.submitQuery(q); input = q }
     val listState = rememberLazyListState()
+    LaunchedEffect(listState.isScrollInProgress) { if (listState.isScrollInProgress) { focusMgr.clearFocus(); kbCtrl?.hide() } }
     val cartCount = s.cart.values.sum()
     Box(Modifier.fillMaxSize()) { ContentColumn(Modifier.fillMaxHeight()) {
         Row(Modifier.padding(start = Gutter, end = Gutter, top = 20.dp).fillMaxWidth().glassSearchField().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {

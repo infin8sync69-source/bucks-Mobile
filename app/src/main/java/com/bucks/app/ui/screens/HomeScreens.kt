@@ -231,6 +231,8 @@ private fun SearchHitCard(h: SearchHit, product: Boolean, onOpen: () -> Unit) {
 /** The search field: Thick-glass white with an ink ring while it has focus (Search board). */
 @Composable
 private fun SearchField(q: String, onChange: (String) -> Unit, hint: String, onSubmit: () -> Unit, modifier: Modifier = Modifier, focus: androidx.compose.ui.focus.FocusRequester? = null) {
+    val focusMgr = LocalFocusManager.current
+    val kbCtrl = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     Row(modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedCornerShape(26.dp)).background(MaterialTheme.colorScheme.surface)
         .border(2.dp, MaterialTheme.colorScheme.onSurface, RoundedCornerShape(26.dp)).padding(start = 16.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(Icons.Rounded.Search, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurface); Spacer(Modifier.width(10.dp))
@@ -238,7 +240,7 @@ private fun SearchField(q: String, onChange: (String) -> Unit, hint: String, onS
             singleLine = true, textStyle = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface),
             cursorBrush = SolidColor(MaterialTheme.colorScheme.onSurface),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { onSubmit() }),
+            keyboardActions = KeyboardActions(onSearch = { focusMgr.clearFocus(); kbCtrl?.hide(); onSubmit() }),
             decorationBox = { inner -> Box { if (q.isEmpty()) Text(hint, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2); inner() } })
         if (q.isNotEmpty()) IconButton({ onChange("") }) { Box(Modifier.size(32.dp).clip(CircleShape).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Close, stringResource(R.string.g3_cd_clear), Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurface) } }
     }
@@ -265,18 +267,23 @@ private fun submitHomeSearch(q: String, onSearchAll: (String) -> Unit) {
 fun HomeSearchScreen(vm: BucksViewModel, onBack: () -> Unit, onSearchAll: (String) -> Unit, onPlace: () -> Unit) {
     var q by rememberSaveable { mutableStateOf("") }
     val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    val focusMgr = LocalFocusManager.current
+    val kbCtrl = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    val resultsScroll = rememberScrollState()
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
-    BackHandler(onBack = onBack)
+    LaunchedEffect(resultsScroll.isScrollInProgress) { if (resultsScroll.isScrollInProgress) { focusMgr.clearFocus(); kbCtrl?.hide() } }
+    val dismissAndBack: () -> Unit = { focusMgr.clearFocus(); kbCtrl?.hide(); onBack() }
+    BackHandler(onBack = dismissAndBack)
     val tabBar = LocalTabBar.current
     DisposableEffect(tabBar) { tabBar.hidden = true; onDispose { tabBar.hidden = false } }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).navigationBarsPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            GlassBackButton(onBack)
-            SearchField(q, { q = it }, stringResource(R.string.gl_search_hint), onSubmit = { submitHomeSearch(q, onSearchAll) }, Modifier.weight(1f), focus)
+            GlassBackButton(dismissAndBack)
+            SearchField(q, { q = it }, stringResource(R.string.gl_search_hint), onSubmit = { focusMgr.clearFocus(); kbCtrl?.hide(); submitHomeSearch(q, onSearchAll) }, Modifier.weight(1f), focus)
         }
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+        Column(Modifier.weight(1f).verticalScroll(resultsScroll).padding(bottom = 24.dp)) {
             if (q.trim().length < 3) Muted(stringResource(R.string.gl_search_empty), Modifier.padding(horizontal = Gutter, vertical = 16.dp))
-            SearchResults(vm, q, onPlacePicked = onPlace, onSearchAll = onSearchAll, headed = true)
+            SearchResults(vm, q, onPlacePicked = { focusMgr.clearFocus(); kbCtrl?.hide(); onPlace() }, onSearchAll = { focusMgr.clearFocus(); kbCtrl?.hide(); onSearchAll(it) }, headed = true)
         }
     }
 }

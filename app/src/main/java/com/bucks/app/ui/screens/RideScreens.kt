@@ -125,17 +125,23 @@ fun DestinationScreen(vm: BucksViewModel, onBack: () -> Unit, onChosen: () -> Un
     var hits by remember { mutableStateOf<List<MapServices.PlaceHit>>(emptyList()) }; var searching by remember { mutableStateOf(false) }
     var pickedHit by remember { mutableStateOf<MapServices.PlaceHit?>(null) }
     LaunchedEffect(f) { if (f.trim().length < 3 || f == picked) { hits = emptyList(); return@LaunchedEffect }; kotlinx.coroutines.delay(350); searching = true; hits = MapServices.search(f, me); searching = false }
+    val focusMgr = androidx.compose.ui.platform.LocalFocusManager.current
+    val kbCtrl = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    val destScroll = rememberScrollState()
+    LaunchedEffect(destScroll.isScrollInProgress) { if (destScroll.isScrollInProgress) { focusMgr.clearFocus(); kbCtrl?.hide() } }
     Column(Modifier.fillMaxSize().imePadding()) {
-        Box(Modifier.padding(start = 16.dp, top = 8.dp)) { GlassBackButton(onBack) }
+        Box(Modifier.padding(start = 16.dp, top = 8.dp)) { GlassBackButton { focusMgr.clearFocus(); kbCtrl?.hide(); onBack() } }
         Column(Modifier.padding(horizontal = 20.dp).fillMaxWidth().clip(MaterialTheme.shapes.small).background(MaterialTheme.colorScheme.surfaceContainer).padding(horizontal = 14.dp, vertical = 6.dp)) {
             Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) { Box(Modifier.size(8.dp).clip(CircleShape).background(MaterialTheme.status.good)); Text(if (noFix) stringResource(R.string.g4_ride_waiting_location) else s.hereLabel?.let { stringResource(R.string.g4_ride_current_location_named, it) } ?: stringResource(R.string.g4_loc_current), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f).padding(start = 12.dp), maxLines = 1, overflow = TextOverflow.Ellipsis); Icon(Icons.Rounded.MyLocation, if (noFix) stringResource(R.string.g4_ride_location_not_found) else stringResource(R.string.g4_ride_using_current), Modifier.size(18.dp)) }
             HorizontalDivider(color = MaterialTheme.colorScheme.outline)
             Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) { Box(Modifier.size(8.dp).clip(CircleShape).background(MaterialTheme.status.bad))
                 BasicTextField(f, { f = it; picked = null; pickedHit = null; pickedAddr = null }, Modifier.weight(1f).padding(start = 12.dp), singleLine = true, textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface), cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
+                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { focusMgr.clearFocus(); kbCtrl?.hide() }),
                     decorationBox = { inner -> Box { if (f.isEmpty()) Muted(stringResource(R.string.g4_ride_enter_destination)); inner() } }) }
         }
         if (noFix) LocationNotice(onEnableLocation, Modifier.padding(horizontal = 20.dp, vertical = 10.dp))
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
+        Column(Modifier.weight(1f).verticalScroll(destScroll).padding(horizontal = 20.dp)) {
             // 1. Saved full addresses (1-tap daily commute!)
             if (savedAddresses.isNotEmpty()) {
                 Text(stringResource(R.string.ride_saved_addresses), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 18.dp, bottom = 6.dp))
