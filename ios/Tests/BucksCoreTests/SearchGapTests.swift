@@ -49,11 +49,12 @@ import Testing
         let uuid = "12345678-1234-1234-1234-1234567890ab"
         let withoutUuid = SearchGapClassifier.buildDraft(gap: gap, shortCode: "ABCD1234", uuid: uuid, includeUuid: false)
         #expect(withoutUuid.contains("paneer"))
-        #expect(withoutUuid.contains("ref=ABCD1234&role=BUSINESS&area=Madikeri"))
+        #expect(withoutUuid.contains("play.google.com/store/apps/details?id=com.bucks.app&pcampaignid=web_share"))
+        #expect(withoutUuid.contains("referrer=ref%3DABCD1234%26role%3DBUSINESS%26area%3DMadikeri"))
         #expect(!withoutUuid.contains(uuid))
 
         let withUuid = SearchGapClassifier.buildDraft(gap: gap, shortCode: "ABCD1234", uuid: uuid, includeUuid: true)
-        #expect(withUuid.contains("ref=\(uuid)&role=BUSINESS"))
+        #expect(withUuid.contains("referrer=ref%3D\(uuid)%26role%3DBUSINESS"))
         #expect(withUuid.contains("UUID: \(uuid)"))
     }
 
