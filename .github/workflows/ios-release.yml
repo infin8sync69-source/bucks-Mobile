@@ -30,7 +30,9 @@ concurrency:
 
 jobs:
   release:
-    runs-on: xcode-27
+    # GitHub's standard macOS runner. The custom xcode-27 runner stopped picking up jobs (30 Dec 2026). The "Xcode 27" step below picks
+    # the newest Xcode 27+ on the image and fails clearly if the image has no iOS 27 SDK.
+    runs-on: macos-latest
     timeout-minutes: 60
     defaults:
       run:
