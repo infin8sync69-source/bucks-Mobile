@@ -95,6 +95,7 @@ public struct VendorStagedDiff: Hashable, Sendable {
     public var riskReasons: [String]
     public var itemCount: Int
     public var diffRows: [VendorDiffRow]
+    public var expiresAt: String = ""
 }
 
 public struct VendorAgentItem: Hashable, Sendable, Identifiable {
@@ -182,15 +183,19 @@ public extension Backend {
 
     private static func parseVendorAgentReply(_ j: [String: Any]) -> VendorAgentReply {
         let status = j["status"] as? String ?? "unavailable"
-        let rawText = j["text"] as? String ?? ""
+        let rawText = (j["text"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let text: String
         switch status {
-        case "consent": text = "Turn on Cloud AI in Settings to use voice updates."
-        case "off": text = "Cloud AI is currently turned off."
-        case "minor": text = "Cloud AI is only available for adult accounts."
-        case "slow": text = "Too many requests — wait a moment and try again."
+        case "consent": text = rawText.isEmpty ? "Turn on Cloud AI in Settings to use voice updates." : rawText
+        case "off": text = rawText.isEmpty ? "Cloud AI is currently turned off." : rawText
+        case "minor": text = rawText.isEmpty ? "Cloud AI is only available for adult accounts." : rawText
+        case "quota": text = rawText.isEmpty ? "You've reached today's assistant limit. It resets at midnight." : rawText
+        case "busy": text = rawText.isEmpty ? "The assistant is busy right now. Please wait a moment and try again." : rawText
+        case "slow": text = rawText.isEmpty ? "Too many requests — wait a moment and try again." : rawText
+        case "blocked": text = rawText.isEmpty ? "I can't help with that request." : rawText
         case "unauthorized": text = rawText.isEmpty ? "Please sign in again to use Bucks Shop Assistant." : rawText
-        default: text = rawText
+        case "unavailable": text = rawText.isEmpty ? "Couldn't reach Bucks Shop Assistant right now." : rawText
+        default: text = rawText.isEmpty ? "Couldn't reach Bucks Shop Assistant right now." : rawText
         }
         var reply = VendorAgentReply(status: status, text: text)
         reply.route = j["route"] as? String ?? ""
@@ -230,7 +235,8 @@ public extension Backend {
                 riskLevel: s["risk_level"] as? String ?? "LOW",
                 riskReasons: s["risk_reasons"] as? [String] ?? [],
                 itemCount: s["item_count"] as? Int ?? rows.count,
-                diffRows: rows
+                diffRows: rows,
+                expiresAt: s["expires_at"] as? String ?? ""
             )
         }
         if let d = j["daily_summary"] as? [String: Any] {

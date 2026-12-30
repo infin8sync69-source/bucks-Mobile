@@ -134,9 +134,16 @@ fun ListingDashboardScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, o
             }
         }
     }
+    val sellsProducts = PageTypes.of(l)?.sellsProducts == true
     if (confirmDelete) ConfirmDialog(stringResource(R.string.g7_dash_delete_title, l.title), stringResource(R.string.g7_dash_delete_body), stringResource(R.string.g7_dash_delete),
         onConfirm = { m.deleteListing(id) { onBack() } }, onDismiss = { confirmDelete = false })
-    if (showAgent) VendorAgentSheet(vm, l, onOpenOrders = { onOrders(id) }, onDismiss = { showAgent = false })
+    if (showAgent) VendorAgentSheet(
+        vm = vm,
+        listing = l,
+        sellsProducts = sellsProducts,
+        onOpenOrders = { if (sellsProducts) onOrders(id) },
+        onDismiss = { showAgent = false },
+    )
 }
 
 /** Under the top bar on every tab: where the listing stands, and the switch when it's live. */

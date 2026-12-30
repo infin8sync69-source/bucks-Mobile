@@ -47,8 +47,9 @@ fun SocialSettingsScreen(vm: BucksViewModel, onBack: () -> Unit, onOpen: (String
 @Composable
 fun SettingsList(vm: BucksViewModel, onOpen: (String) -> Unit, onEditProfile: () -> Unit, onLogout: () -> Unit, onDeleted: () -> Unit) {
     val ctx = LocalContext.current; val social = vm.social
+    val s by vm.state.collectAsState()
     var deleteDialog by remember { mutableStateOf(false) }; var logoutDialog by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { vm.services.checkStaff() }
+    LaunchedEffect(Unit) { vm.services.checkStaff(); vm.refreshCloud() }
         Column {
             Group(stringResource(R.string.g2_set_account))
             Item(Icons.Rounded.Person, stringResource(R.string.g2_set_edit_profile), stringResource(R.string.g2_set_edit_profile_d), onClick = onEditProfile)
@@ -63,6 +64,11 @@ fun SettingsList(vm: BucksViewModel, onOpen: (String) -> Unit, onEditProfile: ()
             Group(stringResource(R.string.g2_set_app))
             Item(Icons.Rounded.Notifications, stringResource(R.string.g2_notifications), stringResource(R.string.g2_set_notifs_d)) { onOpen(Routes.SETTINGS_NOTIFS) }
             Item(Icons.Rounded.Language, stringResource(R.string.g2_set_language), com.bucks.app.data.AppLanguages.current().native) { onOpen(Routes.LANGUAGE) }
+            val cloudDetail = s.cloud?.let { c ->
+                if (c.consented) stringResource(R.string.ai_settings_detail_on, c.remaining, c.limit)
+                else stringResource(R.string.ai_settings_detail_off)
+            } ?: "Manage assistant and Cloud AI consent"
+            Item(Icons.Rounded.Mic, "Voice & Cloud AI", cloudDetail) { onOpen(Routes.AI_CONSENT) }
             Item(Icons.Rounded.Palette, stringResource(R.string.g2_set_appearance), stringResource(R.string.g2_set_appearance_d)) { onOpen(Routes.SETTINGS_APPEARANCE) }
             Item(Icons.Rounded.SystemUpdate, stringResource(R.string.g2_set_versions), when {
                 !com.bucks.app.data.AppUpdate.enabled -> stringResource(R.string.g2_set_versions_play, com.bucks.app.data.AppUpdate.currentBuild.toString())

@@ -207,6 +207,7 @@ declare
   r jsonb;
   v_op text;
   v_item_id uuid;
+  v_seen_ids uuid[] := '{}'::uuid[];
   cur public.items;
   v_kind text;
   v_name text;
@@ -265,6 +266,10 @@ begin
       if not found then
         raise exception 'item %: not found on this listing', rec.idx;
       end if;
+      if v_item_id = any(v_seen_ids) then
+        raise exception 'item %: duplicate item_id % for %', rec.idx, v_item_id, cur.name;
+      end if;
+      v_seen_ids := array_append(v_seen_ids, v_item_id);
 
       v_price := case when r ? 'price' and nullif(btrim(coalesce(r->>'price', '')), '') is not null
         then (r->>'price')::int else cur.price end;
@@ -305,7 +310,8 @@ begin
       end if;
       if v_stock = 0 then
         v_in_stock := false;
-      elsif r ? 'stock' and v_stock is not null and v_stock > 0 and not (r ? 'in_stock') then
+      elsif r ? 'stock' and v_stock is not null and v_stock > 0
+            and not (r ? 'in_stock' and jsonb_typeof(r->'in_stock') = 'boolean') then
         v_in_stock := true;
       end if;
 
@@ -368,7 +374,11 @@ begin
       if v_stock is not null and v_stock < 0 then
         raise exception '%: stock cannot be negative', v_name;
       end if;
-      v_in_stock := coalesce((r->>'in_stock')::boolean, true);
+      if r ? 'in_stock' and jsonb_typeof(r->'in_stock') = 'boolean' then
+        v_in_stock := (r->>'in_stock')::boolean;
+      else
+        v_in_stock := true;
+      end if;
       if v_stock = 0 then v_in_stock := false; end if;
       if v_price < 5 then
         v_row_high := true;
@@ -440,6 +450,8 @@ declare
   v_op text;
   v_id uuid;
   cur public.items;
+  v_before jsonb;
+  v_before_price int;
   v_after jsonb;
   v_new_price int;
   v_new_mrp int;
@@ -450,6 +462,9 @@ declare
   v_before_snap jsonb := '[]'::jsonb;
   v_after_snap jsonb := '[]'::jsonb;
   v_applied int := 0;
+  v_skipped int := 0;
+  v_skipped_items jsonb := '[]'::jsonb;
+  v_result_summary text;
   v_log_id uuid;
   v_undo_until timestamptz := now() + interval '24 hours';
 begin
@@ -478,14 +493,34 @@ begin
       v_id := (r->>'item_id')::uuid;
       select * into cur from public.items
        where id = v_id and listing_id = st.listing_id for update;
-      if not found then continue; end if;
+      if not found then
+        v_skipped := v_skipped + 1;
+        v_skipped_items := v_skipped_items || jsonb_build_array(
+          coalesce(nullif(btrim(coalesce(r->>'name', '')), ''), v_id::text, 'unknown item')
+        );
+        continue;
+      end if;
+
+      v_before := r->'before';
+      v_before_price := case
+        when v_before is not null and jsonb_typeof(v_before->'price') = 'number'
+          then (v_before->>'price')::int
+        else null
+      end;
+      if v_before_price is not null and cur.price is distinct from v_before_price then
+        raise exception 'price changed since preview; please preview again';
+      end if;
 
       v_new_price := (v_after->>'price')::int;
       v_new_mrp := case when v_after->'mrp' = 'null'::jsonb or v_after->>'mrp' is null
                         then null else (v_after->>'mrp')::int end;
       v_new_stock := case when v_after->'stock' = 'null'::jsonb or v_after->>'stock' is null
                           then null else (v_after->>'stock')::int end;
-      v_new_in_stock := coalesce((v_after->>'in_stock')::boolean, cur.in_stock);
+      v_new_in_stock := case when jsonb_typeof(v_after->'in_stock') = 'boolean'
+                             then (v_after->>'in_stock')::boolean else cur.in_stock end;
+      if v_new_mrp is not null and v_new_mrp < v_new_price then
+        raise exception '%: MRP (₹%) cannot be below price (₹%)', cur.name, v_new_mrp, v_new_price;
+      end if;
 
       v_pct := null;
       v_row_high := false;
@@ -530,20 +565,30 @@ begin
       ));
       v_applied := v_applied + 1;
     else
+      v_new_price := (v_after->>'price')::int;
+      v_new_mrp := case when v_after->'mrp' = 'null'::jsonb or v_after->>'mrp' is null
+                        then null else (v_after->>'mrp')::int end;
+      v_new_stock := case when v_after->'stock' = 'null'::jsonb or v_after->>'stock' is null
+                          then null else (v_after->>'stock')::int end;
+      v_new_in_stock := case when jsonb_typeof(v_after->'in_stock') = 'boolean'
+                             then (v_after->>'in_stock')::boolean else true end;
+      if v_new_mrp is not null and v_new_mrp < v_new_price then
+        raise exception '%: MRP (₹%) cannot be below price (₹%)',
+          left(btrim(coalesce(r->>'name', '')), 80), v_new_mrp, v_new_price;
+      end if;
+
       insert into public.items (
         listing_id, kind, name, price, mrp, unit, group_name, stock, in_stock
       ) values (
         st.listing_id,
         coalesce(nullif(r->>'kind', ''), 'PRODUCT'),
         left(btrim(r->>'name'), 80),
-        (v_after->>'price')::int,
-        case when v_after->'mrp' = 'null'::jsonb or v_after->>'mrp' is null
-             then null else (v_after->>'mrp')::int end,
+        v_new_price,
+        v_new_mrp,
         left(btrim(coalesce(r->>'unit', '')), 30),
         left(btrim(coalesce(r->>'group_name', '')), 40),
-        case when v_after->'stock' = 'null'::jsonb or v_after->>'stock' is null
-             then null else (v_after->>'stock')::int end,
-        coalesce((v_after->>'in_stock')::boolean, true)
+        v_new_stock,
+        v_new_in_stock
       ) returning id into v_id;
 
       v_before_snap := v_before_snap || jsonb_build_array(jsonb_build_object(
@@ -554,7 +599,7 @@ begin
         'op', 'INSERT',
         'item_id', v_id,
         'name', r->>'name',
-        'price', (v_after->>'price')::int
+        'price', v_new_price
       ));
       v_applied := v_applied + 1;
     end if;
@@ -568,11 +613,20 @@ begin
     st.listing_id, my, st.id, st.summary, v_before_snap, v_after_snap, v_undo_until
   ) returning id into v_log_id;
 
+  if v_skipped > 0 then
+    v_result_summary := st.summary || ' (' || v_skipped || ' skipped: ' ||
+      case when v_skipped = 1 then 'item deleted' else 'items deleted' end || ')';
+  else
+    v_result_summary := st.summary;
+  end if;
+
   return jsonb_build_object(
     'log_id', v_log_id,
     'listing_id', st.listing_id,
     'applied_count', v_applied,
-    'summary', st.summary,
+    'skipped_count', v_skipped,
+    'skipped_items', v_skipped_items,
+    'summary', v_result_summary,
     'undo_until', v_undo_until
   );
 end $$;

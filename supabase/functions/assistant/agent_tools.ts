@@ -3,7 +3,7 @@
 // All vendor catalogue writes go strictly through stage_vendor_catalogue_diff (never direct table updates):
 // Postgres enforces can_manage_listing, circuit breakers, 10-min nonce TTL, and 24h Undo after a physical tap.
 
-import { redact } from "./redact.ts";
+import { redact, stripControlChars } from "./redact.ts";
 
 export type AgentRole = "CONSUMER" | "VENDOR";
 
@@ -46,9 +46,9 @@ export function parseAgentContext(ctx: Record<string, unknown>): AgentContext {
   return {
     activeRole,
     activeListingId,
-    cartSummary: typeof ctx.cart_summary === "string" ? redact(ctx.cart_summary).slice(0, 160) : "",
+    cartSummary: typeof ctx.cart_summary === "string" ? redact(stripControlChars(ctx.cart_summary)).slice(0, 160) : "",
     lastOrderId,
-    pendingSlotPrompt: typeof ctx.pending_slot_prompt === "string" ? redact(ctx.pending_slot_prompt).slice(0, 140) : "",
+    pendingSlotPrompt: typeof ctx.pending_slot_prompt === "string" ? redact(stripControlChars(ctx.pending_slot_prompt)).slice(0, 140) : "",
     voiceLang: typeof ctx.voice_lang === "string" ? ctx.voice_lang.slice(0, 12) : (typeof ctx.lang === "string" ? ctx.lang.slice(0, 12) : "en-IN"),
   };
 }
@@ -143,14 +143,18 @@ function strictInt(v: unknown): number | null {
   return n === null ? null : Math.round(n);
 }
 
+function cleanDataText(text: string): string {
+  return redact(stripControlChars(text));
+}
+
 export function compactVendorItems(rows: VendorItemRow[]) {
   return rows.slice(0, 40).map((r) => ({
     id: r.id,
-    name: r.name,
+    name: cleanDataText(r.name),
     price: r.price,
     mrp: r.mrp,
-    unit: r.unit,
-    group: r.group_name,
+    unit: cleanDataText(r.unit),
+    group: cleanDataText(r.group_name),
     stock: r.stock,
     in_stock: r.in_stock,
   }));
@@ -184,7 +188,7 @@ export async function runVendorTool(
   }
 
   if (tool === "vendor_find_items") {
-    const q = redact(String(args.query ?? "")).slice(0, 80);
+    const q = redact(stripControlChars(String(args.query ?? ""))).slice(0, 80);
     const found = await rpc<VendorItemRow[]>("vendor_find_items_for_agent", { p_listing: listingId, p_query: q }, { user: token });
     const text = found.length > 50
       ? "Found more than 50 matching items. Narrow your search by name or group."
@@ -219,7 +223,7 @@ export async function runVendorTool(
       if (!u || typeof u !== "object" || Array.isArray(u)) continue;
       const rec = u as Record<string, unknown>;
       const rawId = typeof rec.item_id === "string" ? rec.item_id.trim() : "";
-      const rawName = typeof rec.name === "string" ? redact(rec.name).trim().slice(0, 80) : "";
+      const rawName = typeof rec.name === "string" ? redact(stripControlChars(rec.name)).trim().slice(0, 80) : "";
 
       let resolvedId: string | null = null;
       if (UUID_RE.test(rawId) && byId.has(rawId)) {
@@ -241,7 +245,7 @@ export async function runVendorTool(
               items: [],
               toolUsed: tool,
               needsClarification: true,
-              choices: found.slice(0, 4).map((r) => r.name),
+              choices: found.slice(0, 4).map((r) => stripControlChars(r.name)),
             };
           }
         } else {
@@ -293,7 +297,7 @@ export async function runVendorTool(
     if (!changes.length) {
       return { text: "Tell me which exact item and new price or stock you want to update.", action: null, staged: null, dailySummary: null, items: [], toolUsed: tool };
     }
-    const summary = redact(typeof args.summary === "string" ? args.summary : "").slice(0, 160);
+    const summary = redact(stripControlChars(typeof args.summary === "string" ? args.summary : "")).slice(0, 160);
     const staged = await rpc<Record<string, unknown>>("stage_vendor_catalogue_diff", { p_listing: listingId, p_changes: changes, p_summary: summary }, { user: token });
     return {
       text: `Ready to preview ${changes.length} change${changes.length === 1 ? "" : "s"}. Tap Apply after checking.`,
@@ -306,7 +310,7 @@ export async function runVendorTool(
   }
 
   if (tool === "vendor_bulk_percent_adjust") {
-    const q = redact(typeof args.query === "string" ? args.query : "").slice(0, 80);
+    const q = redact(stripControlChars(typeof args.query === "string" ? args.query : "")).slice(0, 80);
     const pct = strictNumber(args.percent_change);
     if (pct === null || pct === 0 || pct < -50 || pct > 100) {
       return { text: "Give a percentage between -50% and +100%.", action: null, staged: null, dailySummary: null, items: [], toolUsed: tool };
@@ -336,7 +340,7 @@ export async function runVendorTool(
     const rawSummary = typeof args.summary === "string" && args.summary.trim()
       ? args.summary
       : `${pct > 0 ? "+" : ""}${pct}% on ${q || "catalogue"}`;
-    const summary = redact(rawSummary).slice(0, 160);
+    const summary = redact(stripControlChars(rawSummary)).slice(0, 160);
     const staged = await rpc<Record<string, unknown>>("stage_vendor_catalogue_diff", { p_listing: listingId, p_changes: changes, p_summary: summary }, { user: token });
     return {
       text: `Staged ${pct > 0 ? "+" : ""}${pct}% across ${changes.length} item${changes.length === 1 ? "" : "s"}. Tap Apply to save.`,
@@ -349,7 +353,7 @@ export async function runVendorTool(
   }
 
   if (tool === "vendor_add_item_draft") {
-    const name = redact(typeof args.name === "string" ? args.name : "").trim().slice(0, 80);
+    const name = redact(stripControlChars(typeof args.name === "string" ? args.name : "")).trim().slice(0, 80);
     const price = strictInt(args.price);
     if (!name || price === null || price < 1) {
       return { text: "To add a draft item, tell me its name and price in rupees.", action: null, staged: null, dailySummary: null, items: [], toolUsed: tool };
@@ -362,8 +366,8 @@ export async function runVendorTool(
       }
       row.mrp = mrp;
     }
-    if (typeof args.unit === "string" && args.unit.trim()) row.unit = redact(args.unit).slice(0, 30);
-    if (typeof args.group_name === "string" && args.group_name.trim()) row.group_name = redact(args.group_name).slice(0, 40);
+    if (typeof args.unit === "string" && args.unit.trim()) row.unit = redact(stripControlChars(args.unit)).slice(0, 30);
+    if (typeof args.group_name === "string" && args.group_name.trim()) row.group_name = redact(stripControlChars(args.group_name)).slice(0, 40);
     if (args.stock !== undefined && args.stock !== null) {
       const stock = strictInt(args.stock);
       if (stock === null) {
@@ -371,7 +375,7 @@ export async function runVendorTool(
       }
       row.stock = stock;
     }
-    const staged = await rpc<Record<string, unknown>>("stage_vendor_catalogue_diff", { p_listing: listingId, p_changes: [row], p_summary: `Add ${name}` }, { user: token });
+    const staged = await rpc<Record<string, unknown>>("stage_vendor_catalogue_diff", { p_listing: listingId, p_changes: [row], p_summary: redact(stripControlChars(`Add ${name}`)).slice(0, 160) }, { user: token });
     return {
       text: `Drafted "${name}" at ₹${price}. Tap Apply to add it to your catalogue.`,
       action: null,

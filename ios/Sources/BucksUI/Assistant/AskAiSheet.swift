@@ -19,7 +19,6 @@ struct AskAiSheet: View {
     @State private var assistant: AssistantRouter?
     @State private var input = ""
     @State private var seeded = false
-    @State private var confirmingPending = false
     @FocusState private var focused: Bool
     @State private var speaker = Speaker.shared
     private var typing: Bool { assistant?.thinking == true && assistant?.streaming == nil }
@@ -29,9 +28,9 @@ struct AskAiSheet: View {
     var body: some View {
         VStack(spacing: 0) {
             header
-            // Offline: commands still work on the phone. Out of Claude questions (and no Gemini stand-in): say so up front.
+            // Offline: commands still work on the phone. Out of Cloud AI questions (and no lighter stand-in): say so up front.
             if !online.connected { note("You're offline. Commands still work on your phone; questions need a connection.") }
-            else if let q = assistant?.cloud, q.usable, q.remaining <= 0, !q.gemini { note("Today's Claude questions are used up. Commands still work on your phone.") }
+            else if let q = assistant?.cloud, q.usable, q.remaining <= 0, !q.gemini { note("Today's Cloud AI questions are used up. Commands still work on your phone.") }
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 10) {
@@ -45,11 +44,12 @@ struct AskAiSheet: View {
                             .transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity), removal: .opacity))
                         }
                         if let t = assistant?.streaming {
-                            VStack(alignment: .leading, spacing: 4) { tierBadge("claude"); bubble(AgentMessage(mine: false, text: t)) }.id("streaming")
+                            VStack(alignment: .leading, spacing: 4) { tierBadge(assistant?.streamingTier ?? "cloud"); bubble(AgentMessage(mine: false, text: t)) }.id("streaming")
                         }
                         if typing { TypingBubble().id("typing") }
                         if let pending = session.pendingAction {
-                            pendingCard(pending).id("pending-card")
+                            ConfirmationSheet(pending: pending, embedded: true, onConfirmed: { dismiss() })
+                                .id("pending-card")
                         }
                     }
                     .padding(Gutter)
@@ -179,48 +179,6 @@ struct AskAiSheet: View {
         }
     }
 
-    private func pendingCard(_ p: PendingAction) -> some View {
-        BucksCard(tint: true) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(p.title).font(.bucks(.titleSmall)).fontWeight(.bold).foregroundStyle(BucksColor.onSurface)
-                Muted(p.summary)
-                if p.needsBiometric {
-                    Muted("Needs your fingerprint, face or device PIN.")
-                }
-                HStack(spacing: 8) {
-                    SmallButton(p.needsBiometric ? "Confirm with biometrics" : "Confirm", enabled: !confirmingPending) {
-                        confirmPending(p)
-                    }.fixedSize()
-                    SmallButton("Cancel", tonal: true, enabled: !confirmingPending) { session.cancelPendingAction() }.fixedSize()
-                }
-                .padding(.top, 4)
-            }
-        }
-    }
-
-    private func confirmPending(_ p: PendingAction) {
-        guard p.needsBiometric else {
-            session.confirmPendingAction(p)
-            dismiss()
-            return
-        }
-        guard DeviceAuth.canAuthenticate() else {
-            session.toast("Set a screen lock (PIN, pattern or fingerprint) in Settings to confirm this.")
-            return
-        }
-        confirmingPending = true
-        Task {
-            let failure = await DeviceAuth.authenticate(reason: "Confirm ₹\(p.amount) · \(p.title)")
-            confirmingPending = false
-            if let failure {
-                session.toast("Not confirmed: \(failure)")
-            } else {
-                session.confirmPendingAction(p)
-                dismiss()
-            }
-        }
-    }
-
     private var composer: some View {
         HStack(spacing: 8) {
             TextField("", text: $input, prompt: Text("Ask for a ride, shop, or help…").foregroundStyle(BucksColor.onSurfaceVariant))
@@ -278,9 +236,20 @@ struct AskAiSheet: View {
         }.padding(.vertical, 2)
     }
 
-    /// Who answered a reply: this phone, Gemini or Claude.
+    /// Who answered a reply, driven by the server's `provider` field (or "phone" for on-device rules).
     private func tierBadge(_ tier: String) -> some View {
-        let (label, icon) = tier == "claude" ? ("Claude", "cloud") : tier == "gemini" ? ("Gemini", "cloud") : ("On this phone", "iphone")
+        let label: String
+        let icon: String
+        switch tier.lowercased() {
+        case "gemini":
+            label = "Gemini"; icon = "cloud"
+        case "anthropic", "claude":
+            label = "Claude"; icon = "cloud"
+        case "phone":
+            label = "On this phone"; icon = "iphone"
+        default:
+            label = "Cloud AI"; icon = "cloud"
+        }
         return Label(label, systemImage: icon).font(.bucks(.labelSmall)).foregroundStyle(BucksColor.onSurfaceVariant).padding(.leading, 4)
     }
 

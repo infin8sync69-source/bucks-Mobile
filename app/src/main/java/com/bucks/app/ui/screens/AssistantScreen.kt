@@ -100,7 +100,7 @@ fun AssistantScreen(vm: BucksViewModel, startListening: Boolean, onBack: () -> U
                     ReplyAction(Icons.AutoMirrored.Rounded.VolumeUp, stringResource(R.string.ai_read_aloud)) { speaker.say(m.text, s.voiceLang) }
                 }
             } }
-            s.streaming?.let { t -> item { Column { TierBadge("claude"); AgentBubble(AgentMessage(false, t), onAction = {}, onCard = {}) } } }
+            s.streaming?.let { t -> item { Column { if (s.streamingTier.isNotBlank()) TierBadge(s.streamingTier); AgentBubble(AgentMessage(false, t), onAction = {}, onCard = {}) } } }
             if (typing) item { TypingBubble() }
         }
         // Reading a reply aloud: say so, with Stop (QA BUG-046).
@@ -170,8 +170,11 @@ private fun Modifier.androidx_semantics(desc: String) = this.then(Modifier.seman
 }
 
 @Composable private fun TierBadge(tier: String) {
-    val (label, icon) = when (tier) { "claude" -> stringResource(R.string.ai_tier_claude) to Icons.Rounded.Cloud; "gemini" -> stringResource(R.string.ai_tier_gemini) to Icons.Rounded.Cloud
-        else -> stringResource(R.string.ai_tier_phone) to Icons.Rounded.PhoneAndroid }
+    val (label, icon) = when (tier) {
+        "claude", "anthropic" -> stringResource(R.string.ai_tier_claude) to Icons.Rounded.Cloud
+        "gemini" -> stringResource(R.string.ai_tier_gemini) to Icons.Rounded.Cloud
+        else -> stringResource(R.string.ai_tier_phone) to Icons.Rounded.PhoneAndroid
+    }
     Row(Modifier.padding(start = Gutter + 4.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(icon, null, Modifier.size(12.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant); Spacer(Modifier.width(4.dp))
         Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

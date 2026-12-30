@@ -56,6 +56,7 @@ data class VendorStagedDiff(
     val riskReasons: List<String>,
     val itemCount: Int,
     val diffRows: List<VendorDiffRow>,
+    val expiresAt: String = "",
 )
 
 data class VendorAgentItem(
@@ -150,6 +151,10 @@ object BackendAgent {
                     when {
                         code == HttpURLConnection.HTTP_UNAUTHORIZED ->
                             VendorAgentReply("unauthorized", "Please sign in again to use Bucks Shop Assistant.")
+                        code == 429 ->
+                            VendorAgentReply("slow", "Too many requests — wait a moment and try again.")
+                        code == HttpURLConnection.HTTP_UNAVAILABLE ->
+                            VendorAgentReply("busy", "Shop Assistant is busy right now. Try again in a moment.")
                         code !in 200..299 ->
                             VendorAgentReply("unavailable", "Couldn't reach Bucks Shop Assistant right now.")
                         else ->
@@ -214,7 +219,12 @@ object BackendAgent {
                 "off" -> "Cloud AI is currently turned off."
                 "minor" -> "Cloud AI is only available for adult accounts."
                 "slow" -> "Too many requests — wait a moment and try again."
-                else -> text
+                "quota" -> text.ifBlank { "Today's assistant limit is reached. Try again tomorrow." }
+                "busy" -> text.ifBlank { "Shop Assistant is busy right now. Try again in a moment." }
+                "blocked" -> text.ifBlank { "I can't help with that request. Try a catalogue or sales command." }
+                "unavailable" -> text.ifBlank { "Shop Assistant isn't available right now. Try again shortly." }
+                "unauthorized" -> text.ifBlank { "Please sign in again to use Bucks Shop Assistant." }
+                else -> text.ifBlank { "Couldn't process that. Try rephrasing your shop command." }
             },
             route = route,
             staged = staged,
@@ -241,6 +251,7 @@ object BackendAgent {
             riskReasons = reasons,
             itemCount = o.optInt("item_count", rows.size),
             diffRows = rows,
+            expiresAt = o.optString("expires_at").takeIf { it != "null" }.orEmpty(),
         )
     }
 

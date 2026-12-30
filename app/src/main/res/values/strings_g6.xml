@@ -8,7 +8,7 @@
     <string name="g6_safety_removed_banned">Removed. Account suspended.</string>
     <string name="g6_safety_dismissed">Dismissed.</string>
     <string name="g6_confirm_spoken">%1$s. %2$s.</string>
-    <string name="g6_confirm_spoken_voice">%1$s. %2$s. Say confirm or tap.</string>
+    <string name="g6_confirm_spoken_voice">%1$s. %2$s. Tap Confirm to continue.</string>
     <string name="g6_confirm_need_lock">Set a screen lock (PIN, pattern or fingerprint) in Settings to confirm.</string>
     <string name="g6_confirm_not_confirmed">Not confirmed: %1$s</string>
     <string name="g6_confirm_bio_title">Confirm %1$s</string>

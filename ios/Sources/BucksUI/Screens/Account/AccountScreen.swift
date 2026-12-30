@@ -131,6 +131,7 @@ private struct AccountSettingsHub: View {
             AccountSettingRow(icon: "nosign", label: "Blocked people") { router.push(.settingsBlocked) }
             AccountSettingRow(icon: "person.2", label: "Close friends", detail: "Who sees Moments you share with close friends") { router.push(.settingsCloseFriends) }
             SectionTitle("App").padding(.top, 22).padding(.bottom, 6)
+            AccountSettingRow(icon: "sparkles", label: "Voice & Cloud AI", detail: "Voice language, consent, and daily cloud help") { router.push(.cloudAi) }
             AccountSettingRow(icon: "bell.fill", label: "Notifications", detail: "What Bucks tells you about, and quiet hours") { router.push(.settingsNotifications) }
             AccountSettingRow(icon: "paintpalette.fill", label: "Appearance and data", detail: "Theme, text size, motion, media on mobile data") { router.push(.settingsAppearance) }
             SectionTitle("Help and legal").padding(.top, 22).padding(.bottom, 6)

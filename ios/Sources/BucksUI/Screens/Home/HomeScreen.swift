@@ -64,6 +64,9 @@ struct HomeScreen: View {
     @State private var selectedDriver: Driver?
     @State private var areaReload = 0
     @State private var topChromeHeight: CGFloat = 74
+    @State private var showAssistant = false
+    @State private var assistantListening = false
+    @State private var assistantSeed = ""
 
     private var d: Dispatch { session.dispatch }
 
@@ -206,6 +209,26 @@ struct HomeScreen: View {
         .onDisappear { d.mapHidden() }
         .sheet(isPresented: $showOnline) { OnlineSheet(onEarnings: { router.push(.vehicleStats) }) }
         .sheet(isPresented: $showActivity) { ActivitySheet(items: activityItems(session)) { item in showActivity = false; router.push(item.route) } }
+        .sheet(isPresented: $showAssistant) {
+            HomeAssistantSheet(
+                startListening: assistantListening,
+                initialQuery: assistantSeed,
+                onMapResults: { hits, pts in
+                    mapHits = hits
+                    for (k, v) in pts { mapPoints[k] = v }
+                    if let first = hits.first, let pt = pts[first.id] {
+                        selectedHit = first
+                        selectedDriver = nil
+                        cmds.moveTo(pt, zoom: 15)
+                    }
+                },
+                onDismiss: {
+                    showAssistant = false
+                    assistantSeed = ""
+                    assistantListening = false
+                }
+            )
+        }
     }
 
     // MARK: top bar
@@ -363,10 +386,24 @@ struct HomeScreen: View {
                     openFullSearch("")
                 } label: {
                     Image(systemName: "slider.horizontal.3").font(.system(size: 16, weight: .semibold)).foregroundStyle(BucksColor.onSurfaceVariant)
-                        .frame(width: 40, height: 40)
+                        .frame(width: 40, height: 44)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain).accessibilityLabel("Filters and full search").padding(.trailing, 4)
+                .buttonStyle(.plain).accessibilityLabel("Filters and full search")
+
+                Button {
+                    searchFocused = false
+                    assistantSeed = ""
+                    assistantListening = true
+                    showAssistant = true
+                } label: {
+                    Image(systemName: "mic.fill").font(.system(size: 17, weight: .semibold)).foregroundStyle(BucksColor.onPrimary)
+                        .frame(width: 36, height: 36)
+                        .background(Circle().fill(BucksColor.primary))
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).accessibilityLabel("Speak to Bucks").padding(.trailing, 4)
             }
         }
         .frame(minHeight: 52)

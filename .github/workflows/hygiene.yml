@@ -17,3 +17,10 @@ jobs:
       - uses: actions/checkout@v5
       - name: Hygiene checks
         run: scripts/hygiene.sh
+      - name: Assistant redaction tests
+        run: |
+          if command -v node >/dev/null 2>&1 && node -e 'const [maj,min]=process.versions.node.split(".").map(Number); process.exit(maj>22 || (maj===22 && min>=6) ? 0 : 1)'; then
+            node --experimental-strip-types supabase/functions/assistant/redact_test.ts
+          else
+            echo "Skipping redact_test.ts (Node 22.6+ not available)"
+          fi

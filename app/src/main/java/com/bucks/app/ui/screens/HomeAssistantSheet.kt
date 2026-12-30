@@ -326,7 +326,7 @@ fun HomeAssistantSheet(
                 IconButton(onClick = { muted = !muted; if (muted) speaker.stop() }) {
                     Icon(
                         if (muted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
-                        null,
+                        contentDescription = if (muted) "Unmute voice replies" else "Mute voice replies",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
