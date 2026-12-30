@@ -57,6 +57,18 @@ enum class GlassTier(val lightAlpha: Float, val darkAlpha: Float, val blur: Dp) 
     CLEAR(0.46f, 0.50f, 20.dp), REGULAR(0.56f, 0.54f, 30.dp), THICK(0.70f, 0.66f, 40.dp)
 }
 
+/**
+ * Older and entry-level phones (Android 9 and below, low-RAM devices, or a small per-app memory budget): they get lighter drawing,
+ * smaller glass shadows and standard-resolution map tiles, so scrolling and the map stay smooth. Read once per process.
+ */
+object LiteDevice {
+    @Volatile private var cached: Boolean? = null
+    fun on(ctx: Context): Boolean = cached ?: run {
+        val am = ctx.applicationContext.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+        (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || am == null || am.isLowRamDevice || am.memoryClass <= 192).also { cached = it }
+    }
+}
+
 /** A screen's blur source (the map). Null when this device should not blur. */
 class GlassSource internal constructor(internal val haze: HazeState)
 
@@ -111,7 +123,11 @@ fun Modifier.glass(tier: GlassTier, shape: Shape, source: GlassSource? = null, e
     val bottomGlint = if (dark) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.55f)
     // Specular optical rim: bright top reflection, crisp hairline waist, subtle bottom glint.
     val rim = Brush.verticalGradient(0f to highlight, 0.30f to midEdge, 0.85f to midEdge, 1f to bottomGlint)
-    val lifted = if (elevated) this.shadow(if (tier == GlassTier.THICK) 22.dp else 14.dp, shape, clip = false,
+    // Lite phones: a short shadow. Large soft shadows are costly to draw there, and below Android 9 their colour can't be set, so a
+    // 14-22 dp shadow came out as a heavy grey halo around every bar and button.
+    val lite = LiteDevice.on(LocalContext.current)
+    val lift = when { lite -> if (tier == GlassTier.THICK) 6.dp else 4.dp; tier == GlassTier.THICK -> 22.dp; else -> 14.dp }
+    val lifted = if (elevated) this.shadow(lift, shape, clip = false,
         ambientColor = Color.Black.copy(alpha = if (dark) 0.52f else 0.16f), spotColor = Color.Black.copy(alpha = if (dark) 0.55f else 0.18f)) else this
     val body = if (source != null) {
         val alpha = if (dark) tier.darkAlpha else tier.lightAlpha

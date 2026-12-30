@@ -129,19 +129,24 @@ fun BucksMap(modifier: Modifier = Modifier, pins: List<MapPin>, zoom: Double = 1
     val brand = MaterialTheme.colorScheme.primary.toArgb(); val surface = MaterialTheme.colorScheme.surface.toArgb()
     val ctx = LocalContext.current; val density = LocalDensity.current.density
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val hiRes = remember { !(LiteDevice.on(ctx) && density < 2f) }
     val map = remember {
         Configuration.getInstance().apply { userAgentValue = ctx.packageName; osmdroidBasePath = File(ctx.cacheDir, "osmdroid"); osmdroidTileCache = File(osmdroidBasePath, "tiles") }
-        MapView(ctx).apply { setTileSource(mapTiles(false)); setMultiTouchControls(true); isTilesScaledToDpi = true; zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER); minZoomLevel = 4.0; maxZoomLevel = 19.0; controller.setZoom(zoom) }
+        MapView(ctx).apply { setTileSource(mapTiles(false, hiRes)); setMultiTouchControls(true); isTilesScaledToDpi = true; zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER); minZoomLevel = 4.0; maxZoomLevel = 19.0; controller.setZoom(zoom) }
     }
     SideEffect { commands?.view = map }
-    LaunchedEffect(satellite) { map.setTileSource(mapTiles(satellite)) }
+    LaunchedEffect(satellite) { map.setTileSource(mapTiles(satellite, hiRes)) }
     val moved = rememberUpdatedState(onUserMove); val tap = rememberUpdatedState(onPinTap); val press = rememberUpdatedState(onLongPress)
     DisposableEffect(map) { map.setOnTouchListener { _, e -> if (e.action == android.view.MotionEvent.ACTION_MOVE) moved.value?.invoke(); false }; onDispose { map.setOnTouchListener(null) } }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle) {
         val observer = LifecycleEventObserver { _, e -> when (e) { Lifecycle.Event.ON_RESUME -> map.onResume(); Lifecycle.Event.ON_PAUSE -> map.onPause(); else -> {} } }
-        lifecycle.addObserver(observer); onDispose { lifecycle.removeObserver(observer); map.onDetach() }
+        lifecycle.addObserver(observer); onDispose { lifecycle.removeObserver(observer) }
     }
+    // Release the map only when it leaves the screen, and a few seconds late. Opening a map screen from another (Home → full map,
+    // ride, tracking) builds the new MapView before the old one is disposed, and the old one's onDetach() right then made the new map
+    // drop its first tile requests: it stayed an empty grid until it was dragged. By the time this runs the new map has its tiles.
+    DisposableEffect(map) { onDispose { map.onPause(); android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ runCatching { map.onDetach() } }, MAP_RELEASE_DELAY_MS) } }
     val me = pins.firstOrNull { it.big }?.let { it.at ?: Geo.fromPercent(it.x, it.y) }
     // With a route, frame the whole trip; otherwise centre on the user (every time they move, or only the first time without [recentre]).
     val target = route.lastOrNull()
@@ -222,13 +227,21 @@ fun rememberRoadRoute(from: LatLng?, to: LatLng?): com.bucks.app.data.MapService
     return route
 }
 
-/** Mapbox Streets (or satellite with streets) tiles when a token is built in: sharper, with Indian place names. Else OpenStreetMap's own. */
-private fun mapTiles(satellite: Boolean): org.osmdroid.tileprovider.tilesource.ITileSource {
+/** How long a map that left the screen waits before it is released (see BucksMap). */
+private const val MAP_RELEASE_DELAY_MS = 4_000L
+
+/**
+ * Mapbox Streets (or satellite with streets) tiles when a token is built in: sharper, with Indian place names. Else OpenStreetMap's own.
+ * [hiRes]: 512 px "@2x" tiles. Lite phones with a low-density screen get the 256 px tiles instead: a quarter of the memory and data,
+ * and on such a screen they look the same. Each size is its own cache (the source name), so the two are never mixed.
+ */
+private fun mapTiles(satellite: Boolean, hiRes: Boolean = true): org.osmdroid.tileprovider.tilesource.ITileSource {
     val token = com.bucks.app.BuildConfig.MAPBOX_TOKEN
     if (token.isBlank()) return TileSourceFactory.MAPNIK
     val style = if (satellite) "satellite-streets-v12" else "streets-v12"
-    return object : org.osmdroid.tileprovider.tilesource.OnlineTileSourceBase("Mapbox-$style", 0, 22, 256, ".png", arrayOf("https://api.mapbox.com/styles/v1/mapbox/$style/tiles/256/")) {
+    val suffix = if (hiRes) "@2x" else ""
+    return object : org.osmdroid.tileprovider.tilesource.OnlineTileSourceBase(if (hiRes) "Mapbox-$style" else "Mapbox-$style-1x", 0, 22, 256, ".png", arrayOf("https://api.mapbox.com/styles/v1/mapbox/$style/tiles/256/")) {
         override fun getTileURLString(t: Long): String =
-            baseUrl + org.osmdroid.util.MapTileIndex.getZoom(t) + "/" + org.osmdroid.util.MapTileIndex.getX(t) + "/" + org.osmdroid.util.MapTileIndex.getY(t) + "@2x?access_token=" + token
+            baseUrl + org.osmdroid.util.MapTileIndex.getZoom(t) + "/" + org.osmdroid.util.MapTileIndex.getX(t) + "/" + org.osmdroid.util.MapTileIndex.getY(t) + suffix + "?access_token=" + token
     }
 }
