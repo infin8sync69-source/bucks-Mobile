@@ -69,7 +69,7 @@ begin
     'code', c,
     'role', r,
     'area', clean_area,
-    'url', 'https://bucks.app/join?ref=' || c || '&role=' || r
+    'url', 'https://play.google.com/store/apps/details?id=com.bucks.app&pcampaignid=web_share&referrer=ref%3D' || c || '%26role%3D' || r
   );
 end $$;
 

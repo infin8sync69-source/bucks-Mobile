@@ -16,11 +16,24 @@ import com.google.zxing.qrcode.QRCodeWriter
 object BucksQr {
     private const val ID = "bucks:id:"; private const val REC = "bucks:rec:"; private const val REF = "bucks:ref:"
     private val UUID_RE = Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
-    private val REF_QUERY_RE = Regex("""[?&]ref=([A-Za-z0-9-]+)""", RegexOption.IGNORE_CASE)
+    const val PLAY_STORE_URL = "https://play.google.com/store/apps/details?id=com.bucks.app&pcampaignid=web_share"
+    private val REF_QUERY_RE = Regex("""(?:^|[?&])ref=([A-Za-z0-9-]+)""", RegexOption.IGNORE_CASE)
+    private val REFERRER_PARAM_RE = Regex("""[?&]referrer=([^&#]+)""", RegexOption.IGNORE_CASE)
+    private fun extractRef(raw: String): String? {
+        REF_QUERY_RE.find(raw)?.groupValues?.getOrNull(1)?.let { return it }
+        val encoded = REFERRER_PARAM_RE.find(raw)?.groupValues?.getOrNull(1) ?: return null
+        val decoded = runCatching { java.net.URLDecoder.decode(encoded, "UTF-8") }.getOrNull() ?: return null
+        return REF_QUERY_RE.find(decoded)?.groupValues?.getOrNull(1)
+    }
     fun forBucksId(code: String) = ID + code.uppercase()
     fun forRecommendation(token: String) = REC + token
     fun forReferral(uuid: String) = REF + uuid.trim().lowercase()
-    fun referralUrl(uuid: String) = "https://bucks.app/join?ref=" + uuid.trim().lowercase()
+    fun referralUrl(uuid: String): String {
+        val clean = uuid.trim().lowercase()
+        if (clean.isBlank()) return PLAY_STORE_URL
+        val refParam = java.net.URLEncoder.encode("ref=$clean", "UTF-8")
+        return "$PLAY_STORE_URL&referrer=$refParam"
+    }
     sealed interface Scanned {
         data class BucksId(val code: String) : Scanned
         data class Recommendation(val token: String) : Scanned
@@ -30,7 +43,7 @@ object BucksQr {
     }
     fun parse(raw: String): Scanned {
         val t = raw.trim()
-        REF_QUERY_RE.find(t)?.groupValues?.getOrNull(1)?.let { return Scanned.Referral(it) }
+        extractRef(t)?.let { return Scanned.Referral(it) }
         return when {
             t.startsWith(REF, ignoreCase = true) -> Scanned.Referral(t.substring(REF.length).trim())
             t.startsWith(ID, ignoreCase = true) -> Scanned.BucksId(t.substring(ID.length).trim().uppercase())
@@ -46,7 +59,7 @@ object BucksQr {
     fun looksLikeReferral(s: String): Boolean {
         val t = s.trim()
         if (t.isEmpty()) return false
-        if (REF_QUERY_RE.containsMatchIn(t)) return true
+        if (extractRef(t) != null) return true
         val body = when {
             t.startsWith(REF, true) -> t.substring(REF.length).trim()
             t.startsWith(ID, true) -> t.substring(ID.length).trim()

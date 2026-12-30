@@ -48,7 +48,7 @@ class SwotLaunchWinsTest {
         for (lang in InviteLang.entries) {
             val draft = SearchGapClassifier.buildDraft(gap, shortCode = "ABCD1234", lang = lang)
             assertTrue("Missing area in $lang", draft.contains("Madikeri"))
-            assertTrue("Missing ref link in $lang", draft.contains("ref=ABCD1234&role=DRIVER"))
+            assertTrue("Missing ref link in $lang", draft.contains("referrer=ref%3DABCD1234%26role%3DDRIVER"))
         }
         assertTrue(SearchGapClassifier.buildDraft(gap, shortCode = "ABCD1234", lang = InviteLang.KN).contains("ಆಟೋ"))
         assertTrue(SearchGapClassifier.buildDraft(gap, shortCode = "ABCD1234", lang = InviteLang.HI).contains("ऑटो"))

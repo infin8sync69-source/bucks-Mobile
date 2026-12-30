@@ -277,14 +277,16 @@ object SearchGapClassifier {
     ): String {
         val ref = if (includeUuid && uuid.isNotBlank()) uuid.trim().lowercase()
         else shortCode.trim().replace(" ", "").uppercase().ifBlank { uuid.trim().lowercase() }
-        if (ref.isBlank()) return fallbackUrl.ifBlank { "https://bucks.app/join" }
+        if (ref.isBlank()) return fallbackUrl.ifBlank { com.bucks.app.ui.components.BucksQr.PLAY_STORE_URL }
         val encArea = area.trim().take(32).replace(" ", "+").replace("&", "")
-        return buildString {
-            append("https://bucks.app/join?ref=").append(ref)
+        val referrer = buildString {
+            append("ref=").append(ref)
             append("&role=").append(role.trim().uppercase().ifBlank { "GENERAL" })
             if (serviceKey.isNotBlank()) append("&service=").append(serviceKey.trim().uppercase())
             if (encArea.isNotBlank() && encArea != "your+area") append("&area=").append(encArea)
         }
+        val encoded = java.net.URLEncoder.encode(referrer, "UTF-8")
+        return "${com.bucks.app.ui.components.BucksQr.PLAY_STORE_URL}&referrer=$encoded"
     }
 
     fun buildDraft(

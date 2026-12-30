@@ -57,11 +57,12 @@ class SearchGapTest {
         val uuid = "12345678-1234-1234-1234-1234567890ab"
         val withoutUuid = SearchGapClassifier.buildDraft(gap, shortCode = "ABCD1234", uuid = uuid, includeUuid = false)
         assertTrue(withoutUuid.contains("paneer"))
-        assertTrue(withoutUuid.contains("ref=ABCD1234&role=BUSINESS&area=Madikeri"))
+        assertTrue(withoutUuid.contains("play.google.com/store/apps/details?id=com.bucks.app&pcampaignid=web_share"))
+        assertTrue(withoutUuid.contains("referrer=ref%3DABCD1234%26role%3DBUSINESS%26area%3DMadikeri"))
         assertFalse(withoutUuid.contains(uuid))
 
         val withUuid = SearchGapClassifier.buildDraft(gap, shortCode = "ABCD1234", uuid = uuid, includeUuid = true)
-        assertTrue(withUuid.contains("ref=$uuid&role=BUSINESS"))
+        assertTrue(withUuid.contains("referrer=ref%3D$uuid%26role%3DBUSINESS"))
         assertTrue(withUuid.contains("UUID: $uuid"))
     }
 

@@ -7,19 +7,35 @@ public enum BucksQr {
     }
     private static let idPrefix = "bucks:id:", recPrefix = "bucks:rec:", refPrefix = "bucks:ref:"
 
+    public static let playStoreUrl = "https://play.google.com/store/apps/details?id=com.bucks.app&pcampaignid=web_share"
+    private static let referrerAllowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-._~"))
+
+    public static func encodeReferrer(_ value: String) -> String {
+        value.addingPercentEncoding(withAllowedCharacters: referrerAllowed) ?? value
+    }
+
     public static func forBucksId(_ code: String) -> String { idPrefix + code.uppercased() }
     public static func forRecommendation(_ token: String) -> String { recPrefix + token }
     public static func forReferral(_ uuid: String) -> String { refPrefix + uuid.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
-    public static func referralUrl(_ uuid: String) -> String { "https://bucks.app/join?ref=" + uuid.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+    public static func referralUrl(_ uuid: String) -> String {
+        let clean = uuid.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !clean.isEmpty else { return playStoreUrl }
+        return "\(playStoreUrl)&referrer=\(encodeReferrer("ref=\(clean)"))"
+    }
 
     private static func isUUID(_ s: String) -> Bool {
         s.range(of: #"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"#, options: .regularExpression) != nil
     }
     private static func extractQueryRef(_ s: String) -> String? {
-        guard let comps = URLComponents(string: s),
-              let val = comps.queryItems?.first(where: { $0.name.lowercased() == "ref" })?.value?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !val.isEmpty else { return nil }
-        return val
+        guard let comps = URLComponents(string: s), let items = comps.queryItems else { return nil }
+        if let val = items.first(where: { $0.name.lowercased() == "ref" })?.value?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !val.isEmpty { return val }
+        if let rawRef = items.first(where: { $0.name.lowercased() == "referrer" })?.value?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !rawRef.isEmpty,
+           let inner = URLComponents(string: "bucks://join?\(rawRef.trimmingCharacters(in: CharacterSet(charactersIn: "?")))"),
+           let val = inner.queryItems?.first(where: { $0.name.lowercased() == "ref" })?.value?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !val.isEmpty { return val }
+        return nil
     }
 
     public static func parse(_ raw: String) -> Scanned {
