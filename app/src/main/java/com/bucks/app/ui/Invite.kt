@@ -13,7 +13,7 @@ import kotlinx.coroutines.launch
  * policy forbids pointing people at an APK); pilot builds that update themselves (SELF_UPDATE) link to the newest pilot APK.
  */
 object Invite {
-    val PLAY_URL: String get() = if (BuildConfig.SELF_UPDATE) "" else "https://play.google.com/store/apps/details?id=com.bucks.app"
+    val PLAY_URL: String get() = if (BuildConfig.SELF_UPDATE) "" else "https://play.google.com/store/apps/details?id=com.bucks.app&pcampaignid=web_share"
     private const val RELEASES = "https://github.com/infin8sync69-source/bucks-Mobile/releases"
 
     suspend fun link(): String = PLAY_URL.ifBlank { null } ?: runCatching { AppUpdate.newest()?.apkUrl }.getOrNull() ?: RELEASES

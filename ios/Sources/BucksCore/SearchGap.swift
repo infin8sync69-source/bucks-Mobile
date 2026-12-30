@@ -272,16 +272,16 @@ public enum SearchGapClassifier {
         let compactCode = shortCode.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: " ", with: "").uppercased()
         let cleanUuid = uuid.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let ref = (includeUuid && !cleanUuid.isEmpty) ? cleanUuid : (compactCode.isEmpty ? cleanUuid : compactCode)
-        guard !ref.isEmpty else { return fallbackUrl.isEmpty ? "https://bucks.app/join" : fallbackUrl }
+        guard !ref.isEmpty else { return fallbackUrl.isEmpty ? BucksQr.playStoreUrl : fallbackUrl }
         let r = role.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-        var url = "https://bucks.app/join?ref=\(ref)&role=\(r.isEmpty ? "GENERAL" : r)"
+        var referrer = "ref=\(ref)&role=\(r.isEmpty ? "GENERAL" : r)"
         let svc = serviceKey.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-        if !svc.isEmpty { url += "&service=\(svc)" }
+        if !svc.isEmpty { referrer += "&service=\(svc)" }
         let encArea = String(area.trimmingCharacters(in: .whitespacesAndNewlines).prefix(32))
             .replacingOccurrences(of: " ", with: "+")
             .replacingOccurrences(of: "&", with: "")
-        if !encArea.isEmpty && encArea != "your+area" { url += "&area=\(encArea)" }
-        return url
+        if !encArea.isEmpty && encArea != "your+area" { referrer += "&area=\(encArea)" }
+        return "\(BucksQr.playStoreUrl)&referrer=\(BucksQr.encodeReferrer(referrer))"
     }
 
     public static func buildDraft(
