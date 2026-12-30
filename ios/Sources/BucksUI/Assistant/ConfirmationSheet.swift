@@ -1,6 +1,9 @@
 import SwiftUI
 import LocalAuthentication
 import BucksCore
+#if canImport(UIKit)
+import UIKit
+#endif
 
 /// Holds the action waiting for a yes. The assistant (or any screen) can only propose; `ConfirmationSheet` is where the person confirms.
 @MainActor @Observable
@@ -64,48 +67,123 @@ enum DeviceAuth {
 public struct ConfirmationSheet: View {
     @Environment(AppSession.self) private var session
     let pending: PendingAction
+    var embedded: Bool = false
+    var onConfirmed: (() -> Void)? = nil
     @State private var checking = false
-    public init(pending: PendingAction) { self.pending = pending }
+    @State private var speaker = Speaker.shared
+
+    public init(pending: PendingAction, embedded: Bool = false, onConfirmed: (() -> Void)? = nil) {
+        self.pending = pending
+        self.embedded = embedded
+        self.onConfirmed = onConfirmed
+    }
+
+    private var isVoiceOverRunning: Bool {
+        #if os(iOS)
+        return UIAccessibility.isVoiceOverRunning
+        #else
+        return false
+        #endif
+    }
+
+    private var spokenSummary: String {
+        "\(pending.title). \(pending.summary)."
+    }
 
     public var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                Text(pending.title).bucks(.headlineSmall).foregroundStyle(BucksColor.onSurface)
-                Muted(pending.summary).padding(.top, 6)
-                BucksCard(tint: true) {
-                    VStack(spacing: 10) {
-                        HStack(alignment: .center) {
-                            VStack(alignment: .leading, spacing: 0) {
-                                Muted("Amount")
-                                Text("₹\(pending.amount)").bucks(.headlineMedium).foregroundStyle(BucksColor.onSurface)
-                            }
-                            Spacer(minLength: 8)
-                            VStack(alignment: .trailing, spacing: 0) {
-                                Muted("With", align: .trailing)
-                                Text(pending.counterparty).bucks(.titleMedium).foregroundStyle(BucksColor.onSurface).multilineTextAlignment(.trailing)
-                            }
+        Group {
+            if embedded {
+                BucksCard { cardContent }
+            } else {
+                ScrollView {
+                    cardContent
+                        .padding(Gutter).padding(.top, 8)
+                }
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+            }
+        }
+        .task(id: pending.id) {
+            if !isVoiceOverRunning {
+                speaker.say(spokenSummary, lang: VoiceSettings.shared.lang)
+            }
+        }
+        .onDisappear { speaker.stop() }
+    }
+
+    private var cardContent: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(pending.title).bucks(.headlineSmall).foregroundStyle(BucksColor.onSurface)
+            Muted(pending.summary).padding(.top, 6)
+            BucksCard(tint: true) {
+                VStack(spacing: 10) {
+                    HStack(alignment: .center) {
+                        VStack(alignment: .leading, spacing: 0) {
+                            Muted("Amount")
+                            Text("₹\(pending.amount)").bucks(.headlineMedium).foregroundStyle(BucksColor.onSurface)
                         }
-                        // The full badge on its own row under the counterparty name, so it never shares width with the amount.
-                        if let t = pending.counterpartyTrust {
-                            HStack { Spacer(); TrustBadge(up: t.up, down: t.down) }
+                        Spacer(minLength: 8)
+                        VStack(alignment: .trailing, spacing: 0) {
+                            Muted("With", align: .trailing)
+                            Text(pending.counterparty).bucks(.titleMedium).foregroundStyle(BucksColor.onSurface).multilineTextAlignment(.trailing)
                         }
                     }
-                }.padding(.vertical, 16)
-                if pending.needsBiometric {
-                    Notice("This needs your fingerprint, face or device PIN because it's over ₹500 or your first time with this provider.").padding(.bottom, 12)
+                    // The full badge on its own row under the counterparty name, so it never shares width with the amount.
+                    if let t = pending.counterpartyTrust {
+                        HStack { Spacer(); TrustBadge(up: t.up, down: t.down) }
+                    }
                 }
-                PrimaryButton(pending.needsBiometric ? "Confirm with biometrics" : "Confirm", enabled: !checking) { confirm() }
-                GhostButton("Cancel") { session.cancelPendingAction() }.padding(.top, 10)
-                Muted("Nothing is booked or ordered until you confirm. The assistant can only propose.", align: .center).frame(maxWidth: .infinity).padding(.top, 12)
+            }.padding(.vertical, 16)
+            if !isVoiceOverRunning {
+                HStack(spacing: 8) {
+                    if speaker.speaking {
+                        Button {
+                            speaker.stop()
+                        } label: {
+                            Label("Stop", systemImage: "stop.fill")
+                                .font(.bucks(.labelLarge))
+                                .foregroundStyle(BucksColor.error)
+                                .frame(minHeight: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Stop reading summary")
+                    } else {
+                        Button {
+                            speaker.say(spokenSummary, lang: VoiceSettings.shared.lang)
+                        } label: {
+                            Label("Read aloud", systemImage: "speaker.wave.2")
+                                .font(.bucks(.labelLarge))
+                                .foregroundStyle(BucksColor.primary)
+                                .frame(minHeight: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Read confirmation summary aloud")
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(.bottom, 8)
             }
-            .padding(Gutter).padding(.top, 8)
+            if pending.needsBiometric {
+                Notice("This needs your fingerprint, face or device PIN because it's over ₹500 or your first time with this provider.").padding(.bottom, 12)
+            }
+            PrimaryButton(pending.needsBiometric ? "Confirm with biometrics" : "Confirm", enabled: !checking) { confirm() }
+            GhostButton("Cancel") {
+                speaker.stop()
+                session.cancelPendingAction()
+            }.padding(.top, 10)
+            Muted("Nothing is booked or ordered until you confirm. The assistant can only propose.", align: .center).frame(maxWidth: .infinity).padding(.top, 12)
         }
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
     }
 
     private func confirm() {
-        guard pending.needsBiometric else { return session.confirmPendingAction(pending) }
+        speaker.stop()
+        guard pending.needsBiometric else {
+            session.confirmPendingAction(pending)
+            onConfirmed?()
+            return
+        }
         guard DeviceAuth.canAuthenticate() else {
             return session.toast("Set a screen lock (PIN, pattern or fingerprint) in Settings to confirm this.")
         }
@@ -113,7 +191,12 @@ public struct ConfirmationSheet: View {
         Task {
             let failure = await DeviceAuth.authenticate(reason: "Confirm ₹\(pending.amount) · \(pending.title)")
             checking = false
-            if let failure { session.toast("Not confirmed: \(failure)") } else { session.confirmPendingAction(pending) }
+            if let failure {
+                session.toast("Not confirmed: \(failure)")
+            } else {
+                session.confirmPendingAction(pending)
+                onConfirmed?()
+            }
         }
     }
 }

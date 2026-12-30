@@ -54,7 +54,9 @@ public struct CloudReply: Sendable {
     /// ok | off | consent | minor | quota | busy | slow | blocked | unavailable | unauthorized
     public var status: String
     public var route: String = ""
-    /// Asked for Claude, answered by Gemini because today's questions are used up.
+    /// Which cloud backend answered ("anthropic" or "gemini"), when reported by the server.
+    public var provider: String?
+    /// Asked for reason, answered by a lighter model because today's questions are used up.
     public var quotaOut = false
     public var text = ""
     public var action: ParsedIntent?
@@ -85,14 +87,23 @@ public enum CloudAssistant {
     /// With `onDelta`, the reply streams in (each call carries the reply so far, already checked by the server); the result is the final one.
     public static func ask(_ text: String, route: CloudRoute, voice: Bool, area: String?, at: LatLng?, pending: String?, lang: String,
                            extraContext: [String: String] = [:],
+                           onProvider: (@Sendable (String) -> Void)? = nil,
                            onDelta: (@Sendable (String) -> Void)? = nil) async -> CloudReply? {
         var ctx: [String: Any] = ["area": area ?? "", "pending": pending ?? "", "lang": lang, "voice_lang": lang]
         for (k, v) in extraContext where !v.isEmpty { ctx[k] = v }
         if let at { ctx["lat"] = at.lat; ctx["lng"] = at.lng }
         let params: [String: Any?] = ["text": text, "route": route.rawValue, "voice": voice, "context": ctx, "stream": onDelta != nil]
+        let streamProvider = ProviderBox()
         let j: [String: Any]
         if let onDelta {
-            guard let done = try? await Backend.shared.invokeStream("assistant", params, onEvent: { ev, d in if ev == "delta", let t = d["text"] as? String { onDelta(t) } }) else { return nil }
+            guard let done = try? await Backend.shared.invokeStream("assistant", params, onEvent: { ev, d in
+                if ev == "meta", let p = d["provider"] as? String, !p.isEmpty {
+                    streamProvider.set(p)
+                    onProvider?(p)
+                } else if ev == "delta", let t = d["text"] as? String {
+                    onDelta(t)
+                }
+            }) else { return nil }
             j = done
         } else {
             guard let data = try? await Backend.shared.invoke("assistant", params, timeout: 60),
@@ -101,6 +112,7 @@ public enum CloudAssistant {
         }
         var r = CloudReply(status: j["status"] as? String ?? "unavailable")
         r.route = j["route"] as? String ?? ""; r.quotaOut = j["quota_out"] as? Bool ?? false; r.text = j["text"] as? String ?? ""
+        r.provider = (j["provider"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? streamProvider.get()
         if let a = j["action"] as? [String: Any], let tool = a["tool"] as? String {
             let args = (a["args"] as? [String: Any] ?? [:]).mapValues { "\($0)" }
             r.action = ParsedIntent(tool: tool, args: args, confidence: 1, source: source)
@@ -173,4 +185,11 @@ public enum CloudGate {
         if classic && (words >= 5 || isVernacular(text, lang: lang)) { return .lite }
         return nil
     }
+}
+
+private final class ProviderBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: String?
+    func set(_ v: String) { lock.withLock { value = v } }
+    func get() -> String? { lock.withLock { value } }
 }

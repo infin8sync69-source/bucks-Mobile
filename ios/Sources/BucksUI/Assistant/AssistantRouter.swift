@@ -1,15 +1,23 @@
 import SwiftUI
 import BucksCore
 
+private func cloudTier(provider: String?, route: String) -> String {
+    switch provider?.lowercased() {
+    case "gemini": return "gemini"
+    case "anthropic", "claude": return "anthropic"
+    default: return route == "lite" ? "gemini" : "cloud"
+    }
+}
+
 /// One line of the assistant conversation (AgentMessage on Android); `actions` are suggestion chips that submit as typed text.
 public struct AgentMessage: Identifiable, Equatable {
     public let id = UUID()
     public var mine: Bool
     public var text: String
     public var actions: [String] = []
-    /// Cards that open a screen (AgentCard on Android): the Cloud AI consent, the Pro entry, a listing the cloud found.
+    /// Cards that open a screen (AgentCard on Android): the Cloud AI consent, a listing the cloud found.
     public var links: [AgentLink] = []
-    /// Who answered, for the badge: "phone" (the rules), "gemini" or "claude"; "" for notes.
+    /// Who answered, for the badge: "phone" (the rules), "gemini", "anthropic", or "cloud"; "" for notes.
     public var tier = ""
     public init(mine: Bool, text: String, actions: [String] = [], links: [AgentLink] = [], tier: String = "") {
         self.mine = mine; self.text = text; self.actions = actions; self.links = links; self.tier = tier
@@ -50,6 +58,8 @@ public final class AssistantRouter {
     public private(set) var speak: String?
     /// The cloud reply arriving word by word; nil once the finished message is in `messages`.
     public private(set) var streaming: String?
+    /// Who is producing the streaming reply, updated from the server's `provider` field.
+    public private(set) var streamingTier: String = "cloud"
     public func spoken() { speak = nil }
     /// Cloud AI is on and agreed to.
     public var cloudEnabled: Bool { cloud?.usable ?? false }
@@ -120,7 +130,8 @@ public final class AssistantRouter {
             return nil
         }
         guard quota.canAsk(route) else { if route == .reason { append(quotaOut(quota, gemini: false)) }; return nil }
-        defer { streaming = nil }
+        defer { streaming = nil; streamingTier = "cloud" }
+        streamingTier = route == .lite ? "gemini" : "cloud"
         var extraCtx: [String: String] = ["active_role": "CONSUMER"]
         if session.commerce.count > 0 {
             extraCtx["cart_summary"] = "\(session.commerce.count) items totaling ₹\(session.commerce.subtotal)"
@@ -129,10 +140,20 @@ public final class AssistantRouter {
         if let lastPrompt = messages.last(where: { !$0.mine })?.text, !lastPrompt.isEmpty {
             extraCtx["pending_slot_prompt"] = String(lastPrompt.prefix(120))
         }
-        let r0 = await CloudAssistant.ask(q, route: route, voice: spoken, area: session.me?.area, at: session.hereKnown ? session.here : nil,
-                                          pending: session.pendingAction?.title, lang: lang, extraContext: extraCtx) { [weak self] t in Task { @MainActor in self?.streaming = t } }
+        let routeName = route.rawValue
+        let r0 = await CloudAssistant.ask(
+            q, route: route, voice: spoken, area: session.me?.area,
+            at: session.hereKnown ? session.here : nil,
+            pending: session.pendingAction?.title, lang: lang, extraContext: extraCtx,
+            onProvider: { [weak self] p in
+                Task { @MainActor in self?.streamingTier = cloudTier(provider: p, route: routeName) }
+            },
+            onDelta: { [weak self] t in
+                Task { @MainActor in self?.streaming = t }
+            }
+        )
         guard let r = r0 else { return nil }
-        let tier = r.route == "lite" ? "gemini" : "claude"
+        let tier = cloudTier(provider: r.provider, route: r.route)
         if let left = r.remaining { cloud?.remaining = left; if let l = r.limit { cloud?.limit = l }; if let p = r.pro { cloud?.pro = p } }
         if r.quotaOut && route == .reason && !messages.contains(where: { $0.text.hasPrefix("You've used today's") }) { append(quotaOut(quota, gemini: true)) }
         switch r.status {
@@ -147,18 +168,43 @@ public final class AssistantRouter {
             }
             let links = r.cards.map { AgentLink(title: $0.title, detail: $0.detail, cta: "Open", route: .listing($0.id)) }
             return (AgentMessage(mine: false, text: r.text.isEmpty ? "Here is what I found nearby." : r.text, actions: r.choices, links: links, tier: tier), nil)
-        case "blocked": return (AgentMessage(mine: false, text: r.text.isEmpty ? "I can't help with that on Bucks." : r.text, tier: tier), nil)
-        case "quota": append(quotaOut(quota, gemini: false)); return nil
-        case "consent": cloud?.consented = false; return nil
-        default: return nil
+        case "blocked":
+            return (AgentMessage(mine: false, text: r.text.isEmpty ? "I can't help with that on Bucks." : r.text, tier: tier), nil)
+        case "quota":
+            append(quotaOut(quota, gemini: false))
+            return nil
+        case "consent":
+            cloud?.consented = false
+            append(AgentMessage(mine: false, text: "Turn on Cloud AI in Settings to use cloud answers.",
+                                links: [AgentLink(title: "Voice & Cloud AI", detail: "Read what is sent and turn it on", cta: "Open settings", route: .cloudAi)]))
+            return nil
+        case "slow":
+            append(AgentMessage(mine: false, text: r.text.isEmpty ? "Too many requests — wait a moment and try again. Checking on your phone instead." : r.text))
+            return nil
+        case "busy":
+            append(AgentMessage(mine: false, text: r.text.isEmpty ? "Cloud AI is busy right now. Try again in a moment." : r.text))
+            return nil
+        case "off":
+            cloud?.enabled = false
+            append(AgentMessage(mine: false, text: r.text.isEmpty ? "Cloud AI is turned off right now. Commands still work on your phone." : r.text))
+            return nil
+        case "unauthorized":
+            append(AgentMessage(mine: false, text: r.text.isEmpty ? "Please sign in again to use Cloud AI." : r.text))
+            return nil
+        case "unavailable":
+            append(AgentMessage(mine: false, text: r.text.isEmpty ? "Cloud AI isn't available right now. Here is what I can do on your phone." : r.text))
+            return nil
+        default:
+            append(AgentMessage(mine: false, text: r.text.isEmpty ? "Cloud AI isn't available right now. Here is what I can do on your phone." : r.text))
+            return nil
         }
     }
 
     private func quotaOut(_ q: CloudQuota, gemini: Bool) -> AgentMessage {
-        let text = gemini ? "You've used today's \(q.limit) Claude questions, so a lighter model answered this one. They come back at midnight."
-                          : "You've used today's \(q.limit) Cloud AI questions. They come back at midnight. Meanwhile, here is what I can do on your phone."
-        let links = q.pro ? [] : [AgentLink(title: "Upgrade to Pro", detail: "An active vehicle, skill or business licence gives 50 questions a day", cta: "See Pro", route: .myListings)]
-        return AgentMessage(mine: false, text: text, links: links)
+        let text = gemini
+            ? "You've used today's \(q.limit) Cloud AI questions, so a lighter assistant answered this one. They reset at midnight."
+            : "You've used today's \(q.limit) Cloud AI questions. They reset at midnight. Meanwhile, here is what I can do on your phone."
+        return AgentMessage(mine: false, text: text)
     }
 
     /// Routes extra consumer tools proposed by Gemini Flash lite without ever auto-confirming T2 money writes.
@@ -200,9 +246,10 @@ public final class AssistantRouter {
         switch i.tool {
         case Tools.confirm:
             guard let p = session.pendingAction else { return (say("Nothing is waiting for confirmation."), nil) }
-            if spoken || i.source != "rules" { return (say("For safety, please tap Confirm on the card to continue."), nil) }
-            if p.needsBiometric { return (say("This one needs your fingerprint or PIN — tap Confirm on the card."), nil) }
-            return (say("Confirmed. \(p.title)."), { [session] in session.confirmPendingAction(p) })
+            if p.needsBiometric {
+                return (say("This one needs your fingerprint, face or device PIN — please tap Confirm on the card to continue."), nil)
+            }
+            return (say("For safety, please tap Confirm on the card to continue."), nil)
         case Tools.cancel:
             session.cancelPendingAction()
             return (say("Cancelled."), nil)

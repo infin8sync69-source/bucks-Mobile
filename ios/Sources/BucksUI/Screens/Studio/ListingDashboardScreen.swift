@@ -85,7 +85,9 @@ struct ListingDashboardScreen: View {
             m.deleteListing(id) { router.pop() }
         }
         .sheet(isPresented: $showAgent) {
-            VendorAgentSheet(listing: l, onOpenOrders: { router.push(.vendorOrders(id)) })
+            VendorAgentSheet(listing: l, onOpenOrders: {
+                if PageTypes.of(l)?.sellsProducts == true { router.push(.vendorOrders(id)) }
+            })
         }
     }
 
@@ -114,7 +116,7 @@ struct ListingDashboardScreen: View {
         case "DOCS": router.push(.listingDocs(id))
         case "RECOMMEND": router.push(.recommendShow(id))
         case "MEMBERS": router.push(.members(id))
-        case "ORDERS": router.push(.vendorOrders(id))
+        case "ORDERS": if PageTypes.of(l)?.sellsProducts == true { router.push(.vendorOrders(id)) }
         case "JOBS": router.push(.listingJobs(id))
         case "PAYMENT": router.push(.paymentQr)
         case "PROFILE": router.push(.listing(id))
@@ -226,8 +228,10 @@ private struct OverviewTab: View {
                 ManageTile(systemImage: "pencil", label: "Edit details") { goTo("EDIT") }
                 if l.kind != "DRIVER" { ManageTile(systemImage: "doc.text", label: "Documents") { goTo("DOCS") } }
                 if l.kind != "DRIVER" { ManageTile(systemImage: "person.3.fill", label: "Team") { goTo("MEMBERS") } }
-                if l.kind == "BUSINESS" {
+                if PageTypes.of(l)?.sellsProducts == true {
                     ManageTile(systemImage: "list.clipboard", label: "Orders") { goTo("ORDERS") }
+                }
+                if l.kind == "BUSINESS" {
                     ManageTile(systemImage: "briefcase.fill", label: "Jobs") { goTo("JOBS") }
                 }
                 if l.kind == "BUSINESS" && owner { ManageTile(systemImage: "qrcode", label: "Payment QR") { goTo("PAYMENT") } }

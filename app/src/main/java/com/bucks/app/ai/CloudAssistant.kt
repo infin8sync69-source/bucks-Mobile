@@ -46,6 +46,7 @@ data class CloudReply(
     val text: String = "", val action: ParsedIntent? = null, val cards: List<CloudCard> = emptyList(),
     val remaining: Int? = null, val limit: Int? = null, val pro: Boolean? = null,
     val needsClarification: Boolean = false, val choices: List<String> = emptyList(),
+    val provider: String = "",
 )
 
 object CloudAssistant {
@@ -64,12 +65,24 @@ object CloudAssistant {
      */
     suspend fun ask(text: String, route: CloudRoute, voice: Boolean, area: String?, lat: Double?, lng: Double?, pending: String?, lang: String,
                     extraContext: Map<String, String> = emptyMap(),
-                    onDelta: ((String) -> Unit)? = null): CloudReply? {
+                    onDelta: ((String) -> Unit)? = null,
+                    onMeta: ((provider: String, route: String) -> Unit)? = null): CloudReply? {
         val ctx = JSONObject().put("area", area.orEmpty()).put("pending", pending.orEmpty()).put("lang", lang).put("voice_lang", lang)
         extraContext.forEach { (k, v) -> if (v.isNotBlank()) ctx.put(k, v) }
         if (lat != null && lng != null) ctx.put("lat", lat).put("lng", lng)
         val body = JSONObject().put("text", text).put("route", route.wire).put("voice", voice).put("context", ctx).put("stream", onDelta != null)
-        val j = post("$base/functions/v1/assistant", body, readTimeoutMs = 60_000, onEvent = onDelta?.let { d -> { ev: String, data: JSONObject -> if (ev == "delta") d(data.optString("text")) } }) ?: return null
+        val eventHandler: ((String, JSONObject) -> Unit)? = if (onDelta != null || onMeta != null) {
+            { ev: String, data: JSONObject ->
+                when (ev) {
+                    "meta" -> onMeta?.invoke(
+                        data.optString("provider").takeIf { it != "null" }.orEmpty(),
+                        data.optString("route").takeIf { it != "null" }.orEmpty(),
+                    )
+                    "delta" -> onDelta?.invoke(data.optString("text"))
+                }
+            }
+        } else null
+        val j = post("$base/functions/v1/assistant", body, readTimeoutMs = 60_000, onEvent = eventHandler) ?: return null
         val action = j.optJSONObject("action")?.let { a ->
             val args = a.optJSONObject("args")?.let { o -> o.keys().asSequence().associateWith { o.optString(it) } } ?: emptyMap()
             ParsedIntent(a.optString("tool"), args, confidence = 1f, source = SOURCE)
@@ -77,9 +90,10 @@ object CloudAssistant {
         val cards = j.optJSONArray("cards")?.let { arr -> (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }.map {
             CloudCard(it.optString("id"), it.optString("kind"), it.optString("title"), it.optString("detail")) } } ?: emptyList()
         val choices = j.optJSONArray("choices")?.let { arr -> (0 until arr.length()).mapNotNull { arr.optString(it).takeIf(String::isNotBlank) } } ?: emptyList()
+        val provider = j.optString("provider").takeIf { it != "null" }.orEmpty()
         return CloudReply(j.optString("status", "unavailable"), j.optString("route"), j.optBoolean("quota_out"), j.optString("text"), action, cards,
             j.optInt("remaining", -1).takeIf { it >= 0 }, j.optInt("limit", -1).takeIf { it >= 0 }, if (j.has("pro")) j.optBoolean("pro") else null,
-            j.optBoolean("needs_clarification"), choices)
+            j.optBoolean("needs_clarification"), choices, provider = provider)
     }
 
     private fun quotaOf(j: JSONObject) = CloudQuota(

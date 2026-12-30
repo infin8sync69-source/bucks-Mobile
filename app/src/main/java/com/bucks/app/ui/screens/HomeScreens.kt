@@ -332,7 +332,7 @@ private fun MapLegend(modifier: Modifier = Modifier, riders: Boolean = true, sho
 @Composable
 private fun LegendDot(color: Color, text: String) = Row(verticalAlignment = Alignment.CenterVertically) { Box(Modifier.size(8.dp).clip(CircleShape).background(color)); Spacer(Modifier.width(6.dp)); Text(text, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
 @Composable
-private fun largeText() = LocalDensity.current.fontScale > 1.3f
+private fun largeText() = LocalDensity.current.fontScale >= 1.3f
 /** Legend at the start and the OSM attribution at the end, sitting on the map just above the sheet. With large text they stack, so the footer cannot squeeze the sheet off screen. */
 @Composable
 private fun MapFooter(modifier: Modifier = Modifier, riders: Boolean = true, shops: Boolean = true) {
@@ -471,6 +471,10 @@ fun HomeScreen(
     var showAddresses by remember { mutableStateOf(false) }
     var showOnline by remember { mutableStateOf(false) }
     var showActivity by remember { mutableStateOf(false) }
+    var assistantOpen by rememberSaveable { mutableStateOf(false) }
+    var assistantStartVoice by rememberSaveable { mutableStateOf(false) }
+    val handsFreeOn = HandsFreePrefs.isEnabled(ctx)
+    BackHandler(enabled = assistantOpen) { assistantOpen = false; assistantStartVoice = false }
     var keyword by rememberSaveable { mutableStateOf("") }
     var keywordHits by remember { mutableStateOf<List<SearchHit>>(emptyList()) }
     var keywordPoints by remember { mutableStateOf<Map<String, LatLng>>(emptyMap()) }
@@ -1066,8 +1070,32 @@ fun HomeScreen(
                                     }
                                 }
                             } else {
-                                IconButton(onClick = onSearch) {
+                                IconButton(
+                                    onClick = onSearch,
+                                    modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                                ) {
                                     Icon(Icons.Rounded.Tune, stringResource(R.string.g5_cd_more_filters), Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                IconButton(
+                                    onClick = {
+                                        focusMgr.clearFocus()
+                                        assistantStartVoice = true
+                                        assistantOpen = true
+                                    },
+                                    modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                                ) {
+                                    Box(
+                                        Modifier.size(36.dp).clip(CircleShape)
+                                            .background(if (handsFreeOn) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primaryContainer),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.Mic,
+                                            contentDescription = "Speak to Bucks",
+                                            modifier = Modifier.size(20.dp),
+                                            tint = if (handsFreeOn) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onPrimaryContainer,
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1123,6 +1151,48 @@ fun HomeScreen(
                         }
                     }
                 }
+            }
+        }
+
+        // 4. Interactive Search & Voice Assistant Sheet over the live Map
+        if (assistantOpen) {
+            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+                HomeAssistantSheet(
+                    vm = vm,
+                    mapCenter = mapCenter,
+                    startListening = assistantStartVoice,
+                    onDismiss = { assistantOpen = false; assistantStartVoice = false },
+                    onMapResults = { hits, pts ->
+                        mapHits = hits
+                        mapPoints = mapPoints + pts
+                    },
+                    onFocusPin = { hit, pt ->
+                        selectedVehicle = null
+                        selectedListing = hit
+                        pt?.let { cmds.moveTo(it, 15.5) }
+                    },
+                    onOpenListing = { id ->
+                        assistantOpen = false
+                        assistantStartVoice = false
+                        onListing(id)
+                    },
+                    onRouteTo = { title, pt ->
+                        assistantOpen = false
+                        assistantStartVoice = false
+                        MapsPick.place = MapServices.PlaceHit(title, "", pt)
+                        MapsPick.routeCtx = null
+                        MapsPick.autoStart = false
+                        onPlace()
+                    },
+                    onBookVehicle = { kind, opt ->
+                        assistantOpen = false
+                        assistantStartVoice = false
+                        vm.setRideKind(kind)
+                        if (opt != null) vm.dispatch.selectOnly(opt.pick) else vm.dispatch.clearPicks()
+                        onRide()
+                    },
+                    onShowVehiclesLayer = { fetchTick++ },
+                )
             }
         }
     }

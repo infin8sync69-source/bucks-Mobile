@@ -36,7 +36,7 @@
 //   status: ok | off | consent | minor | quota | busy | slow | blocked | unavailable
 
 import Anthropic from "npm:@anthropic-ai/sdk@1.13.0";
-import { redact, scrubReply } from "./redact.ts";
+import { redact, scrubReply, stripControlChars } from "./redact.ts";
 import {
   CONSUMER_EXTRA_NAMES, CONSUMER_EXTRA_TOOLS, VENDOR_SYSTEM, VENDOR_TOOL_NAMES, VENDOR_TOOLS,
   type VendorItemRow,
@@ -60,6 +60,7 @@ const PROJECT_ID = (() => {
 const MAX_TEXT = 600;          // characters of question
 const MAX_ROUNDS = 4;          // model calls per question (search, maybe a second search, answer)
 const MAX_TOKENS = 2048;       // per model call: answers are short by design
+const GEMINI_TIMEOUT_MS = 30_000;
 const SEARCH_LIMIT = 8;        // rows per search the model sees
 const NEUTRAL = "I can't help with that on Bucks.";
 
@@ -215,17 +216,24 @@ function languageLine(text: string, lang: string, voice: boolean): string {
 
 function compactRows(rows: ListingRow[]) {
   return rows.slice(0, SEARCH_LIMIT).map((r) => ({
-    ref: r.id.slice(0, 8), kind: r.kind, name: r.title, category: r.category, area: r.area,
+    ref: r.id.slice(0, 8),
+    kind: r.kind,
+    name: redact(stripControlChars(r.title)),
+    category: r.category == null ? null : redact(stripControlChars(r.category)),
+    area: r.area == null ? null : redact(stripControlChars(r.area)),
     km: r.distance_m == null ? null : Math.round(r.distance_m / 100) / 10,
-    online: r.online, trust: `${r.trust_up ?? 0} up / ${r.trust_down ?? 0} down`,
-    item: r.matched_item, price: r.matched_price ?? r.min_price,
+    online: r.online,
+    trust: `${r.trust_up ?? 0} up / ${r.trust_down ?? 0} down`,
+    item: r.matched_item == null ? null : redact(stripControlChars(r.matched_item)),
+    price: r.matched_price ?? r.min_price,
   }));
 }
 
 function cardOf(r: ListingRow): Card {
-  const bits = [r.matched_item, r.matched_price ?? r.min_price ? `₹${r.matched_price ?? r.min_price}` : null,
+  const item = r.matched_item == null ? null : stripControlChars(r.matched_item);
+  const bits = [item, r.matched_price ?? r.min_price ? `₹${r.matched_price ?? r.min_price}` : null,
     r.distance_m == null ? null : `${Math.round(r.distance_m / 100) / 10} km`, `${r.trust_up ?? 0} recommend`].filter(Boolean);
-  return { id: r.id, kind: r.kind, title: r.title, detail: bits.join(" · ") };
+  return { id: r.id, kind: r.kind, title: stripControlChars(r.title), detail: bits.join(" · ") };
 }
 
 function costUsd(u: Usage, p: NonNullable<Begin["price"]>): number {
@@ -272,8 +280,8 @@ async function handle(req: Request, body: Body, emit: Emit | null): Promise<Repl
   const agentCtx = parseAgentContext(ctx);
   const lat = typeof ctx.lat === "number" && Math.abs(ctx.lat) <= 90 ? ctx.lat : null;
   const lng = typeof ctx.lng === "number" && Math.abs(ctx.lng) <= 180 ? ctx.lng : null;
-  const area = typeof ctx.area === "string" ? redact(ctx.area).slice(0, 60) : "";
-  const pending = typeof ctx.pending === "string" ? redact(ctx.pending).slice(0, 80) : "";
+  const area = typeof ctx.area === "string" ? redact(stripControlChars(ctx.area)).slice(0, 60) : "";
+  const pending = typeof ctx.pending === "string" ? redact(stripControlChars(ctx.pending)).slice(0, 80) : "";
   const lang = typeof ctx.lang === "string" ? ctx.lang.slice(0, 12) : agentCtx.voiceLang;
   const voice = body.voice === true;
   const wanted = body.route === "lite" ? "lite" : "reason";
@@ -296,11 +304,11 @@ async function handle(req: Request, body: Body, emit: Emit | null): Promise<Repl
     if (callId) await finish(callId, "FAILED", zero(), 0, []);
     return [{ status: "unavailable" }, 200];
   }
-  const quota = (f: Finish | null) => ({ route: begin.route, model: begin.model, quota_out: begin.quota_out ?? false,
+  const quota = (f: Finish | null) => ({ route: begin.route, provider: begin.provider, model: begin.model, quota_out: begin.quota_out ?? false,
     ...(f ? { remaining: f.remaining, limit: f.limit, pro: f.pro } : { remaining: begin.remaining_after, limit: begin.limit, pro: begin.pro }) });
 
   // 3. redaction and the content filter on the question.
-  const question = redact(raw.slice(0, MAX_TEXT));
+  const question = redact(raw).slice(0, MAX_TEXT);
   if (await screened(question)) {
     const f = await finish(callId, "SCREENED", zero(), 0, []);
     return [{ status: "blocked", text: NEUTRAL, ...quota(f) }, 200];
@@ -339,18 +347,31 @@ async function handle(req: Request, body: Body, emit: Emit | null): Promise<Repl
     return [{ status: "blocked", text: NEUTRAL, ...quota(f) }, 200];
   }
 
+  if (out.truncated) {
+    const f = await finish(callId, "FAILED", out.usage, out.rounds, out.tools, price);
+    return [{ status: "ok", text: "My reply got cut off. Try a shorter question.", action: null, cards: [], ...quota(f) }, 200];
+  }
+  if (out.parseFailed) {
+    const f = await finish(callId, "FAILED", out.usage, out.rounds, out.tools, price);
+    return [{ status: "ok", text: "I couldn't read that reply cleanly. Try asking another way.", action: null, cards: [], ...quota(f) }, 200];
+  }
+
   // 5. the answer: scrubbed and screened; cards come from the database rows, never from the model's text.
   let action = out.action;
   let reply = scrubReply(out.text);
   let cards = action || !out.showRows ? [] : out.rows.slice(0, 3).map(cardOf);
   let needsClarification = out.needsClarification === true;
   let choices: string[] = [];
-  if (reply && await screened(reply)) {
+  if (action) action.args = sanitizeActionArgs(action.args);
+  const [replyBlocked, argsBlocked] = await Promise.all([
+    reply ? screened(reply) : Promise.resolve(false),
+    actionArgsBlocked(action),
+  ]);
+  if (replyBlocked || argsBlocked) {
     reply = NEUTRAL; cards = []; action = null; choices = []; needsClarification = false;
   } else {
     choices = await filterChoices(out.choices);
   }
-  if (action) action.args = Object.fromEntries(Object.entries(action.args).map(([k, v]) => [k, redact(String(v ?? "")).slice(0, 120)]));
   if (!reply && !action) reply = cards.length ? "Here is what I found nearby." : "I couldn't work that out. Try asking another way.";
 
   // 6. usage and cost; a Claude question counts now (Gemini never does).
@@ -381,24 +402,12 @@ async function handleVendor(
     `Owner message: ${question}`;
   let rawJson = "";
   let refused = false;
+  let truncated = false;
   try {
     if (begin.provider === "gemini") {
-      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(begin.model!)}:generateContent`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "x-goog-api-key": GEMINI_KEY },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: VENDOR_SYSTEM }] },
-          contents: [{ role: "user", parts: [{ text: prompt }] }],
-          generationConfig: { responseMimeType: "application/json", temperature: 0.1, maxOutputTokens: 1024 },
-        }),
-        signal: AbortSignal.timeout(30_000),
-      });
+      const r = await fetchGemini(begin.model!, VENDOR_SYSTEM, prompt, 0.1);
       if (!r.ok) throw new Error(`Gemini ${r.status}: ${(await r.text()).slice(0, 200)}`);
-      const res = await r.json() as {
-        candidates?: Array<{ finishReason?: string; content?: { parts?: Array<{ text?: string }> } }>;
-        promptFeedback?: { blockReason?: string };
-        usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number; thoughtsTokenCount?: number; cachedContentTokenCount?: number };
-      };
+      const res = await r.json() as GeminiResponse;
       const u = res.usageMetadata ?? {};
       usage.cacheRead = u.cachedContentTokenCount ?? 0;
       usage.input = Math.max((u.promptTokenCount ?? 0) - usage.cacheRead, 0);
@@ -406,8 +415,10 @@ async function handleVendor(
       const c = res.candidates?.[0];
       if (res.promptFeedback?.blockReason || !c || ["SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII"].includes(c.finishReason ?? "")) {
         refused = true;
+      } else if (c.finishReason === "MAX_TOKENS") {
+        truncated = true;
       } else {
-        rawJson = (c.content?.parts ?? []).map((p) => p.text ?? "").join("").trim();
+        rawJson = geminiCandidateText(c);
       }
     } else {
       const res = await anthropic!.messages.create({
@@ -421,6 +432,7 @@ async function handleVendor(
       usage.cacheRead = res.usage.cache_read_input_tokens ?? 0;
       usage.cacheWrite = res.usage.cache_creation_input_tokens ?? 0;
       if (res.stop_reason === "refusal") refused = true;
+      else if (res.stop_reason === "max_tokens") truncated = true;
       else rawJson = res.content.filter((b) => b.type === "text").map((b) => (b as { text: string }).text).join("").trim();
     }
   } catch (e) {
@@ -432,9 +444,15 @@ async function handleVendor(
     const f = await finish(callId, "REFUSED", usage, 1, [], price);
     return [{ status: "blocked", text: NEUTRAL, ...quota(f) }, 200];
   }
-  const cleanTxt = rawJson.replace(/^```(?:json)?/, "").replace(/```$/, "").trim();
-  let j: { reply?: unknown; tool?: unknown; args?: unknown; needs_clarification?: unknown; choices?: unknown } = {};
-  try { j = JSON.parse(cleanTxt); } catch { j = { reply: cleanTxt }; }
+  if (truncated) {
+    const f = await finish(callId, "FAILED", usage, 1, [], price);
+    return [{ status: "ok", text: "That reply got cut off. Try asking for fewer items at once.", action: null, cards: [], ...quota(f) }, 200];
+  }
+  const j = parseJsonObject(rawJson);
+  if (!j) {
+    const f = await finish(callId, "FAILED", usage, 1, [], price);
+    return [{ status: "ok", text: "I couldn't read that reply cleanly. Try asking again in a shorter line.", action: null, cards: [], ...quota(f) }, 200];
+  }
 
   let needsClarification = j.needs_clarification === true;
   let rawChoices = Array.isArray(j.choices)
@@ -474,13 +492,20 @@ async function handleVendor(
       let friendly = "I couldn't stage that change. Check the price and MRP values.";
       try {
         const parsed = JSON.parse(msg) as { message?: string };
-        if (parsed.message) friendly = redact(parsed.message).slice(0, 140);
+        if (parsed.message) friendly = redact(stripControlChars(parsed.message)).slice(0, 140);
       } catch { /* fallback above */ }
       reply = scrubReply(friendly);
     }
   }
+  if (action) action.args = sanitizeActionArgs(action.args);
+  const stagedSummary = typeof staged?.summary === "string" ? staged.summary.trim() : "";
+  const [replyBlocked, argsBlocked, stagedBlocked] = await Promise.all([
+    reply ? screened(reply) : Promise.resolve(false),
+    actionArgsBlocked(action),
+    stagedSummary ? screened(stagedSummary) : Promise.resolve(false),
+  ]);
   let choices: string[] = [];
-  if (reply && await screened(reply)) {
+  if (replyBlocked || argsBlocked || stagedBlocked) {
     reply = NEUTRAL; action = null; staged = null; dailySummary = null; vendorItems = []; choices = []; needsClarification = false;
   } else {
     choices = await filterChoices(rawChoices);
@@ -505,7 +530,14 @@ type Action = { tool: string; args: Record<string, unknown> };
 type Outcome = {
   text: string; action: Action | null; rows: ListingRow[]; showRows: boolean;
   usage: Usage; rounds: number; tools: string[]; refused: boolean;
+  truncated?: boolean; parseFailed?: boolean;
   needsClarification?: boolean; choices?: string[];
+};
+type GeminiCandidate = { finishReason?: string; content?: { parts?: Array<{ text?: string; thought?: boolean }> } };
+type GeminiResponse = {
+  candidates?: GeminiCandidate[];
+  promptFeedback?: { blockReason?: string };
+  usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number; thoughtsTokenCount?: number; cachedContentTokenCount?: number };
 };
 type Search = (q: string, kinds: string[] | null, maxKm: number) => Promise<ListingRow[]>;
 
@@ -594,6 +626,74 @@ async function runClaude(model: string, frame: string, question: string, search:
   return out;
 }
 
+function geminiCandidateText(c: GeminiCandidate): string {
+  return (c.content?.parts ?? []).filter((p) => !p.thought).map((p) => p.text ?? "").join("").trim();
+}
+
+function parseJsonObject(raw: string): Record<string, unknown> | null {
+  const clean = raw.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "").trim();
+  if (!clean) return null;
+  try {
+    const parsed: unknown = JSON.parse(clean);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+async function fetchGemini(model: string, system: string, prompt: string, temperature: number): Promise<Response> {
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+  const generationConfig: Record<string, unknown> = {
+    responseMimeType: "application/json",
+    temperature,
+    maxOutputTokens: 2048,
+    ...(/gemini-2\.5/i.test(model) ? { thinkingConfig: { thinkingBudget: 0 } } : {}),
+  };
+  const body = JSON.stringify({
+    systemInstruction: { parts: [{ text: system }] },
+    contents: [{ role: "user", parts: [{ text: prompt }] }],
+    generationConfig,
+  });
+  const deadline = Date.now() + GEMINI_TIMEOUT_MS;
+  const signal = AbortSignal.timeout(GEMINI_TIMEOUT_MS);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const r = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-goog-api-key": GEMINI_KEY },
+      body,
+      signal,
+    });
+    if ((r.status !== 429 && r.status !== 503) || attempt === 1) return r;
+    const remaining = deadline - Date.now();
+    if (remaining <= 500) return r;
+    await r.body?.cancel().catch(() => {});
+    const delay = Math.min(250 + Math.floor(Math.random() * 500), remaining - 250);
+    await new Promise<void>((resolve) => {
+      const onAbort = () => { clearTimeout(timer); resolve(); };
+      const timer = setTimeout(() => { signal.removeEventListener("abort", onAbort); resolve(); }, delay);
+      signal.addEventListener("abort", onAbort, { once: true });
+    });
+    if (signal.aborted) throw signal.reason ?? new Error("Gemini timeout");
+  }
+  throw new Error("Gemini retry exhausted");
+}
+
+function sanitizeActionArgs(args: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(args).map(([k, v]) => [k, redact(stripControlChars(String(v ?? ""))).slice(0, 120)]),
+  );
+}
+
+async function actionArgsBlocked(action: Action | null): Promise<boolean> {
+  if (!action) return false;
+  const values = Object.values(action.args).filter((v): v is string => typeof v === "string" && v.trim().length > 0);
+  if (!values.length) return false;
+  const checks = await Promise.all(values.map((v) => screened(v)));
+  return checks.some(Boolean);
+}
+
 /**
  * Gemini (the lite route): one call. The gateway runs the search first with the person's own words (search_parse understands prices,
  * Indian languages and spelling mistakes), hands the rows over as data, and asks for JSON: a short reply in the user's language and,
@@ -611,30 +711,18 @@ async function runGemini(model: string, frame: string, question: string, search:
     `Answer with JSON only: {"reply": string, "tool": string or null, "args": object, "show_results": boolean, "needs_clarification": boolean, "choices": string[]}. ` +
     `"show_results" is true when the reply is about the search rows. Set "needs_clarification": true with up to 4 short "choices" if ambiguous. ` +
     `For a tool, args use English values (place names, search words).\n\nUser: ${question}`;
-  const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "x-goog-api-key": GEMINI_KEY },
-    body: JSON.stringify({
-      systemInstruction: { parts: [{ text: SYSTEM }] },
-      contents: [{ role: "user", parts: [{ text: prompt }] }],
-      generationConfig: { responseMimeType: "application/json", temperature: 0.2, maxOutputTokens: 1024 },
-    }),
-    signal: AbortSignal.timeout(30_000),
-  });
+  const r = await fetchGemini(model, SYSTEM, prompt, 0.2);
   if (!r.ok) throw new Error(`Gemini ${r.status}: ${(await r.text()).slice(0, 200)}`);
-  const res = await r.json() as {
-    candidates?: Array<{ finishReason?: string; content?: { parts?: Array<{ text?: string }> } }>; promptFeedback?: { blockReason?: string };
-    usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number; thoughtsTokenCount?: number; cachedContentTokenCount?: number };
-  };
+  const res = await r.json() as GeminiResponse;
   const u = res.usageMetadata ?? {};
   out.usage.cacheRead = u.cachedContentTokenCount ?? 0;
   out.usage.input = Math.max((u.promptTokenCount ?? 0) - out.usage.cacheRead, 0);
   out.usage.output = (u.candidatesTokenCount ?? 0) + (u.thoughtsTokenCount ?? 0);
   const c = res.candidates?.[0];
   if (res.promptFeedback?.blockReason || !c || ["SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII"].includes(c.finishReason ?? "")) { out.refused = true; return out; }
-  const txt = (c.content?.parts ?? []).map((p) => p.text ?? "").join("").trim().replace(/^```(?:json)?/, "").replace(/```$/, "").trim();
-  let j: { reply?: unknown; tool?: unknown; args?: unknown; show_results?: unknown; needs_clarification?: unknown; choices?: unknown } = {};
-  try { j = JSON.parse(txt); } catch { j = { reply: txt }; }
+  if (c.finishReason === "MAX_TOKENS") { out.truncated = true; return out; }
+  const j = parseJsonObject(geminiCandidateText(c));
+  if (!j) { out.parseFailed = true; return out; }
   out.text = typeof j.reply === "string" ? j.reply : "";
   out.showRows = j.show_results === true;
   out.needsClarification = j.needs_clarification === true;
@@ -651,14 +739,14 @@ function zero(): Usage { return { input: 0, output: 0, cacheRead: 0, cacheWrite:
 
 async function screened(t: string): Promise<boolean> {
   try { return await rpc<boolean>("ai_screen", { p_text: t }, "service"); }
-  catch (e) { console.error("ai_screen", e); return false; }
+  catch (e) { console.error("ai_screen", e); return true; }
 }
 
 async function filterChoices(raw: string[] | undefined): Promise<string[]> {
   if (!raw?.length) return [];
   const checked = await Promise.all(
     raw.slice(0, 4).map(async (c) => {
-      const clean = scrubReply(c).slice(0, 48).trim();
+      const clean = scrubReply(stripControlChars(c)).slice(0, 48).trim();
       if (!clean) return null;
       return (await screened(clean)) ? null : clean;
     }),

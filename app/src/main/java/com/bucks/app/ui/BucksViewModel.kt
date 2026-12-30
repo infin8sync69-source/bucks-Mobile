@@ -54,6 +54,7 @@ data class UiState(
     val speak: String? = null,
     /** The cloud reply arriving word by word (streamed); replaced by the finished message. */
     val streaming: String? = null,
+    val streamingTier: String = "",
     val myVotes: Map<String, Int> = emptyMap(), val postVotes: Map<String, Int> = emptyMap(),
     val incoming: List<Incoming> = emptyList(), val followedProviders: Set<String> = emptySet(), val savedPlaces: Set<String> = emptySet(),
     val proKind: ProKind? = null, val proStep: Int = 1, val proMessage: String = "",
@@ -415,10 +416,18 @@ class BucksViewModel(val repo: BucksRepository) : ViewModel() {
             s.agent.lastOrNull { !it.mine }?.text?.take(120)?.let { put("pending_slot_prompt", it) }
         }
         // The reply streams into the panel ([UiState.streaming]) and is replaced by the finished message below.
-        val answer = try { cloud.ask(q, route, spoken, s.user?.area, here.lat, here.lng, s.pending?.title, s.voiceLang, extraCtx) { t -> _s.update { it.copy(streaming = t) } } }
-                     finally { _s.update { it.copy(streaming = null) } }
+        val answer = try {
+            cloud.ask(
+                q, route, spoken, s.user?.area, here.lat, here.lng, s.pending?.title, s.voiceLang, extraCtx,
+                onDelta = { t -> _s.update { it.copy(streaming = t) } },
+                onMeta = { provider, metaRoute ->
+                    val liveTier = cloudTier(provider, metaRoute)
+                    _s.update { it.copy(streamingTier = liveTier) }
+                },
+            )
+        } finally { _s.update { it.copy(streaming = null, streamingTier = "") } }
         val r = answer ?: return null
-        val tier = if (r.route == "lite") "gemini" else "claude"
+        val tier = cloudTier(r.provider, r.route)
         if (r.remaining != null) _s.update { u -> u.copy(cloud = (u.cloud ?: quota).copy(remaining = r.remaining, limit = r.limit ?: quota.limit, pro = r.pro ?: quota.pro)) }
         // Claude's questions are used up and Gemini answered instead: say so once, with the upgrade card.
         if (r.quotaOut && route == com.bucks.app.ai.CloudRoute.REASON && (quota.remaining > 0 || s.agent.none { it.text == Str.get(R.string.ai_quota_out_gemini, quota.limit) }))
@@ -441,6 +450,15 @@ class BucksViewModel(val repo: BucksRepository) : ViewModel() {
     }
     private fun quotaOut(q: com.bucks.app.ai.CloudQuota, gemini: Boolean = false) = AgentMessage(false, if (gemini) Str.get(R.string.ai_quota_out_gemini, q.limit) else Str.get(R.string.ai_quota_out, q.limit),
         cards = if (q.pro) emptyList() else listOf(AgentCard(Str.get(R.string.ai_upgrade_title), Str.get(R.string.ai_upgrade_detail, 50), Str.get(R.string.ai_upgrade_cta), AgentAction.Open(upgradeRoute))))
+
+    private fun cloudTier(provider: String, route: String): String = when (provider.trim().lowercase()) {
+        "gemini" -> "gemini"
+        "anthropic", "claude" -> "claude"
+        else -> when (route.trim().lowercase()) {
+            "lite" -> "gemini"
+            else -> ""
+        }
+    }
 
     /** Routes extra consumer tools proposed by Gemini Flash lite without ever auto-confirming T2 money writes. */
     private fun executeExtraConsumerTool(i: ParsedIntent, cloudText: String): Pair<AgentMessage, (() -> Unit)?>? {
@@ -478,10 +496,9 @@ class BucksViewModel(val repo: BucksRepository) : ViewModel() {
         val onlineFor = { k: VehicleKind -> Geo.ring(mePos, repo.drivers.value, k).size }
         val via = if (i.source == com.bucks.app.ai.FunctionGemmaIntentEngine.SOURCE) Str.get(R.string.g8_agent_via_model) else ""
         return when (i.tool) {
-            // Voice or any model-read "yes" never confirms by itself: always require a physical tap on Confirm (rides & <₹500 orders included).
-            Tools.CONFIRM -> { val p = s.pending; when {
-                p != null && (spoken || i.source != "rules") -> AgentMessage(false, Str.get(R.string.g8_agent_tap_confirm, p.title), actions = listOf("Yes, ring them", "Cancel")) to null
-                p == null -> AgentMessage(false, Str.get(R.string.g8_agent_nothing_pending)) to null; p.needsBiometric -> AgentMessage(false, Str.get(R.string.g8_agent_needs_biometric)) to null; else -> AgentMessage(false, Str.get(R.string.g8_agent_confirmed, p.title)) to { confirmPending(p) } } }
+            // Neither typed nor spoken "yes"/"ok"/"haan"/"sari" may confirm T2 actions: always require a physical tap on Confirm.
+            Tools.CONFIRM -> { val p = s.pending; if (p == null) AgentMessage(false, Str.get(R.string.g8_agent_nothing_pending)) to null
+                else AgentMessage(false, Str.get(R.string.g8_agent_tap_confirm, p.title), actions = listOf("Cancel")) to null }
             Tools.CANCEL -> { cancelPending(); AgentMessage(false, Str.get(R.string.g8_agent_cancelled)) to null }
             Tools.SHOW_MAP -> { s.pendingDest?.let { d -> _s.update { it.copy(pendingDest = null, rideDest = randomPlace(d)) } }; AgentMessage(false, Str.get(R.string.g8_agent_opening_ride)) to { navTo(Routes.CHOOSE_RIDE) } }
             Tools.RIDE -> {
