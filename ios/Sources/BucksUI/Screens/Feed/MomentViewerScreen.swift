@@ -66,6 +66,8 @@ struct MomentViewerScreen: View {
     }
 
     private func close() { router.pop() }
+    /// "View original post": the Moment goes away and the post opens in its place.
+    private func openOriginal(_ postId: String) { router.pop(); router.push(.post(postId)) }
     private func go(to i: Int) { index = i; progress = 0 }
     private func next() { if index < slides.count - 1 { go(to: index + 1) } else { close() } }
 
@@ -135,6 +137,13 @@ struct MomentViewerScreen: View {
         VStack(alignment: .leading, spacing: 0) {
             if !m.caption.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 Text(m.caption).bucks(.bodyLarge).foregroundStyle(.white).padding(.bottom, 10).allowsHitTesting(false)
+            }
+            // A Moment made from a public post links back to it (social wave 1).
+            if let pid = m.postId {
+                Button { openOriginal(pid) } label: {
+                    HStack(spacing: 6) { Image(systemName: "text.quote"); Text("View original post") }.bucksFont(.labelLarge).foregroundStyle(.white)
+                        .padding(.horizontal, 14).frame(minHeight: 40).background(Capsule().fill(.white.opacity(0.22)))
+                }.buttonStyle(.plain).padding(.bottom, 10)
             }
             if mine {
                 Button { Task { let list = (try? await feed.momentViewers(m.id)) ?? []; await session.social.namesFor(list.map(\.viewerId)); viewers = list } } label: {

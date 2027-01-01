@@ -22,6 +22,12 @@ struct JobScreen: View {
                     if let job, !jobs.loadingJob, let target = ReportTarget.job(job, manager: manager) {
                         JobsBarButton("flag", "Report job") { session.reportTarget = target }
                     }
+                    // Share the job as a card in chat (social wave 1), or with the phone's share sheet while that is switched off.
+                    if let job, job.open {
+                        BucksShareButton(target: ShareTarget(ref: CardRef("job", job.id), title: job.title, external: "Job on Bucks: \(job.title)")) {
+                            Image(systemName: "square.and.arrow.up").font(.system(size: 20)).foregroundStyle(BucksColor.onSurface).frame(width: 44, height: 44).contentShape(Rectangle())
+                        }.buttonStyle(.plain).accessibilityLabel("Share")
+                    }
                     JobsBarButton("arrow.clockwise", "Refresh") { jobs.loadJob(id) }
                 }
                 if let job {

@@ -225,11 +225,12 @@ struct PostCard: View {
 
     private var mine: Bool { post.authorId == session.me?.id }
     private var text: String { edited ?? post.body }
-    private var shareText: String { "\(post.authorName) on Bucks: \(text)" }
+    /// Share opens the Bucks share drawer (social wave 1), or the phone's share sheet while the drawer is switched off.
+    private var shareTarget: ShareTarget { .post(id: post.id, who: post.listingTitle ?? post.authorName, body: text, visibility: post.visibility) }
 
     /// The post's ⋯ menu (QA BUG-052): share and copy for every post; delete, after a confirm, on mine; profile, report and block on others'.
     @ViewBuilder private var menuItems: some View {
-        ShareLink(item: shareText) { Label("Share", systemImage: "square.and.arrow.up") }
+        BucksShareButton(target: shareTarget) { Label("Share", systemImage: "square.and.arrow.up") }
         if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             Button("Copy text", systemImage: "doc.on.doc") { copyToClipboard(text); session.toast("Copied.") }
         }
@@ -327,7 +328,7 @@ struct PostCard: View {
             VotePill(my: post.myVote ?? 0, up: post.up, down: post.down, onVote: onVote)
             actionButton("bubble.left", "Comments", post.comments > 0 ? " \(post.comments)" : "", BucksColor.onSurfaceVariant, icon: 18, action: onComments).padding(.leading, 6)
             Spacer(minLength: 0)
-            ShareLink(item: shareText) {
+            BucksShareButton(target: shareTarget) {
                 Image(systemName: "square.and.arrow.up").font(.system(size: 18)).foregroundStyle(BucksColor.onSurfaceVariant).frame(width: 48, height: 48).contentShape(Rectangle())
             }.accessibilityLabel("Share")
         }.padding(.top, 8)

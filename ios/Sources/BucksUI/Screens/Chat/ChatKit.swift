@@ -105,6 +105,8 @@ extension ChatAttachment {
 /// A message in one line: for a reply quote, the message info sheet and the reply banner.
 func messageSummary(_ m: MessageRow) -> String {
     if m.deletedAt != nil { return "Message deleted" }
+    // A shared card: its note, or "Shared a post" (social wave 1).
+    if let ref = CardRef(m.card) { let n = CardText.note(m.body, ref: ref); return n.isEmpty ? "Shared a \(cardKindLabel(ref.kind).lowercased())" : n }
     if !m.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return m.body }
     guard let a = ChatAttachment(m.attachment) else { return "Attachment" }
     if a.isImage { return "Photo" }

@@ -35,7 +35,7 @@ class MainActivity : AppCompatActivity(), PaymentResultWithDataListener {
         enableEdgeToEdge()
         // Only a fresh launch takes the route from the intent; after a rotation the screen is already where it should be.
         if (savedInstanceState == null) {
-            startRoute = Push.routeFrom(intent) ?: com.bucks.app.ui.PendingReferral.capture(intent?.data?.toString())?.let { "referrals" }
+            startRoute = Push.routeFrom(intent) ?: com.bucks.app.data.CardText.routeFor(intent?.data?.toString()) ?: com.bucks.app.ui.PendingReferral.capture(intent?.data?.toString())?.let { "referrals" }
             startAutoAnswer = Push.autoAnswerFrom(intent)
             if (startRoute == null) {
                 com.bucks.app.data.InstallReferrerReader.checkOnce(applicationContext) {
@@ -61,6 +61,9 @@ class MainActivity : AppCompatActivity(), PaymentResultWithDataListener {
         Push.routeFrom(intent)?.let {
             startRoute = it
             startAutoAnswer = Push.autoAnswerFrom(intent)
+        } ?: com.bucks.app.data.CardText.routeFor(intent.data?.toString())?.let {
+            // A shared Bucks link (bucks.app/post/<id>, /listing/<id>, /job/<id>): open that screen.
+            startRoute = it
         } ?: com.bucks.app.ui.PendingReferral.capture(intent.data?.toString())?.let {
             startRoute = "referrals"
         }

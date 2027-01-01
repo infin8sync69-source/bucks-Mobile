@@ -338,7 +338,7 @@ fun CloudFeedScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Un
             if (loadFailed) item { LoadFailedBar(kept = posts.isNotEmpty(), Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 6.dp)) { retryFeed() } }
             if (posts.isEmpty() && !loadFailed && !(v2 && (v2Loading || fKind != "ALL"))) item { FeedColdStart(vm, onFindPeople, onExplore) }
             if (v2 && posts.isEmpty() && !v2Loading && fKind != "ALL") item { Muted(stringResource(R.string.gl_feed_kind_empty), Modifier.padding(Gutter)) }
-            items(posts, key = { it.id }) { p -> CloudPostCard(vm, p, onVote = { if (v2) voteV2(p, it) else social.vote(p.id, it); if (!hintSeen) { hintSeen = true; com.bucks.app.data.Prefs.voteHintSeen = true } }, onComments = { comments = p.id }, onShare = { shareText(ctx, Str.get(R.string.g2_share_post, p.authorName, p.body)) }, onDelete = { social.deletePost(p.id) }) }
+            items(posts, key = { it.id }) { p -> CloudPostCard(vm, p, onVote = { if (v2) voteV2(p, it) else social.vote(p.id, it); if (!hintSeen) { hintSeen = true; com.bucks.app.data.Prefs.voteHintSeen = true } }, onComments = { comments = p.id }, onDelete = { social.deletePost(p.id) }) }
             if (v2 && posts.isNotEmpty() && !v2End) item { TextButton({ loadV2(true) }, Modifier.fillMaxWidth().padding(8.dp), enabled = !v2Loading) { Text(stringResource(R.string.g2_load_more)) } }
             if (!v2 && social.feed.isNotEmpty() && !social.feedEnd) item { TextButton({ social.loadMoreFeed() }, Modifier.fillMaxWidth().padding(8.dp)) { Text(stringResource(R.string.g2_load_more)) } }
             item { Spacer(Modifier.height(24.dp)) }
@@ -416,7 +416,10 @@ fun MutedMomentsSheet(vm: BucksViewModel, onDismiss: () -> Unit) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun CloudPostCard(vm: BucksViewModel, p: FeedRow, onVote: (Int) -> Unit, onComments: () -> Unit, onShare: () -> Unit, onDelete: () -> Unit) {
+fun CloudPostCard(vm: BucksViewModel, p: FeedRow, onVote: (Int) -> Unit, onComments: () -> Unit, onShare: (() -> Unit)? = null, onDelete: () -> Unit) {
+    // Share opens the Bucks share drawer (social wave 1), or the phone's share sheet while the drawer is switched off.
+    val sharer = com.bucks.app.ui.social.LocalShare.current
+    val shareIt: () -> Unit = onShare ?: { sharer(postShareTarget(p)) }
     val mine = p.authorId == vm.social.me?.id; var menu by remember { mutableStateOf(false) }; var confirmDelete by remember { mutableStateOf(false) }
     // QA BUG-041: my post's words can be changed; the card shows the new words at once wherever it is listed.
     var body by remember(p.id, p.body) { mutableStateOf(p.body) }; var editing by remember { mutableStateOf(false) }
@@ -444,7 +447,7 @@ fun CloudPostCard(vm: BucksViewModel, p: FeedRow, onVote: (Int) -> Unit, onComme
             // Every post has a ⋯ menu (QA BUG-052): share and copy for all; delete (after a confirm) on mine; profile, report and block on others'.
             Box { IconButton({ menu = true }) { Icon(Icons.Rounded.MoreHoriz, stringResource(R.string.g2_more)) }
                 DropdownMenu(menu, { menu = false }) {
-                    DropdownMenuItem({ Text(stringResource(R.string.chat_share)) }, { menu = false; onShare() }, leadingIcon = { Icon(Icons.Rounded.IosShare, null) })
+                    DropdownMenuItem({ Text(stringResource(R.string.chat_share)) }, { menu = false; shareIt() }, leadingIcon = { Icon(Icons.Rounded.IosShare, null) })
                     if (body.isNotBlank()) DropdownMenuItem({ Text(stringResource(R.string.chat_copy)) }, { menu = false; clipboard.setText(androidx.compose.ui.text.AnnotatedString(body)) }, leadingIcon = { Icon(Icons.Rounded.ContentCopy, null) })
                     if (mine) DropdownMenuItem({ Text(stringResource(R.string.gl_post_edit)) }, { menu = false; editing = true }, leadingIcon = { Icon(Icons.Rounded.Edit, null) })
                     if (mine) DropdownMenuItem({ Text(stringResource(R.string.g2_delete_post), color = MaterialTheme.colorScheme.error) }, { menu = false; confirmDelete = true }, leadingIcon = { Icon(Icons.Rounded.DeleteOutline, null, tint = MaterialTheme.colorScheme.error) })
@@ -470,7 +473,7 @@ fun CloudPostCard(vm: BucksViewModel, p: FeedRow, onVote: (Int) -> Unit, onComme
             Row(Modifier.minimumInteractiveComponentSize().clip(androidx.compose.foundation.shape.CircleShape).background(if (my == -1) MaterialTheme.colorScheme.surfaceContainerHigh else androidx.compose.ui.graphics.Color.Transparent).semantics { selected = my == -1 }.clickable(onClickLabel = stringResource(R.string.g2_not_recommend)) { tap(-1) }.padding(6.dp), verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Rounded.ArrowDownward, stringResource(R.string.g2_cd_not_recommended), Modifier.size(20.dp), tint = downColor); downShown?.let { Text(" $it", color = downColor, style = MaterialTheme.typography.labelLarge) } }
             Spacer(Modifier.weight(1f))
             Row(Modifier.minimumInteractiveComponentSize().clip(MaterialTheme.shapes.small).clickable(onClick = onComments).padding(6.dp), verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Rounded.ChatBubbleOutline, stringResource(R.string.g2_comments), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant); Text(" ${p.comments}", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge) }
-            IconButton(onClick = onShare) { Icon(Icons.Rounded.IosShare, stringResource(R.string.g2_cd_share), Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+            IconButton(onClick = shareIt) { Icon(Icons.Rounded.IosShare, stringResource(R.string.g2_cd_share), Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
         InlineCommentBox(Modifier.padding(top = 2.dp)) { vm.social.comment(p.id, it) {} }
     }
@@ -602,10 +605,15 @@ fun NewPostSheet(vm: BucksViewModel, onDismiss: () -> Unit) {
     } }
 }
 
+/** What the share drawer needs for a post: its card, a short line for the fallback text, and the old share sheet text. */
+fun postShareTarget(p: FeedRow) = com.bucks.app.ui.social.ShareTarget(CardRef("post", p.id),
+    title = listOf(p.listingTitle ?: p.authorName, p.body.trim().replace('\n', ' ').take(60)).filter { it.isNotBlank() }.joinToString(": "),
+    external = Str.get(R.string.g2_share_post, p.authorName, p.body), publicPost = p.visibility == "PUBLIC")
+
 /* ---------- MOMENTS: viewer and composer ---------- */
 
 @Composable
-fun MomentViewerScreen(vm: BucksViewModel, author: String, onClose: () -> Unit, onOpenChat: (String) -> Unit) {
+fun MomentViewerScreen(vm: BucksViewModel, author: String, onClose: () -> Unit, onOpenChat: (String) -> Unit, onOpenPost: (String) -> Unit = {}) {
     val social = vm.social; val scope = rememberCoroutineScope()
     var slides by remember { mutableStateOf<List<Pair<MomentRow, String>>>(emptyList()) }; var index by remember { mutableIntStateOf(0) }
     var progress by remember { mutableFloatStateOf(0f) }; var reply by remember { mutableStateOf("") }; var replyFocused by remember { mutableStateOf(false) }
@@ -639,6 +647,8 @@ fun MomentViewerScreen(vm: BucksViewModel, author: String, onClose: () -> Unit, 
             }
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .7f)))).clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) {}.navigationBarsPadding().imePadding().padding(16.dp)) {
                 if (m.caption.isNotBlank()) Text(m.caption, color = Color.White, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(bottom = 10.dp))
+                // A Moment made from a public post links back to it (social wave 1).
+                m.postId?.let { pid -> androidx.compose.material3.FilledTonalButton({ onOpenPost(pid) }, modifier = Modifier.padding(bottom = 10.dp)) { Icon(Icons.Rounded.Article, null, Modifier.size(18.dp)); Text("  " + stringResource(R.string.sw_view_original)) } }
                 if (mine) TextButton({ scope.launch { val list = runCatching { social.momentViewers(m.id) }.getOrDefault(emptyList()); runCatching { social.namesFor(list.map { it.viewerId }) }; viewers = list } }) { Icon(Icons.Rounded.Visibility, null, tint = Color.White); Text("  " + stringResource(R.string.g2_seen_by), color = Color.White) }
                 else {
                     Row(Modifier.padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) { listOf("❤️", "🔥", "👏", "😂", "😮").forEach { e -> Text(e, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.clip(CircleShape).clickable { social.viewMoment(m.id, e) }.padding(6.dp)) } }
@@ -873,6 +883,9 @@ fun CloudChatScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onOpenLi
     var conv by remember { mutableStateOf<ConversationRow?>(null) }; var members by remember { mutableStateOf<List<ConversationMemberRow>>(emptyList()) }; var showMembers by remember { mutableStateOf(false) }
     var loaded by remember { mutableStateOf(false) }; var sending by remember { mutableStateOf(false) }
     val listState = rememberLazyListState(); val meId = social.me?.id
+    // Shared posts, pages, products and jobs in this chat, resolved together (social wave 1).
+    val cards = com.bucks.app.ui.social.rememberCardCache()
+    LaunchedEffect(msgs) { cards.want(msgs.filter { it.deletedAt == null }.mapNotNull { CardRef.of(it.card) }) }
     val reportMsg = com.bucks.app.ui.social.LocalReporter.current
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     val inboxRow = social.inbox.firstOrNull { it.conversationId == id }
@@ -1075,9 +1088,12 @@ fun CloudChatScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onOpenLi
                                             Icon(if (mime.startsWith("video/")) Icons.Rounded.PlayCircle else Icons.Rounded.Description, null, tint = fg, modifier = Modifier.size(28.dp))
                                             Column(Modifier.padding(start = 10.dp)) { Text(name, style = MaterialTheme.typography.titleSmall, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis); Text(humanSize(a.s("size").toLongOrNull() ?: 0), style = MaterialTheme.typography.labelSmall, color = fg.copy(alpha = .8f)) } }
                                     } }
+                                val cardRef = if (m.deletedAt == null) CardRef.of(m.card) else null
+                                cardRef?.let { ref -> Box(Modifier.padding(2.dp)) { com.bucks.app.ui.social.ChatCard(vm, ref, cards.resolved[ref], fg, onOpen = { vm.open(it) }, onVoted = { cards.refresh(ref) }) } }
+                                val shownBody = cardRef?.let { CardText.note(m.body, it) } ?: m.body
                                 if (m.deletedAt == null && m.momentId != null) Text(stringResource(R.string.chat_moment_reply), style = MaterialTheme.typography.labelSmall, color = fg.copy(alpha = .75f), modifier = Modifier.padding(start = 9.dp, end = 9.dp, top = 5.dp))
                                 if (m.deletedAt != null) Text(stringResource(R.string.g2_message_deleted), style = MaterialTheme.typography.bodyMedium.copy(fontStyle = androidx.compose.ui.text.font.FontStyle.Italic), color = fg.copy(alpha = .7f), modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp))
-                                else if (m.body.isNotBlank()) Text(com.bucks.app.ui.components.Links.annotate(m.body, accent), style = MaterialTheme.typography.bodyLarge, color = fg, modifier = Modifier.padding(start = 9.dp, end = 9.dp, top = if (m.momentId != null) 2.dp else 5.dp))
+                                else if (shownBody.isNotBlank()) Text(com.bucks.app.ui.components.Links.annotate(shownBody, accent), style = MaterialTheme.typography.bodyLarge, color = fg, modifier = Modifier.padding(start = 9.dp, end = 9.dp, top = if (m.momentId != null) 2.dp else 5.dp))
                                 // Time, "edited" and, on my messages, the ticks: bottom right of the bubble.
                                 Row(Modifier.align(Alignment.End).padding(start = 9.dp, end = 7.dp, bottom = 3.dp, top = 1.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Text(listOfNotNull(if (m.editedAt != null) stringResource(R.string.g2_edited) else null, chatClock(ctx, m.createdAt)).joinToString(" · "), style = MaterialTheme.typography.labelSmall, color = fg.copy(alpha = .7f))
@@ -1212,7 +1228,7 @@ fun CloudChatScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onOpenLi
             if (m.attachment?.s("type") != "call" && (m.body.isNotBlank() || m.attachment != null)) action(Icons.Rounded.Forward, stringResource(R.string.chat_forward)) { forwarding = m }
             if (m.body.isNotBlank()) action(Icons.Rounded.ContentCopy, stringResource(R.string.chat_copy)) { clipboard.setText(androidx.compose.ui.text.AnnotatedString(m.body)); vm.toast(Str.get(R.string.chat_copied)) }
             if (mine) action(Icons.Rounded.Info, stringResource(R.string.chat_info)) { infoFor = m }
-            if (mine && m.body.isNotBlank()) action(Icons.Rounded.Edit, stringResource(R.string.g2_edit)) { replyTo = null; editing = m; text = m.body }
+            if (mine && m.body.isNotBlank() && m.card == null) action(Icons.Rounded.Edit, stringResource(R.string.g2_edit)) { replyTo = null; editing = m; text = m.body }
             if (mine) action(Icons.Rounded.Delete, stringResource(R.string.g2_delete_for_everyone), danger = true) { social.deleteMessage(m.id); msgs = msgs.map { if (it.id == m.id) it.copy(body = "", attachment = null, deletedAt = "now") else it } }
             if (!mine && reportMsg != null) action(Icons.Rounded.Flag, stringResource(R.string.g2_report), danger = true) { reportMsg(com.bucks.app.ui.social.ReportTarget("MESSAGE", m.id, m.senderId, social.nameOf(m.senderId))) }
         } }
@@ -1367,6 +1383,7 @@ private fun noteIcon(kind: String) = when (kind) {
     "DOCUMENT_VERIFIED", "DOCUMENT_REJECTED" -> Icons.Rounded.Description
     "REVIEW" -> Icons.Rounded.SwapVert
     "JOB_APPLICATION", "JOB_UPDATE" -> Icons.Rounded.WorkOutline
+    "MOMENT_SHARE" -> Icons.Rounded.AddCircleOutline
     else -> Icons.Rounded.Notifications
 }
 

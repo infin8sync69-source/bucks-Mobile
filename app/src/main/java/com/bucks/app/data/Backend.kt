@@ -479,7 +479,9 @@ data class FileRef(val path: String, val name: String, val mime: String, val siz
     @SerialName("last_at") val lastAt: String, val unread: Int = 0, val muted: Boolean = false, val archived: Boolean = false)
 @Serializable data class MessageRow(val id: String, @SerialName("conversation_id") val conversationId: String, @SerialName("sender_id") val senderId: String, val body: String = "",
     val attachment: JsonObject? = null, @SerialName("reply_to") val replyTo: String? = null, @SerialName("moment_id") val momentId: String? = null,
-    @SerialName("created_at") val createdAt: String, @SerialName("edited_at") val editedAt: String? = null, @SerialName("deleted_at") val deletedAt: String? = null)
+    @SerialName("created_at") val createdAt: String, @SerialName("edited_at") val editedAt: String? = null, @SerialName("deleted_at") val deletedAt: String? = null,
+    /** A shared post, page, item, job or plan: {kind, id} only (social_wave.sql); resolved with resolve_cards when shown. */
+    val card: JsonObject? = null)
 @Serializable data class ChatReceipts(@SerialName("delivered_up_to") val deliveredUpTo: String? = null, @SerialName("seen_up_to") val seenUpTo: String? = null)
 @Serializable data class MessageReceipt(@SerialName("profile_id") val profileId: String, val delivered: Boolean = false, val read: Boolean? = null)
 @Serializable data class FeedRow(val id: String, @SerialName("author_id") val authorId: String, @SerialName("author_name") val authorName: String, @SerialName("author_code") val authorCode: String,
@@ -492,7 +494,9 @@ data class FileRef(val path: String, val name: String, val mime: String, val siz
 @Serializable data class TrayRow(@SerialName("author_id") val authorId: String, @SerialName("author_name") val authorName: String, @SerialName("author_code") val authorCode: String,
     @SerialName("listing_title") val listingTitle: String? = null, val moments: Int, val unseen: Int, @SerialName("latest_at") val latestAt: String, @SerialName("is_me") val isMe: Boolean)
 @Serializable data class MomentRow(val id: String, @SerialName("author_id") val authorId: String, @SerialName("media_path") val mediaPath: String, @SerialName("media_type") val mediaType: String,
-    val caption: String = "", val audience: String, @SerialName("created_at") val createdAt: String, @SerialName("expires_at") val expiresAt: String)
+    val caption: String = "", val audience: String, @SerialName("created_at") val createdAt: String, @SerialName("expires_at") val expiresAt: String,
+    /** Set when the Moment shares a public post (social_wave.sql): viewers get "View original post". */
+    @SerialName("post_id") val postId: String? = null)
 @Serializable data class ViewerRow(@SerialName("viewer_id") val viewerId: String, val name: String, val reaction: String? = null, @SerialName("viewed_at") val viewedAt: String)
 @Serializable data class PersonSuggestion(val id: String, val name: String, @SerialName("short_code") val shortCode: String, val area: String = "", val mutual: Int = 0, @SerialName("distance_m") val distanceM: Double? = null)
 @Serializable data class ListingSuggestion(val id: String, val kind: String, val title: String, val category: String = "", val area: String = "",

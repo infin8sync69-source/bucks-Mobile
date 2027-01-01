@@ -83,6 +83,13 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="https" android:host="bucks.app" android:pathPrefix="/join" />
                 <data android:scheme="https" android:host="www.bucks.app" android:pathPrefix="/join" />
+                <!-- Shared cards (social wave 1): a post, page or job opens in the app. -->
+                <data android:scheme="https" android:host="bucks.app" android:pathPrefix="/post/" />
+                <data android:scheme="https" android:host="www.bucks.app" android:pathPrefix="/post/" />
+                <data android:scheme="https" android:host="bucks.app" android:pathPrefix="/listing/" />
+                <data android:scheme="https" android:host="www.bucks.app" android:pathPrefix="/listing/" />
+                <data android:scheme="https" android:host="bucks.app" android:pathPrefix="/job/" />
+                <data android:scheme="https" android:host="www.bucks.app" android:pathPrefix="/job/" />
             </intent-filter>
         </activity>
     </application>

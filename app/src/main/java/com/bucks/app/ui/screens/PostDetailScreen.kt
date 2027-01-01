@@ -12,6 +12,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.IosShare
 import com.bucks.app.data.Backend
 import com.bucks.app.data.PostRow
 import com.bucks.app.data.postById
@@ -29,13 +31,24 @@ fun PostDetailScreen(vm: BucksViewModel, postId: String, onBack: () -> Unit) {
         p?.let { vm.social.namesFor(listOf(it.authorId)); post = it; state = "ok" }
     }
     ContentColumn(Modifier.fillMaxHeight()) {
-        BucksTopBar(stringResource(R.string.g2_post_title), onBack = onBack)
-        val p = post
+        val p = post; val sharer = com.bucks.app.ui.social.LocalShare.current
+        BucksTopBar(stringResource(R.string.g2_post_title), onBack = onBack, actions = {
+            // Share again from here (a card, a Moment from a public post, Save), social wave 1.
+            p?.let { x -> androidx.compose.material3.IconButton({ val who = vm.social.nameOf(x.authorId)
+                sharer(com.bucks.app.ui.social.ShareTarget(com.bucks.app.data.CardRef("post", x.id), listOf(who, x.body.trim().replace('\n', ' ').take(60)).filter { it.isNotBlank() }.joinToString(": "),
+                    com.bucks.app.data.Str.get(R.string.g2_share_post, who, x.body), publicPost = x.visibility == "PUBLIC")) }) {
+                androidx.compose.material3.Icon(Icons.Rounded.IosShare, stringResource(R.string.sw_share)) } } })
         when {
             p != null -> Column(Modifier.verticalScroll(rememberScrollState()).padding(Gutter)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Avatar(initials(vm.social.nameOf(p.authorId)), size = 40, photoUrl = vm.social.photoOf(p.authorId))
-                    Column(Modifier.padding(start = 10.dp)) { Text(vm.social.nameOf(p.authorId), style = MaterialTheme.typography.titleMedium); Muted(ago(p.createdAt)) }
+                    Column(Modifier.padding(start = 10.dp).weight(1f)) { Text(vm.social.nameOf(p.authorId), style = MaterialTheme.typography.titleMedium); Muted(ago(p.createdAt)) }
+                    // One tap to Sync with the author when I'm not yet (where "View original post" on a shared Moment lands).
+                    val me = vm.social.me?.id
+                    if (me != null && p.authorId != me && vm.social.synced.none { it.id == p.authorId }) {
+                        var asked by remember(p.authorId) { mutableStateOf(false) }
+                        SmallButton(stringResource(if (asked) R.string.sw_sync_requested else R.string.sw_sync), tonal = asked, enabled = !asked) { asked = true; vm.social.syncWith(p.authorId, vm.social.nameOf(p.authorId)) }
+                    }
                 }
                 if (p.body.isNotBlank()) Text(p.body, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 12.dp))
                 PostMedia(vm, p.media)

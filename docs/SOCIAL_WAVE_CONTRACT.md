@@ -1,0 +1,101 @@
+# Social wave 1: backend contract for the apps
+
+What `supabase/migrations/social_wave.sql` gives the Android and iOS apps for Briefs 1–3 of [SOCIAL_WAVE.md](SOCIAL_WAVE.md). Briefs 4
+(Scam Shield) and 5 (UI polish) need no backend. Tests: `supabase/tests/social_wave_scenarios.sql`.
+
+## Switches (table `settings`, readable by signed-in users; all start at 0)
+
+| Key | Turns on | While 0 |
+|---|---|---|
+| `social_cards_on` | cards in chat messages and comments (plan cards follow `chat_plans_on` instead) | a card is refused with detail `BK_FEATURE_OFF` |
+| `post_saves_on` | Save | `save_post(…, true)` refused; unsaving always works |
+| `share_to_moment_on` | Moments with `post_id` | refused |
+| `social_asks_on` | posts with `is_ask = true`, `ask_suggestions` | ask refused; suggestions empty |
+| `chat_plans_on` | `create_plan` | refused |
+| `ask_min_sync_up` | Syncs' ↑ needed before a page is suggested for an ask (never under 2) | — |
+
+An app hides a feature while its switch is 0. Refusals for a switch that is off always carry `BK_FEATURE_OFF`.
+
+## Cards (Brief 1)
+
+- Send: insert into `messages` (or `post_comments`) as today, with `card = {"kind": k, "id": uuid}`. The kind is one of `listing`, `item`, `job`, `post` or `plan`, and no other keys are allowed. `body` must be readable fallback text containing a link (`bucks.app/…` or `https://…`): older builds and push previews show it, and it can't be edited after sending. The server lower-cases the id, refuses anything the sender can't see, and rate-limits sends (`rate_card_per_hour`).
+- Show: `resolve_cards(jsonb)` takes up to 100 `{kind, id}` per call (one call per screen). It returns `kind, id, state, title, subtitle, thumb, price, currency, route, up, my_vote`:
+  - `state` is `OK`, `SOLD_OUT`, `CLOSED` or `UNAVAILABLE`. For `UNAVAILABLE`, every other column is null: show "No longer available". A closed job shows `CLOSED` with nothing else to anyone outside the page's team.
+  - `thumb` is a storage path (post media in `posts`) or a photo URL (pages and items), as elsewhere.
+  - `route` is `listing/<id>[?item=<id>]`, `job/<id>`, `post/<id>` or `chat/<conversation>?plan=<id>`.
+  - `up` is the public ↑ count. ↓ is never returned. `my_vote` is the viewer's own vote on a post (for the inline ↑).
+- A sent card can't be changed. Deleting the message clears it.
+
+### How the apps write a card message (Brief 1)
+
+- Body: the note (if any), then one last line `<title> · https://bucks.app/<kind>/<id>`. New builds show only the note above the card; older builds and push previews show the whole text. Both apps build it the same way (`CardText.body` / `CardText.note`).
+- Links the apps open: `https://bucks.app/post/<id>`, `/listing/<id>` and `/job/<id>` (and `www.`), from outside the app or inside a chat. The Android manifest and the iOS `applinks:bucks.app` entitlement already claim them. Verified opening needs `assetlinks.json` and `apple-app-site-association` on bucks.app that cover these paths: the owner hosts them, along with web pages for people without the app.
+- A sent card message can't be edited. The apps hide Edit on it.
+- While every switch is 0, sharing opens the phone's share sheet with the same text as before. The only visible change is a Share button on an open job.
+
+## Save and Share to Moment (Brief 1)
+
+- `save_post(post, on default true) → boolean` (saved now?). `my_saved_posts(lim, before) → (post_id, saved_at)` lists only posts you can still see. The app loads the posts by id.
+- Share to Moment:
+  - The phone draws the sticker card (full photo or compact quote, on the sampled gradient) into the Moment's image.
+  - It then inserts the Moment as today, plus `post_id`. Only `PUBLIC` posts qualify.
+  - Old builds just see the image. New builds show "View original post", which opens `post/<post_id>`.
+  - The post's author gets a `MOMENT_SHARE` notification, unless the sharer is a minor they don't sync with.
+  - The Moment disappears for everyone once the post is no longer public, or no longer visible to that viewer.
+
+## Ask my Syncs (Brief 2)
+
+- Ask: insert a post with `is_ask = true`. The audience is the post's visibility. An ask can't be turned back into a normal post, or the reverse.
+- `ask_state(uuid[]) → (post_id, solved_comment_id, answers)` returns only the asks among the ids, because `feed_v2` has fixed columns.
+- Answer: a comment with an optional `card` (not `plan`).
+- `ask_answers(post)` returns the solved answer first, then by `syncs_up` (how many of the viewer's Syncs, adults only, ↑ what the card points at; a count, never names), then `up`. Answers from people on either side of a block are left out.
+- `syncs_up` is 0, and `ask_suggestions` is empty, for a minor, for anyone who turned personal ranking off, and for a card the viewer can't see.
+- `mark_solved(post, comment | null)` is for the asker only.
+- `ask_suggestions(q, lat, lng)` returns up to 5 pages that at least 2 of your Syncs recommended. Show them above the answers and on an empty search.
+- Ask alerts:
+  - Opt-in: `user_settings.notify.asks = true`.
+  - Kind `ASK`, at most one a day per person, and never for a screened ask. `ASK` and `MOMENT_SHARE` are pushed once `configure_production.sql` is re-run on live.
+  - They reach only the asker's Syncs.
+  - "Tell me when one joins" stays `want_notify`.
+- Comments are content-screened now. A screened comment is seen only by its author and staff, and nobody is notified.
+
+## Plans (Brief 3)
+
+- `create_plan(conversation, title, options jsonb, fallback text) → plan id`:
+  - Direct and group chats only.
+  - 1–3 options of `{"place", "at", "listing_id"?, "lat"?, "lng"?}`, where `at` is still to come. These describe a place, never a person's position: coordinates are kept to about 100 m, and a minor's plan keeps only `listing_id`.
+  - A plan whose title or places match the content screen is refused.
+  - It posts the plan card message itself. The first line is always the server's (`📅 Plan: title · places · bucks.app/plan/<id>`), so a report shows the real plan. Pass `fallback` with local times (the server can't know the time zone) and it follows on the next line.
+  - The deep link `bucks.app/plan/<id>` is new: both apps' link handling needs it.
+- `reply_plan(plan, choice)`: `0–2` picks an option, `-1` means "Can't".
+- `cancel_plan(plan)`: the creator only.
+- `plan_view(plan)`: the plan plus `replies [{profile_id, name, choice}]` and `my_choice`.
+- Who can see a plan: current members of its chat, while its card message stands, and in a direct chat only while neither side has blocked the other. Leaving the chat, deleting the plan's message, or staff removing it after a report ends access at once, for reads, replies and realtime.
+- Realtime: `chat_plans` and `chat_plan_replies` are in `supabase_realtime`. Realtime doesn't apply row-level security to DELETE events, so a removed reply's ids (plan and person) can reach other subscribers. The apps should ignore deletes for plans they can't load.
+- "Book auto there" only pre-fills the ride screen. Reminders are local notifications on the phone.
+
+## Reports and deletion
+
+- There are no new report kinds:
+  - A plan is reported as its `MESSAGE`; staff removing the message makes the plan unavailable.
+  - An answer is reported as a `COMMENT`.
+  - An ask is reported as a `POST`.
+- `delete_my_account` removes saves, plan replies and the person's plans. Their messages' cards are cleared along with the messages.
+
+## Known limit: Plans and end-to-end encryption
+
+A plan's title, places and times live in `chat_plans` in plain text, and `create_plan` writes its chat message on the server. Once chats are encrypted, that is a readable copy of private chat. Before the encryption work (Wave 2), decide between two options:
+- the phone writes the encrypted card message and the server keeps only the plan row, which stays visible to the server;
+- plans move into the encrypted message, and replies become messages too.
+
+## Applying to live
+
+- The live project does not run `main`'s files as-is. Apply `social_wave.sql` by hand, and first compare each function this wave changes with its live version:
+  - `guard_message` and `can_see_moment` (schema.sql)
+  - `note_comment` (interactions.sql)
+  - `push_notify` (push.sql)
+  - `rescreen_one`, `rescreen_all` and the comment trigger/policy (content_screen.sql)
+  - `delete_my_account` (dispatch.sql)
+- `social_wave.sql` checks for those edits and stops, naming whatever is missing, if they aren't in place.
+- Re-run the push step of `configure_production.sql` so `ASK` and `MOMENT_SHARE` are pushed.
+- The owner does this.

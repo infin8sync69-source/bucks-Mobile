@@ -328,6 +328,8 @@ struct YouHubView: View {
             hubRow("Pro licence & status", badge: primaryLicence?.planLabel, badgeGood: true) { router.push(.bucksId) }
             BucksDivider()
             hubRow("Jobs and applications") { router.push(.myApplications) }
+            // Posts saved from the share drawer (social wave 1), once Save is switched on.
+            if Features.shared.isOn(.postSaves) { BucksDivider(); hubRow("Saved", icon: "bookmark") { router.push(.saved) } }
             BucksDivider()
             hubRow("Invites", count: session.listings.pendingCount) { router.push(.invites) }
             BucksDivider()

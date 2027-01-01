@@ -9,10 +9,18 @@ struct PostDetailScreen: View {
     @State private var post: PostRow?
     @State private var state = "loading"
     @State private var comments = true
+    @State private var syncAsked = false
 
     var body: some View {
         VStack(spacing: 0) {
-            BucksTopBar(title: "Post", onBack: { router.pop() })
+            BucksTopBar(title: "Post", onBack: { router.pop() }) {
+                // Share again from here (a card, a Moment from a public post, Save), social wave 1.
+                if let p = post {
+                    BucksShareButton(target: .post(id: p.id, who: session.feed.nameOf(p.authorId), body: p.body, visibility: p.visibility)) {
+                        Image(systemName: "square.and.arrow.up").font(.system(size: 20)).foregroundStyle(BucksColor.onSurface).frame(width: 44, height: 44).contentShape(Rectangle())
+                    }.buttonStyle(.plain).accessibilityLabel("Share")
+                }
+            }
             if let p = post { content(p) }
             else if state == "loading" { Spacer(); BucksLoader(); Spacer() }
             else {
@@ -38,8 +46,12 @@ struct PostDetailScreen: View {
                     VStack(alignment: .leading, spacing: 0) {
                         Text(name).bucks(.titleMedium).foregroundStyle(BucksColor.onSurface)
                         Muted(feedAgo(p.createdAt))
-                    }
+                    }.frame(maxWidth: .infinity, alignment: .leading)
                 }.opensProfile(p.authorId, name: name)
+                // One tap to Sync with the author when I'm not yet (where "View original post" on a shared Moment lands).
+                if let me = session.me?.id, p.authorId != me, !session.social.synced.contains(where: { $0.id == p.authorId }) {
+                    SmallButton(syncAsked ? "Requested" : "Sync", tonal: syncAsked, enabled: !syncAsked) { syncAsked = true; session.social.syncWith(p.authorId, name: name) }.padding(.top, 10)
+                }
                 if !p.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     Text(p.body).bucks(.bodyLarge).foregroundStyle(BucksColor.onSurface).padding(.top, 12).frame(maxWidth: .infinity, alignment: .leading)
                 }
