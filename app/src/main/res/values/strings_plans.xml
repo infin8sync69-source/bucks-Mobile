@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Social wave 1, Brief 3: Plans (docs/SOCIAL_WAVE.md). English only for now; other languages fall back to it. Same copy on iOS (Screens/Social/Plans.swift). -->
+<resources>
+    <string name="plan_attach">Plan</string>
+    <string name="plan_new">Make a plan</string>
+    <string name="plan_title_hint">What\'s the plan?</string>
+    <string name="plan_option_n">Option %1$d</string>
+    <string name="plan_place_hint">Place</string>
+    <string name="plan_pick_page">Pick a Bucks page</string>
+    <string name="plan_search_pages">Search Bucks pages</string>
+    <string name="plan_no_pages">No pages match.</string>
+    <string name="plan_page_chip">Bucks page · %1$s</string>
+    <string name="plan_clear_page">Clear page</string>
+    <string name="plan_pick_time">Pick date and time</string>
+    <string name="plan_add_option">Add another option</string>
+    <string name="plan_remove_option">Remove option</string>
+    <string name="plan_post">Post plan</string>
+    <string name="plan_no_location_note">Plans share a place and a time, never where you are.</string>
+    <string name="plan_err_title">Give the plan a title (up to 80 characters).</string>
+    <string name="plan_err_count">A plan has one to three options.</string>
+    <string name="plan_err_place">Each option needs a place.</string>
+    <string name="plan_err_time">Each option needs a time that is still to come.</string>
+    <string name="plan_label">Plan</string>
+    <string name="plan_cancelled">Cancelled</string>
+    <string name="plan_picked_n">%1$d picked</string>
+    <string name="plan_your_pick">Your pick</string>
+    <string name="plan_cant">Can\'t</string>
+    <string name="plan_cant_mine">You can\'t make it</string>
+    <string name="plan_cancel">Cancel plan</string>
+    <string name="plan_cancel_q">Cancel this plan?</string>
+    <string name="plan_cancel_body">Everyone in the chat will see it\'s cancelled.</string>
+    <string name="plan_keep">Keep plan</string>
+    <string name="plan_cancelled_toast">Plan cancelled.</string>
+    <string name="plan_book_auto">Book auto there</string>
+    <string name="plan_unavailable">No longer available</string>
+    <string name="plan_gone_toast">This plan is no longer available.</string>
+    <string name="plan_opening">Opening the plan…</string>
+    <string name="plan_reminder_title">Plan in an hour</string>
+    <string name="plan_reminder_body">%1$s · %2$s at %3$s</string>
+</resources>

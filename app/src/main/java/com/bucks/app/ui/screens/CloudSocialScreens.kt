@@ -883,6 +883,8 @@ fun CloudChatScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onOpenLi
     // Shared posts, pages, products and jobs in this chat, resolved together (social wave 1).
     val cards = com.bucks.app.ui.social.rememberCardCache()
     LaunchedEffect(msgs) { cards.want(msgs.filter { it.deletedAt == null }.mapNotNull { CardRef.of(it.card) }) }
+    // Plans in this chat (social wave 1, Brief 3: ui/social/Plans.kt), live while the chat is open.
+    val plans = com.bucks.app.ui.social.rememberChatPlans(id, msgs); var planSheet by remember { mutableStateOf(false) }
     val reportMsg = com.bucks.app.ui.social.LocalReporter.current
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     val inboxRow = social.inbox.firstOrNull { it.conversationId == id }
@@ -925,6 +927,8 @@ fun CloudChatScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onOpenLi
     // Tapping a quote: bring the original about a third of the way down the screen and light it up briefly so the eye finds it.
     fun jumpTo(messageId: String) { val i = entries.indexOfFirst { it.key == messageId }; if (i < 0) return
         scope.launch { listState.animateScrollToItem(i, -listState.layoutInfo.viewportSize.height / 3); flash = messageId; delay(1_200); if (flash == messageId) flash = null } }
+    // A plan link or reminder opened this chat: bring that plan's card into view once it is loaded (Brief 3).
+    LaunchedEffect(com.bucks.app.data.PlanFocus.pending, entries.size, positioned) { if (positioned) com.bucks.app.ui.social.planFocusTarget(id, msgs)?.let { jumpTo(it) } }
     // Reply to a message: from a swipe right on it, or Reply in its menu. Editing gives way, and the keyboard comes up.
     fun startReply(m: MessageRow) { if (editing != null) { editing = null; text = "" }; replyTo = m; runCatching { composerFocus.requestFocus() } }
 
@@ -1086,7 +1090,10 @@ fun CloudChatScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onOpenLi
                                             Column(Modifier.padding(start = 10.dp)) { Text(name, style = MaterialTheme.typography.titleSmall, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis); Text(humanSize(a.s("size").toLongOrNull() ?: 0), style = MaterialTheme.typography.labelSmall, color = fg.copy(alpha = .8f)) } }
                                     } }
                                 val cardRef = if (m.deletedAt == null) CardRef.of(m.card) else null
-                                cardRef?.let { ref -> Box(Modifier.padding(2.dp)) { com.bucks.app.ui.social.ChatCard(vm, ref, cards.resolved[ref], fg, onOpen = { vm.open(it) }, onVoted = { cards.refresh(ref) }) } }
+                                cardRef?.let { ref -> Box(Modifier.padding(2.dp)) {
+                                    if (ref.kind == "plan" && com.bucks.app.data.SocialWave.plans) com.bucks.app.ui.social.PlanCard(vm, plans, ref.id, fg, onFocus = { jumpTo(m.id) })
+                                    // A plan card while chat_plans_on is 0 stays read-only; it is in this chat already, so tapping it only lights it up.
+                                    else com.bucks.app.ui.social.ChatCard(vm, ref, cards.resolved[ref], fg, onOpen = { if (ref.kind == "plan") jumpTo(m.id) else vm.open(it) }, onVoted = { cards.refresh(ref) }) } }
                                 val shownBody = cardRef?.let { CardText.note(m.body, it) } ?: m.body
                                 if (m.deletedAt == null && m.momentId != null) Text(stringResource(R.string.chat_moment_reply), style = MaterialTheme.typography.labelSmall, color = fg.copy(alpha = .75f), modifier = Modifier.padding(start = 9.dp, end = 9.dp, top = 5.dp))
                                 if (m.deletedAt != null) Text(stringResource(R.string.g2_message_deleted), style = MaterialTheme.typography.bodyMedium.copy(fontStyle = androidx.compose.ui.text.font.FontStyle.Italic), color = fg.copy(alpha = .7f), modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp))
@@ -1182,7 +1189,11 @@ fun CloudChatScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onOpenLi
                             DropdownMenuItem({ Text(stringResource(R.string.g2_take_photo)) }, { attachMenu = false; camera.takePhoto() }, leadingIcon = { Icon(Icons.Rounded.PhotoCamera, null) })
                             DropdownMenuItem({ Text(stringResource(R.string.g2_record_video)) }, { attachMenu = false; camera.recordVideo() }, leadingIcon = { Icon(Icons.Rounded.Videocam, null) })
                             DropdownMenuItem({ Text(stringResource(R.string.chat_attach_document)) }, { attachMenu = false; pickFile.launch(arrayOf("application/pdf", "*/*")) }, leadingIcon = { Icon(Icons.Rounded.Description, null) })
+                            com.bucks.app.ui.social.PlanMenuItem(kind) { attachMenu = false; planSheet = true }
                         } }
+                    // The server posts the plan's message; load the chat again so it shows even if realtime is slow.
+                    if (planSheet) com.bucks.app.ui.social.PlanSheet(vm, id, onDismiss = { planSheet = false },
+                        onCreated = { scope.launch { runCatching { social.messages(id) }.getOrNull()?.let { rows -> msgs = rows } } })
                     TextField(text, { text = it }, placeholder = { Text(stringResource(R.string.g2_message)) }, modifier = Modifier.weight(1f).focusRequester(composerFocus), shape = RoundedCornerShape(24.dp), maxLines = 5,
                         colors = TextFieldDefaults.colors(focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent, disabledIndicatorColor = Color.Transparent,
                             focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest, unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest))

@@ -26,11 +26,14 @@ object SocialWave {
     const val MOMENT = "share_to_moment_on"
     /** Brief 2, Ask my Syncs (BackendAsks.kt). */
     const val ASKS = "social_asks_on"
-    val ALL = listOf(CARDS, SAVES, MOMENT, ASKS)
+    /** Brief 3: making plans in chats (data/Plans.kt). A plan card still shows while it is 0. */
+    const val PLANS = "chat_plans_on"
+    val ALL = listOf(CARDS, SAVES, MOMENT, ASKS, PLANS)
     val cards get() = Features.has(CARDS)
     val saves get() = Features.has(SAVES)
     val moment get() = Features.has(MOMENT)
     val asks get() = Features.has(ASKS)
+    val plans get() = Features.has(PLANS)
 }
 
 /** A shared thing, as a message's `card` holds it: exactly {kind, id}. The server resolves everything else when it is shown. */
@@ -64,6 +67,8 @@ object CardText {
     }
     /** The note alone: the text without its fallback line, when that line is this card's link. */
     fun note(body: String, ref: CardRef): String {
+        // A plan's text is all the server's and the plan card's (title, places, times): nothing of it is a note.
+        if (ref.kind == "plan") return ""
         val lines = body.trimEnd().lines()
         val last = lines.lastOrNull() ?: return body
         return if (last.contains("bucks.app/${ref.kind}/", ignoreCase = true)) lines.dropLast(1).joinToString("\n").trim() else body.trim()
@@ -71,6 +76,7 @@ object CardText {
     private val web = Regex("""(?i)^https?://(?:www\.)?bucks\.app/(post|listing|item|job)/([0-9a-f-]{36})(?:[/?#].*)?$""")
     /** The in-app route for a Bucks web address (https://bucks.app/post/<id> ...), or null for any other address. */
     fun routeFor(url: String?): String? {
+        PlanLink.route(url)?.let { return it }
         val m = web.find(url?.trim() ?: return null) ?: return null
         val (kind, id) = m.destructured
         return when (kind) { "post" -> "post/$id"; "job" -> "job/$id"; "listing" -> "listing/$id"; else -> null }

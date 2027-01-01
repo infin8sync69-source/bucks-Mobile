@@ -23,7 +23,7 @@ public enum PushRouting {
             ("chat/", { .chat($0) }), ("cloud-order/", { .order($0) }), ("orders-for/", { .vendorOrders($0) }), ("delivery/", { .deliveryTrack($0) }),
             ("moments/", { .moments($0) }), ("l/", { .listing($0) }), ("listing/", { .listing($0) }), ("job/", { .job($0) }), ("jobs-of/", { .listingJobs($0) }),
             ("members/", { .members($0) }), ("studio/", { .studio($0) }), ("listing-docs/", { .listingDocs($0) }), ("post/", { .post($0) }),
-            ("page_sync/", { .studio($0) }), ("booking/", { .booking($0) }),
+            ("page_sync/", { .studio($0) }), ("booking/", { .booking($0) }), ("plan/", { .plan($0) }),
         ]
         // "listing/<id>?item=<id>" (a product card) opens the page.
         for (prefix, make) in table where r.hasPrefix(prefix) { return make(String(r.dropFirst(prefix.count).prefix { $0 != "?" })) }

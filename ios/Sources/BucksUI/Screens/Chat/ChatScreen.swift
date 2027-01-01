@@ -73,6 +73,9 @@ struct ChatScreen: View {
     @State private var positioned = false
     /// Shared posts, pages, products and jobs in this chat, resolved together (social wave 1).
     @State private var cards = CardCache()
+    /// Plans in this chat (social wave 1, Brief 3: Screens/Social/Plans.swift), live while the chat is open.
+    @State private var plans = PlanStore()
+    @State private var planSheet = false
     @FocusState private var composing: Bool
 
     private var chat: ChatStore { session.chat }
@@ -138,7 +141,10 @@ struct ChatScreen: View {
             receipts = await chat.receipts(id)
         }
         .task(id: "\(id)/\(kind)") { if kind != "DIRECT" { members = await chat.members(id) } }
-        .onChange(of: msgs, initial: true) { _, list in cards.want(list.filter { $0.deletedAt == nil }.compactMap { CardRef($0.card) }) }
+        .onChange(of: msgs, initial: true) { _, list in cards.want(list.filter { $0.deletedAt == nil }.compactMap { CardRef($0.card) }); if Features.shared.isOn(.chatPlans) { plans.want(list) } }
+        .task(id: "\(id)/\(Features.shared.isOn(.chatPlans))") { if Features.shared.isOn(.chatPlans) { await plans.live(conversation: id) } }
+        // The server posts the plan's message; load the chat again so it shows even if realtime is slow.
+        .sheet(isPresented: $planSheet) { PlanSheet(conversationId: id) { Task { if let rows = try? await chat.messages(id) { msgs = rows } } } }
         .task(id: id) { await live() }
         .task(id: id) { await poll() }
         .bucksPhotoPicker(isPresented: $pickPhoto, maxCount: 1, allowVideo: true) { picked in sendPicked(picked.first) }
@@ -270,7 +276,8 @@ struct ChatScreen: View {
                                                   onQuote: original.map { o in { jump(to: o.id, proxy) } }, highlighted: flash == m.id,
                                                   onSender: { openPerson?(m.senderId) }, onLongPress: { if m.deletedAt == nil { actionsFor = m } },
                                                   onReply: m.deletedAt == nil ? { startReply(m) } : nil, onOpen: open,
-                                                  card: m.deletedAt == nil ? CardRef(m.card) : nil, cards: cards, onCardOpen: { router.push($0) })
+                                                  card: m.deletedAt == nil ? CardRef(m.card) : nil, cards: cards, onCardOpen: { router.push($0) },
+                                                  plans: plans, onPlanFocus: { jump(to: m.id, proxy) })
                                         .id(m.id).padding(.top, first ? 6 : 2)
                                     ScamShieldBanner(m: m, indent: kind != "DIRECT")   // Scam Shield (Brief 4): incoming only, behind scam_shield_on
                                 }
@@ -285,6 +292,10 @@ struct ChatScreen: View {
                     guard loaded else { return }
                     if !positioned { positioned = true; DispatchQueue.main.async { proxy.scrollTo(unreadFrom != nil ? "unread" : "bottom", anchor: unreadFrom != nil ? .top : .bottom) }; return }
                     if new > old { if atBottom || msgs.last?.senderId == meId { withAnimation { proxy.scrollTo("bottom", anchor: .bottom) } } else { unseenBelow += new - old } }
+                }
+                // A plan link or reminder opened this chat: bring that plan's card into view once it is loaded (Brief 3).
+                .onChange(of: "\(PlanFocus.shared.stamp)/\(msgs.count)/\(positioned)", initial: true) {
+                    if positioned, let mid = PlanFocus.shared.target(id, messages: msgs) { DispatchQueue.main.async { jump(to: mid, proxy) } }
                 }
                 .onChange(of: loaded) { _, isLoaded in if isLoaded && !positioned && !msgs.isEmpty { positioned = true; DispatchQueue.main.async { proxy.scrollTo(unreadFrom != nil ? "unread" : "bottom", anchor: unreadFrom != nil ? .top : .bottom) } } }
                 if !atBottom && !msgs.isEmpty {
@@ -401,6 +412,7 @@ struct ChatScreen: View {
                         Button { takePhoto = true } label: { Label("Take photo", systemImage: "camera") }
                         Button { recordVideo = true } label: { Label("Record video", systemImage: "video") }
                         Button { pickFile = true } label: { Label("Document or PDF", systemImage: "doc") }
+                        if Features.shared.isOn(.chatPlans) && PlanRules.canPlan(kind) { Button { planSheet = true } label: { Label("Plan", systemImage: "calendar") } }
                     } label: {
                         Image(systemName: "plus.circle.fill").font(.system(size: 28)).foregroundStyle(BucksColor.primary.opacity(chat.uploading || editing != nil ? 0.4 : 1))
                             .frame(width: 44, height: 48).contentShape(Rectangle())
@@ -585,6 +597,9 @@ private struct MessageBubble: View {
     var card: CardRef? = nil
     var cards: CardCache? = nil
     var onCardOpen: (Route) -> Void = { _ in }
+    /// Plan cards (Brief 3) show the chat's PlanStore instead of the generic card.
+    var plans: PlanStore? = nil
+    var onPlanFocus: () -> Void = {}
     /// Swipe right to reply (ReplySwipe): the bubble follows the finger, a reply arrow shows behind it, and past `replyAt` a tap of
     /// haptics says letting go will reply. Scrolling and the back swipe from the left edge are left alone.
     @State private var swipe: CGFloat = 0
@@ -619,7 +634,9 @@ private struct MessageBubble: View {
                         if let q = quote { ReplyQuote(q: q, fg: fg, accent: accent, onTap: onQuote).padding(.horizontal, 1).padding(.top, 1) }
                         if let a = attachment { attachmentView(a, fg) }
                         if let card {
-                            ChatCardView(ref: card, card: cards?.resolved[card], fg: fg, onOpen: onCardOpen, onVoted: { cards?.refresh(card) }).padding(2)
+                            if card.kind == "plan", Features.shared.isOn(.chatPlans), let plans { PlanCardView(store: plans, planId: card.id, fg: fg, onFocus: onPlanFocus).padding(2) }
+                            // A plan card while chat_plans_on is 0 stays read-only; it is in this chat already, so tapping it only lights it up.
+                            else { ChatCardView(ref: card, card: cards?.resolved[card], fg: fg, onOpen: card.kind == "plan" ? { _ in onPlanFocus() } : onCardOpen, onVoted: { cards?.refresh(card) }).padding(2) }
                         }
                         if m.deletedAt == nil, m.momentId != nil {
                             Text("Replied to a moment").bucks(.labelSmall).foregroundStyle(fg.opacity(0.75)).padding(.horizontal, 9).padding(.top, 5)
