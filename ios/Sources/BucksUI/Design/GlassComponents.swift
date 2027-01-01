@@ -52,7 +52,7 @@ public struct HeaderIconButton: View {
     }
 }
 
-/// Consistent squircle user avatar button opening You Hub across all 4 discovery tabs.
+/// Consistent squircle user avatar button opening Your Hub across all 4 discovery tabs.
 public struct ProHubButton: View {
     @Environment(AppSession.self) private var session: AppSession?
     var dot: Bool = false
@@ -78,7 +78,7 @@ public struct ProHubButton: View {
             }
             .contentShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
         }
-        .buttonStyle(.plain).accessibilityLabel("You Hub")
+        .buttonStyle(.plain).accessibilityLabel("Your Hub")
     }
 }
 

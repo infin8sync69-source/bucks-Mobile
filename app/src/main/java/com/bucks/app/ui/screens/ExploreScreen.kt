@@ -180,7 +180,7 @@ fun ExploreScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Unit
     ContentColumn(Modifier.fillMaxHeight()) {
         // Explore board: large title, a soft search pill, then the kind pills (exclusive, filled ink when on).
         GlassLargeTitle(stringResource(R.string.g3_foryou_title)) {
-            IconButton(onClick = onMessages) { BadgedIcon(androidx.compose.material.icons.Icons.Outlined.Inbox, stringResource(R.string.g4_cd_messages), social.unread, size = 24) }
+            InboxButton(social.unread, onMessages)
         }
         Muted(stringResource(R.string.gl_explore_sub), Modifier.padding(horizontal = Gutter).padding(bottom = 8.dp))
         val hint = stringResource(R.string.r1_explore_search_hint)
@@ -410,9 +410,11 @@ fun RecommendedBy(name: String?, count: Int, modifier: Modifier = Modifier) {
     val first = (if (LocalViewerIsMinor.current) null else name)?.trim()?.substringBefore(' ')?.takeIf { it.isNotBlank() }
     val text = when { first == null -> pluralStringResource(R.plurals.g3_foryou_recommended_by, count, count); count == 1 -> stringResource(R.string.r1_rec_name, first)
         else -> pluralStringResource(R.plurals.r1_rec_name_others, count - 1, first, count - 1) }
-    Row(modifier.clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)).padding(horizontal = 10.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+    // Brief 5: the pill shows "↑ Zeenath" or "↑ Zeenath +2" so it is never clipped; the full sentence is what TalkBack reads.
+    val short = com.bucks.app.ui.social.FeedPolish.recommendPill(first, count) ?: return
+    Row(modifier.clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)).semantics(mergeDescendants = true) { contentDescription = text }.padding(horizontal = 10.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(Icons.Rounded.ArrowUpward, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
-        Text(" $text", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onPrimaryContainer, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(" $short", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onPrimaryContainer, maxLines = 1, softWrap = false)
     }
 }
 
@@ -628,7 +630,6 @@ private fun VideoCard(vm: BucksViewModel, p: FeedRow, m: PostMediaItem, onOpen: 
                 Icon(Icons.Rounded.ChatBubbleOutline, pluralStringResource(R.plurals.g1_cd_comments, p.comments, p.comments), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (p.comments > 0) Text(" ${p.comments}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
-        InlineCommentBox(Modifier.padding(horizontal = Gutter).padding(top = 2.dp)) { vm.social.comment(p.id, it) {} }
     }
 }
 

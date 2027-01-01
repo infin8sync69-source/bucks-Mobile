@@ -73,7 +73,7 @@ fun HomeFeedScreen(vm: BucksViewModel, onNotifications: () -> Unit, onOpenMoment
         }
         PullToRefreshBox(isRefreshing = refreshing, onRefresh = { scope.launch { refreshing = true; social.refreshFeed().join(); social.refreshInbox(); refreshing = false } }, modifier = Modifier.fillMaxSize()) {
             LazyColumn(state = list, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
-                item(key = "moments") { MomentsTray(social.tray, myName = social.me?.name ?: stringResource(R.string.g1_home_you), onOpen = onOpenMoments, onNew = onNewMoment, onMute = { social.muteMoments(it.authorId, true) }, onMore = { showMuted = true }) }
+                item(key = "moments") { MomentsTray(social.tray, myName = social.me?.name ?: stringResource(R.string.g1_home_you), onOpen = onOpenMoments, onNew = onNewMoment, onMute = { social.muteMoments(it.authorId, true) }, onMore = { showMuted = true }, myPhoto = social.me?.photoUrl, photoOf = social::photoOf) }
                 item(key = "compose") { ComposePrompt(social.me?.name ?: "", social.me?.photoUrl, onNewPost) }
                 item(key = "lens") { LensRow(lens) { lens = it } }
                 if (social.me == null) items(3) { PostSkeleton() }
@@ -184,7 +184,6 @@ fun SocialPostCard(vm: BucksViewModel, p: FeedRow, onVote: (Int) -> Unit, onComm
                 val shareMsg = stringResource(R.string.g1_post_share_text, p.authorName, p.body)
                 IconButton({ shareText(ctx, shareMsg) }) { Icon(Icons.Rounded.IosShare, stringResource(R.string.g1_profile_share), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
-            InlineCommentBox(Modifier.padding(horizontal = 14.dp).padding(top = 2.dp)) { social.comment(p.id, it) {} }
         }
     }
     if (showRecommenders) RecommendersSheet(vm, p.id, p.up, p.myVote ?: 0) { showRecommenders = false }

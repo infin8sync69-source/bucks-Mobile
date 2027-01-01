@@ -299,12 +299,7 @@ private fun HomeTopBar(vm: BucksViewModel, source: GlassSource?, unread: Int, on
         Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
             // The cart is always here, empty or not, so shopping is one tap from Home (QA BUG-061).
             LocalCartAction.current?.let { c -> IconButton(onClick = c.open) { BadgedIcon(Icons.Outlined.ShoppingCart, pluralStringResource(R.plurals.g4_cd_cart_items, c.count, c.count), c.count, size = 23) } }
-            // Inbox (Messages + Alerts in one place): one icon, its badge counts both; alerts-only opens on the Alerts side.
-            val alerts = LocalNotifAction.current
-            val total = unread + (alerts?.count ?: 0)
-            IconButton(onClick = { if (unread == 0 && alerts != null && alerts.count > 0) alerts.open() else onMessages() }) {
-                BadgedIcon(Icons.Outlined.Inbox, if (total > 0) pluralStringResource(R.plurals.gl_cd_inbox_new, total, total) else stringResource(R.string.gl_inbox_title), total, size = 23, ring = true)
-            }
+            InboxButton(unread, onMessages)
         }
     }
 }
@@ -640,8 +635,6 @@ fun HomeScreen(
 
     val activity = activityItems(vm)
     val cart = LocalCartAction.current
-    val alerts = LocalNotifAction.current
-    val totalAlerts = unread + (alerts?.count ?: 0)
     val cartItems = cart?.count ?: 0
     val locality = areaOf(s.hereLabel) ?: me?.area?.substringBefore(',')?.ifBlank { null } ?: "Set location"
     val localityWithPin = s.herePincode?.let { "$locality · $it" } ?: locality
@@ -727,9 +720,7 @@ fun HomeScreen(
                             BadgedIcon(Icons.Outlined.ShoppingCart, pluralStringResource(R.plurals.g4_cd_cart_items, c.count, c.count), c.count, size = 22)
                         }
                     }
-                    IconButton(onClick = { if (unread == 0 && alerts != null && alerts.count > 0) alerts.open() else onMessages() }) {
-                        BadgedIcon(Icons.Outlined.Inbox, stringResource(R.string.gl_inbox_title), totalAlerts, size = 22, ring = true)
-                    }
+                    InboxButton(unread, onMessages)
                 }
             }
 
@@ -1432,8 +1423,7 @@ fun ServicesScreen(
         if (bizCat == "ALL") localAll else localCat.orEmpty()
     }
     val cart = LocalCartAction.current
-    val alerts = LocalNotifAction.current
-    val unread = vm.unreadCount(chats) + (alerts?.count ?: 0)
+    val unread = vm.unreadCount(chats)
     val locality = areaOf(s.hereLabel) ?: vm.social.me?.area?.substringBefore(',')?.ifBlank { null }
     val tabBarPadding = if (windowWidth() == Width.COMPACT) 96.dp else 24.dp
     val drivers by vm.repo.drivers.collectAsState()
@@ -1446,12 +1436,12 @@ fun ServicesScreen(
 
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         ContentColumn(Modifier.fillMaxSize()) {
+            // No search icon here (Brief 5): the full-width search bar right below is the one way in.
             GlassLargeTitle(stringResource(R.string.g4_tab_services)) {
-                IconButton(onClick = onSearch) { Icon(Icons.Rounded.Search, stringResource(R.string.gl_cd_search_services)) }
                 cart?.let { c ->
                     IconButton(onClick = c.open) { BadgedIcon(Icons.Outlined.ShoppingCart, pluralStringResource(R.plurals.g4_cd_cart_items, c.count, c.count), c.count, size = 22) }
                 }
-                IconButton(onClick = onMessages) { BadgedIcon(Icons.Outlined.Inbox, stringResource(R.string.g4_cd_messages), unread, size = 22) }
+                InboxButton(unread, onMessages)
             }
 
             PullToRefreshBox(
@@ -1481,27 +1471,23 @@ fun ServicesScreen(
                         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
+                        // Brief 5: vector icons on every tile in this row (Glass: photos only when every item in a list has one).
                         VehicleQuickTile(
-                            artworkKind = "AUTO",
+                            icon = VehicleKind.AUTO.icon,
                             title = "Auto",
                             sub = if (autoCount > 0) "$autoCount online · ₹${VehicleKind.AUTO.farePerKm}/km+" else "Book · ₹${VehicleKind.AUTO.farePerKm}/km+"
                         ) { vm.setRideKind(VehicleKind.AUTO); onRide() }
                         VehicleQuickTile(
-                            artworkKind = "CAB",
+                            icon = VehicleKind.CAB.icon,
                             title = "Cab",
                             sub = if (cabCount > 0) "$cabCount online · ₹${VehicleKind.CAB.farePerKm}/km+" else "Book · ₹${VehicleKind.CAB.farePerKm}/km+"
                         ) { vm.setRideKind(VehicleKind.CAB); onRide() }
                         VehicleQuickTile(
-                            artworkKind = "BIKE",
+                            icon = Icons.Rounded.Inventory2,
                             title = "Send parcel",
                             sub = if (bikeCount > 0) "$bikeCount bikes · Pickup & drop" else "Bike pickup & drop"
                         ) { if (bookingsOn) vm.open(com.bucks.app.ui.nav.Routes.book("GOODS")) else onOpenService("PARCEL") }
                         if (bookingsOn) {
-                            VehicleQuickTile(
-                                icon = Icons.Rounded.AirportShuttle,
-                                title = "Book by offer",
-                                sub = "Compare owner rates"
-                            ) { vm.open(com.bucks.app.ui.nav.Routes.book("PEOPLE")) }
                             VehicleQuickTile(
                                 icon = Icons.Rounded.DirectionsCar,
                                 title = "Rent vehicle",

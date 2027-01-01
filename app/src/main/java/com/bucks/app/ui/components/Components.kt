@@ -95,12 +95,12 @@ enum class Width { COMPACT, MEDIUM, EXPANDED }
 class CartAction(val count: Int, val open: () -> Unit)
 val LocalCartAction = androidx.compose.runtime.compositionLocalOf<CartAction?> { null }
 
-/** Consistent squircle user avatar button opening You Hub across all 4 discovery tabs. */
+/** Consistent squircle user avatar button opening Your Hub across all 4 discovery tabs. */
 @Composable
 fun ProHubButton(liveDot: Boolean = false, photoUrl: String? = null, name: String = "", onClick: () -> Unit, modifier: Modifier = Modifier) {
     Box(
         modifier.size(44.dp).clip(RoundedCornerShape(12.dp))
-            .clickable(role = Role.Button, onClickLabel = "You Hub", onClick = onClick),
+            .clickable(role = Role.Button, onClickLabel = "Your Hub", onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         if (photoUrl != null || name.isNotBlank()) {
@@ -134,11 +134,7 @@ fun BucksTopBar(title: String? = null, onMenu: (() -> Unit)? = null, onBack: (()
         if (onChat != null) LocalCartAction.current?.let { c ->
             IconButton(onClick = c.open) { BadgedIcon(Icons.Rounded.ShoppingCart, if (c.count > 0) pluralStringResource(R.plurals.g4_cd_cart_items, c.count, c.count) else stringResource(R.string.g4_cd_cart), c.count) }
         }
-        // Notifications (sync requests, invites, orders...) have their own bell, so a waiting request is never hidden inside the chat count.
-        if (onChat != null) LocalNotifAction.current?.let { n ->
-            IconButton(onClick = n.open) { BadgedIcon(Icons.Rounded.NotificationsNone, if (n.count > 0) pluralStringResource(R.plurals.r1_cd_notifications_new, n.count, n.count) else stringResource(R.string.r1_cd_notifications), n.count, ring = true) }
-        }
-        if (onChat != null) IconButton(onClick = onChat) { BadgedIcon(Icons.Rounded.Sms, if (unread > 0) pluralStringResource(R.plurals.r1_cd_messages_unread, unread, unread) else stringResource(R.string.g4_cd_messages), unread) }
+        if (onChat != null) InboxButton(unread, onChat)
     }
 }
 
@@ -167,6 +163,22 @@ fun Modifier.opensListing(id: String?, title: String = "", before: (() -> Unit)?
 
 /** The bell in every top bar that has Messages: how many notifications are unread and what a tap does. Null hides it. */
 class NotifAction(val count: Int, val open: () -> Unit)
+
+/**
+ * The inbox (Messages and Alerts in one place), the same on every tab and page: always the last action, one icon and size. Its badge
+ * counts unread messages and alerts; with only alerts waiting it opens on the Alerts side, otherwise on Messages.
+ */
+@Composable
+fun InboxButton(unread: Int, onMessages: () -> Unit, glass: Boolean = false) {
+    val alerts = LocalNotifAction.current
+    val total = unread + (alerts?.count ?: 0)
+    val open = { if (unread == 0 && alerts != null && alerts.count > 0) alerts.open() else onMessages() }
+    val label = if (total > 0) pluralStringResource(R.plurals.gl_cd_inbox_new, total, total) else stringResource(R.string.gl_inbox_title)
+    // On a cover photo (glass) it sits in the same frosted circle as the buttons beside it, so it reads over any picture.
+    if (glass) GlassSurface(Modifier.size(GlassSpace.tap).clip(CircleShape).clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = open),
+        tier = GlassTier.REGULAR, shape = CircleShape) { Box(Modifier.align(Alignment.Center)) { BadgedIcon(Icons.Outlined.Inbox, label, total, size = 20, ring = true) } }
+    else IconButton(onClick = open) { BadgedIcon(Icons.Outlined.Inbox, label, total, size = 24, ring = true) }
+}
 val LocalNotifAction = androidx.compose.runtime.compositionLocalOf<NotifAction?> { null }
 
 /**
@@ -457,25 +469,6 @@ fun postCountsShown(up: Int, down: Int, my: Int): Pair<Int?, Int?> = when {
     my != 0 -> up to down
     up >= down -> up.takeIf { it > 0 } to null
     else -> null to down
-}
-
-/**
- * The small comment box under a post, wherever a post shows: one quiet line until someone types, then a send arrow. Voting is one tap
- * on an arrow; saying why is this box, never a sheet in the way.
- */
-@Composable
-fun InlineCommentBox(modifier: Modifier = Modifier, onSend: (String) -> Unit) {
-    var text by remember { mutableStateOf("") }; val focus = androidx.compose.ui.platform.LocalFocusManager.current
-    val send = { val t = text.trim(); if (t.isNotEmpty()) { onSend(t); text = ""; focus.clearFocus() } }
-    val small = MaterialTheme.typography.bodySmall
-    Row(modifier.fillMaxWidth().heightIn(min = 36.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainer).padding(start = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        androidx.compose.foundation.text.BasicTextField(text, { text = it.take(1000) }, Modifier.weight(1f).padding(vertical = 9.dp), singleLine = true, textStyle = small.copy(color = MaterialTheme.colorScheme.onSurface),
-            cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
-            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Send, capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Sentences),
-            keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSend = { send() }),
-            decorationBox = { inner -> Box { if (text.isEmpty()) Text(stringResource(R.string.g1_home_add_comment), style = small, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1); inner() } })
-        if (text.isNotBlank()) Icon(Icons.AutoMirrored.Rounded.Send, stringResource(R.string.g1_cd_send_comment), Modifier.clip(CircleShape).clickable(onClick = send).padding(7.dp).size(18.dp), tint = MaterialTheme.colorScheme.primary)
-    }
 }
 
 /** Why a down was given; the server takes the same codes (reviews.reason, profile_votes.reason). */

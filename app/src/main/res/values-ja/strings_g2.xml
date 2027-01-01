@@ -137,7 +137,6 @@
     <string name="g2_cd_clear">クリア</string>
     <string name="g2_picker_no_match">「%1$s」に一致する同期済みの人はいません。</string>
     <string name="g2_group_name">グループ名</string>
-    <string name="g2_group_name_hint">日曜クリケット、4 番通りのご近所、お店のスタッフ</string>
     <string name="g2_people">メンバー</string>
     <string name="g2_group_only_synced">参加できるのはあなたと同期している人だけです。他の人には先にあなたと同期してもらってください。</string>
     <string name="g2_group_none_synced">まだ誰とも同期していません。メッセージから「同期」を開いて Bucks ID を共有してから、グループを作成してください。</string>

@@ -55,7 +55,7 @@ struct ProfilePhotoEditor: View {
         busy = true; defer { busy = false }
         do {
             let url = try await Backend.shared.setMyPicture(profileId: me.id, slot: slot, picked: picked, previous: current(slot))
-            if slot == .photo { session.me?.photoUrl = url } else { session.me?.coverUrl = url }
+            if slot == .photo { session.me?.photoUrl = url; session.photos[me.id] = url } else { session.me?.coverUrl = url }
             session.toast(slot == .photo ? "Profile photo updated" : "Cover photo updated")
         } catch { session.toast("Couldn't save the photo. Check your connection and try again.") }
     }
@@ -65,7 +65,7 @@ struct ProfilePhotoEditor: View {
         busy = true; defer { busy = false }
         do {
             try await Backend.shared.clearMyPicture(profileId: me.id, slot: slot, previous: current(slot))
-            if slot == .photo { session.me?.photoUrl = nil } else { session.me?.coverUrl = nil }
+            if slot == .photo { session.me?.photoUrl = nil; session.photos[me.id] = .some(nil) } else { session.me?.coverUrl = nil }
         } catch { session.toast("Couldn't remove the photo. Check your connection and try again.") }
     }
 }

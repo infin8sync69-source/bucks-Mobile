@@ -7,12 +7,18 @@ import UniformTypeIdentifiers
 struct NewPostForm: View {
     @Environment(AppSession.self) private var session
     var showTitle = true
+    /// Ask my Syncs (Brief 2): the words to start from (an empty search), and whether to start as an ask. A prefilled form keeps my draft.
+    var initialText: String? = nil
+    var asAsk = false
     let onDone: () -> Void
+    @State private var isAsk = false
 
     @State private var text = UserDefaults.standard.string(forKey: "bucks.postDraft.body") ?? ""
     @State private var visibility = UserDefaults.standard.string(forKey: "bucks.postDraft.vis") ?? "LOCAL"
     @State private var asListingId: String?
     @State private var photos: [Picked] = []
+    /// The photo open in the editor (turn, crop), by its place in `photos`.
+    @State private var editingPhoto: Int?
     @State private var pickGallery = false
     @State private var pickPdf = false
     @State private var takePhoto = false
@@ -26,7 +32,7 @@ struct NewPostForm: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if showTitle { Text("New post").bucks(.titleLarge).foregroundStyle(BucksColor.onSurface) }
+            if showTitle { Text(isAsk ? "Ask my Syncs" : "New post").bucks(.titleLarge).foregroundStyle(BucksColor.onSurface) }
             if !myPages.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
@@ -38,7 +44,8 @@ struct NewPostForm: View {
                 }
                 .padding(.top, 10)
             }
-            BucksField($text, placeholder: "Share an update", singleLine: false, minLines: 4).padding(.top, 12)
+            AskComposerToggle(isAsk: $isAsk, asPage: asListingId != nil)
+            BucksField($text, placeholder: isAsk ? "What do you need? Your Syncs can answer with a page, product, job or post." : "Share an update", singleLine: false, minLines: 4).padding(.top, 12)
             FieldLabel("Who can see it")
             HStack(spacing: 6) {
                 ForEach([("LOCAL", "Nearby"), ("SYNCED", "Synced only"), ("PUBLIC", "Everyone")], id: \.0) { k, l in BucksChip(l, selected: visibility == k) { visibility = k } }
@@ -74,7 +81,14 @@ struct NewPostForm: View {
                                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                                             .background(BucksColor.surfaceContainer)
                                         } else if let img = Image(data: p.data) {
+                                            // A photo opens the editor on a tap; the pencil says so.
                                             Color.clear.overlay { img.resizable().scaledToFill() }.clipped()
+                                                .overlay(alignment: .bottomLeading) {
+                                                    Image(systemName: "pencil").font(.system(size: 11, weight: .bold)).foregroundStyle(.white)
+                                                        .frame(width: 20, height: 20).background(Circle().fill(.black.opacity(0.65))).padding(4)
+                                                }
+                                                .onTapGesture { editingPhoto = idx }
+                                                .accessibilityAddTraits(.isButton).accessibilityLabel("Edit photo")
                                         } else {
                                             BucksColor.surfaceContainer
                                         }
@@ -106,19 +120,30 @@ struct NewPostForm: View {
                     SmallButton("PDF", tonal: true) { pickPdf = true }
                 }
             }.padding(.top, 12)
-            PrimaryButton(busy ? "Posting…" : "Post", enabled: canPost) {
+            PrimaryButton(busy ? "Posting…" : (isAsk && asListingId == nil ? "Ask" : "Post"), enabled: canPost) {
                 let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
                 let area = session.user?.area.split(separator: ",").first.map(String.init) ?? ""
-                let media = photos, vis = visibility, lid = asListingId
-                UserDefaults.standard.removeObject(forKey: "bucks.postDraft.body")
-                UserDefaults.standard.removeObject(forKey: "bucks.postDraft.vis")
-                Task { await session.feed.post(body: body, media: media, visibility: vis, area: area, listingId: lid) }
+                let media = photos, vis = visibility, lid = asListingId, ask = isAsk && asListingId == nil
+                if initialText == nil {
+                    UserDefaults.standard.removeObject(forKey: "bucks.postDraft.body")
+                    UserDefaults.standard.removeObject(forKey: "bucks.postDraft.vis")
+                }
+                Task { await session.feed.post(body: body, media: media, visibility: vis, area: area, listingId: lid, isAsk: ask) }
                 onDone()
             }.padding(.top, 14)
         }
-        .onChange(of: text) { _, v in UserDefaults.standard.set(v, forKey: "bucks.postDraft.body") }
-        .onChange(of: visibility) { _, v in UserDefaults.standard.set(v, forKey: "bucks.postDraft.vis") }
+        .onAppear { if let initialText { text = initialText }; if asAsk && Features.shared.isOn(.socialAsks) { isAsk = true } }
+        .onChange(of: text) { _, v in if initialText == nil { UserDefaults.standard.set(v, forKey: "bucks.postDraft.body") } }
+        .onChange(of: visibility) { _, v in if initialText == nil { UserDefaults.standard.set(v, forKey: "bucks.postDraft.vis") } }
         .bucksPhotoPicker(isPresented: $pickGallery, maxCount: 10, allowVideo: true) { picked in addPicked(picked) }
+        .bucksFullScreenCover(isPresented: Binding(get: { editingPhoto != nil }, set: { if !$0 { editingPhoto = nil } })) {
+            if let i = editingPhoto, photos.indices.contains(i) {
+                MediaPreview(picked: photos[i], withCaption: false, onDone: { out, _ in
+                    if photos.indices.contains(i) { photos[i] = out }
+                    editingPhoto = nil
+                }, onCancel: { editingPhoto = nil })
+            }
+        }
         .fileImporter(isPresented: $pickPdf, allowedContentTypes: [.pdf], allowsMultipleSelection: true) { result in
             guard case .success(let urls) = result else { return }
             let room = max(0, 3 - photos.filter { $0.mime == "application/pdf" }.count)

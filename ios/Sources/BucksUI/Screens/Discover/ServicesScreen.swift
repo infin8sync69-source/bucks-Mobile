@@ -3,7 +3,7 @@ import BucksCore
 
 private let bizServiceKeys = ["VEGETABLES", "MEAT", "GROCERY", "FOOD", "SHOPPING", "LOCAL_SERVICES", "BIZ_PRO", "COMMUNITY", "INSTITUTIONS", "PROPERTIES"]
 
-/// Unified Services hub: quick search pill, Vehicles & Rides strip (Auto, Cab, Send / Parcel, Book by offer, Rent vehicle,
+/// Unified Services hub: quick search pill, Vehicles & Rides strip (Auto, Cab, Send / Parcel, Rent vehicle,
 /// Attach vehicle), live Businesses & Categories in your locality, and Skills / Jobs / Spaces directory.
 struct ServicesScreen: View {
     @Environment(AppSession.self) private var session
@@ -37,12 +37,12 @@ struct ServicesScreen: View {
         ScrollView {
             VStack(alignment: .leading, spacing: BucksSpace.l) {
                 GlassHeader(large: "Services", onPro: openMenu, proDot: session.listings.pendingCount > 0 || session.providerOnline) {
+                    // No search icon here (Brief 5): the full-width search pill right below is the one way in.
                     HStack(spacing: 2) {
-                        HeaderIconButton("magnifyingglass", label: "Search services") { session.discover.useService(nil); router.push(.search) }
                         if session.commerce.count > 0 {
                             HeaderIconButton("cart", label: "Cart, \(session.commerce.count) items", dot: true) { router.push(.cart) }
                         }
-                        HeaderIconButton("tray", label: inboxCount > 0 ? "Inbox, \(inboxCount) new" : "Inbox", dot: inboxCount > 0) { router.push(.messages) }
+                        InboxButton()
                     }
                 }
                 .padding(.horizontal, -BucksSpace.edge)
@@ -83,7 +83,6 @@ struct ServicesScreen: View {
         }
     }
 
-    private var inboxCount: Int { session.chat.unread + session.chat.notesUnread }
 
     // MARK: - 1. Vehicles & Rides Hub
 
@@ -106,31 +105,26 @@ struct ServicesScreen: View {
 
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 10) {
+                    // Brief 5: vector icons on every tile in this row (Glass: photos only when every item in a list has one).
                     VehicleQuickTile(
-                        artworkKind: "AUTO",
+                        icon: "car.side.fill",
                         title: "Auto",
                         sub: autoCount > 0 ? "\(autoCount) online · ₹\(VehicleKind.auto.farePerKm)/km+" : "Book · ₹\(VehicleKind.auto.farePerKm)/km+"
                     ) { startRide(session, router, kind: .auto) }
 
                     VehicleQuickTile(
-                        artworkKind: "CAB",
+                        icon: "car.fill",
                         title: "Cab",
                         sub: cabCount > 0 ? "\(cabCount) online · ₹\(VehicleKind.cab.farePerKm)/km+" : "Book · ₹\(VehicleKind.cab.farePerKm)/km+"
                     ) { startRide(session, router, kind: .cab) }
 
                     VehicleQuickTile(
-                        artworkKind: "BIKE",
+                        icon: "shippingbox.fill",
                         title: "Send parcel",
                         sub: bikeCount > 0 ? "\(bikeCount) bikes · Pickup & drop" : "Bike pickup & drop"
                     ) { sendParcel() }
 
                     if bookingsOn {
-                        VehicleQuickTile(
-                            icon: "car.2.fill",
-                            title: "Book by offer",
-                            sub: "Compare owner rates"
-                        ) { router.push(.send("PEOPLE")) }
-
                         VehicleQuickTile(
                             icon: "key.car.fill",
                             title: "Rent vehicle",

@@ -35,10 +35,18 @@ struct AccountProfileView: View {
         }
     }
 
+    /// The inbox on my cover, beside Settings: the same behaviour as InboxButton on the other tabs.
+    private var inboxCover: ProfileCoverButton {
+        let chats = session.chat.unread, alerts = session.chat.notesUnread, total = chats + alerts
+        return ProfileCoverButton(systemImage: "tray", label: total > 0 ? "Inbox, \(total) new" : "Inbox", dot: total > 0) {
+            router.push(chats == 0 && alerts > 0 ? .notifications : .messages)
+        }
+    }
+
     var body: some View {
         UniversalProfile(
             coverPhoto: session.me?.coverUrl.flatMap { URL(string: $0) },
-            coverButtons: [ProfileCoverButton(systemImage: "gearshape", label: "Settings", action: onSettings)],
+            coverButtons: [ProfileCoverButton(systemImage: "gearshape", label: "Settings", action: onSettings), inboxCover],
             initials: initials(name), photo: session.me?.photoUrl.flatMap { URL(string: $0) }, name: name,
             line: [area.isEmpty ? nil : area, session.me.map { "Bucks ID \(BucksIdCode.pretty($0.shortCode))" }].compactMap { $0 }.joined(separator: " · "),
             stats: [ProfileStat(value: "\(model.syncedCount)", label: model.syncedCount == 1 ? "Sync" : "Syncs", go: { router.push(.sync) })]
@@ -81,7 +89,7 @@ struct AccountProfileView: View {
                         Avatar(initials: initials(name), size: 40, photoUrl: session.me?.photoUrl)
                         Button { router.push(.createPost) } label: {
                             HStack {
-                                Muted("What's happening nearby?")
+                                Muted("Share a post, question, or recommendation…", maxLines: 2)
                                 Spacer(minLength: 0)
                             }
                             .padding(.horizontal, 14).frame(maxWidth: .infinity, minHeight: 44)
@@ -197,7 +205,7 @@ struct AccountProfileView: View {
             }
             VStack(spacing: BucksSpace.s) {
                 ForEach(posts) { p in
-                    AccountPostCard(post: p, name: name, myVote: votes[p.id] ?? 0, onVote: { v in Task { await vote(p, v) } },
+                    AccountPostCard(post: p, name: name, photoUrl: session.me?.photoUrl, myVote: votes[p.id] ?? 0, onVote: { v in Task { await vote(p, v) } },
                                     onComments: { router.push(.post(p.id)) }, onDelete: { deleting = p })
                 }
             }
@@ -244,7 +252,10 @@ struct AccountProfileView: View {
 
 /// One of my posts: time, text, photos and videos (full width, as in the Feed), votes, comments, share and (long-press or menu) delete.
 private struct AccountPostCard: View {
-    let post: PostRow, name: String, myVote: Int
+    let post: PostRow, name: String
+    /// My profile picture (Brief 5: my own posts on my profile showed initials only).
+    var photoUrl: String? = nil
+    let myVote: Int
     let onVote: (Int) -> Void, onComments: () -> Void, onDelete: () -> Void
 
     private var shareText: String { "\(name) on Bucks: \(post.body)" }
@@ -253,7 +264,7 @@ private struct AccountPostCard: View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 10) {
-                    Avatar(initials: initials(name), size: 40)
+                    Avatar(initials: initials(name), size: 40, photoUrl: photoUrl)
                     VStack(alignment: .leading, spacing: 0) {
                         HStack(spacing: 0) { Text(name).bucks(.titleMedium).foregroundStyle(BucksColor.onSurface); Muted("  ·  You") }
                         Muted([accountAgo(post.createdAt), post.visibility == "SYNCED" ? "Synced only" : post.visibility == "PUBLIC" ? "Public" : nil].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))

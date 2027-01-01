@@ -137,7 +137,6 @@
     <string name="g2_cd_clear">அழி</string>
     <string name="g2_picker_no_match">உங்களுடன் சிங்க் ஆனவர்களில் \"%1$s\"-க்குப் பொருந்துபவர் யாரும் இல்லை.</string>
     <string name="g2_group_name">குழுவின் பெயர்</string>
-    <string name="g2_group_name_hint">ஞாயிறு கிரிக்கெட், 4வது கிராஸ் அக்கம்பக்கம், கடை ஊழியர்கள்</string>
     <string name="g2_people">மக்கள்</string>
     <string name="g2_group_only_synced">உங்களுடன் சிங்க் ஆனவர்கள் மட்டுமே சேர முடியும். மற்றவர்களை முதலில் உங்களுடன் சிங்க் செய்யச் சொல்லுங்கள்.</string>
     <string name="g2_group_none_synced">இன்னும் யாரும் உங்களுடன் சிங்க் ஆகவில்லை. மெசேஜ்களில் சிங்க் திறந்து, உங்கள் Bucks ID-ஐப் பகிர்ந்து, பிறகு குழு உருவாக்க வாருங்கள்.</string>

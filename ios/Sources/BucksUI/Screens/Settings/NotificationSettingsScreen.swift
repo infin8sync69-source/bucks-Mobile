@@ -41,6 +41,7 @@ struct NotificationSettingsScreen: View {
                     VStack(alignment: .leading, spacing: 0) {
                         PhoneNotificationStatus()
                         ForEach(Self.keys, id: \.0) { k, l in SettingsToggleRow(l, on: binding(k)) }
+                        AskAlertsToggle(on: Binding(get: { Asks.alertsOn(row.notify) }, set: { binding("asks").wrappedValue = $0 })) // opt-in (Brief 2)
                         SettingsToggleRow("Quiet hours", detail: "No sounds or banners between these times. Ride requests still ring while you're online.", on: $qOn)
                         if qOn {
                             HStack(alignment: .top, spacing: 10) {
@@ -51,7 +52,7 @@ struct NotificationSettingsScreen: View {
                         PrimaryButton("Save") {
                             var r = row
                             r.quietHours = qOn && validTime(from) && validTime(to) ? .object(["from": .string(from), "to": .string(to)]) : nil
-                            session.social.saveSettings(r)
+                            session.social.saveSettings(r) { router.pop() }
                         }.padding(.top, 20)
                         Muted("Notifications reach this phone even when Bucks is closed. Quiet hours make them silent; ride, delivery and new-order alerts still ring, because someone is waiting.").padding(.top, 12)
                     }.padding(Gutter)

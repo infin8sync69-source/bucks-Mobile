@@ -102,7 +102,7 @@ private struct ListingMembersScreen: View {
             if rows.isEmpty { Muted("Only you so far.") }
             ForEach(rows.sorted { (Self.order[$0.role] ?? 9, name($0.profileId).lowercased()) < (Self.order[$1.role] ?? 9, name($1.profileId).lowercased()) }, id: \.profileId) { m in
                 HStack(spacing: 12) {
-                    Avatar(initials: initials(name(m.profileId).isEmpty ? "?" : name(m.profileId)), size: 40).opensProfile(m.profileId, name: name(m.profileId))
+                    Avatar(initials: initials(name(m.profileId).isEmpty ? "?" : name(m.profileId)), size: 40, photoUrl: session.social.photoOf(m.profileId)).opensProfile(m.profileId, name: name(m.profileId))
                     VStack(alignment: .leading, spacing: 0) {
                         Text(name(m.profileId) + (m.profileId == meId ? " (you)" : "")).bucks(.titleMedium).foregroundStyle(BucksColor.onSurface).opensProfile(m.profileId, name: name(m.profileId))
                         Muted(roleLabel(m.role, vehicle: false) + " · " + roleExplain(m.role, vehicle: false), maxLines: 2)
@@ -176,7 +176,7 @@ private struct ListingMembersScreen: View {
             SectionTitle("Invites sent").padding(.top, 24).padding(.bottom, 4)
             ForEach(pending) { i in
                 HStack(spacing: 12) {
-                    Avatar(initials: initials(name(i.inviteeId).isEmpty ? "?" : name(i.inviteeId)), size: 40)
+                    Avatar(initials: initials(name(i.inviteeId).isEmpty ? "?" : name(i.inviteeId)), size: 40, photoUrl: session.social.photoOf(i.inviteeId))
                     VStack(alignment: .leading, spacing: 0) {
                         Text(name(i.inviteeId)).bucks(.titleMedium).foregroundStyle(BucksColor.onSurface)
                         Muted("Invited as \(roleLabel(i.role, vehicle: false).lowercased()) · waiting for their answer")
