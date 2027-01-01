@@ -232,7 +232,7 @@ object Push {
     fun safeRoute(route: String?): String? {
         val r = route?.trim()?.takeIf { it.isNotBlank() && it.length <= 200 && !it.contains('\n') } ?: return null
         val exact = setOf("home", "feed", "sync", "messages", "invites", "my/orders", "my/applications", "my/listings", "my/vehicles", "jobs-near", "bucks-id")
-        val prefixes = listOf("call/", "room/", "chat/", "cloud-order/", "orders-for/", "delivery/", "moments/", "l/", "listing/", "job/", "jobs-of/", "members/", "studio/", "listing-docs/", "doc-requests/", "post/", "page_sync/", "booking/")
+        val prefixes = listOf("call/", "room/", "chat/", "cloud-order/", "orders-for/", "delivery/", "moments/", "l/", "listing/", "job/", "jobs-of/", "members/", "studio/", "listing-docs/", "doc-requests/", "post/", "page_sync/", "booking/", "plan/")
         return if (r in exact || prefixes.any { r.startsWith(it) && r.length > it.length }) r else null
     }
 

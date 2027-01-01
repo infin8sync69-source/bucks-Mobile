@@ -343,6 +343,7 @@ struct MainStack: View {
         case .momentNew: NewMomentScreen()
         case .momentFromPost(let id): PostToMomentScreen(postId: id)
         case .saved: SavedPostsScreen()
+        case .plan(let id): PlanLinkScreen(planId: id)
         case .post(let id): PostDetailScreen(id: id)
         case .createPost: CreatePostScreen()
         case .contacts: ContactsScreen()

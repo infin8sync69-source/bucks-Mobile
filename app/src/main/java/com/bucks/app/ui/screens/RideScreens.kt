@@ -84,7 +84,7 @@ fun etaText(min: Int): String? = when { min < 0 -> null; min == 0 -> Str.get(R.s
 
 @Composable
 fun DestinationScreen(vm: BucksViewModel, onBack: () -> Unit, onChosen: () -> Unit, onEnableLocation: () -> Unit = {}) {
-    val s by vm.state.collectAsState(); var f by remember { mutableStateOf("") }; var picked by remember { mutableStateOf<String?>(null) }
+    val s by vm.state.collectAsState(); var f by remember { mutableStateOf(com.bucks.app.ui.social.PlanRide.take() ?: "") }; var picked by remember { mutableStateOf<String?>(null) }
     var savedOpen by remember { mutableStateOf(false) }; var onMap by remember { mutableStateOf(false) }; var center by remember { mutableStateOf<LatLng?>(null) }
     var customAddrSheet by remember { mutableStateOf(false) }
     var customPinAt by remember { mutableStateOf<LatLng?>(null) }

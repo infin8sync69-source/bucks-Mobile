@@ -11,6 +11,8 @@ object Routes {
     const val SYNC = "sync"; const val MOMENTS = "moments/{author}"; const val MOMENT_NEW = "moment/new"
     /** Social wave 1: a public post as a Moment sticker, and the posts I saved. */
     const val MOMENT_FROM_POST = "moment/from-post/{id}"; fun momentFromPost(id: String) = "moment/from-post/${Uri.encode(id)}"; const val SAVED = "saved"
+    /** Social wave 1, Brief 3: a plan link or reminder; the screen finds the plan's chat and opens it (ui/social/Plans.kt). */
+    const val PLAN = "plan/{id}"; fun plan(id: String) = "plan/${Uri.encode(id)}"
     const val SETTINGS_PRIVACY = "settings/privacy"; const val AI_CONSENT = "settings/cloud-ai"; const val ASSISTANT = "assistant"; const val SETTINGS_NOTIFS = "settings/notifications"; const val SETTINGS_APPEARANCE = "settings/appearance"; const val SETTINGS_BLOCKED = "settings/blocked"; const val SETTINGS_MAP = "settings/map"; const val SETTINGS_CLOSE = "settings/close"
     fun moments(author: String) = "moments/${Uri.encode(author)}"
     // ---- cloud marketplace (reserved names; each feature owns its screens, see docs/FEATURE_CONTRACT.md) ----

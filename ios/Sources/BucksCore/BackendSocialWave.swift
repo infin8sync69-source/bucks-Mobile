@@ -46,6 +46,8 @@ public enum CardText {
     }
     /// The note alone: the text without its fallback line, when that line is this card's link.
     public static func note(_ body: String, ref: CardRef) -> String {
+        // A plan's text is all the server's and the plan card's (title, places, times): nothing of it is a note.
+        if ref.kind == "plan" { return "" }
         var lines = body.trimmingCharacters(in: .whitespacesAndNewlines).components(separatedBy: "\n")
         guard let last = lines.last, last.lowercased().contains("bucks.app/\(ref.kind)/") else { return body.trimmingCharacters(in: .whitespacesAndNewlines) }
         lines.removeLast()
@@ -53,6 +55,7 @@ public enum CardText {
     }
     /// The in-app route for a Bucks web address (https://bucks.app/post/<id> ...), or nil for any other address.
     public static func route(for url: URL?) -> String? {
+        if let plan = PlanLink.route(url) { return plan }
         guard let url, url.scheme?.lowercased() == "https", let host = url.host?.lowercased(), host == "bucks.app" || host == "www.bucks.app" else { return nil }
         let parts = url.path.split(separator: "/").map(String.init)
         guard parts.count >= 2, parts[1].count == 36, parts[1].allSatisfy({ $0.isHexDigit || $0 == "-" }) else { return nil }

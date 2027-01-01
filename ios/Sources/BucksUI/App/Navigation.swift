@@ -22,6 +22,8 @@ public enum Route: Hashable {
     case messages, notifications, person(String), chat(String), newGroup, sync, moments(String), momentNew, post(String), createPost, contacts, bucksId, proOnboard, referrals
     // Social wave 1: a public post as a Moment sticker, and the posts I saved.
     case momentFromPost(String), saved
+    // Social wave 1, Brief 3: a plan link or reminder; the screen finds the plan's chat and opens it (Screens/Social/Plans.swift).
+    case plan(String)
     // Settings
     case cloudAi, settingsPrivacy, settingsNotifications, settingsAppearance, settingsBlocked, settingsCloseFriends, help, feedback, settingsSafety, staffSos
     // Maps

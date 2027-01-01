@@ -39,6 +39,7 @@ struct DestinationScreen: View {
             .bucksBackground()
             .navigationBarBackButtonHidden(true)
             .bucksHideNavigationBar()
+            .onAppear { if let q = PlanRide.take() { query = q } }   // "Book auto there" on a plan (Brief 3)
             .task(id: query) { await runSearch() }
             .task { if session.cloud && !session.commerce.addressesLoaded { session.commerce.loadAddresses() } }
             .sheet(isPresented: $customSheet) {

@@ -499,6 +499,14 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, startAutoAnswer: 
                             composable(Routes.MOMENTS, arguments = listOf(navArgument("author") { type = NavType.StringType })) { e -> MomentViewerScreen(vm, e.arguments!!.getString("author")!!, onClose = { nav.popBackStack() }, onOpenChat = { nav.navigate(Routes.chat(it)) { popUpTo(Routes.MOMENTS) { inclusive = true } } }, onOpenPost = { nav.navigate(Routes.post(it)) }) }
                             composable(Routes.MOMENT_NEW) { NewMomentScreen(vm, onClose = { nav.popBackStack() }) }
                             composable(Routes.MOMENT_FROM_POST, arguments = listOf(navArgument("id") { type = NavType.StringType })) { e -> com.bucks.app.ui.social.PostToMomentScreen(vm, e.arguments!!.getString("id")!!, onClose = { nav.popBackStack() }) }
+                            composable(Routes.PLAN, arguments = listOf(navArgument("id") { type = NavType.StringType })) { e ->
+                                // Social wave 1, Brief 3: a plan link opens its chat; when that chat is the screen underneath, go back to it instead of opening it twice.
+                                com.bucks.app.ui.social.PlanLinkScreen(vm, e.arguments!!.getString("id")!!, onBack = { nav.popBackStack() }, onOpenChat = { c ->
+                                    val under = nav.previousBackStackEntry
+                                    if (under?.destination?.route == Routes.CHAT && under.arguments?.getString("id") == c) nav.popBackStack()
+                                    else nav.navigate(Routes.chat(c)) { popUpTo(Routes.PLAN) { inclusive = true } }
+                                })
+                            }
                             composable(Routes.SAVED) { com.bucks.app.ui.social.SavedPostsScreen(vm, onBack = { nav.popBackStack() }, onOpen = { nav.navigate(Routes.post(it)) }) }
                             composable(Routes.ASSISTANT) { com.bucks.app.ui.screens.AssistantScreen(vm, startListening = false, onBack = { nav.popBackStack() }, onProvider = { id, t -> nav.navigate(Routes.provider(id, t)) }, onRequest = { nav.navigate(Routes.request(it)) }) }
                             composable(Routes.AI_CONSENT) { com.bucks.app.ui.screens.AiConsentScreen(vm, onBack = { nav.popBackStack() }) }
