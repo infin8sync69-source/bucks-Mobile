@@ -180,7 +180,7 @@ fun ExploreScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Unit
     ContentColumn(Modifier.fillMaxHeight()) {
         // Explore board: large title, a soft search pill, then the kind pills (exclusive, filled ink when on).
         GlassLargeTitle(stringResource(R.string.g3_foryou_title)) {
-            IconButton(onClick = onMessages) { BadgedIcon(androidx.compose.material.icons.Icons.Outlined.Inbox, stringResource(R.string.g4_cd_messages), social.unread, size = 24) }
+            InboxButton(social.unread, onMessages)
         }
         Muted(stringResource(R.string.gl_explore_sub), Modifier.padding(horizontal = Gutter).padding(bottom = 8.dp))
         val hint = stringResource(R.string.r1_explore_search_hint)
@@ -625,7 +625,6 @@ private fun VideoCard(vm: BucksViewModel, p: FeedRow, m: PostMediaItem, onOpen: 
                 Icon(Icons.Rounded.ChatBubbleOutline, pluralStringResource(R.plurals.g1_cd_comments, p.comments, p.comments), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (p.comments > 0) Text(" ${p.comments}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
-        InlineCommentBox(Modifier.padding(horizontal = Gutter).padding(top = 2.dp)) { vm.social.comment(p.id, it) {} }
     }
 }
 

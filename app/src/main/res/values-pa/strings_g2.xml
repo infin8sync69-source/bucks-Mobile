@@ -137,7 +137,6 @@
     <string name="g2_cd_clear">ਸਾਫ਼ ਕਰੋ</string>
     <string name="g2_picker_no_match">ਤੁਹਾਡੇ ਨਾਲ ਸਿੰਕ ਕੀਤਾ ਕੋਈ ਵੀ \"%1$s\" ਨਾਲ ਨਹੀਂ ਮਿਲਦਾ।</string>
     <string name="g2_group_name">ਗਰੁੱਪ ਦਾ ਨਾਮ</string>
-    <string name="g2_group_name_hint">ਐਤਵਾਰ ਕ੍ਰਿਕਟ, 4th Cross ਗੁਆਂਢੀ, ਦੁਕਾਨ ਸਟਾਫ਼</string>
     <string name="g2_people">ਲੋਕ</string>
     <string name="g2_group_only_synced">ਸਿਰਫ਼ ਤੁਹਾਡੇ ਨਾਲ ਸਿੰਕ ਕੀਤੇ ਲੋਕ ਜੁੜ ਸਕਦੇ ਹਨ। ਬਾਕੀਆਂ ਨੂੰ ਪਹਿਲਾਂ ਤੁਹਾਡੇ ਨਾਲ ਸਿੰਕ ਕਰਨ ਲਈ ਕਹੋ।</string>
     <string name="g2_group_none_synced">ਹਾਲੇ ਕੋਈ ਤੁਹਾਡੇ ਨਾਲ ਸਿੰਕ ਨਹੀਂ ਹੈ। ਮੈਸੇਜ ਵਿੱਚੋਂ ਸਿੰਕ ਖੋਲ੍ਹੋ, ਆਪਣੀ Bucks ID ਸ਼ੇਅਰ ਕਰੋ, ਫਿਰ ਗਰੁੱਪ ਬਣਾਉਣ ਲਈ ਵਾਪਸ ਆਓ।</string>

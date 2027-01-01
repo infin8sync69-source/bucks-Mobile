@@ -22,7 +22,8 @@ object Prefs {
     private lateinit var sp: SharedPreferences
     fun init(ctx: Context) {
         sp = ctx.getSharedPreferences("bucks_prefs", Context.MODE_PRIVATE)
-        theme = runCatching { Theme.valueOf(sp.getString("theme", null) ?: "") }.getOrDefault(Theme.SYSTEM)
+        // Light unless the person picked a theme (System included) in Settings.
+        theme = runCatching { Theme.valueOf(sp.getString("theme", null) ?: "") }.getOrDefault(Theme.LIGHT)
         accent = runCatching { com.bucks.app.ui.theme.Accent.valueOf(sp.getString("accent", null) ?: "") }.getOrDefault(com.bucks.app.ui.theme.Accent.DEFAULT)
         textSize = runCatching { TextSize.valueOf(sp.getString("text", null) ?: "") }.getOrDefault(TextSize.NORMAL)
         mediaDownload = runCatching { MediaDownload.valueOf(sp.getString("media", null) ?: "") }.getOrDefault(MediaDownload.WIFI)
@@ -77,7 +78,7 @@ object Prefs {
         saveSearches(emptyList())
     }
 
-    var theme by mutableStateOf(Theme.SYSTEM); private set
+    var theme by mutableStateOf(Theme.LIGHT); private set
     /** The theme: Glass (GRAPHITE) for new installs and anyone who never picked one; a saved choice is kept. */
     var accent by mutableStateOf(com.bucks.app.ui.theme.Accent.DEFAULT); private set
     var textSize by mutableStateOf(TextSize.NORMAL); private set

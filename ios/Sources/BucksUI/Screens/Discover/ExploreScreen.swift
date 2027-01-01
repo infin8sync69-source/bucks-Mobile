@@ -84,8 +84,7 @@ struct ExploreScreen: View {
                 VStack(spacing: 0) {
                     // Glass Explore (board "Explore"): large title with Inbox, the search capsule, then the kinds as chips that wrap.
                     GlassHeader(large: "Explore", onPro: openMenu, proDot: session.listings.pendingCount > 0 || session.providerOnline) {
-                        let n = session.chat.unread + session.chat.notesUnread
-                        HeaderIconButton("tray", label: n > 0 ? "Inbox, \(n) new" : "Inbox", dot: n > 0) { router.push(.messages) }
+                        InboxButton()
                     }
                     searchField
                     FlowLayout(spacing: 8) { ForEach(ExploreKind.shown, id: \.self) { k in BucksChip(k.label, selected: kind == k, systemImage: k.icon) { kind = k } } }
@@ -572,7 +571,6 @@ private struct VideoCard: View {
                 voteButton("bubble.left", "Comments", post.comments, BucksColor.onSurfaceVariant, action: onComments).padding(.leading, 6)
                 Spacer(minLength: 0)
             }.padding(.horizontal, Gutter).padding(.top, 6)
-            InlineCommentBox { t in Task { await session.feed.comment(post.id, t) } }.padding(.horizontal, Gutter).padding(.top, 2)
         }.padding(.bottom, 20)
     }
 

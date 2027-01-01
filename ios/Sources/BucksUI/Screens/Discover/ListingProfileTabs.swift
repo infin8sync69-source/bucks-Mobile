@@ -340,7 +340,7 @@ struct ReviewsTab: View {
                 // Someone else's words on a live page (the owner can report one too); a bare vote has nothing to report.
                 let report = ReportTarget.review(r, pageLive: l.status == "LIVE", me: session.me?.id, authorName: name == "…" ? "" : name)
                 HStack(alignment: .top, spacing: 12) {
-                    Avatar(initials: initials(name).isEmpty ? "?" : initials(name), size: 40).opensProfile(r.authorId, name: name)
+                    Avatar(initials: initials(name).isEmpty ? "?" : initials(name), size: 40, photoUrl: session.social.photoOf(r.authorId)).opensProfile(r.authorId, name: name)
                     VStack(alignment: .leading, spacing: 0) {
                         HStack(spacing: 0) {
                             Text(name).bucks(.titleSmall).foregroundStyle(BucksColor.onSurface).lineLimit(1).opensProfile(r.authorId, name: name)

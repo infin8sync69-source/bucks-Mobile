@@ -17,6 +17,8 @@ struct NewPostForm: View {
     @State private var visibility = UserDefaults.standard.string(forKey: "bucks.postDraft.vis") ?? "LOCAL"
     @State private var asListingId: String?
     @State private var photos: [Picked] = []
+    /// The photo open in the editor (turn, crop), by its place in `photos`.
+    @State private var editingPhoto: Int?
     @State private var pickGallery = false
     @State private var pickPdf = false
     @State private var takePhoto = false
@@ -79,7 +81,14 @@ struct NewPostForm: View {
                                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                                             .background(BucksColor.surfaceContainer)
                                         } else if let img = Image(data: p.data) {
+                                            // A photo opens the editor on a tap; the pencil says so.
                                             Color.clear.overlay { img.resizable().scaledToFill() }.clipped()
+                                                .overlay(alignment: .bottomLeading) {
+                                                    Image(systemName: "pencil").font(.system(size: 11, weight: .bold)).foregroundStyle(.white)
+                                                        .frame(width: 20, height: 20).background(Circle().fill(.black.opacity(0.65))).padding(4)
+                                                }
+                                                .onTapGesture { editingPhoto = idx }
+                                                .accessibilityAddTraits(.isButton).accessibilityLabel("Edit photo")
                                         } else {
                                             BucksColor.surfaceContainer
                                         }
@@ -127,6 +136,14 @@ struct NewPostForm: View {
         .onChange(of: text) { _, v in if initialText == nil { UserDefaults.standard.set(v, forKey: "bucks.postDraft.body") } }
         .onChange(of: visibility) { _, v in if initialText == nil { UserDefaults.standard.set(v, forKey: "bucks.postDraft.vis") } }
         .bucksPhotoPicker(isPresented: $pickGallery, maxCount: 10, allowVideo: true) { picked in addPicked(picked) }
+        .bucksFullScreenCover(isPresented: Binding(get: { editingPhoto != nil }, set: { if !$0 { editingPhoto = nil } })) {
+            if let i = editingPhoto, photos.indices.contains(i) {
+                MediaPreview(picked: photos[i], withCaption: false, onDone: { out, _ in
+                    if photos.indices.contains(i) { photos[i] = out }
+                    editingPhoto = nil
+                }, onCancel: { editingPhoto = nil })
+            }
+        }
         .fileImporter(isPresented: $pickPdf, allowedContentTypes: [.pdf], allowsMultipleSelection: true) { result in
             guard case .success(let urls) = result else { return }
             let room = max(0, 3 - photos.filter { $0.mime == "application/pdf" }.count)

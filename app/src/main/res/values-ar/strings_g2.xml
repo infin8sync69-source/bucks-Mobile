@@ -137,7 +137,6 @@
     <string name="g2_cd_clear">مسح</string>
     <string name="g2_picker_no_match">لا أحد من المتزامنين معك يطابق \"%1$s\".</string>
     <string name="g2_group_name">اسم المجموعة</string>
-    <string name="g2_group_name_hint">كريكيت الأحد، جيران الشارع الرابع، موظفو المتجر</string>
     <string name="g2_people">الأشخاص</string>
     <string name="g2_group_only_synced">يمكن فقط للمتزامنين معك الانضمام. اطلب من الآخرين المزامنة معك أولًا.</string>
     <string name="g2_group_none_synced">لا أحد متزامن معك بعد. افتح «المزامنة» من الرسائل، وشارك Bucks ID الخاص بك، ثم عد لإنشاء مجموعة.</string>

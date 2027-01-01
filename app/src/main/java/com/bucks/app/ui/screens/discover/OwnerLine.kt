@@ -40,7 +40,7 @@ fun OwnerLine(vm: BucksViewModel, l: ListingRow, modifier: Modifier = Modifier) 
     val name = o?.name ?: vm.social.nameOf(l.ownerId).takeIf { it != "…" } ?: stringResource(R.string.g5_bucks_member)
     val aboutLabel = stringResource(R.string.g5_cd_about_name, name)
     Row(modifier.fillMaxWidth().heightIn(min = 44.dp).clip(MaterialTheme.shapes.small).clickable(onClickLabel = aboutLabel) { open = true }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Avatar(initials(name).ifBlank { "?" }, size = 28)
+        Avatar(initials(name).ifBlank { "?" }, size = 28, photoUrl = o?.photoUrl ?: vm.social.photoOf(l.ownerId))
         Text(stringResource(R.string.g5_by_name, name), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp).weight(1f, fill = false))
         Spacer(Modifier.width(8.dp))
         if (o?.idChecked == true) PillGood(stringResource(R.string.g5_id_checked)) else PillGrey(stringResource(R.string.g5_phone_verified))

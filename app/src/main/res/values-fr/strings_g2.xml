@@ -137,7 +137,6 @@
     <string name="g2_cd_clear">Effacer</string>
     <string name="g2_picker_no_match">Personne en sync avec vous ne correspond à \"%1$s\".</string>
     <string name="g2_group_name">Nom du groupe</string>
-    <string name="g2_group_name_hint">Foot du dimanche, voisins de la rue, équipe de la boutique</string>
     <string name="g2_people">Personnes</string>
     <string name="g2_group_only_synced">Seules les personnes en sync avec vous peuvent rejoindre. Demandez d\'abord aux autres de faire une sync avec vous.</string>
     <string name="g2_group_none_synced">Personne n\'est encore en sync avec vous. Ouvrez Sync depuis Messages, partagez votre Bucks ID, puis revenez créer un groupe.</string>

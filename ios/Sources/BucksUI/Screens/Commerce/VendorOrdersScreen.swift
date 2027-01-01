@@ -196,7 +196,7 @@ struct VendorOrdersScreen: View {
         let busy = commerce.isActing(o.id)
         return BucksCard(onTap: { router.push(.order(o.id)) }) {
             HStack(spacing: 0) {
-                Avatar(initials: initials(buyer.isEmpty ? "?" : buyer), size: 40)
+                Avatar(initials: initials(buyer.isEmpty ? "?" : buyer), size: 40, photoUrl: session.social.photoOf(o.buyerId))
                 VStack(alignment: .leading, spacing: 0) {
                     Text(buyer).bucks(.titleMedium).foregroundStyle(BucksColor.onSurface)
                     Muted("\(orderAgo(o.createdAt)) · \(shortOrderId(o.id))")
