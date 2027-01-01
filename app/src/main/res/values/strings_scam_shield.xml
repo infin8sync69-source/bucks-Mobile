@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Social wave 1, Brief 4: Scam Shield (docs/SOCIAL_WAVE.md). English only for now; other languages fall back to it. Same copy on iOS (ScamShieldBanner.swift). -->
+<resources>
+    <string name="ss_title">Looks like a scam</string>
+    <string name="ss_body_code">Never share an OTP or UPI PIN. Receiving money never needs a PIN.</string>
+    <string name="ss_body_link">This link may not be what it says. Never enter an OTP, UPI PIN or card number on it.</string>
+    <string name="ss_block">Block</string>
+    <string name="ss_report">Report</string>
+    <string name="ss_dismiss">Dismiss</string>
+    <string name="ss_block_title">Block %1$s?</string>
+    <string name="ss_block_body">They can\'t message you, sync with you or see your posts.</string>
+    <string name="ss_cancel">Cancel</string>
+    <string name="ss_this_person">this person</string>
+</resources>

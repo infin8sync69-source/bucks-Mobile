@@ -32,6 +32,8 @@ public final class Features {
         case socialCards = "social_cards_on"
         case postSaves = "post_saves_on"
         case shareToMoment = "share_to_moment_on"
+        /// Social wave 1, Brief 4: the on-device Scam Shield banner in chats (same row as Android).
+        case scamShield = "scam_shield_on"
     }
 
     public private(set) var on: Set<Key> = []

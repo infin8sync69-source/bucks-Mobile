@@ -1081,6 +1081,7 @@ fun CloudChatScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onOpenLi
                             }
                         }
                         }
+                        com.bucks.app.ui.social.ScamShieldBanner(vm, m, indent = kind != "DIRECT")   // Scam Shield (Brief 4): incoming only, behind scam_shield_on
                     }
                 } }
             }

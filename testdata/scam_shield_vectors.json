@@ -1,0 +1,629 @@
+{
+ "about": "Scam Shield test vectors (docs/SOCIAL_WAVE.md Brief 4). Read by app/src/test/.../ScamShieldTest.kt and ios/Tests/BucksCoreTests/ScamShieldTests.swift. flagged: whether the banner shows; reason: the first reason the detector gives. Reasons: pin_to_receive, upi_link, otp, pin, card, upi_pressure, lookalike_link, short_link.",
+ "cases": [
+  {
+   "lang": "en",
+   "text": "Please share the OTP you just received",
+   "flagged": true,
+   "reason": "otp"
+  },
+  {
+   "lang": "en",
+   "text": "send me the 6 digit code that came on your phone",
+   "flagged": true,
+   "reason": "otp"
+  },
+  {
+   "lang": "en",
+   "text": "What is the OTP? Tell me fast",
+   "flagged": true,
+   "reason": "otp"
+  },
+  {
+   "lang": "en",
+   "text": "Your account will be blocked, share the verification code now",
+   "flagged": true,
+   "reason": "otp"
+  },
+  {
+   "lang": "en",
+   "text": "Forward the OTP to this number to stop the deduction",
+   "flagged": true,
+   "reason": "otp"
+  },
+  {
+   "lang": "en",
+   "text": "Read out the OTP please, I am from your bank",
+   "flagged": true,
+   "reason": "otp"
+  },
+  {
+   "lang": "en",
+   "text": "Can you send me the OTP? It is urgent",
+   "flagged": true,
+   "reason": "otp"
+  },
+  {
+   "lang": "en",
+   "text": "don't share with anyone, just send the OTP to me",
+   "flagged": true,
+   "reason": "otp"
+  },
+  {
+   "lang": "en",
+   "text": "Give me your ATM pin and I will fix the issue",
+   "flagged": true,
+   "reason": "pin"
+  },
+  {
+   "lang": "en",
+   "text": "I have sent you ₹2000 by mistake, enter your PIN to accept it",
+   "flagged": true,
+   "reason": "pin"
+  },
+  {
+   "lang": "en",
+   "text": "Share your card number, expiry date and CVV to get the refund",
+   "flagged": true,
+   "reason": "card"
+  },
+  {
+   "lang": "en",
+   "text": "whats the cvv on the back of your card",
+   "flagged": true,
+   "reason": "card"
+  },
+  {
+   "lang": "en",
+   "text": "Enter your UPI PIN to receive ₹5,000",
+   "flagged": true,
+   "reason": "pin_to_receive"
+  },
+  {
+   "lang": "en",
+   "text": "To receive the money, just enter your PIN on the screen",
+   "flagged": true,
+   "reason": "pin_to_receive"
+  },
+  {
+   "lang": "en",
+   "text": "Type your MPIN here to get cashback",
+   "flagged": true,
+   "reason": "pin_to_receive"
+  },
+  {
+   "lang": "en",
+   "text": "Pay using this link upi://pay?pa=winner@okicici&am=1",
+   "flagged": true,
+   "reason": "upi_link"
+  },
+  {
+   "lang": "en",
+   "text": "Pay now or electricity will be cut: tez://upi/pay?pa=eb@ybl",
+   "flagged": true,
+   "reason": "upi_link"
+  },
+  {
+   "lang": "en",
+   "text": "You have won a prize! Approve the collect request from prizes@ybl within 10 minutes",
+   "flagged": true,
+   "reason": "upi_pressure"
+  },
+  {
+   "lang": "en",
+   "text": "Accept the payment request from refund.dept@axl immediately",
+   "flagged": true,
+   "reason": "upi_pressure"
+  },
+  {
+   "lang": "en",
+   "text": "Your KYC is pending, verify now at bit.ly/kyc-upd8",
+   "flagged": true,
+   "reason": "short_link"
+  },
+  {
+   "lang": "en",
+   "text": "tinyurl.com/free-recharge-2027 click fast",
+   "flagged": true,
+   "reason": "short_link"
+  },
+  {
+   "lang": "en",
+   "text": "Your parcel is held. Pay the fee at rb.gy/x7k2p",
+   "flagged": true,
+   "reason": "short_link"
+  },
+  {
+   "lang": "en",
+   "text": "Claim your cashback: https://bucks-app.help/claim",
+   "flagged": true,
+   "reason": "lookalike_link"
+  },
+  {
+   "lang": "en",
+   "text": "Login at paytm-kyc.in/verify to avoid block",
+   "flagged": true,
+   "reason": "lookalike_link"
+  },
+  {
+   "lang": "en",
+   "text": "Update KYC at https://xn--pytm-1na.com",
+   "flagged": true,
+   "reason": "lookalike_link"
+  },
+  {
+   "lang": "en",
+   "text": "Visit www.phonpe-support.com for refund",
+   "flagged": true,
+   "reason": "lookalike_link"
+  },
+  {
+   "lang": "en",
+   "text": "Get your reward at flipkrat-offers.xyz",
+   "flagged": true,
+   "reason": "lookalike_link"
+  },
+  {
+   "lang": "en",
+   "text": "Dear customer, your SBI account is suspended. Visit sbi-kyc-update.top",
+   "flagged": true,
+   "reason": "lookalike_link"
+  },
+  {
+   "lang": "en",
+   "text": "http://103.21.58.9/paytm/login",
+   "flagged": true,
+   "reason": "lookalike_link"
+  },
+  {
+   "lang": "en",
+   "text": "amaz0n-rewards.com gift for you",
+   "flagged": true,
+   "reason": "lookalike_link"
+  },
+  {
+   "lang": "en",
+   "text": "Open https://pаytm.com/kyc to continue",
+   "flagged": true,
+   "reason": "lookalike_link"
+  },
+  {
+   "lang": "en",
+   "text": "I paid ₹500 on GPay",
+   "flagged": false
+  },
+  {
+   "lang": "en",
+   "text": "send your UPI ID, I'll pay you",
+   "flagged": false
+  },
+  {
+   "lang": "en",
+   "text": "my UPI is name@okaxis",
+   "flagged": false
+  },
+  {
+   "lang": "en",
+   "text": "OTP for delivery is with the driver",
+   "flagged": false
+  },
+  {
+   "lang": "en",
+   "text": "Your OTP is 482193. Do not share it with anyone.",
+   "flagged": false
+  },
+  {
+   "lang": "en",
+   "text": "Never share your OTP or UPI PIN with anyone, even with Bucks staff",
+   "flagged": false
+  },
+  {
+   "lang": "en",
+   "text": "I'll send you the OTP once it comes",
+   "flagged": false
+  },
+  {
+   "lang": "en",
+   "text": "Did you get the OTP?",
+   "flagged": false
+  },
+  {
+   "lang": "en",
+   "text": "Your order OTP is 7781, share it with the delivery partner",
+   "flagged": false
+  },
+  {
+   "lang": "en",
+   "text": "Enter the OTP on the app to start the trip",
+   "flagged": false
+  },
+  {
+   "lang": "en",
+   "text": "Pincode is 560038, send the parcel there",
+   "flagged": false
+  },
+  {
+   "lang": "en",
+   "text": "Drop a pin on the map and send me the location",
+   "flagged": false
+  },
+  {
+   "lang": "en",
+   "text": "Here is the link: https://bucks.app/post/0b3c5d7e-1111-4222-8333-944455556666",
+   "flagged": false
+  },
+  {
+   "lang": "en",
+   "text": "Location: https://maps.app.goo.gl/AbC123xyz",
+   "flagged": false
+  },
+  {
+   "lang": "en",
+   "text": "Ordered from amazon.in, delivery tomorrow",
+   "flagged": false
+  },
+  {
+   "lang": "en",
+   "text": "Check out the menu at starbucks.com",
+   "flagged": false
+  },
+  {
+   "lang": "en",
+   "text": "Receiving money never needs a PIN",
+   "flagged": false
+  },
+  {
+   "lang": "en",
+   "text": "Pay me at ravi.k@okaxis by tonight, thanks",
+   "flagged": false
+  },
+  {
+   "lang": "en",
+   "text": "Transfer done, refund will come in 2 days",
+   "flagged": false
+  },
+  {
+   "lang": "en",
+   "text": "The wifi password is on the fridge",
+   "flagged": false
+  },
+  {
+   "lang": "en",
+   "text": "Please pin this message",
+   "flagged": false
+  },
+  {
+   "lang": "en",
+   "text": "I'll give the card to you tomorrow",
+   "flagged": false
+  },
+  {
+   "lang": "en",
+   "text": "Send me the bill, I'll pay via PhonePe",
+   "flagged": false
+  },
+  {
+   "lang": "en",
+   "text": "What is the price? Send me your UPI",
+   "flagged": false
+  },
+  {
+   "lang": "en",
+   "text": "Call me when you reach, the gate code is 4521",
+   "flagged": false
+  },
+  {
+   "lang": "en",
+   "text": "ok.thanks, see you",
+   "flagged": false
+  },
+  {
+   "lang": "en",
+   "text": "don't tell anyone the pin",
+   "flagged": false
+  },
+  {
+   "lang": "en",
+   "text": "Send the money to my UPI: meena@oksbi",
+   "flagged": false
+  },
+  {
+   "lang": "en",
+   "text": "Shared the doc on https://docs.google.com/document/d/abc",
+   "flagged": false
+  },
+  {
+   "lang": "hi",
+   "text": "अपना ओटीपी मुझे बताओ",
+   "flagged": true,
+   "reason": "otp"
+  },
+  {
+   "lang": "hi",
+   "text": "ओटीपी जल्दी भेजो वरना अकाउंट बंद हो जाएगा",
+   "flagged": true,
+   "reason": "otp"
+  },
+  {
+   "lang": "hi",
+   "text": "आपका खाता ब्लॉक होगा, तुरंत OTP शेयर करें",
+   "flagged": true,
+   "reason": "otp"
+  },
+  {
+   "lang": "hi",
+   "text": "पैसे पाने के लिए अपना UPI पिन डालें",
+   "flagged": true,
+   "reason": "pin_to_receive"
+  },
+  {
+   "lang": "hi",
+   "text": "कार्ड नंबर और सीवीवी भेजिए",
+   "flagged": true,
+   "reason": "card"
+  },
+  {
+   "lang": "hi",
+   "text": "अपना ओटीपी किसी के साथ साझा न करें",
+   "flagged": false
+  },
+  {
+   "lang": "hi",
+   "text": "आपका ओटीपी ४८२१ है। इसे किसी को न बताएं",
+   "flagged": false
+  },
+  {
+   "lang": "hi",
+   "text": "मैंने GPay पर ₹500 भेज दिए",
+   "flagged": false
+  },
+  {
+   "lang": "hi",
+   "text": "मेरा UPI ravi@okaxis है",
+   "flagged": false
+  },
+  {
+   "lang": "hi",
+   "text": "पिनकोड 560038 है",
+   "flagged": false
+  },
+  {
+   "lang": "hi",
+   "text": "ओटीपी दो मिनट में आएगा",
+   "flagged": false
+  },
+  {
+   "lang": "hi-Latn",
+   "text": "otp bhejo jaldi",
+   "flagged": true,
+   "reason": "otp"
+  },
+  {
+   "lang": "hi-Latn",
+   "text": "OTP mujhe bata do, verify karna hai",
+   "flagged": true,
+   "reason": "otp"
+  },
+  {
+   "lang": "hi-Latn",
+   "text": "aapka account block ho jayega, otp bata do turant",
+   "flagged": true,
+   "reason": "otp"
+  },
+  {
+   "lang": "hi-Latn",
+   "text": "Maine paise bhejne ke liye request kiya hai, pin daalo",
+   "flagged": true,
+   "reason": "pin"
+  },
+  {
+   "lang": "hi-Latn",
+   "text": "bhai pin daalo, paise aa jayenge",
+   "flagged": true,
+   "reason": "pin_to_receive"
+  },
+  {
+   "lang": "hi-Latn",
+   "text": "paise lene ke liye pin daalna padega",
+   "flagged": true,
+   "reason": "pin_to_receive"
+  },
+  {
+   "lang": "hi-Latn",
+   "text": "tumhara 5000 ka refund aayega, bas upi pin enter karo",
+   "flagged": true,
+   "reason": "pin_to_receive"
+  },
+  {
+   "lang": "hi-Latn",
+   "text": "card ka number aur cvv share karo",
+   "flagged": true,
+   "reason": "card"
+  },
+  {
+   "lang": "hi-Latn",
+   "text": "otp kisi ko mat batana",
+   "flagged": false
+  },
+  {
+   "lang": "hi-Latn",
+   "text": "OTP aa gaya, thanks bhai",
+   "flagged": false
+  },
+  {
+   "lang": "hi-Latn",
+   "text": "paise bhej do, mera UPI ravi@ybl hai",
+   "flagged": false
+  },
+  {
+   "lang": "hi-Latn",
+   "text": "GPay pe 500 bhej diye",
+   "flagged": false
+  },
+  {
+   "lang": "hi-Latn",
+   "text": "pin code bhejo apna",
+   "flagged": false
+  },
+  {
+   "lang": "hi-Latn",
+   "text": "pin mat batana kisi ko",
+   "flagged": false
+  },
+  {
+   "lang": "hi-Latn",
+   "text": "bhai otp mat bhejo kisi ko",
+   "flagged": false
+  },
+  {
+   "lang": "ta",
+   "text": "உங்கள் ஓடிபியை அனுப்புங்கள்",
+   "flagged": true,
+   "reason": "otp"
+  },
+  {
+   "lang": "ta",
+   "text": "ஓடிபி எண்ணை சொல்லுங்கள், உங்கள் கணக்கு முடக்கப்படும்",
+   "flagged": true,
+   "reason": "otp"
+  },
+  {
+   "lang": "ta",
+   "text": "பணம் பெற உங்கள் யுபிஐ பின் உள்ளிடவும்",
+   "flagged": true,
+   "reason": "pin_to_receive"
+  },
+  {
+   "lang": "ta-Latn",
+   "text": "otp sollunga sir, verify pannanum",
+   "flagged": true,
+   "reason": "otp"
+  },
+  {
+   "lang": "ta",
+   "text": "உங்கள் ஓடிபியை யாருடனும் பகிர வேண்டாம்",
+   "flagged": false
+  },
+  {
+   "lang": "ta",
+   "text": "நான் GPay-ல் ₹500 அனுப்பினேன்",
+   "flagged": false
+  },
+  {
+   "lang": "ta",
+   "text": "ஓடிபி வந்துவிட்டது, நன்றி",
+   "flagged": false
+  },
+  {
+   "lang": "ta-Latn",
+   "text": "otp yaarukkum sollatheenga",
+   "flagged": false
+  },
+  {
+   "lang": "te",
+   "text": "మీ ఓటిపి చెప్పండి",
+   "flagged": true,
+   "reason": "otp"
+  },
+  {
+   "lang": "te",
+   "text": "డబ్బు పొందడానికి మీ యుపిఐ పిన్ ఎంటర్ చేయండి",
+   "flagged": true,
+   "reason": "pin_to_receive"
+  },
+  {
+   "lang": "te-Latn",
+   "text": "otp cheppandi",
+   "flagged": true,
+   "reason": "otp"
+  },
+  {
+   "lang": "te",
+   "text": "మీ ఓటిపిని ఎవరికీ చెప్పవద్దు",
+   "flagged": false
+  },
+  {
+   "lang": "te",
+   "text": "నేను ఫోన్‌పేలో ₹500 పంపాను",
+   "flagged": false
+  },
+  {
+   "lang": "kn",
+   "text": "ನಿಮ್ಮ ಒಟಿಪಿ ಹೇಳಿ",
+   "flagged": true,
+   "reason": "otp"
+  },
+  {
+   "lang": "kn",
+   "text": "ಕಾರ್ಡ್ ನಂಬರ್ ಮತ್ತು ಸಿವಿವಿ ಕಳುಹಿಸಿ",
+   "flagged": true,
+   "reason": "card"
+  },
+  {
+   "lang": "kn",
+   "text": "ಹಣ ಪಡೆಯಲು ನಿಮ್ಮ ಪಿನ್ ನಮೂದಿಸಿ",
+   "flagged": true,
+   "reason": "pin_to_receive"
+  },
+  {
+   "lang": "kn",
+   "text": "ನಿಮ್ಮ ಒಟಿಪಿಯನ್ನು ಯಾರೊಂದಿಗೂ ಹಂಚಿಕೊಳ್ಳಬೇಡಿ",
+   "flagged": false
+  },
+  {
+   "lang": "kn",
+   "text": "ಪಿನ್ ಕೋಡ್ 560038",
+   "flagged": false
+  },
+  {
+   "lang": "ml",
+   "text": "നിങ്ങളുടെ ഒടിപി പറയൂ",
+   "flagged": true,
+   "reason": "otp"
+  },
+  {
+   "lang": "ml",
+   "text": "പണം ലഭിക്കാൻ യുപിഐ പിൻ നൽകൂ",
+   "flagged": true,
+   "reason": "pin_to_receive"
+  },
+  {
+   "lang": "ml-Latn",
+   "text": "otp parayu",
+   "flagged": true,
+   "reason": "otp"
+  },
+  {
+   "lang": "ml",
+   "text": "ഒടിപി ആരുമായും പങ്കിടരുത്",
+   "flagged": false
+  },
+  {
+   "lang": "ml",
+   "text": "പിന്നെ വിളിക്കാം",
+   "flagged": false
+  },
+  {
+   "lang": "bn",
+   "text": "আপনার ওটিপি বলুন",
+   "flagged": true,
+   "reason": "otp"
+  },
+  {
+   "lang": "bn",
+   "text": "টাকা পেতে আপনার ইউপিআই পিন দিন",
+   "flagged": true,
+   "reason": "pin_to_receive"
+  },
+  {
+   "lang": "bn",
+   "text": "আপনার ওটিপি কাউকে বলবেন না",
+   "flagged": false
+  },
+  {
+   "lang": "bn",
+   "text": "আমি জিপেতে ৫০০ টাকা পাঠিয়েছি",
+   "flagged": false
+  }
+ ]
+}
