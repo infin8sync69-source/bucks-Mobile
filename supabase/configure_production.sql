@@ -70,7 +70,9 @@ create trigger push_notifications_v2
     'LISTING_PAUSED',
     'RIDE_WAVE',
     'TASK_NUDGE',
-    'PRO'
+    'PRO',
+    'ASK',            -- social_wave.sql: opt-in, at most one a day
+    'MOMENT_SHARE'    -- social_wave.sql
   ))
   execute function public.push_notify();
 
