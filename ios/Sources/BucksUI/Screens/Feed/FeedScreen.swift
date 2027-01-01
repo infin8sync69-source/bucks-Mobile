@@ -231,6 +231,7 @@ struct PostCard: View {
     @Environment(\.openPerson) private var openPerson
     @Environment(\.openListing) private var openListing
     @State private var confirmDelete = false
+    @State private var showRecommenders = false
     /// QA BUG-041: my post's words can be changed; the card shows the new words at once wherever it is listed.
     @State private var edited: String?
     @State private var editing = false
@@ -272,6 +273,8 @@ struct PostCard: View {
                 }
                 PostMediaView(media: post.media)
                 // Brief 5: the balanced action bar (↑ | ↓, comments, Save, Send) and a slim comment row, in PostActionBar.swift.
+                RecommendersLink(up: post.up) { showRecommenders = true }.padding(.top, 4)
+                    .sheet(isPresented: $showRecommenders) { RecommendersSheet(postId: post.id, up: post.up, myVote: post.myVote ?? 0).presentationDetents([.medium, .large]).presentationDragIndicator(.visible) }
                 PostActionBar(post: post, shareTarget: shareTarget, onVote: onVote, onComments: onComments)
                 CommentPreviewRow(comments: post.comments, onComments: onComments)
             }

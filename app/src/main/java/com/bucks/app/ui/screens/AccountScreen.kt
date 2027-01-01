@@ -88,10 +88,11 @@ private fun CloudPersonalProfile(vm: BucksViewModel, onEditProfile: () -> Unit, 
     val ink = MaterialTheme.colorScheme.onSurface; val card = MaterialTheme.colorScheme.surface; val line = MaterialTheme.colorScheme.outline
     var tab by rememberSaveable { mutableStateOf(ProfileTab.FEED) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        ProfileMediaHeader(vm, name, me?.photoUrl, me?.coverUrl, editable = me != null, busy = social.mediaBusy,
-            onPick = { slot, picked -> social.setMyPicture(slot, picked) }, onRemove = { social.clearMyPicture(it) }, avatarSize = 88.dp,
+        // The photo and cover change in Edit profile (pilot feedback): here the picture shows my Moments, and "+" starts one.
+        ProfileMediaHeader(vm, name, me?.photoUrl, me?.coverUrl, busy = social.mediaBusy, avatarSize = 88.dp,
             hasMoments = me?.id != null && social.tray.any { it.authorId == me.id },
             onOpenMoments = me?.id?.let { id -> { onOpen(Routes.moments(id)) } },
+            onAddMoment = if (me != null) ({ onOpen(Routes.MOMENT_NEW) }) else null,
             topEnd = { Row(Modifier.padding(top = 8.dp, end = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 GlassIconButton(Icons.Outlined.Settings, stringResource(R.string.gl_cd_settings)) { onOpen(Routes.SETTINGS) }
                 InboxButton(social.unread, { onOpen(Routes.MESSAGES) }, glass = true) } },

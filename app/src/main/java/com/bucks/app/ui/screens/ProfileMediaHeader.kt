@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Fullscreen
@@ -64,6 +65,8 @@ fun ProfileMediaHeader(
     /** When true with [onOpenMoments], renders an active purple ring and tapping the avatar opens Moments. */
     hasMoments: Boolean = false,
     onOpenMoments: (() -> Unit)? = null,
+    /** My own profile: a "+" on the profile picture that starts a Moment (the photo itself changes in Edit profile). */
+    onAddMoment: (() -> Unit)? = null,
 ) {
     val ctx = LocalContext.current; val scope = rememberCoroutineScope()
     var viewing by remember { mutableStateOf<ProfileMedia.Slot?>(null) }
@@ -118,6 +121,9 @@ fun ProfileMediaHeader(
                     CircularProgressIndicator(Modifier.size(28.dp), color = Color.White, strokeWidth = 3.dp) }
             }
             if (editable) EditBadge(stringResource(R.string.g6_media_change_photo), Modifier.align(Alignment.BottomEnd)) { menu = ProfileMedia.Slot.PHOTO }
+            else if (onAddMoment != null) Box(Modifier.align(Alignment.BottomEnd).size(30.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary)
+                .border(2.dp, MaterialTheme.colorScheme.background, CircleShape).clickable(onClickLabel = stringResource(R.string.profile_add_moment), role = Role.Button, onClick = onAddMoment),
+                contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Add, stringResource(R.string.profile_add_moment), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onPrimary) }
         }
         Box(Modifier.align(Alignment.BottomEnd).padding(end = Gutter, bottom = 6.dp)) { bottomEnd() }
     }

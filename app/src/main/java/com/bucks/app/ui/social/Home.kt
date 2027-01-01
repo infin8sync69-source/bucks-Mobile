@@ -139,7 +139,7 @@ fun SocialPostCard(vm: BucksViewModel, p: FeedRow, onVote: (Int) -> Unit, onComm
     val mine = p.authorId == social.me?.id
     val hasPage = !p.listingId.isNullOrBlank()
     val pageId = p.listingId.orEmpty()
-    var menu by remember { mutableStateOf(false) }; var confirmDelete by remember { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }; var confirmDelete by remember { mutableStateOf(false) }; var showRecommenders by remember { mutableStateOf(false) }
     Surface(color = MaterialTheme.colorScheme.surface, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
         Column(Modifier.padding(vertical = 12.dp)) {
             header?.let { Box(Modifier.padding(start = 14.dp, end = 14.dp, bottom = 10.dp)) { it() } }
@@ -175,6 +175,7 @@ fun SocialPostCard(vm: BucksViewModel, p: FeedRow, onVote: (Int) -> Unit, onComm
             }
             if (p.body.isNotBlank()) Text(p.body, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(horizontal = 14.dp).padding(top = 10.dp))
             Box(Modifier.padding(horizontal = 14.dp)) { PostMedia(vm, p.media, vote = com.bucks.app.ui.ViewerVote(p.up, p.down, p.myVote ?: 0, onVote = onVote), onOpen = onOpenMedia) }
+            RecommendersLink(p.up, Modifier.padding(horizontal = 14.dp).padding(top = 4.dp)) { showRecommenders = true }
             Row(Modifier.padding(start = 8.dp, end = 4.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 VotePill(p.myVote ?: 0, p.up, p.down, onVote = onVote)
                 Spacer(Modifier.width(6.dp))
@@ -185,6 +186,7 @@ fun SocialPostCard(vm: BucksViewModel, p: FeedRow, onVote: (Int) -> Unit, onComm
             }
         }
     }
+    if (showRecommenders) RecommendersSheet(vm, p.id, p.up, p.myVote ?: 0) { showRecommenders = false }
     if (confirmDelete) AlertDialog(onDismissRequest = { confirmDelete = false }, title = { Text(stringResource(R.string.g1_home_delete_title)) }, text = { Text(stringResource(R.string.g1_home_delete_body)) },
         confirmButton = { TextButton({ confirmDelete = false; onDelete() }) { Text(stringResource(R.string.g1_action_delete), color = MaterialTheme.colorScheme.error) } }, dismissButton = { TextButton({ confirmDelete = false }) { Text(stringResource(R.string.g1_action_cancel)) } })
 }

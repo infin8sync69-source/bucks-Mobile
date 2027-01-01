@@ -184,7 +184,13 @@ fun CreateProfileScreen(vm: BucksViewModel, onDone: () -> Unit, showToast: (Stri
             when (step) {
                 1 -> {
                     Headline(if (u == null) stringResource(R.string.g8_profile_name_title) else stringResource(R.string.g8_edit_profile)); Muted(stringResource(R.string.g8_profile_name_sub), Modifier.padding(top = 8.dp, bottom = 24.dp))
-                    Box(Modifier.fillMaxWidth().padding(bottom = 20.dp), contentAlignment = Alignment.Center) { Avatar(if (name.isBlank()) "?" else initials(name), size = 84) }
+                    // Editing a cloud profile: the photo and cover are changed here (the profile itself only shows them).
+                    val cloudMe = vm.social.me
+                    if (u != null && vm.social.enabled && cloudMe != null) Box(Modifier.padding(bottom = 20.dp)) {
+                        ProfileMediaHeader(vm, name, cloudMe.photoUrl, cloudMe.coverUrl, editable = true, busy = vm.social.mediaBusy, coverHeight = 120.dp, avatarSize = 84.dp,
+                            onPick = { slot, picked -> vm.social.setMyPicture(slot, picked) }, onRemove = { vm.social.clearMyPicture(it) })
+                    }
+                    else Box(Modifier.fillMaxWidth().padding(bottom = 20.dp), contentAlignment = Alignment.Center) { Avatar(if (name.isBlank()) "?" else initials(name), size = 84) }
                     BucksField(name, { name = it }, stringResource(R.string.g8_full_name), stringResource(R.string.g8_full_name_hint))
                     PrimaryButton(stringResource(R.string.g8_continue)) { if (name.isBlank()) showToast(addName) else step = 2 }
                 }
