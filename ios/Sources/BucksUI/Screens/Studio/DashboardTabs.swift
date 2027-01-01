@@ -253,6 +253,7 @@ struct FeedManageTab: View {
 // MARK: Reviews and recommendations
 
 struct ReviewsManageTab: View {
+    @Environment(AppSession.self) private var session
     let m: ListingsStore
     let l: ListingRow
 
@@ -276,7 +277,7 @@ struct ReviewsManageTab: View {
                     ForEach(rows ?? []) { r in
                         let up = r.vote > 0
                         HStack(alignment: .top, spacing: 12) {
-                            Avatar(initials: initials(m.nameOf(r.authorId)), size: 40).opensProfile(r.authorId, name: m.nameOf(r.authorId))
+                            Avatar(initials: initials(m.nameOf(r.authorId)), size: 40, photoUrl: session.social.photoOf(r.authorId)).opensProfile(r.authorId, name: m.nameOf(r.authorId))
                             VStack(alignment: .leading, spacing: 0) {
                                 Text(m.nameOf(r.authorId)).bucks(.titleSmall).foregroundStyle(BucksColor.onSurface).opensProfile(r.authorId, name: m.nameOf(r.authorId))
                                 Muted(Studio.ago(r.createdAt))

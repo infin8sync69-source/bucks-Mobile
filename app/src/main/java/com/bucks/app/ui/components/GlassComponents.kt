@@ -28,6 +28,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -326,10 +327,16 @@ fun RecommendLine(up: Int, down: Int, mine: Int?, modifier: Modifier = Modifier,
 @Composable
 fun ActionTile(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, modifier: Modifier = Modifier, on: Boolean = false, busy: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
     val shape = RoundedCornerShape(16.dp); val ink = MaterialTheme.colorScheme.onSurface
+    // Five tiles in a row (a page with a phone number) leave each one narrow: the label stays on one line and
+    // shrinks to fit rather than wrapping, so every tile keeps the same height.
+    val base = MaterialTheme.typography.labelMedium
+    var scale by remember(label) { mutableFloatStateOf(1f) }
     Column(modifier.heightIn(min = 56.dp).clip(shape).background(if (on) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface)
         .border(1.dp, MaterialTheme.colorScheme.outline, shape).clickable(enabled = enabled && !busy, role = Role.Button, onClick = onClick).padding(horizontal = 4.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
         if (busy) androidx.compose.material3.CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = ink) else Icon(icon, null, Modifier.size(18.dp), tint = ink)
-        Text(label, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = ink, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = 2.dp))
+        Text(label, style = base.copy(fontWeight = FontWeight.Bold, fontSize = base.fontSize * scale), color = ink, maxLines = 1, softWrap = false,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = 2.dp),
+            onTextLayout = { if (it.hasVisualOverflow && scale > 0.75f) scale -= 0.05f })
     }
 }

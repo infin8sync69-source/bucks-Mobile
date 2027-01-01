@@ -11,14 +11,14 @@ extension DispatchTests {
         let d = UserDefaults(suiteName: suite)!
         defer { d.removePersistentDomain(forName: suite) }
         let p = Prefs(defaults: d)
-        #expect(p.theme == .system); #expect(p.textSize == .normal); #expect(p.mediaDownload == .wifi)
-        #expect(!p.reduceMotion); #expect(!p.dataSaver); #expect(p.language == "en"); #expect(p.forcedDark == nil); #expect(p.textScale == 1)
+        #expect(p.theme == .light); #expect(p.textSize == .normal); #expect(p.mediaDownload == .wifi)
+        #expect(!p.reduceMotion); #expect(!p.dataSaver); #expect(p.language == "en"); #expect(p.forcedDark == false); #expect(p.textScale == 1)
         p.chooseTheme(.dark); p.chooseTextSize(.huge); p.chooseMediaDownload(.never); p.enableReduceMotion(true); p.enableDataSaver(true); p.chooseLanguage("kn")
         let q = Prefs(defaults: d)
         #expect(q.theme == .dark); #expect(q.forcedDark == true); #expect(q.textSize == .huge); #expect(q.textScale == 1.3)
         #expect(q.mediaDownload == .never); #expect(q.reduceMotion); #expect(q.dataSaver); #expect(q.language == "kn")
         d.set("garbage", forKey: "theme")
-        #expect(Prefs(defaults: d).theme == .system)
+        #expect(Prefs(defaults: d).theme == .light)
         #expect(Prefs.TextSize.small.scale == 0.9); #expect(Prefs.TextSize.large.scale == 1.15)
     }
 

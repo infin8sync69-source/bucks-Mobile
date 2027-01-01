@@ -316,7 +316,7 @@ fun CloudFeedScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Un
     ContentColumn(Modifier.fillMaxHeight()) {
         GlassLargeTitle(stringResource(R.string.g2_feed_title)) {
             IconButton(onClick = { compose = true }) { Icon(Icons.Rounded.Add, stringResource(R.string.g5_cd_create_post)) }
-            IconButton(onClick = onMessages) { BadgedIcon(androidx.compose.material.icons.Icons.Outlined.Inbox, stringResource(R.string.g4_cd_messages), social.unread, size = 24) }
+            InboxButton(social.unread, onMessages)
         }
         // No sort or kind chips above Moments (QA BUG-074): the Feed is newest first.
         LazyColumn {
@@ -475,7 +475,6 @@ fun CloudPostCard(vm: BucksViewModel, p: FeedRow, onVote: (Int) -> Unit, onComme
             Row(Modifier.minimumInteractiveComponentSize().clip(MaterialTheme.shapes.small).clickable(onClick = onComments).padding(6.dp), verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Rounded.ChatBubbleOutline, stringResource(R.string.g2_comments), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant); Text(" ${p.comments}", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge) }
             IconButton(onClick = shareIt) { Icon(Icons.Rounded.IosShare, stringResource(R.string.g2_cd_share), Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
-        InlineCommentBox(Modifier.padding(top = 2.dp)) { vm.social.comment(p.id, it) {} }
     }
     Divider()
 }
@@ -507,6 +506,7 @@ fun NewPostSheet(vm: BucksViewModel, onDismiss: () -> Unit) {
     var visibility by remember { mutableStateOf(drafts.getString("vis", "LOCAL") ?: "LOCAL") }
     var asListingId by remember { mutableStateOf<String?>(null) }
     var photos by remember { mutableStateOf<List<Picked>>(emptyList()) }
+    var editingPhoto by remember { mutableStateOf<Int?>(null) }
     val myPages = vm.myListings.listings.filter { it.status == "LIVE" && (it.kind == "BUSINESS" || it.kind == "SKILL") }
     LaunchedEffect(text, visibility) { drafts.edit().putString("body", text).putString("vis", visibility).apply() }
     // Up to 10 attachments (1 MP4 video up to 30 MB, PDFs up to 15 MB, images compressed on-device).
@@ -563,9 +563,12 @@ fun NewPostSheet(vm: BucksViewModel, onDismiss: () -> Unit) {
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 photos.forEachIndexed { idx, p ->
                     val mb = "%.1f MB".format(p.bytes.size / (1024f * 1024f))
-                    Box(Modifier.size(84.dp).clip(MaterialTheme.shapes.medium).background(MaterialTheme.colorScheme.surfaceContainer)) {
+                    Box(Modifier.size(84.dp).clip(MaterialTheme.shapes.medium).background(MaterialTheme.colorScheme.surfaceContainer)
+                        .then(if (p.isImage) Modifier.clickable(onClickLabel = stringResource(R.string.media_edit)) { editingPhoto = idx } else Modifier)) {
                         when {
-                            p.isImage -> AsyncImage(p.bytes, p.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                            // A photo opens the editor (turn, crop) on a tap; the pencil says so.
+                            p.isImage -> { AsyncImage(p.bytes, p.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                                Icon(Icons.Rounded.Edit, null, Modifier.align(Alignment.BottomStart).padding(4.dp).size(20.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.65f)).padding(3.dp), tint = Color.White) }
                             p.mime == "application/pdf" -> Box(Modifier.fillMaxSize().padding(6.dp), contentAlignment = Alignment.Center) {
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                     Icon(Icons.Rounded.PictureAsPdf, null, tint = MaterialTheme.colorScheme.primary)
@@ -591,6 +594,7 @@ fun NewPostSheet(vm: BucksViewModel, onDismiss: () -> Unit) {
             SmallButton(if (photos.isEmpty()) stringResource(R.string.g2_gallery) else pluralStringResource(R.plurals.g2_attached, photos.size, photos.size), tonal = true) { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) }
             SmallButton("PDF", tonal = true) { pickPdf.launch(arrayOf("application/pdf")) }
         }
+        editingPhoto?.let { i -> photos.getOrNull(i)?.let { p -> MediaPreview(p, withCaption = false, onDone = { out, _ -> photos = photos.mapIndexed { j, q -> if (j == i) out else q }; editingPhoto = null }, onCancel = { editingPhoto = null }) } }
         PrimaryButton(if (social.busy) stringResource(R.string.g2_posting) else stringResource(R.string.g2_post_action), Modifier.padding(top = 14.dp), enabled = !social.busy && (text.isNotBlank() || photos.isNotEmpty())) {
             val cleanBody = text.trim()
             social.post(cleanBody, photos, visibility, s.user?.area?.substringBefore(',') ?: "", listingId = asListingId)
@@ -744,9 +748,11 @@ fun CloudMessagesScreen(vm: BucksViewModel, onBack: (() -> Unit)?, onOpen: (Stri
         SegmentedControl(listOf(stringResource(R.string.g2_messages) + (if (chatUnread > 0) " · $chatUnread" else ""), stringResource(R.string.gl_inbox_alerts) + (if (social.notesUnread > 0) " · ${social.notesUnread}" else "")),
             tab, { tab = it }, Modifier.padding(horizontal = Gutter, vertical = 8.dp))
         if (tab == 1) NotificationsList(vm, onRoute) else {
-        if (social.inbox.isEmpty()) Column(Modifier.padding(Gutter)) { Muted(stringResource(R.string.g2_inbox_empty))
-            SmallButton(stringResource(R.string.g2_new_group), Modifier.padding(top = 12.dp), tonal = true, onClick = onNewGroup) }
-        LazyColumn { items(social.inbox.filter { !it.archived }, key = { it.conversationId }) { c ->
+        if (social.inbox.isEmpty()) Muted(stringResource(R.string.g2_inbox_empty), Modifier.padding(horizontal = Gutter, vertical = 8.dp))
+        LazyColumn {
+          // Starting a group is a labelled row at the top, not only an icon in the bar (pilot feedback: it wasn't found).
+          item(key = "new-group") { ListRow(stringResource(R.string.g2_new_group), stringResource(R.string.messages_new_group_sub), leading = { Avatar(icon = Icons.Rounded.GroupAdd) }, onClick = onNewGroup); Divider() }
+          items(social.inbox.filter { !it.archived }, key = { it.conversationId }) { c ->
             // A listing chat names the customer for the people who run the listing (the server fills other_* only for them); customers see the listing.
             val customerRow = c.kind == "LISTING" && c.otherName != null
             val name = c.otherName ?: c.title ?: stringResource(if (c.kind == "GROUP") R.string.g2_group else R.string.g2_chat)
@@ -793,24 +799,35 @@ private fun PeoplePicker(people: List<ProfileRow>, selected: Set<String>, onTogg
 
 /** Start a group: name it, tick synced people, Create. Only people synced with you can be members. */
 @Composable
-fun NewGroupScreen(vm: BucksViewModel, onBack: () -> Unit, onCreated: (String) -> Unit) {
+fun NewGroupScreen(vm: BucksViewModel, onBack: () -> Unit, onCreated: (String) -> Unit, onSync: (() -> Unit)? = null) {
     val social = vm.social
     var title by remember { mutableStateOf("") }; var selected by remember { mutableStateOf<Set<String>>(emptySet()) }; var creating by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { social.refreshSyncs() }
     ContentColumn(Modifier.fillMaxHeight()) { BucksTopBar(stringResource(R.string.g2_new_group), onBack = onBack)
         Column(Modifier.weight(1f)) {
             Column(Modifier.padding(horizontal = Gutter)) {
-                BucksField(title, { title = it.take(60) }, label = stringResource(R.string.g2_group_name), placeholder = stringResource(R.string.g2_group_name_hint))
+                // The name is optional: left blank, the group is named after its first members.
+                BucksField(title, { title = it.take(60) }, label = stringResource(R.string.group_name_optional), placeholder = stringResource(R.string.group_name_optional_hint))
                 Label(stringResource(R.string.g2_people)); Muted(stringResource(R.string.g2_group_only_synced), Modifier.padding(bottom = 8.dp))
             }
             PeoplePicker(social.synced, selected, onToggle = { id -> selected = if (id in selected) selected - id else selected + id }, modifier = Modifier.weight(1f),
                 emptyText = stringResource(R.string.g2_group_none_synced))
+            if (social.synced.isEmpty() && onSync != null) SmallButton(stringResource(R.string.group_sync_first), Modifier.padding(horizontal = Gutter), tonal = true, onClick = onSync)
         }
         Column(Modifier.padding(Gutter)) {
-            PrimaryButton(when { creating -> stringResource(R.string.g2_creating); selected.isEmpty() -> stringResource(R.string.g2_create_group); else -> pluralStringResource(R.plurals.g2_create_group_with, selected.size, selected.size) }, enabled = title.isNotBlank() && selected.isNotEmpty() && !creating) {
-                creating = true; social.createGroup(title, selected.toList(), onCreated = onCreated, onFailed = { creating = false }) }
+            PrimaryButton(when { creating -> stringResource(R.string.g2_creating); selected.isEmpty() -> stringResource(R.string.g2_create_group); else -> pluralStringResource(R.plurals.g2_create_group_with, selected.size, selected.size) }, enabled = selected.isNotEmpty() && !creating) {
+                val name = title.trim().ifBlank { defaultGroupName(social.synced.filter { it.id in selected }.map { it.name }) }
+                creating = true; social.createGroup(name, selected.toList(), onCreated = onCreated, onFailed = { creating = false }) }
         }
     }
+}
+
+/** A group with no name given: its first members' first names, at most 60 characters ("Asha, Ravi and 2 more"). */
+internal fun defaultGroupName(names: List<String>): String {
+    val first = names.map { it.trim().substringBefore(' ') }.filter { it.isNotBlank() }
+    val shown = first.take(3); val more = first.size - shown.size
+    val base = when { shown.isEmpty() -> "Group"; more > 0 -> shown.joinToString(", ") + " and $more more"; shown.size == 1 -> shown[0]; else -> shown.dropLast(1).joinToString(", ") + " and " + shown.last() }
+    return base.take(60)
 }
 
 /** Title row for a group or listing chat: the title itself opens the members sheet or the listing. */
@@ -913,7 +930,10 @@ fun CloudChatScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onOpenLi
     // Reply to a message: from a swipe right on it, or Reply in its menu. Editing gives way, and the keyboard comes up.
     fun startReply(m: MessageRow) { if (editing != null) { editing = null; text = "" }; replyTo = m; runCatching { composerFocus.requestFocus() } }
 
-    fun sendPicked(u: Uri) { val f = Upload.read(ctx, u); when { f == null -> vm.toast(Str.get(R.string.g2_chat_file_open_failed)); f.bytes.size > 25 * 1024 * 1024 -> vm.toast(Str.get(R.string.g2_chat_file_limit)); else -> social.sendFile(id, f) } }
+    // Photos and videos open a preview first (turn, crop, caption); other files go straight away.
+    var preview by remember { mutableStateOf<Picked?>(null) }
+    var forwarding by remember { mutableStateOf<MessageRow?>(null) }
+    fun sendPicked(u: Uri) { val f = Upload.read(ctx, u); when { f == null -> vm.toast(Str.get(R.string.g2_chat_file_open_failed)); f.bytes.size > 25 * 1024 * 1024 -> vm.toast(Str.get(R.string.g2_chat_file_limit)); f.isImage || f.isVideo -> preview = f; else -> social.sendFile(id, f) } }
     val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let { sendPicked(it) } }
     val camera = com.bucks.app.ui.rememberCamera(onError = { vm.toast(it) }, onPhoto = { sendPicked(it) }, onVideo = { sendPicked(it) })
     val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { sendPicked(it) } }
@@ -1192,6 +1212,9 @@ fun CloudChatScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onOpenLi
         }
     }
     viewing?.let { (path, mime, _) -> com.bucks.app.ui.AttachmentViewer(vm, "chat", path, mime) { viewing = null } }
+    preview?.let { p -> MediaPreview(p, onDone = { out, caption -> preview = null
+        if (out.bytes.size > 25 * 1024 * 1024) vm.toast(Str.get(R.string.g2_chat_file_limit)) else social.sendFile(id, out, caption) }, onCancel = { preview = null }) }
+    forwarding?.let { m -> ForwardSheet(vm, m, exclude = id) { forwarding = null } }
     reading?.let { (path, name) -> PdfReader(vm, "chat", path, name) { reading = null } }
     infoFor?.let { m -> MessageInfoSheet(vm, m) { infoFor = null } }
     // Long press: one sheet with everything that can be done to a message.
@@ -1202,6 +1225,7 @@ fun CloudChatScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onOpenLi
                 ListItem(headlineContent = { Text(label, color = if (danger) MaterialTheme.colorScheme.error else Color.Unspecified) }, leadingContent = { Icon(icon, null, tint = if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant) },
                     modifier = Modifier.clickable { actionsFor = null; onClick() })
             action(Icons.Rounded.Reply, stringResource(R.string.chat_reply)) { startReply(m) }
+            if (m.attachment?.s("type") != "call" && (m.body.isNotBlank() || m.attachment != null)) action(Icons.Rounded.Forward, stringResource(R.string.chat_forward)) { forwarding = m }
             if (m.body.isNotBlank()) action(Icons.Rounded.ContentCopy, stringResource(R.string.chat_copy)) { clipboard.setText(androidx.compose.ui.text.AnnotatedString(m.body)); vm.toast(Str.get(R.string.chat_copied)) }
             if (mine) action(Icons.Rounded.Info, stringResource(R.string.chat_info)) { infoFor = m }
             if (mine && m.body.isNotBlank() && m.card == null) action(Icons.Rounded.Edit, stringResource(R.string.g2_edit)) { replyTo = null; editing = m; text = m.body }
@@ -1211,6 +1235,30 @@ fun CloudChatScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onOpenLi
     }
     if (showMembers) MembersSheet(vm, id, kind, title, members, onReload = { scope.launch { members = runCatching { social.members(id) }.getOrDefault(emptyList()) } },
         onRenamed = { conv = conv?.copy(title = it) }, onLeft = { showMembers = false; onBack() }, onOpenListing = listingId?.let { l -> { onOpenListing(l) } }, onDismiss = { showMembers = false })
+}
+
+/** Forward a message: tick one or more of my chats, then Send. Sending happens on this phone (Social.forward). */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ForwardSheet(vm: BucksViewModel, m: MessageRow, exclude: String, onDismiss: () -> Unit) {
+    val social = vm.social; var picked by remember { mutableStateOf<Set<String>>(emptySet()) }; var sending by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { social.refreshInbox() }
+    val chats = social.inbox.filter { !it.archived && it.conversationId != exclude }
+    ModalBottomSheet(onDismissRequest = { if (!sending) onDismiss() }, dragHandle = { SheetCloseHandle { if (!sending) onDismiss() } }) { Column(Modifier.padding(bottom = 24.dp)) {
+        Text(stringResource(R.string.chat_forward_to), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 24.dp))
+        Text(messageSummary(m), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
+        if (chats.isEmpty()) Muted(stringResource(R.string.chat_forward_none), Modifier.padding(horizontal = 24.dp, vertical = 12.dp))
+        LazyColumn(Modifier.heightIn(max = 420.dp)) { items(chats, key = { it.conversationId }) { c ->
+            val name = c.otherName ?: c.title ?: stringResource(if (c.kind == "GROUP") R.string.g2_group else R.string.g2_chat)
+            fun toggle() { picked = if (c.conversationId in picked) picked - c.conversationId else picked + c.conversationId }
+            ListRow(name, null, leading = { if (c.kind == "GROUP") Avatar(icon = Icons.Rounded.Group, size = 40) else Avatar(initials(name), size = 40, photoUrl = c.otherId?.let { social.photoOf(it) }) },
+                trailing = { Checkbox(checked = c.conversationId in picked, onCheckedChange = { toggle() }) }, onClick = { toggle() })
+        } }
+        PrimaryButton(if (picked.isEmpty()) stringResource(R.string.chat_forward) else pluralStringResource(R.plurals.chat_forward_send, picked.size, picked.size), Modifier.padding(horizontal = 20.dp).padding(top = 12.dp), enabled = picked.isNotEmpty() && !sending) {
+            sending = true
+            social.forward(m, picked.toList()) { n -> sending = false; if (n > 0) { vm.toast(Str.plural(R.plurals.chat_forwarded, n, n)); onDismiss() } }
+        }
+    } }
 }
 
 /** Who's in a group or listing chat. Groups: add synced people, rename, admins remove, anyone leaves. */

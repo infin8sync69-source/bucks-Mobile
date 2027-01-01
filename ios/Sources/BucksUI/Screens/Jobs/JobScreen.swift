@@ -160,7 +160,7 @@ private struct ApplicationCard: View {
         BucksCard {
             HStack(spacing: 0) {
                 HStack(spacing: 0) {
-                Avatar(initials: initials(name.isEmpty ? "?" : name), size: 40)
+                Avatar(initials: initials(name.isEmpty ? "?" : name), size: 40, photoUrl: session.social.photoOf(a.applicantId))
                 VStack(alignment: .leading, spacing: 0) {
                     Text(name).bucks(.titleMedium).foregroundStyle(BucksColor.onSurface)
                     Muted("Applied \(JobsStore.timeSince(a.createdAt))")

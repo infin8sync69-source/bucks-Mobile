@@ -58,7 +58,8 @@ public final class Prefs {
     /// `glass`: kept for call-site compatibility (GlassSwitch). New installs default to Purple; saved choices persist.
     public init(defaults: UserDefaults = .standard, glass: Bool = GlassSwitch.isOn) {
         self.defaults = defaults
-        theme = Theme(rawValue: defaults.string(forKey: "theme") ?? "") ?? .system
+        // Light unless the person picked a theme (System included) in Settings.
+        theme = Theme(rawValue: defaults.string(forKey: "theme") ?? "") ?? .light
         let chosen = Accent(rawValue: defaults.string(forKey: "accent") ?? "") ?? .purple
         accent = chosen
         AccentState.index = chosen.index

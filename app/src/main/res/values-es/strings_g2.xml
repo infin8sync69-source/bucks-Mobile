@@ -137,7 +137,6 @@
     <string name="g2_cd_clear">Borrar</string>
     <string name="g2_picker_no_match">Nadie sincronizado contigo coincide con \"%1$s\".</string>
     <string name="g2_group_name">Nombre del grupo</string>
-    <string name="g2_group_name_hint">Fútbol del domingo, vecinos de la cuadra, equipo de la tienda</string>
     <string name="g2_people">Personas</string>
     <string name="g2_group_only_synced">Solo pueden unirse personas sincronizadas contigo. Pídeles a los demás que se sincronicen contigo primero.</string>
     <string name="g2_group_none_synced">Aún nadie está sincronizado contigo. Abre Sincronizar desde Mensajes, comparte tu Bucks ID y vuelve para crear un grupo.</string>

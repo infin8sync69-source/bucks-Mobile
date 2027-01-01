@@ -137,7 +137,6 @@
     <string name="g2_cd_clear">മായ്ക്കുക</string>
     <string name="g2_picker_no_match">നിങ്ങളുമായി സിങ്ക് ചെയ്തവരിൽ \"%1$s\" ആരുമില്ല.</string>
     <string name="g2_group_name">ഗ്രൂപ്പിന്റെ പേര്</string>
-    <string name="g2_group_name_hint">ഞായറാഴ്ച ക്രിക്കറ്റ്, 4th ക്രോസ് അയൽക്കാർ, ഷോപ്പ് സ്റ്റാഫ്</string>
     <string name="g2_people">ആളുകൾ</string>
     <string name="g2_group_only_synced">നിങ്ങളുമായി സിങ്ക് ചെയ്തവർക്ക് മാത്രമേ ചേരാനാകൂ. മറ്റുള്ളവരോട് ആദ്യം നിങ്ങളുമായി സിങ്ക് ചെയ്യാൻ പറയുക.</string>
     <string name="g2_group_none_synced">ഇതുവരെ ആരും നിങ്ങളുമായി സിങ്ക് ചെയ്തിട്ടില്ല. മെസേജുകളിൽ നിന്ന് സിങ്ക് തുറന്ന് Bucks ID ഷെയർ ചെയ്യുക, എന്നിട്ട് ഗ്രൂപ്പ് ഉണ്ടാക്കാൻ തിരികെ വരിക.</string>
