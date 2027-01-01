@@ -468,7 +468,7 @@ private struct ExplorePinnedPlayer: View {
                     HStack(spacing: 8) {
                         VotePill(my: post.myVote ?? 0, up: post.up, down: post.down, onVote: onVote)
                         SmallButton(post.comments > 0 ? "Comments (\(post.comments))" : "Comments", tonal: true, action: onComments)
-                        BucksShareButton(target: { var t = ShareTarget.post(id: post.id, who: post.who, body: post.body, visibility: post.visibility); t.external = "\(title) · \(post.who)"; return t }()) {
+                        BucksShareButton(target: { var t = ShareTarget.post(id: post.id, who: post.who, author: post.authorName, body: post.body, visibility: post.visibility); t.external = "\(title) · \(post.who)"; return t }()) {
                             Text("Share").font(.bucks(.labelMedium)).fontWeight(.bold).foregroundStyle(BucksColor.onSecondaryContainer)
                                 .padding(.horizontal, 14).frame(minHeight: 38)
                                 .background(Capsule().fill(BucksColor.secondaryContainer))

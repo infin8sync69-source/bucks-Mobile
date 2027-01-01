@@ -82,6 +82,10 @@ An app hides a feature while its switch is 0. Refusals for a switch that is off 
   - An ask is reported as a `POST`.
 - `delete_my_account` removes saves, plan replies and the person's plans. Their messages' cards are cleared along with the messages.
 
+## Known limit: cards and end-to-end encryption
+
+`card_guard` refuses a card whose `body` has no link, so accepting a card reads the chat body on the server. Once direct and group chats are encrypted (Wave 2), that check can't run there: drop it for encrypted conversations (keep the `{kind, id}` and visibility checks) before the encryption work ships. A card's fallback line names a post's author and words only for PUBLIC posts; any other post says "A post on Bucks", because everyone in the chat, push previews and older builds read that line.
+
 ## Known limit: Plans and end-to-end encryption
 
 A plan's title, places and times live in `chat_plans` in plain text, and `create_plan` writes its chat message on the server. Once chats are encrypted, that is a readable copy of private chat. Before the encryption work (Wave 2), decide between two options:

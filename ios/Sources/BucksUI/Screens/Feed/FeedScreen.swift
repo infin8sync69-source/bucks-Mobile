@@ -226,7 +226,7 @@ struct PostCard: View {
     private var mine: Bool { post.authorId == session.me?.id }
     private var text: String { edited ?? post.body }
     /// Share opens the Bucks share drawer (social wave 1), or the phone's share sheet while the drawer is switched off.
-    private var shareTarget: ShareTarget { .post(id: post.id, who: post.listingTitle ?? post.authorName, body: text, visibility: post.visibility) }
+    private var shareTarget: ShareTarget { .post(id: post.id, who: post.listingTitle ?? post.authorName, author: post.authorName, body: text, visibility: post.visibility) }
 
     /// The post's ⋯ menu (QA BUG-052): share and copy for every post; delete, after a confirm, on mine; profile, report and block on others'.
     @ViewBuilder private var menuItems: some View {

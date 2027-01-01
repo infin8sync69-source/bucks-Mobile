@@ -159,7 +159,9 @@ fun PostToMomentScreen(vm: BucksViewModel, postId: String, onClose: () -> Unit) 
                 val bytes = withContext(Dispatchers.Default) { MomentSticker.jpeg(img) }
                 val path = "$me/${UUID.randomUUID().toString().replace("-", "")}.jpg"
                 Backend.upload("moments", path, bytes)
-                Backend.postMomentFromPost(me, path, "", social.settings?.momentsAudience ?: "SYNCED", p.id)
+                // A Nearby Moment needs a place, and this one has none: it goes to my Syncs (or Close friends) instead.
+                val audience = (social.settings?.momentsAudience ?: "SYNCED").let { if (it == "LOCAL") "SYNCED" else it }
+                Backend.postMomentFromPost(me, path, "", audience, p.id)
             }.onSuccess { com.bucks.app.data.Analytics.log(com.bucks.app.data.Analytics.MOMENT_CREATED, "from_post" to true); vm.toast(Str.get(R.string.sw_moment_shared)); social.refreshTray(); onClose() }
              .onFailure { vm.toast(friendlyError(it)) }
             posting = false

@@ -24,11 +24,14 @@ struct BucksShareButton<Label: View>: View {
 }
 
 extension ShareTarget {
-    /// What the share drawer needs for a post: its card, a short line for the fallback text, and the old share sheet text.
-    static func post(id: String, who: String, body: String, visibility: String) -> ShareTarget {
+    /// What the share drawer needs for a post: its card, a line for the fallback text, and today's share sheet text (`author`).
+    /// The fallback line is read by anyone in the chat, in push previews and on older builds, including people the post isn't shown
+    /// to: only a PUBLIC post puts its author and words there; any other post says "A post on Bucks".
+    static func post(id: String, who: String, author: String, body: String, visibility: String) -> ShareTarget {
+        let isPublic = visibility == "PUBLIC"
         let snippet = String(body.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "\n", with: " ").prefix(60))
-        return ShareTarget(ref: CardRef("post", id), title: [who, snippet].filter { !$0.isEmpty }.joined(separator: ": "),
-                           external: "\(who) on Bucks: \(body)", publicPost: visibility == "PUBLIC")
+        return ShareTarget(ref: CardRef("post", id), title: isPublic ? [who, snippet].filter { !$0.isEmpty }.joined(separator: ": ") : "A post on Bucks",
+                           external: "\(author) on Bucks: \(body)", publicPost: isPublic)
     }
 }
 

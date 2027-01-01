@@ -601,9 +601,7 @@ fun NewPostSheet(vm: BucksViewModel, onDismiss: () -> Unit) {
 }
 
 /** What the share drawer needs for a post: its card, a short line for the fallback text, and the old share sheet text. */
-fun postShareTarget(p: FeedRow) = com.bucks.app.ui.social.ShareTarget(CardRef("post", p.id),
-    title = listOf(p.listingTitle ?: p.authorName, p.body.trim().replace('\n', ' ').take(60)).filter { it.isNotBlank() }.joinToString(": "),
-    external = Str.get(R.string.g2_share_post, p.authorName, p.body), publicPost = p.visibility == "PUBLIC")
+fun postShareTarget(p: FeedRow) = com.bucks.app.ui.social.postTarget(p.id, p.listingTitle ?: p.authorName, p.body, p.visibility, Str.get(R.string.g2_share_post, p.authorName, p.body))
 
 /* ---------- MOMENTS: viewer and composer ---------- */
 
@@ -1068,7 +1066,7 @@ fun CloudChatScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onOpenLi
                                             Column(Modifier.padding(start = 10.dp)) { Text(name, style = MaterialTheme.typography.titleSmall, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis); Text(humanSize(a.s("size").toLongOrNull() ?: 0), style = MaterialTheme.typography.labelSmall, color = fg.copy(alpha = .8f)) } }
                                     } }
                                 val cardRef = if (m.deletedAt == null) CardRef.of(m.card) else null
-                                cardRef?.let { ref -> Box(Modifier.padding(2.dp)) { com.bucks.app.ui.social.ChatCard(vm, ref, cards.resolved[ref], fg, onOpen = { vm.open(it) }, onVoted = { cards.refresh(ref) }) } }
+                                cardRef?.let { ref -> Box(Modifier.padding(2.dp)) { com.bucks.app.ui.social.ChatCard(vm, ref, cards.resolved[ref], fg, onOpen = { vm.open(it) }, onVoted = { cards.refresh(ref) }, onLongPress = { actionsFor = m }) } }
                                 val shownBody = cardRef?.let { CardText.note(m.body, it) } ?: m.body
                                 if (m.deletedAt == null && m.momentId != null) Text(stringResource(R.string.chat_moment_reply), style = MaterialTheme.typography.labelSmall, color = fg.copy(alpha = .75f), modifier = Modifier.padding(start = 9.dp, end = 9.dp, top = 5.dp))
                                 if (m.deletedAt != null) Text(stringResource(R.string.g2_message_deleted), style = MaterialTheme.typography.bodyMedium.copy(fontStyle = androidx.compose.ui.text.font.FontStyle.Italic), color = fg.copy(alpha = .7f), modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp))

@@ -578,7 +578,7 @@ private struct MessageBubble: View {
                         if let q = quote { ReplyQuote(q: q, fg: fg, accent: accent, onTap: onQuote).padding(.horizontal, 1).padding(.top, 1) }
                         if let a = attachment { attachmentView(a, fg) }
                         if let card {
-                            ChatCardView(ref: card, card: cards?.resolved[card], fg: fg, onOpen: onCardOpen, onVoted: { cards?.refresh(card) }).padding(2)
+                            ChatCardView(ref: card, card: cards?.resolved[card], fg: fg, onOpen: onCardOpen, onVoted: { cards?.refresh(card) }, onLongPress: onLongPress).padding(2)
                         }
                         if m.deletedAt == nil, m.momentId != nil {
                             Text("Replied to a moment").bucks(.labelSmall).foregroundStyle(fg.opacity(0.75)).padding(.horizontal, 9).padding(.top, 5)

@@ -45,11 +45,13 @@ struct ChatCardView: View {
     let fg: Color
     let onOpen: (Route) -> Void
     let onVoted: () -> Void
+    /// A long press still opens the message's actions (reply, report, delete), also on a card with no note.
+    var onLongPress: () -> Void = {}
 
     var body: some View {
         let available = card?.available ?? true
         VStack(alignment: .leading, spacing: 0) {
-            if let thumb = card?.thumb, available, !thumb.isEmpty, !thumb.lowercased().hasSuffix(".mp4"), !thumb.lowercased().hasSuffix(".mov") {
+            if let thumb = card?.thumb, available, !thumb.isEmpty, ![".mp4", ".mov", ".pdf"].contains(where: { thumb.lowercased().split(separator: "?").first?.hasSuffix($0) ?? false }) {
                 Group {
                     if thumb.hasPrefix("http") {
                         Color.clear.overlay { CachedImage(url: URL(string: thumb)) { p in if case .success(let i) = p { i.resizable().scaledToFill() } else { BucksColor.surfaceContainer } } }.clipped()
@@ -86,7 +88,8 @@ struct ChatCardView: View {
         .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(fg.opacity(0.10)))
         .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .onTapGesture { if let card, card.available, let r = cardRoute(card.route) { onOpen(r) } }
-        .accessibilityElement(children: .combine)
+        .onLongPressGesture { onLongPress() }
+        .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isButton)
         .accessibilityHint(cardOpenLabel(ref.kind))
     }

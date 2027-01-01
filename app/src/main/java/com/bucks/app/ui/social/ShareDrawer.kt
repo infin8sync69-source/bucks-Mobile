@@ -80,13 +80,25 @@ data class ShareTarget(val ref: CardRef, val title: String, val external: String
 /** A chat to send to, or a Sync without a chat yet (one is started on Send). */
 private data class Recipient(val key: String, val name: String, val photo: String?, val conversation: String?, val person: String?, val group: Boolean)
 
+fun shareDrawerOn(target: ShareTarget) = SocialWave.cards || (target.ref.kind == "post" && (SocialWave.saves || (target.publicPost && SocialWave.moment)))
+
+/**
+ * A post to share. The card's fallback line is read by anyone in the chat, in push previews and on older builds, including people
+ * the post isn't shown to: only a PUBLIC post puts its author and words there; any other post says "A post on Bucks".
+ */
+fun postTarget(id: String, who: String, body: String, visibility: String, external: String): ShareTarget {
+    val public = visibility == "PUBLIC"
+    val title = if (public) listOf(who, body.trim().replace('\n', ' ').take(60)).filter { it.isNotBlank() }.joinToString(": ") else Str.get(R.string.sw_post_neutral)
+    return ShareTarget(CardRef("post", id), title, external, publicPost = public)
+}
+
 /**
  * Opens the Bucks share drawer when any part of it is switched on; otherwise the phone's share sheet, as before this wave. Use
  * this instead of shareText for posts, pages, products and jobs.
  */
 fun openShare(vm: BucksViewModel, ctx: android.content.Context, target: ShareTarget, show: (ShareTarget) -> Unit) {
     val social = vm.social
-    val drawer = SocialWave.cards || (target.ref.kind == "post" && (SocialWave.saves || (target.publicPost && SocialWave.moment)))
+    val drawer = shareDrawerOn(target)
     // Switched off: exactly today's share text. The bucks.app web pages for these links come with the switch.
     if (drawer && social.enabled && social.me != null) show(target) else shareText(ctx, target.external)
 }

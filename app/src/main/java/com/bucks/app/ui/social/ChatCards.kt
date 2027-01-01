@@ -2,6 +2,7 @@ package com.bucks.app.ui.social
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -81,7 +82,7 @@ fun cardNavRoute(route: String?): String? {
     val id = r.substringAfter('/').substringBefore('?')
     if (id.isBlank()) return null
     return when {
-        r.startsWith("listing/") -> Routes.listing(id, asCustomer = true)
+        r.startsWith("listing/") -> Routes.listing(id)
         r.startsWith("job/") -> Routes.job(id)
         r.startsWith("post/") -> Routes.post(id)
         r.startsWith("chat/") -> Routes.chat(id)
@@ -97,14 +98,16 @@ private fun kindIcon(kind: String) = when (kind) {
     "listing" -> Icons.Rounded.Storefront; "item" -> Icons.Rounded.Inventory2; "job" -> Icons.Rounded.Work; "plan" -> Icons.Rounded.Event; else -> Icons.Rounded.Article }
 
 /** The card inside a chat bubble: what it is, a picture, today's title and state, one action, and ↑ on a post. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-fun ChatCard(vm: BucksViewModel, ref: CardRef, card: ResolvedCard?, fg: Color, onOpen: (String) -> Unit, onVoted: () -> Unit) {
+fun ChatCard(vm: BucksViewModel, ref: CardRef, card: ResolvedCard?, fg: Color, onOpen: (String) -> Unit, onVoted: () -> Unit, onLongPress: () -> Unit = {}) {
     val scope = rememberCoroutineScope()
     val available = card?.available != false
     Column(Modifier.widthIn(min = 220.dp, max = 280.dp).clip(RoundedCornerShape(14.dp)).background(fg.copy(alpha = .10f))
-        .then(if (card != null && available) Modifier.clickable(role = Role.Button, onClickLabel = openLabel(ref.kind)) { cardNavRoute(card.route)?.let(onOpen) } else Modifier)) {
+        // A long press still opens the message's actions (reply, report, delete), also on a card with no note.
+        .combinedClickable(role = Role.Button, onClickLabel = openLabel(ref.kind), onLongClick = onLongPress) { if (card != null && available) cardNavRoute(card.route)?.let(onOpen) }) {
         val thumb = card?.thumb?.takeIf { available && it.isNotBlank() }
-        if (thumb != null && !thumb.endsWith(".mp4", true) && !thumb.endsWith(".mov", true)) {
+        if (thumb != null && listOf(".mp4", ".mov", ".pdf").none { thumb.substringBefore('?').endsWith(it, true) }) {
             val mod = Modifier.fillMaxWidth().height(140.dp).clip(RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp))
             if (thumb.startsWith("http")) AsyncImage(thumb, null, mod, contentScale = ContentScale.Crop) else SignedImage(vm, "posts", thumb, mod, maxPx = 640)
         }

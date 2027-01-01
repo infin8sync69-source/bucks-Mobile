@@ -137,7 +137,9 @@ struct PostToMomentScreen: View {
             do {
                 let path = "\(me)/\(UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()).jpg"
                 try await Backend.shared.upload(bucket: "moments", path: path, data: jpeg, contentType: "image/jpeg")
-                try await Backend.shared.postMomentFromPost(me: me, mediaPath: path, caption: "", audience: session.feed.defaultAudience, postId: p.id)
+                // A Nearby Moment needs a place, and this one has none: it goes to my Syncs (or Close friends) instead.
+                let audience = session.feed.defaultAudience == "LOCAL" ? "SYNCED" : session.feed.defaultAudience
+                try await Backend.shared.postMomentFromPost(me: me, mediaPath: path, caption: "", audience: audience, postId: p.id)
                 session.toast("Shared to your Moment."); await session.feed.refreshTray(); router.pop()
             } catch { session.toast(friendlyError(error)) }
             posting = false
