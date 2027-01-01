@@ -88,14 +88,45 @@ public final class ChatStore {
         do { return try await Backend.shared.send(conv, me: p.id, body: body, replyTo: replyTo) } catch is CancellationError { return nil } catch { session.toast(friendlyError(error)); return nil }
     }
     /// Uploads the file to the `chat` bucket and sends it as an attachment.
-    public func sendFile(_ conv: String, _ f: Picked) async -> MessageRow? {
+    /// A file, with an optional caption as the same message's text.
+    public func sendFile(_ conv: String, _ f: Picked, caption: String = "") async -> MessageRow? {
         guard let p = me else { return nil }
         uploading = true; defer { uploading = false }
         do {
             let path = "\(conv)/\(f.objectName())"
             try await Backend.shared.upload(bucket: "chat", path: path, data: f.data, contentType: f.mime)
-            return try await Backend.shared.send(conv, me: p.id, body: "", attachment: FileRef(path: path, name: f.name, mime: f.mime, size: f.data.count))
+            return try await Backend.shared.send(conv, me: p.id, body: caption, attachment: FileRef(path: path, name: f.name, mime: f.mime, size: f.data.count))
         } catch is CancellationError { return nil } catch { session.toast(friendlyError(error)); return nil }
+    }
+
+    /// Forwards a message to other chats, from this phone: its text as it reads here, and its file downloaded once and uploaded
+    /// again into each chat (a chat's files are readable only by that chat's members). Returns how many chats it reached; a
+    /// failure toasts and stops there.
+    public func forward(_ m: MessageRow, to convs: [String]) async -> Int {
+        guard let p = me else { return 0 }
+        uploading = true; defer { uploading = false }
+        var sent = 0
+        do {
+            let a = m.attachment
+            var file: Data?
+            if let path = a?["path"]?.string, !path.isEmpty {
+                let url = try await Backend.shared.signedURL(bucket: "chat", path: path)
+                file = try await URLSession.shared.data(from: url).0
+            }
+            for conv in convs {
+                var ref: FileRef?
+                if let data = file {
+                    let f = Picked(data: data, name: a?["name"]?.string ?? "file", mime: a?["mime"]?.string ?? "application/octet-stream")
+                    let path = "\(conv)/\(f.objectName())"
+                    try await Backend.shared.upload(bucket: "chat", path: path, data: data, contentType: f.mime)
+                    ref = FileRef(path: path, name: f.name, mime: f.mime, size: data.count)
+                }
+                _ = try await Backend.shared.send(conv, me: p.id, body: m.body, attachment: ref)
+                sent += 1
+            }
+        } catch is CancellationError {} catch { session.toast(friendlyError(error)) }
+        refreshInbox()
+        return sent
     }
     public func markRead(_ conv: String) {
         go { try await Backend.shared.markRead(conv); self.inbox = self.inbox.map { var r = $0; if r.conversationId == conv { r.unread = 0 }; return r } }
@@ -167,4 +198,16 @@ public final class ChatStore {
             self.inbox.removeAll { $0.conversationId == conv }; self.session.toast("You left the group."); then()
         }
     }
+}
+
+/// A group with no name given: its first members' first names, at most 60 characters ("Asha, Ravi and 2 more").
+public func defaultGroupName(_ names: [String]) -> String {
+    let first = names.map { String($0.trimmingCharacters(in: .whitespaces).split(separator: " ").first ?? "") }.filter { !$0.isEmpty }
+    let shown = Array(first.prefix(3)), more = first.count - shown.count
+    let base: String
+    if shown.isEmpty { base = "Group" }
+    else if more > 0 { base = shown.joined(separator: ", ") + " and \(more) more" }
+    else if shown.count == 1 { base = shown[0] }
+    else { base = shown.dropLast().joined(separator: ", ") + " and " + shown.last! }
+    return String(base.prefix(60))
 }

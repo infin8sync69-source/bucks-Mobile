@@ -18,6 +18,7 @@ struct FeedScreen: View {
         VStack(spacing: 0) {
             GlassHeader(large: "Feed", onPro: openMenu, proDot: session.listings.pendingCount > 0 || session.providerOnline) {
                 GlassIconButton("plus", label: "New post") { compose = true }
+                InboxButton()
             }
             ScrollView {
                 LazyVStack(spacing: 0) {
@@ -258,7 +259,6 @@ struct PostCard: View {
                 }
                 PostMediaView(media: post.media)
                 actions
-                InlineCommentBox { t in Task { await session.feed.comment(post.id, t) } }.padding(.top, 2)
             }
             .padding(.horizontal, Gutter).padding(.vertical, 14)
             .contextMenu { menuItems }

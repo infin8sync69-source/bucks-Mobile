@@ -137,7 +137,6 @@
     <string name="g2_cd_clear">Limpar</string>
     <string name="g2_picker_no_match">Ninguém sincronizado com você corresponde a \"%1$s\".</string>
     <string name="g2_group_name">Nome do grupo</string>
-    <string name="g2_group_name_hint">Futebol de domingo, vizinhos da rua, equipe da loja</string>
     <string name="g2_people">Pessoas</string>
     <string name="g2_group_only_synced">Só pessoas sincronizadas com você podem entrar. Peça para as outras sincronizarem com você antes.</string>
     <string name="g2_group_none_synced">Ninguém está sincronizado com você ainda. Abra Sincronizar em Mensagens, compartilhe seu Bucks ID e depois volte para criar um grupo.</string>

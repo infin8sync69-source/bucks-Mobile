@@ -137,7 +137,6 @@
     <string name="g2_cd_clear">साफ करा</string>
     <string name="g2_picker_no_match">तुमच्यासोबत सिंक केलेले कोणीही \"%1$s\" शी जुळत नाही.</string>
     <string name="g2_group_name">ग्रुपचे नाव</string>
-    <string name="g2_group_name_hint">रविवारचे क्रिकेट, 4थ्या क्रॉसचे शेजारी, दुकानाचा स्टाफ</string>
     <string name="g2_people">लोक</string>
     <string name="g2_group_only_synced">फक्त तुमच्यासोबत सिंक केलेले लोकच सामील होऊ शकतात. इतरांना आधी तुमच्यासोबत सिंक करायला सांगा.</string>
     <string name="g2_group_none_synced">अजून कोणीही तुमच्यासोबत सिंक केलेले नाही. मेसेजमधून सिंक उघडा, तुमचा Bucks ID शेअर करा, मग ग्रुप बनवण्यासाठी परत या.</string>

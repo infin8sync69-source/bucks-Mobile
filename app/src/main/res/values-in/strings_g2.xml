@@ -137,7 +137,6 @@
     <string name="g2_cd_clear">Hapus</string>
     <string name="g2_picker_no_match">Tidak ada orang tersinkron yang cocok dengan \"%1$s\".</string>
     <string name="g2_group_name">Nama grup</string>
-    <string name="g2_group_name_hint">Futsal Minggu, tetangga Gang 4, staf toko</string>
     <string name="g2_people">Orang</string>
     <string name="g2_group_only_synced">Hanya orang yang sinkron denganmu yang bisa bergabung. Minta yang lain sinkron denganmu dulu.</string>
     <string name="g2_group_none_synced">Belum ada yang sinkron denganmu. Buka Sinkron dari Pesan, bagikan Bucks ID-mu, lalu kembali untuk membuat grup.</string>

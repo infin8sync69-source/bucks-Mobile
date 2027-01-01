@@ -137,7 +137,6 @@
     <string name="g2_cd_clear">মচক</string>
     <string name="g2_picker_no_match">আপোনাৰ সৈতে ছিংক কৰা কোনো \"%1$s\"ৰ সৈতে মিল নাই।</string>
     <string name="g2_group_name">গোটৰ নাম</string>
-    <string name="g2_group_name_hint">দেওবাৰৰ ক্ৰিকেট, 4th Crossৰ চুবুৰীয়া, দোকানৰ কৰ্মচাৰী</string>
     <string name="g2_people">লোক</string>
     <string name="g2_group_only_synced">কেৱল আপোনাৰ সৈতে ছিংক কৰা লোকেহে যোগ দিব পাৰে। আনক প্ৰথমে আপোনাৰ সৈতে ছিংক কৰিবলৈ কওক।</string>
     <string name="g2_group_none_synced">এতিয়াও কোনো আপোনাৰ সৈতে ছিংক হোৱা নাই। মেছেজৰ পৰা ছিংক খোলক, আপোনাৰ Bucks ID শ্বেয়াৰ কৰক, তাৰ পিছত গোট বনাবলৈ উভতি আহক।</string>

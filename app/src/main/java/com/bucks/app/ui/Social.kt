@@ -9,6 +9,7 @@ import androidx.compose.runtime.snapshots.SnapshotStateMap
 import com.bucks.app.data.*
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.contentOrNull
 
 /**
  * Cloud-backed social state: profile and Bucks ID, Sync, inbox, feed, Moments, privacy settings.
@@ -154,7 +155,8 @@ class Social(private val scope: CoroutineScope, private val repo: BucksRepositor
     fun unblock(other: String) = go { val p = me ?: return@go; Backend.unblock(p.id, other); refreshBlocked() }
     fun refreshBlocked() = go { blocked = Backend.profiles(Backend.blocked().map { it.blockedId }) }
     fun setClose(other: String, on: Boolean) = go { val p = me ?: return@go; Backend.setCloseFriend(p.id, other, on); closeFriends = if (on) closeFriends + other else closeFriends - other }
-    fun saveSettings(row: SettingsRow) = go { Backend.saveSettings(row); settings = row; toast(Str.get(R.string.g5_saved)) }
+    /** [onSaved] runs once the server has it (a preferences screen goes back); on failure the error shows and the screen stays. */
+    fun saveSettings(row: SettingsRow, onSaved: () -> Unit = {}) = go { Backend.saveSettings(row); settings = row; toast(Str.get(R.string.g5_saved)); onSaved() }
 
     // ---------- inbox and chat ----------
     fun refreshInbox() = go {
@@ -170,8 +172,29 @@ class Social(private val scope: CoroutineScope, private val repo: BucksRepositor
     fun openDirect(other: String, onOpen: (String) -> Unit) = go { onOpen(Backend.startDirect(other)) }
     suspend fun messages(conv: String): List<MessageRow> { val rows = Backend.messages(conv); namesFor(rows.map { it.senderId }); return rows }
     fun send(conv: String, body: String) = go { val p = me ?: return@go; Backend.send(conv, p.id, body); com.bucks.app.data.Analytics.log(com.bucks.app.data.Analytics.MESSAGE_SENT) }
-    fun sendFile(conv: String, f: Picked) = go { val p = me ?: return@go; busy = true
-        try { val path = "$conv/${f.objectName()}"; Backend.upload("chat", path, f.bytes); Backend.send(conv, p.id, "", FileRef(path, f.name, f.mime, f.bytes.size.toLong())) } finally { busy = false } }
+    /** A file, with an optional caption as the same message's text. */
+    fun sendFile(conv: String, f: Picked, caption: String = "") = go { val p = me ?: return@go; busy = true
+        try { val path = "$conv/${f.objectName()}"; Backend.upload("chat", path, f.bytes); Backend.send(conv, p.id, caption, FileRef(path, f.name, f.mime, f.bytes.size.toLong())) } finally { busy = false } }
+
+    /**
+     * Forwards a message to other chats, from this phone: its text as it reads here, and its file downloaded once and
+     * uploaded again into each chat (a chat's files are readable only by that chat's members). [onDone] gets how many
+     * chats it reached; a failure toasts and stops there.
+     */
+    fun forward(m: MessageRow, convs: List<String>, onDone: (Int) -> Unit) = scope.launch {
+        val p = me ?: return@launch; busy = true; var sent = 0
+        try {
+            val a = m.attachment
+            fun key(k: String) = (a?.get(k) as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull.orEmpty()
+            val bytes = if (a != null && key("path").isNotBlank()) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                java.net.URL(Backend.signedUrl("chat", key("path"))).openStream().use { it.readBytes() } } else null
+            for (conv in convs) {
+                val file = bytes?.let { b -> val f = Picked(b, key("name").ifBlank { "file" }, key("mime").ifBlank { "application/octet-stream" })
+                    val path = "$conv/${f.objectName()}"; Backend.upload("chat", path, b); FileRef(path, f.name, f.mime, b.size.toLong()) }
+                Backend.send(conv, p.id, m.body, file); sent++
+            }
+        } catch (e: Exception) { toast(friendly(e)) } finally { busy = false; refreshInbox(); onDone(sent) }
+    }
     fun markRead(conv: String) = go { Backend.markRead(conv); inbox = inbox.map { if (it.conversationId == conv) it.copy(unread = 0) else it } }
     suspend fun seenUpTo(conv: String) = Backend.seenUpTo(conv)
     /** Both ticks. Until the database has chat_receipts (schema.sql "Receipts"), "seen" alone, as before. */

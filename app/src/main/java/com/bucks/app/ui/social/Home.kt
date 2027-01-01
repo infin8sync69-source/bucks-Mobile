@@ -183,7 +183,6 @@ fun SocialPostCard(vm: BucksViewModel, p: FeedRow, onVote: (Int) -> Unit, onComm
                 val shareMsg = stringResource(R.string.g1_post_share_text, p.authorName, p.body)
                 IconButton({ shareText(ctx, shareMsg) }) { Icon(Icons.Rounded.IosShare, stringResource(R.string.g1_profile_share), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
-            InlineCommentBox(Modifier.padding(horizontal = 14.dp).padding(top = 2.dp)) { social.comment(p.id, it) {} }
         }
     }
     if (confirmDelete) AlertDialog(onDismissRequest = { confirmDelete = false }, title = { Text(stringResource(R.string.g1_home_delete_title)) }, text = { Text(stringResource(R.string.g1_home_delete_body)) },
