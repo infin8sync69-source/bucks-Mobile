@@ -68,6 +68,8 @@ struct ChatScreen: View {
     @State private var atBottom = true
     @State private var unseenBelow = 0
     @State private var positioned = false
+    /// Shared posts, pages, products and jobs in this chat, resolved together (social wave 1).
+    @State private var cards = CardCache()
     @FocusState private var composing: Bool
 
     private var chat: ChatStore { session.chat }
@@ -120,6 +122,7 @@ struct ChatScreen: View {
             receipts = await chat.receipts(id)
         }
         .task(id: "\(id)/\(kind)") { if kind != "DIRECT" { members = await chat.members(id) } }
+        .onChange(of: msgs, initial: true) { _, list in cards.want(list.filter { $0.deletedAt == nil }.compactMap { CardRef($0.card) }) }
         .task(id: id) { await live() }
         .task(id: id) { await poll() }
         .bucksPhotoPicker(isPresented: $pickPhoto, maxCount: 1, allowVideo: true) { picked in sendPicked(picked.first) }
@@ -132,7 +135,7 @@ struct ChatScreen: View {
             if !m.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { Button("Copy text") { copy(m.body) } }
             if m.senderId == meId {
                 Button("Message info") { infoFor = m }
-                if !m.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { Button("Edit") { replyTo = nil; editing = m; text = m.body; composing = true } }
+                if m.card == nil, !m.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { Button("Edit") { replyTo = nil; editing = m; text = m.body; composing = true } }
                 Button("Delete for everyone", role: .destructive) { delete(m) }
             } else {
                 Button("Report message", role: .destructive) { session.reportTarget = ReportTarget(kind: "MESSAGE", targetId: m.id, ownerId: m.senderId, ownerName: session.social.nameOf(m.senderId)) }
@@ -227,7 +230,8 @@ struct ChatScreen: View {
                                                   quote: m.replyTo.map { _ in ReplyPreview(sender: original.map(senderLabel) ?? "", text: original.map(messageSummary) ?? "Original message not loaded", thumb: original.flatMap(replyThumb)) },
                                                   onQuote: original.map { o in { jump(to: o.id, proxy) } }, highlighted: flash == m.id,
                                                   onSender: { openPerson?(m.senderId) }, onLongPress: { if m.deletedAt == nil { actionsFor = m } },
-                                                  onReply: m.deletedAt == nil ? { startReply(m) } : nil, onOpen: open)
+                                                  onReply: m.deletedAt == nil ? { startReply(m) } : nil, onOpen: open,
+                                                  card: m.deletedAt == nil ? CardRef(m.card) : nil, cards: cards, onCardOpen: { router.push($0) })
                                         .id(m.id).padding(.top, first ? 6 : 2)
                                 }
                             }
@@ -536,6 +540,10 @@ private struct MessageBubble: View {
     let onLongPress: () -> Void
     var onReply: (() -> Void)?
     let onOpen: (ChatAttachment) -> Void
+    /// A shared post, page, product or job, and where its resolved state lives (social wave 1).
+    var card: CardRef? = nil
+    var cards: CardCache? = nil
+    var onCardOpen: (Route) -> Void = { _ in }
     /// Swipe right to reply (ReplySwipe): the bubble follows the finger, a reply arrow shows behind it, and past `replyAt` a tap of
     /// haptics says letting go will reply. Scrolling and the back swipe from the left edge are left alone.
     @State private var swipe: CGFloat = 0
@@ -547,6 +555,8 @@ private struct MessageBubble: View {
         let accent = mine ? BucksColor.onPrimary : BucksColor.primary
         let attachment = m.deletedAt == nil ? ChatAttachment(m.attachment) : nil
         let shape = bubbleShape(mine: mine, first: first, last: last)
+        // With a card, only the note shows: the last line (title and link) is for older builds.
+        let shownBody = card.map { CardText.note(m.body, ref: $0) } ?? m.body.trimmingCharacters(in: .whitespacesAndNewlines)
         HStack(alignment: .bottom, spacing: 0) {
             if mine { Spacer(minLength: 40) }
             if !mine && group {
@@ -567,13 +577,16 @@ private struct MessageBubble: View {
                         }
                         if let q = quote { ReplyQuote(q: q, fg: fg, accent: accent, onTap: onQuote).padding(.horizontal, 1).padding(.top, 1) }
                         if let a = attachment { attachmentView(a, fg) }
+                        if let card {
+                            ChatCardView(ref: card, card: cards?.resolved[card], fg: fg, onOpen: onCardOpen, onVoted: { cards?.refresh(card) }).padding(2)
+                        }
                         if m.deletedAt == nil, m.momentId != nil {
                             Text("Replied to a moment").bucks(.labelSmall).foregroundStyle(fg.opacity(0.75)).padding(.horizontal, 9).padding(.top, 5)
                         }
                         if m.deletedAt != nil {
                             Text("Message deleted").font(.bucks(.bodyMedium)).italic().foregroundStyle(fg.opacity(0.7)).padding(.horizontal, 9).padding(.vertical, 6)
-                        } else if !m.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                            Text(Links.attributed(m.body, color: accent)).bucks(.bodyLarge).foregroundStyle(fg).fixedSize(horizontal: false, vertical: true).textSelection(.enabled).padding(.horizontal, 9).padding(.top, m.momentId != nil ? 2 : 5)
+                        } else if !shownBody.isEmpty {
+                            Text(Links.attributed(shownBody, color: accent)).bucks(.bodyLarge).foregroundStyle(fg).fixedSize(horizontal: false, vertical: true).textSelection(.enabled).padding(.horizontal, 9).padding(.top, m.momentId != nil ? 2 : 5)
                         }
                     }
                     // Time, "edited" and, on my messages, the ticks: bottom right of the bubble.

@@ -20,6 +20,8 @@ struct ProfileAction {
     var on = false
     var busy = false
     var share: String? = nil
+    /// Share through the Bucks share drawer (social wave 1); `share` is the phone's share sheet text while it is switched off.
+    var shareTarget: ShareTarget? = nil
     var action: () -> Void = {}
 }
 
@@ -273,7 +275,9 @@ struct UniversalProfile<BottomEnd: View, Extra: View, Content: View>: View {
             if !actions.isEmpty {
                 HStack(spacing: 8) {
                     ForEach(Array(actions.enumerated()), id: \.offset) { _, a in
-                        if let text = a.share {
+                        if let t = a.shareTarget {
+                            BucksShareButton(target: t) { ProfileActionFace(systemImage: a.systemImage, label: a.label) }.buttonStyle(.plain)
+                        } else if let text = a.share {
                             ShareLink(item: text) { ProfileActionFace(systemImage: a.systemImage, label: a.label) }.buttonStyle(.plain)
                         } else {
                             Button(action: a.action) { ProfileActionFace(systemImage: a.systemImage, label: a.label, on: a.on, busy: a.busy) }

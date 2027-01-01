@@ -68,6 +68,8 @@ public final class AppSession: DispatchHost {
     public private(set) var ageBlocked = UserDefaults.standard.bool(forKey: "ageBlocked")
     /// What the report sheet is open for; nil while it is closed. Any screen sets it to offer "Report".
     public var reportTarget: ReportTarget?
+    /// What the Bucks share drawer is open for (social wave 1); nil while it is closed.
+    public var shareTarget: ShareTarget?
     public private(set) var reporting = false
     /// Cloud features need Supabase and Firebase configured.
     public var cloud: Bool { Backend.shared.enabled }
@@ -292,7 +294,7 @@ public final class AppSession: DispatchHost {
     private func clearLocalState() {
         // Cart, orders, search results, listings, jobs, chats and the feed belong to the person who signed out, not the next account on this phone.
         commerce.signedOut(); discover.signedOut(); listings.signedOut(); services.signedOut(); jobs.signedOut(); social.signedOut(); chat.signedOut(); feed.clear()
-        me = nil; user = nil; names = [:]; photos = [:]; fareConfig = [:]; reviewAnchor = nil; proStatus = nil; needsBirthDate = false; needsGuardian = false; termsNeeded = nil; reportTarget = nil; tempPhone = ""; otpStatus = ""; rideDest = nil; ridePickup = nil; pending = nil; earningsToday = 0
+        me = nil; user = nil; names = [:]; photos = [:]; fareConfig = [:]; reviewAnchor = nil; proStatus = nil; needsBirthDate = false; needsGuardian = false; termsNeeded = nil; shareTarget = nil; reportTarget = nil; tempPhone = ""; otpStatus = ""; rideDest = nil; ridePickup = nil; pending = nil; earningsToday = 0
         defaults.removeObject(forKey: "storedUser")
         Task { await MediaCache.clear() }   // signed links and kept pictures (private chat and post media) go with the account
     }

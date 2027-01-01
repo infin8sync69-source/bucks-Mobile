@@ -500,8 +500,9 @@ private fun ExplorePinnedPlayer(
             ) {
                 VotePill(post.myVote ?: 0, post.up, post.down, onVote = onVote)
                 SmallButton(if (post.comments > 0) "Comments (${post.comments})" else "Comments", tonal = true, onClick = onComments)
+                val sharer = com.bucks.app.ui.social.LocalShare.current
                 SmallButton(stringResource(R.string.g8_share), tonal = true) {
-                    shareText(ctx, "$title · $who")
+                    sharer(postShareTarget(post).copy(external = "$title · $who"))
                 }
                 if (hasPage) {
                     Button(

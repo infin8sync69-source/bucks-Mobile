@@ -85,7 +85,6 @@ private fun CloudPersonalProfile(vm: BucksViewModel, onEditProfile: () -> Unit, 
     LaunchedEffect(me?.id, compose) { if (me != null) { if (!compose) posts?.load(); social.refreshSyncs(); if (vm.myListings.listings.isEmpty()) vm.myListings.refresh() } }
     val name = me?.name?.ifBlank { null } ?: u.name; val area = me?.area?.ifBlank { null } ?: u.area; val bio = me?.bio?.ifBlank { null } ?: u.bio
     val shareProfile = (me?.let { stringResource(R.string.g5_share_profile_id, name, it.shortCode) } ?: stringResource(R.string.g5_share_profile, name)) + (if (area.isNotBlank()) " · $area" else "")
-    val sharePostFmt = stringResource(R.string.g5_share_post)
     val ink = MaterialTheme.colorScheme.onSurface; val card = MaterialTheme.colorScheme.surface; val line = MaterialTheme.colorScheme.outline
     var tab by rememberSaveable { mutableStateOf(ProfileTab.FEED) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
@@ -119,7 +118,7 @@ private fun CloudPersonalProfile(vm: BucksViewModel, onEditProfile: () -> Unit, 
                 when {
                     pp == null || rows == null -> com.bucks.app.ui.screens.manage.CenteredLoading()
                     rows.isEmpty() -> Muted(stringResource(R.string.g5_posts_empty), Modifier.padding(Gutter))
-                    else -> rows.forEach { p -> CloudPostCard(vm, p, onVote = { v -> scope.launch { pp.vote(p, v) } }, onComments = { comments = p.id }, onShare = { shareText(ctx, sharePostFmt.format(p.authorName, p.body)) },
+                    else -> rows.forEach { p -> CloudPostCard(vm, p, onVote = { v -> scope.launch { pp.vote(p, v) } }, onComments = { comments = p.id },
                         onDelete = { social.deletePost(p.id); pp.rows = rows.filterNot { it.id == p.id } }) }
                 }
             }

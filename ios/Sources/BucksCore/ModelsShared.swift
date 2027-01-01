@@ -336,13 +336,16 @@ public struct MessageRow: Codable, Hashable, Sendable, Identifiable {
     public var createdAt: String
     public var editedAt: String?
     public var deletedAt: String?
+    /// A shared post, page, item, job or plan: {kind, id} only (social_wave.sql); resolved with resolve_cards when shown.
+    public var card: JSONValue?
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: K.self)
         id = try c.decode(String.self, forKey: .id); conversationId = try c.decode(String.self, forKey: .conversationId); senderId = try c.decode(String.self, forKey: .senderId); body = c.str(.body)
         attachment = (try? c.decodeIfPresent(JSONValue.self, forKey: .attachment)).flatMap { $0 == .null ? nil : $0 }; replyTo = c.opt(.replyTo); momentId = c.opt(.momentId)
         createdAt = c.str(.createdAt); editedAt = c.opt(.editedAt); deletedAt = c.opt(.deletedAt)
+        card = (try? c.decodeIfPresent(JSONValue.self, forKey: .card)).flatMap { $0 == .null ? nil : $0 }
     }
-    private enum K: String, CodingKey { case id, conversationId, senderId, body, attachment, replyTo, momentId, createdAt, editedAt, deletedAt }
+    private enum K: String, CodingKey { case id, conversationId, senderId, body, attachment, replyTo, momentId, createdAt, editedAt, deletedAt, card }
 }
 
 public struct FeedRow: Codable, Hashable, Sendable, Identifiable {
@@ -402,12 +405,14 @@ public struct MomentRow: Codable, Hashable, Sendable, Identifiable {
     public var audience: String
     public var createdAt: String
     public var expiresAt: String
+    /// Set when the Moment shares a public post (social_wave.sql): viewers get "View original post".
+    public var postId: String?
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: K.self)
         id = try c.decode(String.self, forKey: .id); authorId = try c.decode(String.self, forKey: .authorId); mediaPath = c.str(.mediaPath); mediaType = c.str(.mediaType); caption = c.str(.caption)
-        audience = c.str(.audience); createdAt = c.str(.createdAt); expiresAt = c.str(.expiresAt)
+        audience = c.str(.audience); createdAt = c.str(.createdAt); expiresAt = c.str(.expiresAt); postId = c.opt(.postId)
     }
-    private enum K: String, CodingKey { case id, authorId, mediaPath, mediaType, caption, audience, createdAt, expiresAt }
+    private enum K: String, CodingKey { case id, authorId, mediaPath, mediaType, caption, audience, createdAt, expiresAt, postId }
 }
 
 public struct ViewerRow: Codable, Hashable, Sendable { public var viewerId: String; public var name: String; public var reaction: String?; public var viewedAt: String }

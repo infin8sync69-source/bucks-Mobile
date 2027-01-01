@@ -47,6 +47,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.bucks.app.R
+import com.bucks.app.data.CardRef
+import com.bucks.app.data.CardText
 import com.bucks.app.data.ChatReceipts
 import com.bucks.app.data.MessageReceipt
 import com.bucks.app.data.MessageRow
@@ -156,11 +158,16 @@ internal fun isPdf(a: JsonObject) = a.str("mime") == "application/pdf" || a.str(
 @Composable
 internal fun messageSummary(m: MessageRow): String = when {
     m.deletedAt != null -> stringResource(R.string.g2_message_deleted)
+    // A shared card: its note, or "Shared a post" (social wave 1).
+    CardRef.of(m.card) != null -> CardRef.of(m.card)!!.let { r -> CardText.note(m.body, r).ifBlank { stringResource(R.string.sw_shared_thing, cardKindWord(r.kind)) } }
     m.body.isNotBlank() -> m.body
     else -> m.attachment?.let { a -> val mime = a.str("mime")
         when { mime.startsWith("image/") -> stringResource(R.string.chat_photo); mime.startsWith("video/") -> stringResource(R.string.chat_video); mime.startsWith("audio/") -> { val sec = parseVoiceDurationSec(a.str("name")); if (sec > 0) "Voice message · ${formatVoiceClock(sec)}" else "Voice message" }; else -> a.str("name").ifBlank { stringResource(R.string.chat_attachment) } } }
         ?: stringResource(R.string.chat_attachment)
 }
+
+@Composable private fun cardKindWord(kind: String) = stringResource(when (kind) {
+    "listing" -> R.string.sw_card_listing; "item" -> R.string.sw_card_item; "job" -> R.string.sw_card_job; "plan" -> R.string.sw_card_plan; else -> R.string.sw_card_post }).lowercase()
 
 /** A photo's path when the message is one, for the thumbnail in a reply quote; everything else is said in words. */
 internal fun replyThumb(m: MessageRow): String? = if (m.deletedAt == null) m.attachment?.takeIf { it.str("mime").startsWith("image/") }?.str("path")?.ifBlank { null } else null

@@ -87,13 +87,17 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, startAutoAnswer: 
         val s by vm.state.collectAsState()
         // Report (posts, comments, Moments, messages, people) and open someone's profile, from any screen that offers it.
         var reporting by remember { mutableStateOf<com.bucks.app.ui.social.ReportTarget?>(null) }
+        // Share a post, page, product or job (social wave 1): one drawer for the whole app.
+        var sharing by remember { mutableStateOf<com.bucks.app.ui.social.ShareTarget?>(null) }; val shareCtx = androidx.compose.ui.platform.LocalContext.current
+        val share: (com.bucks.app.ui.social.ShareTarget) -> Unit = { t -> com.bucks.app.ui.social.openShare(vm, shareCtx, t) { sharing = it } }
         val openPerson: (String) -> Unit = { id -> if (id == vm.social.me?.id) nav.navigate("account") { popUpTo(Routes.HOME); launchSingleTop = true } else nav.navigate(Routes.person(id)) }
         val openListing: (String) -> Unit = { id -> nav.navigate(Routes.listing(id)) }
         CompositionLocalProvider(LocalCartAction provides (if (vm.social.enabled) CartAction(vm.commerce.count) { nav.navigate(Routes.CLOUD_CART) { launchSingleTop = true } } else null),
             LocalNotifAction provides (if (vm.social.enabled) NotifAction(vm.social.notesUnread) { nav.navigate(Routes.NOTIFICATIONS) { launchSingleTop = true } } else null),
             com.bucks.app.ui.social.LocalReporter provides { t -> reporting = t },
             com.bucks.app.ui.social.LocalOpenPerson provides openPerson,
-            com.bucks.app.ui.social.LocalOpenListing provides openListing) {
+            com.bucks.app.ui.social.LocalOpenListing provides openListing,
+            com.bucks.app.ui.social.LocalShare provides share) {
         val width = windowWidth()
         // Cold start for someone already signed in: the purple system splash hands over to the wordmark intro, which fades up
         // into Home. Skipped when a notification tap opened the app (get them to the screen straight away) and after a rotation.
@@ -492,8 +496,10 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, startAutoAnswer: 
                             composable(Routes.GROUP_NEW) { if (vm.social.enabled) NewGroupScreen(vm, onBack = { nav.popBackStack() }, onCreated = { id -> nav.navigate(Routes.chat(id)) { popUpTo(Routes.MESSAGES) } }) else LaunchedEffect(Unit) { nav.popBackStack() } }
                             composable(Routes.CHAT, arguments = listOf(navArgument("id") { type = NavType.StringType })) { e -> val id = e.arguments!!.getString("id")!!; if (vm.social.enabled) CloudChatScreen(vm, id, onBack = { nav.popBackStack() }, onOpenListing = { nav.navigate(Routes.listing(it)) }) else ChatScreen(vm, id, onBack = { nav.popBackStack() }, onCall = call) }
                             composable(Routes.SYNC) { SyncScreen(vm, onBack = { nav.popBackStack() }, onOpenChat = { nav.navigate(Routes.chat(it)) }) }
-                            composable(Routes.MOMENTS, arguments = listOf(navArgument("author") { type = NavType.StringType })) { e -> MomentViewerScreen(vm, e.arguments!!.getString("author")!!, onClose = { nav.popBackStack() }, onOpenChat = { nav.navigate(Routes.chat(it)) { popUpTo(Routes.MOMENTS) { inclusive = true } } }) }
+                            composable(Routes.MOMENTS, arguments = listOf(navArgument("author") { type = NavType.StringType })) { e -> MomentViewerScreen(vm, e.arguments!!.getString("author")!!, onClose = { nav.popBackStack() }, onOpenChat = { nav.navigate(Routes.chat(it)) { popUpTo(Routes.MOMENTS) { inclusive = true } } }, onOpenPost = { nav.navigate(Routes.post(it)) }) }
                             composable(Routes.MOMENT_NEW) { NewMomentScreen(vm, onClose = { nav.popBackStack() }) }
+                            composable(Routes.MOMENT_FROM_POST, arguments = listOf(navArgument("id") { type = NavType.StringType })) { e -> com.bucks.app.ui.social.PostToMomentScreen(vm, e.arguments!!.getString("id")!!, onClose = { nav.popBackStack() }) }
+                            composable(Routes.SAVED) { com.bucks.app.ui.social.SavedPostsScreen(vm, onBack = { nav.popBackStack() }, onOpen = { nav.navigate(Routes.post(it)) }) }
                             composable(Routes.ASSISTANT) { com.bucks.app.ui.screens.AssistantScreen(vm, startListening = false, onBack = { nav.popBackStack() }, onProvider = { id, t -> nav.navigate(Routes.provider(id, t)) }, onRequest = { nav.navigate(Routes.request(it)) }) }
                             composable(Routes.AI_CONSENT) { com.bucks.app.ui.screens.AiConsentScreen(vm, onBack = { nav.popBackStack() }) }
                             composable(Routes.SETTINGS_PRIVACY) { PrivacyScreen(vm, onBack = { nav.popBackStack() }) }
@@ -674,6 +680,7 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, startAutoAnswer: 
         LaunchedEffect(showIntro) { if (!showIntro) vm.updates.check(ctx, manual = false) }
         if (!showIntro) UpdatePrompt(vm.updates)
         reporting?.let { t -> com.bucks.app.ui.social.ReportSheet(vm, t) { reporting = null } }
+        sharing?.let { t -> com.bucks.app.ui.social.ShareDrawer(vm, t, onDismiss = { sharing = null }, onAddToMoment = { id -> runCatching { nav.navigate(Routes.momentFromPost(id)) } }) }
         }
         }
     }
@@ -684,7 +691,7 @@ private fun resolveSafeRoute(r: String): String = when {
     r == "bucks-id" -> Routes.BUCKS_ID
     r.startsWith("studio/") -> Routes.studioListing(r.removePrefix("studio/"))
     r.startsWith("doc-requests/") -> Routes.showcaseDocs(r.removePrefix("doc-requests/"))
-    r.startsWith("listing/") -> Routes.listing(r.removePrefix("listing/"))
+    r.startsWith("listing/") -> Routes.listing(r.removePrefix("listing/").substringBefore('?'))
     else -> r
 }
 
