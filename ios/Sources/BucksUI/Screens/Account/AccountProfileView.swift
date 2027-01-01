@@ -87,7 +87,7 @@ struct AccountProfileView: View {
                         Avatar(initials: initials(name), size: 40, photoUrl: session.me?.photoUrl)
                         Button { router.push(.createPost) } label: {
                             HStack {
-                                Muted("What's happening nearby?")
+                                Muted("Share a post, question, or recommendation…", maxLines: 2)
                                 Spacer(minLength: 0)
                             }
                             .padding(.horizontal, 14).frame(maxWidth: .infinity, minHeight: 44)
@@ -211,7 +211,7 @@ struct AccountProfileView: View {
             }
             VStack(spacing: BucksSpace.s) {
                 ForEach(posts) { p in
-                    AccountPostCard(post: p, name: name, myVote: votes[p.id] ?? 0, onVote: { v in Task { await vote(p, v) } },
+                    AccountPostCard(post: p, name: name, photoUrl: session.me?.photoUrl, myVote: votes[p.id] ?? 0, onVote: { v in Task { await vote(p, v) } },
                                     onComments: { router.push(.post(p.id)) }, onDelete: { deleting = p })
                 }
             }
@@ -232,7 +232,7 @@ struct AccountProfileView: View {
         mediaBusy = true; defer { mediaBusy = false }
         do {
             let url = try await Backend.shared.setMyPicture(profileId: me.id, slot: slot, picked: picked, previous: current(slot))
-            if slot == .photo { session.me?.photoUrl = url } else { session.me?.coverUrl = url }
+            if slot == .photo { session.me?.photoUrl = url; session.photos[me.id] = url } else { session.me?.coverUrl = url }
             session.toast(slot == .photo ? "Profile photo updated" : "Cover photo updated")
         } catch { session.toast("Couldn't save the photo. Check your connection and try again.") }
     }
@@ -242,7 +242,7 @@ struct AccountProfileView: View {
         mediaBusy = true; defer { mediaBusy = false }
         do {
             try await Backend.shared.clearMyPicture(profileId: me.id, slot: slot, previous: current(slot))
-            if slot == .photo { session.me?.photoUrl = nil } else { session.me?.coverUrl = nil }
+            if slot == .photo { session.me?.photoUrl = nil; session.photos[me.id] = .some(nil) } else { session.me?.coverUrl = nil }
         } catch { session.toast("Couldn't remove the photo. Check your connection and try again.") }
     }
 
@@ -278,7 +278,10 @@ struct AccountProfileView: View {
 
 /// One of my posts: time, text, photos and videos (full width, as in the Feed), votes, comments, share and (long-press or menu) delete.
 private struct AccountPostCard: View {
-    let post: PostRow, name: String, myVote: Int
+    let post: PostRow, name: String
+    /// My profile picture (Brief 5: my own posts on my profile showed initials only).
+    var photoUrl: String? = nil
+    let myVote: Int
     let onVote: (Int) -> Void, onComments: () -> Void, onDelete: () -> Void
 
     private var shareText: String { "\(name) on Bucks: \(post.body)" }
@@ -287,7 +290,7 @@ private struct AccountPostCard: View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 10) {
-                    Avatar(initials: initials(name), size: 40)
+                    Avatar(initials: initials(name), size: 40, photoUrl: photoUrl)
                     VStack(alignment: .leading, spacing: 0) {
                         HStack(spacing: 0) { Text(name).bucks(.titleMedium).foregroundStyle(BucksColor.onSurface); Muted("  ·  You") }
                         Muted([accountAgo(post.createdAt), post.visibility == "SYNCED" ? "Synced only" : post.visibility == "PUBLIC" ? "Public" : nil].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))

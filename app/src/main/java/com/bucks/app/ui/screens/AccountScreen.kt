@@ -107,7 +107,7 @@ private fun CloudPersonalProfile(vm: BucksViewModel, onEditProfile: () -> Unit, 
                 // Personal profile stays strictly social; business/Pro pages live under the top-left Bucks Pro hub.
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Avatar(initials(name), size = 40, photoUrl = me?.photoUrl)
-                    Box(Modifier.weight(1f).padding(start = 10.dp).heightIn(min = 44.dp).clip(CircleShape).background(card).border(1.dp, line, CircleShape).clickable { compose = true }.padding(horizontal = 14.dp, vertical = 10.dp), contentAlignment = Alignment.CenterStart) { Muted(stringResource(R.string.g5_share_nearby_hint)) }
+                    Box(Modifier.weight(1f).padding(start = 10.dp).heightIn(min = 44.dp).clip(CircleShape).background(card).border(1.dp, line, CircleShape).clickable { compose = true }.padding(horizontal = 14.dp, vertical = 10.dp), contentAlignment = Alignment.CenterStart) { Muted(stringResource(R.string.sp_composer_hint), maxLines = 2) }
                     IconButton(onClick = { compose = true }, modifier = Modifier.size(48.dp)) { Icon(Icons.Rounded.Add, stringResource(R.string.g5_cd_create_post), tint = ink) }
                 }
             })

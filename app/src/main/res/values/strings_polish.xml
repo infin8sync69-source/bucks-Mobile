@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Social wave 1, Brief 5 (docs/SOCIAL_WAVE.md): soft-launch polish. English only; iOS uses the same words. -->
+<resources>
+    <!-- The label under my own first Moments tile, shown in full (never cut to "Your mome…"). -->
+    <string name="sp_your_moment">Your Moment</string>
+    <!-- The slim row under a Feed post that replaced the full comment box; tapping it opens the comments. -->
+    <string name="sp_add_comment">Add a comment…</string>
+    <plurals name="sp_view_comments">
+        <item quantity="one">View %d comment</item>
+        <item quantity="other">View all %d comments</item>
+    </plurals>
+    <!-- The Feed post's action bar: Send opens the Bucks share drawer; Save sits beside it while post_saves_on is on. -->
+    <string name="sp_send">Send</string>
+    <string name="sp_save">Save</string>
+    <string name="sp_saved">Saved</string>
+    <!-- The profile composer (You tab). -->
+    <string name="sp_composer_hint">Share a post, question, or recommendation…</string>
+</resources>

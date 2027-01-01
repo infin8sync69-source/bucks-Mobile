@@ -82,14 +82,17 @@ struct ExploreScreen: View {
         ZStack(alignment: .bottom) {
             ContentColumn {
                 VStack(spacing: 0) {
-                    // Glass Explore (board "Explore"): large title with Inbox, the search capsule, then the kinds as chips that wrap.
+                    // Glass Explore (board "Explore"): large title with Inbox, the search capsule, then the kinds as one row of chips that
+                    // scrolls sideways (Brief 5: they used to wrap onto two rows).
                     GlassHeader(large: "Explore", onPro: openMenu, proDot: session.listings.pendingCount > 0 || session.providerOnline) {
                         let n = session.chat.unread + session.chat.notesUnread
                         HeaderIconButton("tray", label: n > 0 ? "Inbox, \(n) new" : "Inbox", dot: n > 0) { router.push(.messages) }
                     }
                     searchField
-                    FlowLayout(spacing: 8) { ForEach(ExploreKind.shown, id: \.self) { k in BucksChip(k.label, selected: kind == k, systemImage: k.icon) { kind = k } } }
-                        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, Gutter).padding(.vertical, 6)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) { ForEach(ExploreKind.shown, id: \.self) { k in BucksChip(k.label, selected: kind == k, systemImage: k.icon) { kind = k } } }
+                            .padding(.horizontal, Gutter).padding(.vertical, 6)
+                    }
                     if loading && kind.placeKind == nil { ProgressView().progressViewStyle(.linear).tint(BucksColor.onSurface).padding(.horizontal, Gutter) }
                     if showExpandedPlayer, let av = activeVideo {
                         let livePost = rows?.first { $0.id == av.post.id } ?? av.post
@@ -373,6 +376,8 @@ struct ExploreScreen: View {
         }
         if Task.isCancelled { return }
         rows = got; loading = false; viewing = nil
+        // Brief 5: load the authors' pictures too, so Explore's cards show photos, not initials.
+        await session.social.namesFor(got.map(\.authorId))
     }
 
     /// The arrow answers at once; the server call follows, and a failure puts the numbers back. Tapping my vote again takes it back.
@@ -402,12 +407,14 @@ struct RecommendedBy: View {
             if count == 1 { return "\(first) recommended" }
             return count - 1 == 1 ? "\(first) and 1 other recommended" : "\(first) and \(count - 1) others recommended"
         }()
-        if count > 0 {
+        // Brief 5: the pill shows "↑ Zeenath" or "↑ Zeenath +2" so it is never clipped; the full sentence is what VoiceOver reads.
+        if let short = FeedPolish.recommendPill(name: first, count: count) {
             HStack(spacing: 4) {
                 Image(systemName: "arrow.up").font(.system(size: 12, weight: .bold)).foregroundStyle(BucksColor.primary)
-                Text(text).bucks(.labelMedium).foregroundStyle(BucksColor.onPrimaryContainer).lineLimit(1)
+                Text(short).bucks(.labelMedium).foregroundStyle(BucksColor.onPrimaryContainer).lineLimit(1).fixedSize()
             }
             .padding(.horizontal, 10).padding(.vertical, 5).background(Capsule().fill(BucksColor.primaryContainer.opacity(0.6)))
+            .accessibilityElement(children: .ignore).accessibilityLabel(text)
         }
     }
 }
