@@ -85,8 +85,7 @@ struct ExploreScreen: View {
                     // Glass Explore (board "Explore"): large title with Inbox, the search capsule, then the kinds as one row of chips that
                     // scrolls sideways (Brief 5: they used to wrap onto two rows).
                     GlassHeader(large: "Explore", onPro: openMenu, proDot: session.listings.pendingCount > 0 || session.providerOnline) {
-                        let n = session.chat.unread + session.chat.notesUnread
-                        HeaderIconButton("tray", label: n > 0 ? "Inbox, \(n) new" : "Inbox", dot: n > 0) { router.push(.messages) }
+                        InboxButton()
                     }
                     searchField
                     ScrollView(.horizontal, showsIndicators: false) {
@@ -579,7 +578,6 @@ private struct VideoCard: View {
                 voteButton("bubble.left", "Comments", post.comments, BucksColor.onSurfaceVariant, action: onComments).padding(.leading, 6)
                 Spacer(minLength: 0)
             }.padding(.horizontal, Gutter).padding(.top, 6)
-            InlineCommentBox { t in Task { await session.feed.comment(post.id, t) } }.padding(.horizontal, Gutter).padding(.top, 2)
         }.padding(.bottom, 20)
     }
 

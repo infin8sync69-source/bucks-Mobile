@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="media_rotate">Rotate</string>
+    <string name="media_crop">Crop</string>
+    <string name="media_reset">Reset</string>
+    <string name="media_add_caption">Add a caption…</string>
+    <string name="media_edit">Edit</string>
+    <string name="chat_forward">Forward</string>
+    <string name="chat_forward_to">Forward to</string>
+    <string name="chat_forward_none">No chats yet. Sync with someone or start a group first.</string>
+    <string name="chat_forward_failed">Couldn\'t forward. Try again.</string>
+    <plurals name="chat_forward_send">
+        <item quantity="one">Send to %d chat</item>
+        <item quantity="other">Send to %d chats</item>
+    </plurals>
+    <plurals name="chat_forwarded">
+        <item quantity="one">Forwarded to %d chat</item>
+        <item quantity="other">Forwarded to %d chats</item>
+    </plurals>
+    <string name="messages_new_group_sub">Chat with several synced people at once</string>
+    <string name="group_name_optional">Group name (optional)</string>
+    <string name="group_name_optional_hint">Leave blank to use the members\' names</string>
+    <string name="group_sync_first">Sync with someone</string>
+</resources>

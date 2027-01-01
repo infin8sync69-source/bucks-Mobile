@@ -42,10 +42,18 @@ struct AccountProfileView: View {
         }
     }
 
+    /// The inbox on my cover, beside Settings: the same behaviour as InboxButton on the other tabs.
+    private var inboxCover: ProfileCoverButton {
+        let chats = session.chat.unread, alerts = session.chat.notesUnread, total = chats + alerts
+        return ProfileCoverButton(systemImage: "tray", label: total > 0 ? "Inbox, \(total) new" : "Inbox", dot: total > 0) {
+            router.push(chats == 0 && alerts > 0 ? .notifications : .messages)
+        }
+    }
+
     var body: some View {
         UniversalProfile(
             coverPhoto: session.me?.coverUrl.flatMap { URL(string: $0) },
-            coverButtons: [ProfileCoverButton(systemImage: "gearshape", label: "Settings", action: onSettings)],
+            coverButtons: [ProfileCoverButton(systemImage: "gearshape", label: "Settings", action: onSettings), inboxCover],
             initials: initials(name), photo: session.me?.photoUrl.flatMap { URL(string: $0) }, name: name,
             line: [area.isEmpty ? nil : area, session.me.map { "Bucks ID \(BucksIdCode.pretty($0.shortCode))" }].compactMap { $0 }.joined(separator: " · "),
             stats: [ProfileStat(value: "\(model.syncedCount)", label: model.syncedCount == 1 ? "Sync" : "Syncs", go: { router.push(.sync) })]

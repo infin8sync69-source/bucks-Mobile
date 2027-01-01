@@ -98,7 +98,7 @@ fun PrivacyScreen(vm: BucksViewModel, onBack: () -> Unit) {
             ToggleRow(stringResource(R.string.g1_priv_online), null, row.showOnline) { row = row.copy(showOnline = it) }
             ToggleRow(stringResource(R.string.g1_priv_suggest), stringResource(R.string.g1_priv_suggest_detail), row.discoverable) { row = row.copy(discoverable = it) }
             Muted(stringResource(R.string.g1_priv_phone_note), Modifier.padding(top = 12.dp))
-            PrimaryButton(stringResource(R.string.g1_action_save), Modifier.padding(top = 20.dp), enabled = row != saved) { social.saveSettings(row) }
+            PrimaryButton(stringResource(R.string.g1_action_save), Modifier.padding(top = 20.dp), enabled = row != saved) { social.saveSettings(row, onSaved = onBack) }
         }
     }
 }
@@ -133,7 +133,7 @@ fun NotificationsScreen(vm: BucksViewModel, onBack: () -> Unit) {
             if (qOn) Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) { BucksField(from, { from = it.take(5) }, stringResource(R.string.g1_notif_from), "22:00", Modifier.weight(1f)); BucksField(to, { to = it.take(5) }, stringResource(R.string.g1_notif_to), "07:00", Modifier.weight(1f)) }
             PrimaryButton(stringResource(R.string.g1_action_save), Modifier.padding(top = 20.dp)) {
                 val q = if (qOn && Regex("^\\d{2}:\\d{2}$").matches(from) && Regex("^\\d{2}:\\d{2}$").matches(to)) JsonObject(mapOf("from" to JsonPrimitive(from), "to" to JsonPrimitive(to))) else null
-                social.saveSettings(row.copy(quietHours = q)) }
+                social.saveSettings(row.copy(quietHours = q), onSaved = onBack) }
             Muted(stringResource(R.string.g1_notif_note), Modifier.padding(top = 12.dp))
         }
     }

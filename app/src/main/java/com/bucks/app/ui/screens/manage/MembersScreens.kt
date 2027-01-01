@@ -81,7 +81,7 @@ fun MembersScreen(vm: BucksViewModel, listingId: String? = null, vehicleId: Stri
                 rows.isEmpty() -> Muted(stringResource(R.string.g8_only_you))
                 else -> rows.sortedWith(compareBy({ ROLE_ORDER[it.second] ?: 9 }, { social.nameOf(it.first).lowercase() })).forEach { (pid, r) ->
                     Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Avatar(initials(social.nameOf(pid).ifBlank { "?" }), size = 40)
+                        Avatar(initials(social.nameOf(pid).ifBlank { "?" }), size = 40, photoUrl = social.photoOf(pid))
                         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                             Text(if (pid == meId) stringResource(R.string.g8_name_you, social.nameOf(pid)) else social.nameOf(pid), style = MaterialTheme.typography.titleMedium)
                             Muted(roleLabel(r, vehicleMode) + " · " + roleExplain(r, vehicleMode), maxLines = 2)
@@ -180,7 +180,7 @@ fun MembersScreen(vm: BucksViewModel, listingId: String? = null, vehicleId: Stri
                     SectionTitle(stringResource(R.string.g8_invites_sent), Modifier.padding(top = 24.dp, bottom = 4.dp))
                     pending.forEach { i ->
                         Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Avatar(initials(social.nameOf(i.inviteeId).ifBlank { "?" }), size = 40)
+                            Avatar(initials(social.nameOf(i.inviteeId).ifBlank { "?" }), size = 40, photoUrl = social.photoOf(i.inviteeId))
                             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) { Text(social.nameOf(i.inviteeId), style = MaterialTheme.typography.titleMedium); Muted(stringResource(R.string.g8_invited_as_waiting, roleLabel(i.role, vehicleMode).lowercase())) }
                             TextButton({ m.revokeInvite(i.id) }) { Text(stringResource(R.string.g8_cancel)) }
                         }

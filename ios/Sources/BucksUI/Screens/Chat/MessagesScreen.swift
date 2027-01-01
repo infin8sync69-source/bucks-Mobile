@@ -82,11 +82,14 @@ struct MessagesScreen: View {
         ScrollView {
             LazyVStack(spacing: 0) {
                 if chat.inbox.isEmpty {
-                    VStack(alignment: .leading, spacing: 0) {
-                        Muted("No conversations yet. Sync with someone, then message them from their profile, or start a group with people you've synced with.")
-                        SmallButton("New group", tonal: true) { router.push(.newGroup) }.padding(.top, 12)
-                    }.padding(Gutter).frame(maxWidth: .infinity, alignment: .leading)
+                    Muted("No conversations yet. Sync with someone, then message them from their profile, or start a group with people you've synced with.")
+                        .padding(.horizontal, Gutter).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading)
                 }
+                // Starting a group is a labelled row at the top, not only an icon in the bar (pilot feedback: it wasn't found).
+                ListRow("New group", subtitle: "Chat with several synced people at once", onTap: { router.push(.newGroup) }) {
+                    Avatar(systemImage: "person.2.badge.plus")
+                } trailing: { EmptyView() }
+                BucksDivider()
                 ForEach(chat.inbox.filter { !$0.archived }) { c in row(c); BucksDivider() }
             }
         }

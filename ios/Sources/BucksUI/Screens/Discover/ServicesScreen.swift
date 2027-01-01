@@ -3,7 +3,7 @@ import BucksCore
 
 private let bizServiceKeys = ["VEGETABLES", "MEAT", "GROCERY", "FOOD", "SHOPPING", "LOCAL_SERVICES", "BIZ_PRO", "COMMUNITY", "INSTITUTIONS", "PROPERTIES"]
 
-/// Unified Services hub: quick search pill, Vehicles & Rides strip (Auto, Cab, Send / Parcel, Book by offer, Rent vehicle,
+/// Unified Services hub: quick search pill, Vehicles & Rides strip (Auto, Cab, Send / Parcel, Rent vehicle,
 /// Attach vehicle), live Businesses & Categories in your locality, and Skills / Jobs / Spaces directory.
 struct ServicesScreen: View {
     @Environment(AppSession.self) private var session
@@ -42,7 +42,7 @@ struct ServicesScreen: View {
                         if session.commerce.count > 0 {
                             HeaderIconButton("cart", label: "Cart, \(session.commerce.count) items", dot: true) { router.push(.cart) }
                         }
-                        HeaderIconButton("tray", label: inboxCount > 0 ? "Inbox, \(inboxCount) new" : "Inbox", dot: inboxCount > 0) { router.push(.messages) }
+                        InboxButton()
                     }
                 }
                 .padding(.horizontal, -BucksSpace.edge)
@@ -83,7 +83,6 @@ struct ServicesScreen: View {
         }
     }
 
-    private var inboxCount: Int { session.chat.unread + session.chat.notesUnread }
 
     // MARK: - 1. Vehicles & Rides Hub
 
@@ -126,12 +125,6 @@ struct ServicesScreen: View {
                     ) { sendParcel() }
 
                     if bookingsOn {
-                        VehicleQuickTile(
-                            icon: "car.2.fill",
-                            title: "Book by offer",
-                            sub: "Compare owner rates"
-                        ) { router.push(.send("PEOPLE")) }
-
                         VehicleQuickTile(
                             icon: "key.car.fill",
                             title: "Rent vehicle",

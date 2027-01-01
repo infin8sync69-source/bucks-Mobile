@@ -459,7 +459,7 @@ fun LiveKitCallScreen(
                                 ),
                             contentAlignment = Alignment.Center
                         ) {
-                            Avatar(initials(call.peerName), size = 92)
+                            Avatar(initials(call.peerName), size = 92, photoUrl = vm.social.photoOf(peerId))
                         }
                     }
                     Spacer(Modifier.height(18.dp))

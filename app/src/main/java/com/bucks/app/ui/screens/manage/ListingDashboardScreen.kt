@@ -501,7 +501,7 @@ private fun ReviewsManageTab(vm: BucksViewModel, l: ListingRow) {
             else -> items(rows, key = { it.id }) { r ->
                 val up = r.vote > 0
                 Row(verticalAlignment = Alignment.Top) {
-                    Avatar(initials(vm.social.nameOf(r.authorId)).ifBlank { "?" }, size = 40)
+                    Avatar(initials(vm.social.nameOf(r.authorId)).ifBlank { "?" }, size = 40, photoUrl = vm.social.photoOf(r.authorId))
                     Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                         Text(vm.social.nameOf(r.authorId), style = MaterialTheme.typography.titleSmall); Muted(ago(r.createdAt))
                         Text(r.comment, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))

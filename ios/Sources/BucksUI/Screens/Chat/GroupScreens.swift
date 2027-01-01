@@ -15,16 +15,18 @@ struct NewGroupScreen: View {
                 BucksTopBar(title: "New group", onBack: { router.pop() })
                 VStack(alignment: .leading, spacing: 0) {
                     VStack(alignment: .leading, spacing: 0) {
-                        BucksField(Binding(get: { title }, set: { title = String($0.prefix(60)) }), label: "Group name", placeholder: "Group name")
+                        // The name is optional: left blank, the group is named after its first members.
+                        BucksField(Binding(get: { title }, set: { title = String($0.prefix(60)) }), label: "Group name (optional)", placeholder: "Leave blank to use the members' names")
                         FieldLabel("People")
                         Muted("Only people synced with you can join. Ask the others to sync with you first.").padding(.bottom, 8)
                     }.padding(.horizontal, Gutter)
                     PeoplePicker(people: session.social.synced, selected: selected, onToggle: toggle,
                                  emptyText: "Nobody is synced with you yet. Open Sync from Messages, share your Bucks ID, then come back to make a group.")
                         .frame(maxHeight: .infinity, alignment: .top)
+                    if session.social.synced.isEmpty { SmallButton("Sync with someone", tonal: true) { router.push(.sync) }.padding(.horizontal, Gutter) }
                 }.frame(maxHeight: .infinity, alignment: .top)
                 PrimaryButton(creating ? "Creating…" : selected.isEmpty ? "Create group" : "Create group with \(selected.count)",
-                              enabled: !title.trimmingCharacters(in: .whitespaces).isEmpty && !selected.isEmpty && !creating) { create() }
+                              enabled: !selected.isEmpty && !creating) { create() }
                     .padding(Gutter)
             }
         }
@@ -38,7 +40,9 @@ struct NewGroupScreen: View {
     private func create() {
         creating = true
         Task {
-            if let id = await session.chat.createGroup(title: title, members: Array(selected)) {
+            let given = title.trimmingCharacters(in: .whitespaces)
+            let name = given.isEmpty ? defaultGroupName(session.social.synced.filter { selected.contains($0.id) }.map(\.name)) : given
+            if let id = await session.chat.createGroup(title: name, members: Array(selected)) {
                 router.pop(); router.push(.chat(id))
             } else { creating = false }
         }
