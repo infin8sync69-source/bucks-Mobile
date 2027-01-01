@@ -161,3 +161,11 @@ extension DispatchTests {
         #expect(access.isPro && access.paidActive && !access.subscriptionRequired && access.ordersUsed == 112)
     }
 }
+
+@Suite struct RecommendersCountTests {
+    @Test func othersNeverGoBelowZero() {
+        #expect(recommendersOthersCount(up: 5, named: 2, iRecommended: true) == 2)
+        #expect(recommendersOthersCount(up: 5, named: 2, iRecommended: false) == 3)
+        #expect(recommendersOthersCount(up: 1, named: 2, iRecommended: true) == 0)
+    }
+}
