@@ -1,0 +1,16 @@
+{
+  "permissions": {
+    "deny": [
+      "Bash(*supabase db push*)",
+      "Bash(*supabase functions deploy*)",
+      "Bash(*supabase secrets*)",
+      "Bash(*gh workflow run*)",
+      "Bash(*gh pr merge*)",
+      "Bash(git push origin main*)",
+      "mcp__claude_ai_Supabase__apply_migration",
+      "mcp__claude_ai_Supabase__execute_sql",
+      "mcp__claude_ai_Supabase__deploy_edge_function"
+    ],
+    "ask": ["Bash(git push *)"]
+  }
+}
