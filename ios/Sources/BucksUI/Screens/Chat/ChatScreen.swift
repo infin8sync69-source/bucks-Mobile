@@ -50,6 +50,9 @@ struct ChatScreen: View {
     @State private var replyTo: MessageRow?
     @State private var flash: String?   // the original a reply quote jumped to, lit up for a moment
     @State private var actionsFor: MessageRow?
+    /// Photos and videos open a preview first (turn, crop, caption); other files go straight away.
+    @State private var preview: Picked?
+    @State private var forwarding: MessageRow?
     @State private var infoFor: MessageRow?
     @State private var conv: ConversationRow?
     @State private var members: [ConversationMemberRow] = []
@@ -129,6 +132,7 @@ struct ChatScreen: View {
         // Long press: everything that can be done to a message.
         .confirmationDialog(actionsFor.map(messageSummary) ?? "Message", isPresented: Binding(get: { actionsFor != nil }, set: { if !$0 { actionsFor = nil } }), titleVisibility: .visible, presenting: actionsFor) { m in
             Button("Reply") { startReply(m) }
+            if m.attachment?["type"]?.string != "call" && (!m.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || m.attachment != nil) { Button("Forward") { forwarding = m } }
             if !m.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { Button("Copy text") { copy(m.body) } }
             if m.senderId == meId {
                 Button("Message info") { infoFor = m }
@@ -138,6 +142,18 @@ struct ChatScreen: View {
                 Button("Report message", role: .destructive) { session.reportTarget = ReportTarget(kind: "MESSAGE", targetId: m.id, ownerId: m.senderId, ownerName: session.social.nameOf(m.senderId)) }
             }
             Button("Close", role: .cancel) {}
+        }
+        .bucksFullScreenCover(isPresented: Binding(get: { preview != nil }, set: { if !$0 { preview = nil } })) {
+            if let p = preview {
+                MediaPreview(picked: p, onDone: { out, caption in
+                    preview = nil
+                    if out.data.count > 25 * 1024 * 1024 { session.toast("Files up to 25 MB."); return }
+                    Task { if let m = await chat.sendFile(id, out, caption: caption) { append(m) } }
+                }, onCancel: { preview = nil })
+            }
+        }
+        .sheet(item: $forwarding) { m in
+            ForwardSheet(message: m, exclude: id) { forwarding = nil }.presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
         }
         .sheet(item: Binding(get: { infoFor.map { InfoItem(m: $0) } }, set: { if $0 == nil { infoFor = nil } })) { item in
             MessageInfoSheet(m: item.m).presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
@@ -444,6 +460,7 @@ struct ChatScreen: View {
     private func sendPicked(_ f: Picked?) {
         guard let f else { session.toast("Couldn't open that file. Files up to 25 MB."); return }
         if f.data.count > 25 * 1024 * 1024 { session.toast("Files up to 25 MB."); return }
+        if f.isImage || f.isVideo { preview = f; return }
         Task { if let m = await chat.sendFile(id, f) { append(m) } }
     }
     private func append(_ m: MessageRow) { if !msgs.contains(where: { $0.id == m.id }) { msgs.append(m) } }

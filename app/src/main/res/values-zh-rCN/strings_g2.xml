@@ -137,7 +137,6 @@
     <string name="g2_cd_clear">清除</string>
     <string name="g2_picker_no_match">已同步的人中没有匹配“%1$s”的。</string>
     <string name="g2_group_name">群名称</string>
-    <string name="g2_group_name_hint">周日板球、四街邻居、店铺员工</string>
     <string name="g2_people">成员</string>
     <string name="g2_group_only_synced">只有和你同步的人才能加入。请先让其他人和你同步。</string>
     <string name="g2_group_none_synced">还没有人和你同步。在“消息”中打开“同步”，分享你的 Bucks ID，然后再回来建群。</string>

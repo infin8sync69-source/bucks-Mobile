@@ -137,7 +137,6 @@
     <string name="g2_cd_clear">క్లియర్</string>
     <string name="g2_picker_no_match">మీతో సింక్ అయినవాళ్ళలో \"%1$s\"కి సరిపోయేవాళ్ళు ఎవరూ లేరు.</string>
     <string name="g2_group_name">గ్రూప్ పేరు</string>
-    <string name="g2_group_name_hint">ఆదివారం క్రికెట్, 4వ క్రాస్ ఇరుగుపొరుగు, షాప్ స్టాఫ్</string>
     <string name="g2_people">మనుషులు</string>
     <string name="g2_group_only_synced">మీతో సింక్ అయినవాళ్ళు మాత్రమే చేరగలరు. ఇతరులను ముందు మీతో సింక్ అవ్వమని అడగండి.</string>
     <string name="g2_group_none_synced">ఇంకా ఎవరూ మీతో సింక్ కాలేదు. మెసేజ్‌ల నుండి సింక్ తెరిచి, మీ Bucks ID షేర్ చేసి, తర్వాత గ్రూప్ చేయడానికి తిరిగి రండి.</string>

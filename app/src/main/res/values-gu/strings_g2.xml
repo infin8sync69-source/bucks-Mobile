@@ -137,7 +137,6 @@
     <string name="g2_cd_clear">સાફ કરો</string>
     <string name="g2_picker_no_match">તમારી સાથે સિંક થયેલું કોઈ \"%1$s\" સાથે મેળ ખાતું નથી.</string>
     <string name="g2_group_name">ગ્રુપનું નામ</string>
-    <string name="g2_group_name_hint">રવિવારનું ક્રિકેટ, 4th ક્રોસના પડોશીઓ, દુકાનનો સ્ટાફ</string>
     <string name="g2_people">લોકો</string>
     <string name="g2_group_only_synced">ફક્ત તમારી સાથે સિંક થયેલા લોકો જ જોડાઈ શકે. બીજાને પહેલા તમારી સાથે સિંક કરવા કહો.</string>
     <string name="g2_group_none_synced">હજી કોઈ તમારી સાથે સિંક નથી. મેસેજમાંથી સિંક ખોલો, તમારું Bucks ID શેર કરો, પછી ગ્રુપ બનાવવા પાછા આવો.</string>
