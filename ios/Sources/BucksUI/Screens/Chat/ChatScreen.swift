@@ -105,6 +105,19 @@ struct ChatScreen: View {
     private func senderLabel(_ m: MessageRow) -> String { m.senderId == meId ? "You" : session.social.nameOf(m.senderId) }
 
     var body: some View {
+        base
+        // Long press: everything that can be done to a message.
+        .confirmationDialog(actionsFor.map(messageSummary) ?? "Message", isPresented: actionsShown, titleVisibility: .visible, presenting: actionsFor) { m in messageActions(m) }
+        .bucksFullScreenCover(isPresented: previewShown) { sendPreview }
+        .sheet(item: $forwarding) { m in forwardSheet(m) }
+        .sheet(item: Binding(get: { infoFor.map { InfoItem(m: $0) } }, set: { if $0 == nil { infoFor = nil } })) { item in
+            MessageInfoSheet(m: item.m).presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
+        }
+        .sheet(isPresented: $showMembers) { membersSheet }
+    }
+
+    /// The chat itself with its loading and pickers; `body` adds the menus and sheets (split so each type-checks quickly).
+    private var base: some View {
         VStack(spacing: 0) {
             topBar
             messageList
@@ -132,43 +145,53 @@ struct ChatScreen: View {
         .bucksFilePicker(isPresented: $pickFile) { picked in sendPicked(picked) }
         .bucksCamera(isPresented: $takePhoto, video: false) { sendPicked($0) }
         .bucksCamera(isPresented: $recordVideo, video: true) { sendPicked($0) }
-        // Long press: everything that can be done to a message.
-        .confirmationDialog(actionsFor.map(messageSummary) ?? "Message", isPresented: Binding(get: { actionsFor != nil }, set: { if !$0 { actionsFor = nil } }), titleVisibility: .visible, presenting: actionsFor) { m in
-            Button("Reply") { startReply(m) }
-            if m.attachment?["type"]?.string != "call" && (!m.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || m.attachment != nil) { Button("Forward") { forwarding = m } }
-            if !m.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { Button("Copy text") { copy(m.body) } }
-            if m.senderId == meId {
-                Button("Message info") { infoFor = m }
-                if m.card == nil, !m.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { Button("Edit") { replyTo = nil; editing = m; text = m.body; composing = true } }
-                Button("Delete for everyone", role: .destructive) { delete(m) }
-            } else {
-                Button("Report message", role: .destructive) { session.reportTarget = ReportTarget(kind: "MESSAGE", targetId: m.id, ownerId: m.senderId, ownerName: session.social.nameOf(m.senderId)) }
-            }
-            Button("Close", role: .cancel) {}
-        }
-        .bucksFullScreenCover(isPresented: Binding(get: { preview != nil }, set: { if !$0 { preview = nil } })) {
-            if let p = preview {
-                MediaPreview(picked: p, onDone: { out, caption in
-                    preview = nil
-                    if out.data.count > 25 * 1024 * 1024 { session.toast("Files up to 25 MB."); return }
-                    Task { if let m = await chat.sendFile(id, out, caption: caption) { append(m) } }
-                }, onCancel: { preview = nil })
-            }
-        }
-        .sheet(item: $forwarding) { m in
-            ForwardSheet(message: m, exclude: id) { forwarding = nil }.presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
-        }
-        .sheet(item: Binding(get: { infoFor.map { InfoItem(m: $0) } }, set: { if $0 == nil { infoFor = nil } })) { item in
-            MessageInfoSheet(m: item.m).presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
-        }
-        .sheet(isPresented: $showMembers) {
-            MembersSheet(conv: id, kind: kind, title: title, members: members, onReload: { Task { members = await chat.members(id) } },
-                         onRenamed: { t in if var c = conv { c.title = t; conv = c } }, onLeft: { showMembers = false; router.pop() },
-                         onOpenListing: listingId.map { l in { showMembers = false; router.push(.listing(l)) } })
-                .presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
-        }
     }
     private struct InfoItem: Identifiable { let m: MessageRow; var id: String { m.id } }
+
+    private var membersSheet: some View {
+        MembersSheet(conv: id, kind: kind, title: title, members: members, onReload: { Task { members = await chat.members(id) } },
+                     onRenamed: { t in if var c = conv { c.title = t; conv = c } }, onLeft: { showMembers = false; router.pop() },
+                     onOpenListing: listingId.map { l in { showMembers = false; router.push(.listing(l)) } })
+            .presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
+    }
+
+    // The photo/video preview and the forward sheet, also kept out of `body`.
+    private var previewShown: Binding<Bool> { Binding(get: { preview != nil }, set: { if !$0 { preview = nil } }) }
+    @ViewBuilder private var sendPreview: some View {
+        if let p = preview { MediaPreview(picked: p, onDone: sendEdited, onCancel: { preview = nil }) }
+    }
+    private func sendEdited(_ out: Picked, _ caption: String) {
+        preview = nil
+        if out.data.count > 25 * 1024 * 1024 { session.toast("Files up to 25 MB."); return }
+        Task { if let m = await chat.sendFile(id, out, caption: caption) { append(m) } }
+    }
+    private func forwardSheet(_ m: MessageRow) -> some View {
+        ForwardSheet(message: m, exclude: id) { forwarding = nil }.presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
+    }
+
+    // The long-press menu, kept out of `body` so the compiler type-checks it on its own.
+    private var actionsShown: Binding<Bool> { Binding(get: { actionsFor != nil }, set: { if !$0 { actionsFor = nil } }) }
+    private func hasText(_ m: MessageRow) -> Bool { !m.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    private func canForward(_ m: MessageRow) -> Bool {
+        let isCall = m.attachment?["type"]?.string == "call"
+        return !isCall && (hasText(m) || m.attachment != nil)
+    }
+    @ViewBuilder private func messageActions(_ m: MessageRow) -> some View {
+        Button("Reply") { startReply(m) }
+        if canForward(m) { Button("Forward") { forwarding = m } }
+        if hasText(m) { Button("Copy text") { copy(m.body) } }
+        if m.senderId == meId {
+            Button("Message info") { infoFor = m }
+            if m.card == nil && hasText(m) { Button("Edit") { replyTo = nil; editing = m; text = m.body; composing = true } }
+            Button("Delete for everyone", role: .destructive) { delete(m) }
+        } else {
+            Button("Report message", role: .destructive) { report(m) }
+        }
+        Button("Close", role: .cancel) {}
+    }
+    private func report(_ m: MessageRow) {
+        session.reportTarget = ReportTarget(kind: "MESSAGE", targetId: m.id, ownerId: m.senderId, ownerName: session.social.nameOf(m.senderId))
+    }
 
     // MARK: top bar
 
