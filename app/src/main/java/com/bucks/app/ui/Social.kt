@@ -154,7 +154,8 @@ class Social(private val scope: CoroutineScope, private val repo: BucksRepositor
     fun unblock(other: String) = go { val p = me ?: return@go; Backend.unblock(p.id, other); refreshBlocked() }
     fun refreshBlocked() = go { blocked = Backend.profiles(Backend.blocked().map { it.blockedId }) }
     fun setClose(other: String, on: Boolean) = go { val p = me ?: return@go; Backend.setCloseFriend(p.id, other, on); closeFriends = if (on) closeFriends + other else closeFriends - other }
-    fun saveSettings(row: SettingsRow) = go { Backend.saveSettings(row); settings = row; toast(Str.get(R.string.g5_saved)) }
+    /** [onSaved] runs once the server has it (a preferences screen goes back); on failure the error shows and the screen stays. */
+    fun saveSettings(row: SettingsRow, onSaved: () -> Unit = {}) = go { Backend.saveSettings(row); settings = row; toast(Str.get(R.string.g5_saved)); onSaved() }
 
     // ---------- inbox and chat ----------
     fun refreshInbox() = go {

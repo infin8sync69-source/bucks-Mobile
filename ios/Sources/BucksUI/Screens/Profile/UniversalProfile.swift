@@ -28,6 +28,8 @@ struct ProfileAction {
 struct ProfileCoverButton {
     var systemImage: String
     var label: String
+    /// An unread dot (the inbox).
+    var dot = false
     var action: () -> Void
 }
 
@@ -129,7 +131,7 @@ struct UniversalProfile<BottomEnd: View, Extra: View, Content: View>: View {
                 HStack(spacing: BucksSpace.s) {
                     if let onBack { GlassIconButton("arrow.left", label: "Back", action: onBack) }
                     Spacer()
-                    ForEach(Array(coverButtons.enumerated()), id: \.offset) { _, b in GlassIconButton(b.systemImage, label: b.label, action: b.action) }
+                    ForEach(Array(coverButtons.enumerated()), id: \.offset) { _, b in GlassIconButton(b.systemImage, label: b.label, dot: b.dot, action: b.action) }
                 }
                 .padding(.horizontal, Gutter).padding(.top, top + BucksSpace.s)
                 .zIndex(2)

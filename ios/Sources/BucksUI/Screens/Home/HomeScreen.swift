@@ -259,7 +259,7 @@ struct HomeScreen: View {
                     if let cart {
                         HeaderIconButton("cart", label: cart.count > 0 ? "Cart, \(cart.count) \(cart.count == 1 ? "item" : "items")" : "Cart", dot: cart.count > 0, action: cart.open)
                     }
-                    HeaderIconButton("tray", label: inboxCount > 0 ? "Inbox, \(inboxCount) new" : "Inbox", dot: inboxCount > 0) { router.push(.messages) }
+                    InboxButton()
                 }
             }
             if d.online {
@@ -582,7 +582,6 @@ struct HomeScreen: View {
         guard session.hereKnown, let acc = session.hereAccuracyM, acc >= 15, acc <= 500 else { return nil }
         return (session.mePos, acc)
     }
-    private var inboxCount: Int { session.chat.unread + session.chat.notesUnread }
     private var onlineRiders: [Driver] { d.drivers.filter { $0.online && $0.at != nil } }
     private var trimmedKeyword: String { keyword.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var keywordActive: Bool { trimmedKeyword.count >= 2 }
