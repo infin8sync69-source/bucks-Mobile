@@ -137,7 +137,6 @@
     <string name="g2_cd_clear">মুছুন</string>
     <string name="g2_picker_no_match">আপনার সাথে সিঙ্ক করা কারও সাথে \"%1$s\" মিলছে না।</string>
     <string name="g2_group_name">গ্রুপের নাম</string>
-    <string name="g2_group_name_hint">রবিবারের ক্রিকেট, পাড়ার প্রতিবেশী, দোকানের স্টাফ</string>
     <string name="g2_people">মানুষ</string>
     <string name="g2_group_only_synced">শুধু আপনার সাথে সিঙ্ক করা মানুষ যোগ দিতে পারবেন। বাকিদের আগে আপনার সাথে সিঙ্ক করতে বলুন।</string>
     <string name="g2_group_none_synced">এখনও কেউ আপনার সাথে সিঙ্ক করেননি। মেসেজ থেকে সিঙ্ক খুলুন, আপনার Bucks ID শেয়ার করুন, তারপর ফিরে এসে গ্রুপ বানান।</string>

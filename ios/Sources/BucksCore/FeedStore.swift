@@ -160,7 +160,7 @@ public final class FeedStore {
     }
 
     /// Extracts a JPEG poster frame (~1 s into the clip) on device so Explore & Feed show instant video thumbnails.
-    private static func videoPosterJPEG(data: Data, maxPx: CGFloat = 960) async -> Data? {
+    public static func videoPosterJPEG(data: Data, maxPx: CGFloat = 960) async -> Data? {
         let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("poster_\(UUID().uuidString).mp4")
         defer { try? FileManager.default.removeItem(at: tmp) }
         guard (try? data.write(to: tmp, options: .atomic)) != nil else { return nil }
