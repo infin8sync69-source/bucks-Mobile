@@ -92,12 +92,9 @@ public final class FeedStore {
     // MARK: names
 
     public func nameOf(_ id: String) -> String { session.names[id] ?? "…" }
-    public func namesFor(_ ids: [String]) async {
-        var seen = Set<String>()
-        let missing = ids.filter { session.names[$0] == nil && seen.insert($0).inserted }
-        guard !missing.isEmpty, let rows = try? await Backend.shared.profiles(missing) else { return }
-        for p in rows { session.names[p.id] = p.name }
-    }
+    /// Names and profile pictures together (SocialStore.namesFor), so every avatar on a post, comment or Moment can show its photo
+    /// (Brief 5: this used to load names only, and the Feed never asked, so Feed cards fell back to initials).
+    public func namesFor(_ ids: [String]) async { await session.social.namesFor(ids) }
 
     // MARK: feed
 
@@ -120,6 +117,7 @@ public final class FeedStore {
 
     public func refreshFeed() async {
         do { feed = try await page(before: nil, offset: 0); feedEnd = feed.count < Self.pageSize } catch { report(error); return }
+        await namesFor(feed.map(\.authorId))
         await refreshTray()
     }
     public func loadMoreFeed() async {
@@ -131,6 +129,7 @@ public final class FeedStore {
             let known = Set(feed.map(\.id))
             feed += more.filter { !known.contains($0.id) }
             feedEnd = more.count < Self.pageSize
+            await namesFor(more.map(\.authorId))
         } catch { report(error) }
     }
 
@@ -234,7 +233,8 @@ public final class FeedStore {
     // MARK: moments
 
     public func refreshTray() async {
-        do { tray = try await Backend.shared.momentsTray(at: here) } catch { report(error) }
+        do { tray = try await Backend.shared.momentsTray(at: here) } catch { report(error); return }
+        await namesFor(tray.map(\.authorId))
     }
 
     /// Photos (re-encoded by the picker) or MP4 videos up to `maxVideoBytes`, the bucket's limit. Returns true once shared.

@@ -256,7 +256,7 @@ class Social(private val scope: CoroutineScope, private val repo: BucksRepositor
     fun comment(postId: String, body: String, then: () -> Unit) = go { val p = me ?: return@go; Backend.comment(postId, p.id, body); com.bucks.app.data.Analytics.log(com.bucks.app.data.Analytics.COMMENT); feed = feed.map { if (it.id == postId) it.copy(comments = it.comments + 1) else it }; then() }
 
     // ---------- moments ----------
-    fun refreshTray() = go { tray = Backend.momentsTray(here) }
+    fun refreshTray() = go { tray = Backend.momentsTray(here); runCatching { namesFor(tray.map { it.authorId }) } }
     /** Photos (re-encoded by Upload.read) or MP4 videos up to [MAX_VIDEO_BYTES], the bucket's limit. */
     fun postMoment(f: Picked, caption: String, audience: String) = go { val p = me ?: return@go
         if (f.isVideo && f.bytes.size > MAX_VIDEO_BYTES) { toast(Str.get(R.string.g5_video_too_big)); return@go }

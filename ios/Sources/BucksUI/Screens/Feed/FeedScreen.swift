@@ -22,7 +22,7 @@ struct FeedScreen: View {
             }
             ScrollView {
                 LazyVStack(spacing: 0) {
-                    MomentsTray(tray: feed.tray, myName: session.me?.name ?? "You",
+                    MomentsTray(tray: feed.tray, myName: session.me?.name ?? "You", myPhoto: session.me?.photoUrl, photoOf: { session.social.photoOf($0) },
                                 onOpen: { router.push(.moments($0)) }, onNew: { router.push(.momentNew) }, onMute: { muteFor = $0 }, onMore: { showMuted = true })
                     if feed.feed.isEmpty {
                         if feed.syncedOnly && feed.kind != .all {
@@ -67,6 +67,9 @@ private struct IDItem: Identifiable { let id: String }
 struct MomentsTray: View {
     let tray: [TrayRow]
     let myName: String
+    /// Profile pictures for the tiles (Brief 5): my own, and a person's by id. A page's moments keep the page's initials.
+    var myPhoto: String? = nil
+    var photoOf: (String) -> String? = { _ in nil }
     let onOpen: (String) -> Void
     let onNew: () -> Void
     var onMute: ((TrayRow) -> Void)?
@@ -82,12 +85,12 @@ struct MomentsTray: View {
                         Button {
                             if let mine { onOpen(mine.authorId) } else { onNew() }
                         } label: {
-                            MomentStack(initials: initials(myName), count: mine?.moments ?? 0, unseen: false)
+                            MomentStack(initials: initials(myName), count: mine?.moments ?? 0, unseen: false, photoUrl: myPhoto)
                                 .frame(width: 64, height: 64)
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel(mine != nil ? "Your moment" : "Add moment")
+                        .accessibilityLabel(mine != nil ? "Your Moment" : "Add moment")
 
                         Button(action: onNew) {
                             Image(systemName: "plus").font(.system(size: 11, weight: .bold)).foregroundStyle(BucksColor.onPrimary)
@@ -96,12 +99,13 @@ struct MomentsTray: View {
                                 .frame(width: 30, height: 30).contentShape(Circle())
                         }.buttonStyle(.plain).zIndex(2).accessibilityLabel("Add a moment")
                     }.frame(width: 64, height: 64).clipped()
-                    Text(mine != nil ? "Your moment" : "Add moment").bucks(.labelSmall).foregroundStyle(BucksColor.onSurface).lineLimit(1)
-                }.frame(width: 68)
+                    // My tile grows to fit its label, so "Your Moment" is never cut to "Your mome…" (Brief 5).
+                    Text(mine != nil ? "Your Moment" : "Add moment").bucks(.labelSmall).foregroundStyle(BucksColor.onSurface).lineLimit(1).fixedSize()
+                }.frame(minWidth: 68)
                 ForEach(others) { t in
                     Button { onOpen(t.authorId) } label: {
                         VStack(spacing: 4) {
-                            MomentStack(initials: initials(t.listingTitle ?? t.authorName), count: t.moments, unseen: t.unseen > 0)
+                            MomentStack(initials: initials(t.listingTitle ?? t.authorName), count: t.moments, unseen: t.unseen > 0, photoUrl: t.listingTitle == nil ? photoOf(t.authorId) : nil)
                             Text(t.listingTitle ?? t.authorName.split(separator: " ").first.map(String.init) ?? t.authorName)
                                 .bucks(.labelSmall).foregroundStyle(BucksColor.onSurface).lineLimit(1)
                         }
@@ -134,6 +138,7 @@ private struct MomentStack: View {
     let initials: String
     let count: Int
     let unseen: Bool
+    var photoUrl: String? = nil
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
         ZStack(alignment: .topLeading) {
@@ -149,6 +154,13 @@ private struct MomentStack: View {
                 RoundedRectangle(cornerRadius: 12, style: .continuous).fill(BucksColor.surface).padding(count > 0 || unseen ? 2.5 : 0)
                 RoundedRectangle(cornerRadius: 11, style: .continuous).fill(BucksColor.primaryContainer).padding(count > 0 || unseen ? 4.5 : 2)
                 Text(initials).bucks(.titleMedium).foregroundStyle(BucksColor.onPrimaryContainer)
+                // The picture covers the initials once it loads; the initials stay if it can't.
+                if let url = photoUrl.flatMap({ URL(string: $0) }) {
+                    CachedImage(url: url) { phase in
+                        if case .success(let image) = phase { Color.clear.overlay { image.resizable().scaledToFill() }.clipped() }
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous)).padding(count > 0 || unseen ? 4.5 : 2)
+                }
             }.frame(width: 52, height: 52).offset(x: 6, y: 6)
             if count > 1 {
                 Text("\(count)").bucks(.labelSmall).foregroundStyle(BucksColor.surface)
@@ -258,7 +270,9 @@ struct PostCard: View {
                     Text(text).bucks(.bodyMedium).foregroundStyle(BucksColor.onSurface).padding(.top, 10).frame(maxWidth: .infinity, alignment: .leading)
                 }
                 PostMediaView(media: post.media)
-                actions
+                // Brief 5: the balanced action bar (↑ | ↓, comments, Save, Send) and a slim comment row, in PostActionBar.swift.
+                PostActionBar(post: post, shareTarget: shareTarget, onVote: onVote, onComments: onComments)
+                CommentPreviewRow(comments: post.comments, onComments: onComments)
             }
             .padding(.horizontal, Gutter).padding(.vertical, 14)
             .contextMenu { menuItems }
@@ -292,7 +306,7 @@ struct PostCard: View {
             VStack(alignment: .leading, spacing: 2) {
                 if hasPage, let lid = post.listingId {
                     HStack(spacing: 10) {
-                        Avatar(initials: initials(post.listingTitle ?? post.authorName), size: 40, photoUrl: session.photos[post.authorId] ?? nil)
+                        Avatar(initials: initials(post.listingTitle ?? post.authorName), size: 40, photoUrl: session.social.photoOf(post.authorId))
                         VStack(alignment: .leading, spacing: 0) {
                             (Text(post.listingTitle ?? post.authorName).font(.bucks(.titleMedium)).foregroundColor(BucksColor.onSurface)
                              + Text(mine ? "  ·  You" : (post.synced ? "  ·  Synced" : "")).font(.bucks(.bodySmall)).foregroundColor(BucksColor.onSurfaceVariant)).lineLimit(1)
@@ -306,7 +320,7 @@ struct PostCard: View {
                     }.opensListing(lid, title: post.listingTitle ?? "")
                 } else {
                     HStack(spacing: 10) {
-                        Avatar(initials: initials(post.authorName), size: 40, photoUrl: session.photos[post.authorId] ?? nil)
+                        Avatar(initials: initials(post.authorName), size: 40, photoUrl: session.social.photoOf(post.authorId))
                         VStack(alignment: .leading, spacing: 0) {
                             (Text(post.authorName).font(.bucks(.titleMedium)).foregroundColor(BucksColor.onSurface)
                              + Text(mine ? "  ·  You" : (post.synced ? "  ·  Synced" : "")).font(.bucks(.bodySmall)).foregroundColor(BucksColor.onSurfaceVariant)).lineLimit(1)
@@ -322,26 +336,6 @@ struct PostCard: View {
     }
 
     private func report() { session.reportTarget = ReportTarget(kind: "POST", targetId: post.id, ownerId: post.authorId, ownerName: post.authorName) }
-
-    private var actions: some View {
-        HStack(spacing: 0) {
-            VotePill(my: post.myVote ?? 0, up: post.up, down: post.down, onVote: onVote)
-            actionButton("bubble.left", "Comments", post.comments > 0 ? " \(post.comments)" : "", BucksColor.onSurfaceVariant, icon: 18, action: onComments).padding(.leading, 6)
-            Spacer(minLength: 0)
-            BucksShareButton(target: shareTarget) {
-                Image(systemName: "square.and.arrow.up").font(.system(size: 18)).foregroundStyle(BucksColor.onSurfaceVariant).frame(width: 48, height: 48).contentShape(Rectangle())
-            }.accessibilityLabel("Share")
-        }.padding(.top, 8)
-    }
-
-    private func actionButton(_ icon: String, _ label: String, _ count: String, _ color: Color, icon size: CGFloat, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 0) {
-                Image(systemName: icon).font(.system(size: size, weight: .semibold)).foregroundStyle(color)
-                Text(count).bucks(.labelLarge).foregroundStyle(color)
-            }.padding(6).frame(minWidth: 48, minHeight: 48).contentShape(Rectangle())
-        }.buttonStyle(.plain).accessibilityLabel(label)
-    }
 }
 
 // MARK: - Comments
