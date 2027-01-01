@@ -28,7 +28,8 @@ fun PostDetailScreen(vm: BucksViewModel, postId: String, onBack: () -> Unit) {
     LaunchedEffect(postId) {
         val p = runCatching { Backend.postById(postId) }.onFailure { state = "error" }.getOrNull()
         if (p == null && state != "error") state = "gone"
-        p?.let { vm.social.namesFor(listOf(it.authorId)); post = it; state = "ok" }
+        // An ask opens its answers rather than comments (Brief 2), so its state is known before the sheet opens.
+        p?.let { vm.social.namesFor(listOf(it.authorId)); com.bucks.app.ui.social.AskStates.load(listOf(it.id)); post = it; state = "ok" }
     }
     ContentColumn(Modifier.fillMaxHeight()) {
         val p = post; val sharer = com.bucks.app.ui.social.LocalShare.current
@@ -50,6 +51,7 @@ fun PostDetailScreen(vm: BucksViewModel, postId: String, onBack: () -> Unit) {
                         SmallButton(stringResource(if (asked) R.string.sw_sync_requested else R.string.sw_sync), tonal = asked, enabled = !asked) { asked = true; vm.social.syncWith(p.authorId, vm.social.nameOf(p.authorId)) }
                     }
                 }
+                com.bucks.app.ui.social.AskBadge(p.id)
                 if (p.body.isNotBlank()) Text(p.body, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 12.dp))
                 PostMedia(vm, p.media)
                 Muted(pluralStringResource(R.plurals.g2_post_counts, p.comments, p.up, p.comments), Modifier.padding(top = 12.dp))

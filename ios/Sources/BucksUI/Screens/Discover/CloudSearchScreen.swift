@@ -710,6 +710,8 @@ private struct EmptyResults: View {
                     onInvite: { onInvite(gap) }
                 )
             }
+            // Ask my Syncs (Brief 2): pages my Syncs recommended for these words, and an ask with the words filled in.
+            AskFromSearch(query: q)
         }
         .padding(.horizontal, Gutter).padding(.vertical, 16)
     }

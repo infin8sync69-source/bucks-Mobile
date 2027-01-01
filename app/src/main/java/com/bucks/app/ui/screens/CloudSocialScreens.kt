@@ -320,7 +320,7 @@ fun CloudFeedScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Un
         }
         // No sort or kind chips above Moments (QA BUG-074): the Feed is newest first.
         LazyColumn {
-            item { MomentsTray(social.tray, myName = social.me?.name ?: stringResource(R.string.g2_you), onOpen = onOpenMoments, onNew = onNewMoment, onMute = { muteFor = it }, onMore = { showMuted = true }) }
+            item { MomentsTray(social.tray, myName = social.me?.name ?: stringResource(R.string.g2_you), onOpen = onOpenMoments, onNew = onNewMoment, onMute = { muteFor = it }, onMore = { showMuted = true }, myPhoto = social.me?.photoUrl, photoOf = social::photoOf) }
             item { Box(Modifier.padding(horizontal = Gutter, vertical = 8.dp)) { Surface(Modifier.fillMaxWidth().height(56.dp).clip(MaterialTheme.shapes.medium).clickable { compose = true }, shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer) {
                 Row(Modifier.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Rounded.Edit, null, Modifier.size(24.dp)); Spacer(Modifier.width(16.dp)); Text(stringResource(R.string.g2_feed_compose_prompt), style = MaterialTheme.typography.bodyLarge) } } } }
             // Once: why only one number shows on a post before voting.
@@ -355,17 +355,20 @@ fun CloudFeedScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Un
 /** The row of circles at the top of the feed: me first (with a + to add), then people with unseen moments ringed. Long-press someone to mute them; the last circle lists who's muted. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun MomentsTray(tray: List<TrayRow>, myName: String, onOpen: (String) -> Unit, onNew: () -> Unit, onMute: ((TrayRow) -> Unit)? = null, onMore: (() -> Unit)? = null) {
+fun MomentsTray(tray: List<TrayRow>, myName: String, onOpen: (String) -> Unit, onNew: () -> Unit, onMute: ((TrayRow) -> Unit)? = null, onMore: (() -> Unit)? = null,
+    /** Profile pictures for the tiles (Brief 5): my own, and a person's by id. A page's moments keep the page's initials. */
+    myPhoto: String? = null, photoOf: (String) -> String? = { null }) {
     val mine = tray.firstOrNull { it.isMe }; val others = tray.filter { !it.isMe }
     LazyRow(contentPadding = PaddingValues(horizontal = Gutter, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        item { Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(68.dp)) {
+        // My tile grows to fit its label, so "Your Moment" is never cut to "Your mome…" (Brief 5).
+        item { Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.widthIn(min = 68.dp)) {
             Box(Modifier.size(64.dp).clickable { if (mine != null) onOpen(mine.authorId) else onNew() }, contentAlignment = Alignment.Center) {
-                MomentStack(initials(myName), count = mine?.moments ?: 0, unseen = false)
+                MomentStack(initials(myName), count = mine?.moments ?: 0, unseen = false, photoUrl = myPhoto)
                 Box(Modifier.align(Alignment.BottomEnd).size(22.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary).border(2.dp, MaterialTheme.colorScheme.surface, CircleShape).clickable(onClick = onNew), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Add, stringResource(R.string.g2_cd_add_moment), Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onPrimary) }
             }
-            Text(stringResource(if (mine != null) R.string.g2_your_moment else R.string.g2_add_moment), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp)) } }
+            Text(stringResource(if (mine != null) R.string.sp_your_moment else R.string.g2_add_moment), style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false, modifier = Modifier.padding(top = 4.dp)) } }
         items(others, key = { it.authorId }) { t -> Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(68.dp).combinedClickable(onClick = { onOpen(t.authorId) }, onLongClick = { onMute?.invoke(t) })) {
-            MomentStack(initials(t.listingTitle ?: t.authorName), count = t.moments, unseen = t.unseen > 0)
+            MomentStack(initials(t.listingTitle ?: t.authorName), count = t.moments, unseen = t.unseen > 0, photoUrl = if (t.listingTitle == null) photoOf(t.authorId) else null)
             Text(t.listingTitle ?: t.authorName.substringBefore(' '), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp)) } }
         if (onMore != null) item { Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(68.dp).clickable(onClick = onMore)) {
             MomentRing(unseen = false, has = false) { Avatar(icon = Icons.Rounded.MoreHoriz, size = 56, tinted = false) }
@@ -377,7 +380,7 @@ fun MomentsTray(tray: List<TrayRow>, myName: String, onOpen: (String) -> Unit, o
  * count shows when there is more than one. Unseen ones get the bright edge; seen ones a plain outline; none yet (my "add" card) no edge.
  */
 @Composable
-private fun MomentStack(initials: String, count: Int, unseen: Boolean) {
+private fun MomentStack(initials: String, count: Int, unseen: Boolean, photoUrl: String? = null) {
     val shape = RoundedCornerShape(14.dp); val back = MaterialTheme.colorScheme.surfaceContainerHighest
     val edge = when { unseen -> Brush.linearGradient(listOf(MaterialTheme.colorScheme.primary, Color(0xFFFF4D8D))); count > 0 -> Brush.linearGradient(listOf(MaterialTheme.colorScheme.outline, MaterialTheme.colorScheme.outline)); else -> null }
     Box(Modifier.size(64.dp)) {
@@ -385,6 +388,8 @@ private fun MomentStack(initials: String, count: Int, unseen: Boolean) {
         for (i in minOf(count - 1, 2) downTo 1) Box(Modifier.size(52.dp).offset(x = (6 + 5 * i).dp, y = (6 - 5 * i).dp).clip(shape).background(back).border(1.dp, MaterialTheme.colorScheme.outline, shape))
         Box(Modifier.size(52.dp).offset(x = 6.dp, y = 6.dp).clip(shape).then(if (edge != null) Modifier.background(edge).padding(2.5.dp) else Modifier).background(MaterialTheme.colorScheme.surface, shape).padding(2.dp).clip(RoundedCornerShape(11.dp)).background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) {
             Text(initials, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
+            // The picture covers the initials once it loads; the initials stay if it can't.
+            if (!photoUrl.isNullOrBlank()) AsyncImage(photoUrl, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         }
         if (count > 1) Box(Modifier.align(Alignment.TopStart).padding(top = 2.dp).clip(CircleShape).background(MaterialTheme.colorScheme.inverseSurface).padding(horizontal = 6.dp, vertical = 1.dp)) {
             Text("$count", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.inverseOnSurface)
@@ -458,23 +463,13 @@ fun CloudPostCard(vm: BucksViewModel, p: FeedRow, onVote: (Int) -> Unit, onComme
                         DropdownMenuItem({ Text(stringResource(R.string.g1_home_block, p.authorName.substringBefore(' '))) }, { menu = false; vm.social.block(p.authorId); vm.social.refreshFeed() }, leadingIcon = { Icon(Icons.Rounded.Block, null) })
                     }
                 } } }
+        com.bucks.app.ui.social.AskBadge(p.id) // Ask my Syncs (Brief 2): "Ask · answers · Solved" on an ask
         if (body.isNotBlank()) Text(body, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 10.dp))
         // The same one-tap vote in the full-screen viewer as on the arrows below the post.
         PostMedia(vm, p.media, vote = com.bucks.app.ui.ViewerVote(p.up, p.down, p.myVote ?: 0, onVote = onVote))
-        val my = p.myVote ?: 0
-        // Board: ↑ / ↓ in ink; my vote is the bold one on a filled pill (below), never colour alone.
-        val upColor = if (my == 1) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant; val downColor = if (my == -1) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
-        // One tap votes; a tap on the arrow I already chose takes my vote back (my own posts too). Saying why is the small box under the arrows.
-        fun tap(v: Int) = onVote(v)
-        // Only the larger side carries a number until I vote; then both do (postCountsShown).
-        val (upShown, downShown) = postCountsShown(p.up, p.down, my)
-        Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.minimumInteractiveComponentSize().clip(androidx.compose.foundation.shape.CircleShape).background(if (my == 1) MaterialTheme.colorScheme.surfaceContainerHigh else androidx.compose.ui.graphics.Color.Transparent).semantics { selected = my == 1 }.clickable(onClickLabel = stringResource(R.string.g2_recommend)) { tap(1) }.padding(6.dp), verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Rounded.ArrowUpward, stringResource(R.string.g2_recommend), Modifier.size(20.dp), tint = upColor); upShown?.let { Text(" $it", color = upColor, style = MaterialTheme.typography.labelLarge) } }
-            Row(Modifier.minimumInteractiveComponentSize().clip(androidx.compose.foundation.shape.CircleShape).background(if (my == -1) MaterialTheme.colorScheme.surfaceContainerHigh else androidx.compose.ui.graphics.Color.Transparent).semantics { selected = my == -1 }.clickable(onClickLabel = stringResource(R.string.g2_not_recommend)) { tap(-1) }.padding(6.dp), verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Rounded.ArrowDownward, stringResource(R.string.g2_cd_not_recommended), Modifier.size(20.dp), tint = downColor); downShown?.let { Text(" $it", color = downColor, style = MaterialTheme.typography.labelLarge) } }
-            Spacer(Modifier.weight(1f))
-            Row(Modifier.minimumInteractiveComponentSize().clip(MaterialTheme.shapes.small).clickable(onClick = onComments).padding(6.dp), verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Rounded.ChatBubbleOutline, stringResource(R.string.g2_comments), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant); Text(" ${p.comments}", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge) }
-            IconButton(onClick = shareIt) { Icon(Icons.Rounded.IosShare, stringResource(R.string.g2_cd_share), Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
-        }
+        // Brief 5: the balanced action bar (↑ ↓, comments, Save, Send) and a slim comment row, in ui/social/PostActions.kt.
+        com.bucks.app.ui.social.PostActionBar(vm, p, onVote = onVote, onComments = onComments, onSend = shareIt)
+        com.bucks.app.ui.social.CommentPreviewRow(vm, p.comments, onComments)
     }
     Divider()
 }
@@ -482,6 +477,7 @@ fun CloudPostCard(vm: BucksViewModel, p: FeedRow, onVote: (Int) -> Unit, onComme
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CloudCommentsSheet(vm: BucksViewModel, postId: String, onDismiss: () -> Unit) {
+    if (com.bucks.app.ui.social.AskAnswersInstead(vm, postId, onDismiss)) return // an ask opens its answers (Brief 2)
     val social = vm.social; var rows by remember { mutableStateOf<List<CommentRow>>(emptyList()) }; var reply by remember { mutableStateOf("") }; var tick by remember { mutableIntStateOf(0) }
     LaunchedEffect(postId, tick) { rows = runCatching { social.comments(postId) }.getOrDefault(emptyList()) }
     // QA BUG-041: my comment, or any comment on my post, can be removed (after a confirm).
@@ -499,16 +495,17 @@ fun CloudCommentsSheet(vm: BucksViewModel, postId: String, onDismiss: () -> Unit
 /** The cloud post composer (social.post): used by the feed, my profile and the create-post route in cloud builds. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun NewPostSheet(vm: BucksViewModel, onDismiss: () -> Unit) {
+fun NewPostSheet(vm: BucksViewModel, initialText: String? = null, asAsk: Boolean = false, onDismiss: () -> Unit) {
     val social = vm.social; val ctx = LocalContext.current; val s by vm.state.collectAsState()
     val drafts = remember { ctx.getSharedPreferences("bucks_post_draft", android.content.Context.MODE_PRIVATE) }
-    var text by remember { mutableStateOf(drafts.getString("body", "").orEmpty()) }
+    var text by remember { mutableStateOf(initialText ?: drafts.getString("body", "").orEmpty()) }
+    var isAsk by remember { mutableStateOf(asAsk && com.bucks.app.data.SocialWave.asks) } // Ask my Syncs (Brief 2)
     var visibility by remember { mutableStateOf(drafts.getString("vis", "LOCAL") ?: "LOCAL") }
     var asListingId by remember { mutableStateOf<String?>(null) }
     var photos by remember { mutableStateOf<List<Picked>>(emptyList()) }
     var editingPhoto by remember { mutableStateOf<Int?>(null) }
     val myPages = vm.myListings.listings.filter { it.status == "LIVE" && (it.kind == "BUSINESS" || it.kind == "SKILL") }
-    LaunchedEffect(text, visibility) { drafts.edit().putString("body", text).putString("vis", visibility).apply() }
+    LaunchedEffect(text, visibility) { if (initialText == null) drafts.edit().putString("body", text).putString("vis", visibility).apply() }
     // Up to 10 attachments (1 MP4 video up to 30 MB, PDFs up to 15 MB, images compressed on-device).
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(10)) { uris ->
         var videos = photos.count { it.isVideo }; var skipped = 0
@@ -549,14 +546,15 @@ fun NewPostSheet(vm: BucksViewModel, onDismiss: () -> Unit) {
     }
     val camera = com.bucks.app.ui.rememberCamera(maxVideoBytes = Social.MAX_POST_VIDEO_BYTES.toLong(), onError = { vm.toast(it) }, onPhoto = { addCaptured(it, false) }, onVideo = { addCaptured(it, true) })
     ModalBottomSheet(onDismissRequest = onDismiss, dragHandle = { SheetCloseHandle(onDismiss) }) { Column(Modifier.padding(20.dp).padding(bottom = 24.dp)) {
-        Text(stringResource(R.string.g2_new_post), style = MaterialTheme.typography.titleLarge)
+        Text(stringResource(if (isAsk) R.string.ask_my_syncs else R.string.g2_new_post), style = MaterialTheme.typography.titleLarge)
         if (myPages.isNotEmpty()) {
             Row(Modifier.padding(top = 10.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Chip("Personal", selected = asListingId == null) { asListingId = null }
                 myPages.forEach { pg -> Chip(pg.title.take(20), selected = asListingId == pg.id) { asListingId = pg.id } }
             }
         }
-        BucksField(text, { text = it }, placeholder = stringResource(R.string.g2_new_post_hint), modifier = Modifier.padding(top = 12.dp), singleLine = false, minLines = 4)
+        com.bucks.app.ui.social.AskComposerToggle(isAsk, asPage = asListingId != null) { isAsk = it }
+        BucksField(text, { text = it }, placeholder = stringResource(if (isAsk) R.string.ask_compose_hint else R.string.g2_new_post_hint), modifier = Modifier.padding(top = 12.dp), singleLine = false, minLines = 4)
         Label(stringResource(R.string.g2_who_can_see)); Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { listOf("LOCAL" to stringResource(R.string.g2_audience_nearby), "SYNCED" to stringResource(R.string.g2_visibility_synced), "PUBLIC" to stringResource(R.string.g2_audience_everyone)).forEach { (k, l) -> Chip(l, selected = visibility == k) { visibility = k } } }
         if (photos.isNotEmpty()) {
             Spacer(Modifier.height(10.dp))
@@ -595,10 +593,10 @@ fun NewPostSheet(vm: BucksViewModel, onDismiss: () -> Unit) {
             SmallButton("PDF", tonal = true) { pickPdf.launch(arrayOf("application/pdf")) }
         }
         editingPhoto?.let { i -> photos.getOrNull(i)?.let { p -> MediaPreview(p, withCaption = false, onDone = { out, _ -> photos = photos.mapIndexed { j, q -> if (j == i) out else q }; editingPhoto = null }, onCancel = { editingPhoto = null }) } }
-        PrimaryButton(if (social.busy) stringResource(R.string.g2_posting) else stringResource(R.string.g2_post_action), Modifier.padding(top = 14.dp), enabled = !social.busy && (text.isNotBlank() || photos.isNotEmpty())) {
+        PrimaryButton(if (social.busy) stringResource(R.string.g2_posting) else stringResource(if (isAsk && asListingId == null) R.string.ask_post_action else R.string.g2_post_action), Modifier.padding(top = 14.dp), enabled = !social.busy && (text.isNotBlank() || photos.isNotEmpty())) {
             val cleanBody = text.trim()
-            social.post(cleanBody, photos, visibility, s.user?.area?.substringBefore(',') ?: "", listingId = asListingId)
-            drafts.edit().clear().apply()
+            social.post(cleanBody, photos, visibility, s.user?.area?.substringBefore(',') ?: "", listingId = asListingId, isAsk = isAsk && asListingId == null)
+            if (initialText == null) drafts.edit().clear().apply()
             onDismiss()
         }
     } }
@@ -1384,6 +1382,7 @@ private fun noteIcon(kind: String) = when (kind) {
     "REVIEW" -> Icons.Rounded.SwapVert
     "JOB_APPLICATION", "JOB_UPDATE" -> Icons.Rounded.WorkOutline
     "MOMENT_SHARE" -> Icons.Rounded.AddCircleOutline
+    "ASK" -> Icons.Rounded.QuestionAnswer
     else -> Icons.Rounded.Notifications
 }
 

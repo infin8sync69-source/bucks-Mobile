@@ -24,10 +24,13 @@ object SocialWave {
     const val CARDS = "social_cards_on"
     const val SAVES = "post_saves_on"
     const val MOMENT = "share_to_moment_on"
-    val ALL = listOf(CARDS, SAVES, MOMENT)
+    /** Brief 2, Ask my Syncs (BackendAsks.kt). */
+    const val ASKS = "social_asks_on"
+    val ALL = listOf(CARDS, SAVES, MOMENT, ASKS)
     val cards get() = Features.has(CARDS)
     val saves get() = Features.has(SAVES)
     val moment get() = Features.has(MOMENT)
+    val asks get() = Features.has(ASKS)
 }
 
 /** A shared thing, as a message's `card` holds it: exactly {kind, id}. The server resolves everything else when it is shown. */

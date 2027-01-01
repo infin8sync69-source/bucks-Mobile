@@ -151,7 +151,7 @@ struct ShareDrawer: View {
     private func toggleSave(_ on: Bool) {
         guard saved != nil else { return }
         Task {
-            do { let now = try await Backend.shared.savePost(target.ref.id, on: !on); saved = now; session.toast(now ? "Saved." : "Removed from Saved.") }
+            do { let now = try await Backend.shared.savePost(target.ref.id, on: !on); saved = now; PostSaves.shared.set(target.ref.id, now); session.toast(now ? "Saved." : "Removed from Saved.") }
             catch { session.toast(friendlyError(error)) }
         }
     }

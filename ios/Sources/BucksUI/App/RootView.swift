@@ -159,6 +159,7 @@ struct MainStack: View {
                     tabRoot.tabBarSpace(!onTrip).navigationDestination(for: Route.self) { destination($0) }
                 }
             }
+            if showBottomBar && !keyboardOpen && !(router.tab == .home && router.path.isEmpty) { TabBarFade().transition(.opacity) }
             if showBottomBar && !keyboardOpen {
                 BucksBottomBar(current: currentTab) { router.select($0) }
                     .frame(maxHeight: .infinity, alignment: .bottom)
