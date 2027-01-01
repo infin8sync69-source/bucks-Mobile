@@ -235,13 +235,13 @@ class Social(private val scope: CoroutineScope, private val repo: BucksRepositor
         val got = runCatching { Backend.feedSynced(here, me?.id) }.getOrElse { feedFailed = true; return@go }
         feed = got; feedFailed = false; feedEnd = feed.size < 30; refreshTray(); runCatching { namesFor(feed.map { it.authorId }) } }
     fun loadMoreFeed() = go { val last = feed.lastOrNull() ?: return@go; val more = Backend.feedSynced(here, me?.id, last.createdAt); feed = feed + more; feedEnd = more.size < 30; runCatching { namesFor(more.map { it.authorId }) } }
-    fun post(body: String, media: List<Picked>, visibility: String, area: String, listingId: String? = null) = go { val p = me ?: return@go; busy = true
+    fun post(body: String, media: List<Picked>, visibility: String, area: String, listingId: String? = null, isAsk: Boolean = false) = go { val p = me ?: return@go; busy = true
         try { val paths = media.map { f -> "${p.id}/${f.objectName()}".also { Backend.upload("posts", it, f.bytes) } to f.mime }
               // A still frame beside each video, so lists of videos have a picture to show without downloading the video. Best effort.
               val posters = HashMap<String, String>()
               media.forEachIndexed { i, f -> if (f.isVideo) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { Upload.videoPoster(f.bytes) }?.let { jpg ->
                   val to = paths[i].first.substringBeforeLast('.') + "-poster.jpg"; if (runCatching { Backend.upload("posts", to, jpg) }.isSuccess) posters[paths[i].first] = to } }
-              Backend.post(p.id, body, paths, visibility, here, area, listingId = listingId, posters = posters); com.bucks.app.data.Analytics.log(com.bucks.app.data.Analytics.POST_CREATED, "visibility" to visibility, "media" to paths.size); toast(Str.get(R.string.g5_posted)); refreshFeed() } finally { busy = false } }
+              Backend.post(p.id, body, paths, visibility, here, area, listingId = listingId, posters = posters, isAsk = isAsk); com.bucks.app.data.Analytics.log(com.bucks.app.data.Analytics.POST_CREATED, "visibility" to visibility, "media" to paths.size); toast(Str.get(R.string.g5_posted)); refreshFeed() } finally { busy = false } }
     fun deletePost(id: String) = go { Backend.deletePost(id); feed = feed.filterNot { it.id == id } }
     /** QA BUG-041: my post's words can be changed after posting. */
     fun editPost(id: String, body: String, then: () -> Unit = {}) = go { Backend.editPost(id, body); feed = feed.map { if (it.id == id) it.copy(body = body) else it }; toast(Str.get(R.string.gl_post_edited)); then() }

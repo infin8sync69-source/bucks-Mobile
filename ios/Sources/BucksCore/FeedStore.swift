@@ -134,7 +134,7 @@ public final class FeedStore {
     }
 
     /// Uploads the attachments to the posts bucket (plus a JPEG poster frame for each video), then writes the post.
-    public func post(body: String, media: [Picked], visibility: String, area: String, listingId: String? = nil) async {
+    public func post(body: String, media: [Picked], visibility: String, area: String, listingId: String? = nil, isAsk: Bool = false) async {
         guard let me else { return }
         busy = true; defer { busy = false }
         do {
@@ -152,7 +152,7 @@ public final class FeedStore {
                     }
                 }
             }
-            try await Backend.shared.post(me: me, body: body, media: paths, visibility: visibility, at: here, area: area, listingId: listingId, posters: posters)
+            try await Backend.shared.post(me: me, body: body, media: paths, visibility: visibility, at: here, area: area, listingId: listingId, posters: posters, isAsk: isAsk)
             session.toast("Posted.")
         } catch { report(error); return }
         await refreshFeed()

@@ -455,6 +455,8 @@ private fun EmptyResults(
                 onInvite = { onInvite(gap) },
             )
         }
+        // Ask my Syncs (Brief 2): pages my Syncs recommended for these words, and an ask with the words filled in.
+        com.bucks.app.ui.social.AskFromSearch(vm, q, center)
     }
 }
 

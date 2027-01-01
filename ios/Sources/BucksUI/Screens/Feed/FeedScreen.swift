@@ -266,6 +266,7 @@ struct PostCard: View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 0) {
                 header
+                AskBadge(postId: post.id) // Ask my Syncs (Brief 2): "Ask · answers · Solved" on an ask
                 if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     Text(text).bucks(.bodyMedium).foregroundStyle(BucksColor.onSurface).padding(.top, 10).frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -362,9 +363,12 @@ struct CommentsSheet: View {
         c.authorId == session.me?.id || session.feed.feed.first(where: { $0.id == postId })?.authorId == session.me?.id
     }
 
-    var body: some View {
+    /// An ask opens its answers instead (Brief 2).
+    var body: some View { AskGate(postId: postId) { comments } }
+
+    private var comments: some View {
         let feed = session.feed
-        VStack(spacing: 0) {
+        return VStack(spacing: 0) {
             ScrollView {
                 SheetBody {
                     Text("Comments").bucks(.titleLarge).foregroundStyle(BucksColor.onSurface)

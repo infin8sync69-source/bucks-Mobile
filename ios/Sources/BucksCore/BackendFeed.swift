@@ -22,7 +22,7 @@ extension Backend {
 
     /// `media`: storage path in the posts bucket with its mime type (image/jpeg, video/mp4), so the feed knows what to show.
     /// `posters`: optional map from a video's path to its uploaded JPEG poster frame path (shown as thumbnail in Feed & Explore).
-    public func post(me: String, body: String, media: [(path: String, mime: String)], visibility: String, at: LatLng?, area: String, listingId: String? = nil, posters: [String: String] = [:]) async throws {
+    public func post(me: String, body: String, media: [(path: String, mime: String)], visibility: String, at: LatLng?, area: String, listingId: String? = nil, posters: [String: String] = [:], isAsk: Bool = false) async throws {
         let encoded: [[String: String]] = media.map { item in
             var obj = ["path": item.path, "mime": item.mime]
             if let poster = posters[item.path], !poster.isEmpty { obj["poster"] = poster }
@@ -30,6 +30,7 @@ extension Backend {
         }
         var row: [String: Any?] = ["author_id": me, "body": body, "visibility": visibility, "area": area, "media": encoded]
         if let listingId { row["listing_id"] = listingId }
+        if isAsk { row["is_ask"] = true } // Ask my Syncs (BackendAsks.swift)
         if let at { row["location"] = Backend.point(at) }
         try await insertVoid("posts", row)
     }
