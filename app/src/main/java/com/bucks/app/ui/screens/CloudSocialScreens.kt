@@ -458,6 +458,7 @@ fun CloudPostCard(vm: BucksViewModel, p: FeedRow, onVote: (Int) -> Unit, onComme
                         DropdownMenuItem({ Text(stringResource(R.string.g1_home_block, p.authorName.substringBefore(' '))) }, { menu = false; vm.social.block(p.authorId); vm.social.refreshFeed() }, leadingIcon = { Icon(Icons.Rounded.Block, null) })
                     }
                 } } }
+        com.bucks.app.ui.social.AskBadge(p.id) // Ask my Syncs (Brief 2): "Ask · answers · Solved" on an ask
         if (body.isNotBlank()) Text(body, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 10.dp))
         // The same one-tap vote in the full-screen viewer as on the arrows below the post.
         PostMedia(vm, p.media, vote = com.bucks.app.ui.ViewerVote(p.up, p.down, p.myVote ?: 0, onVote = onVote))
@@ -483,6 +484,7 @@ fun CloudPostCard(vm: BucksViewModel, p: FeedRow, onVote: (Int) -> Unit, onComme
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CloudCommentsSheet(vm: BucksViewModel, postId: String, onDismiss: () -> Unit) {
+    if (com.bucks.app.ui.social.AskAnswersInstead(vm, postId, onDismiss)) return // an ask opens its answers (Brief 2)
     val social = vm.social; var rows by remember { mutableStateOf<List<CommentRow>>(emptyList()) }; var reply by remember { mutableStateOf("") }; var tick by remember { mutableIntStateOf(0) }
     LaunchedEffect(postId, tick) { rows = runCatching { social.comments(postId) }.getOrDefault(emptyList()) }
     // QA BUG-041: my comment, or any comment on my post, can be removed (after a confirm).
@@ -500,15 +502,16 @@ fun CloudCommentsSheet(vm: BucksViewModel, postId: String, onDismiss: () -> Unit
 /** The cloud post composer (social.post): used by the feed, my profile and the create-post route in cloud builds. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun NewPostSheet(vm: BucksViewModel, onDismiss: () -> Unit) {
+fun NewPostSheet(vm: BucksViewModel, initialText: String? = null, asAsk: Boolean = false, onDismiss: () -> Unit) {
     val social = vm.social; val ctx = LocalContext.current; val s by vm.state.collectAsState()
     val drafts = remember { ctx.getSharedPreferences("bucks_post_draft", android.content.Context.MODE_PRIVATE) }
-    var text by remember { mutableStateOf(drafts.getString("body", "").orEmpty()) }
+    var text by remember { mutableStateOf(initialText ?: drafts.getString("body", "").orEmpty()) }
+    var isAsk by remember { mutableStateOf(asAsk && com.bucks.app.data.SocialWave.asks) } // Ask my Syncs (Brief 2)
     var visibility by remember { mutableStateOf(drafts.getString("vis", "LOCAL") ?: "LOCAL") }
     var asListingId by remember { mutableStateOf<String?>(null) }
     var photos by remember { mutableStateOf<List<Picked>>(emptyList()) }
     val myPages = vm.myListings.listings.filter { it.status == "LIVE" && (it.kind == "BUSINESS" || it.kind == "SKILL") }
-    LaunchedEffect(text, visibility) { drafts.edit().putString("body", text).putString("vis", visibility).apply() }
+    LaunchedEffect(text, visibility) { if (initialText == null) drafts.edit().putString("body", text).putString("vis", visibility).apply() }
     // Up to 10 attachments (1 MP4 video up to 30 MB, PDFs up to 15 MB, images compressed on-device).
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(10)) { uris ->
         var videos = photos.count { it.isVideo }; var skipped = 0
@@ -549,14 +552,15 @@ fun NewPostSheet(vm: BucksViewModel, onDismiss: () -> Unit) {
     }
     val camera = com.bucks.app.ui.rememberCamera(maxVideoBytes = Social.MAX_POST_VIDEO_BYTES.toLong(), onError = { vm.toast(it) }, onPhoto = { addCaptured(it, false) }, onVideo = { addCaptured(it, true) })
     ModalBottomSheet(onDismissRequest = onDismiss, dragHandle = { SheetCloseHandle(onDismiss) }) { Column(Modifier.padding(20.dp).padding(bottom = 24.dp)) {
-        Text(stringResource(R.string.g2_new_post), style = MaterialTheme.typography.titleLarge)
+        Text(stringResource(if (isAsk) R.string.ask_my_syncs else R.string.g2_new_post), style = MaterialTheme.typography.titleLarge)
         if (myPages.isNotEmpty()) {
             Row(Modifier.padding(top = 10.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Chip("Personal", selected = asListingId == null) { asListingId = null }
                 myPages.forEach { pg -> Chip(pg.title.take(20), selected = asListingId == pg.id) { asListingId = pg.id } }
             }
         }
-        BucksField(text, { text = it }, placeholder = stringResource(R.string.g2_new_post_hint), modifier = Modifier.padding(top = 12.dp), singleLine = false, minLines = 4)
+        com.bucks.app.ui.social.AskComposerToggle(isAsk, asPage = asListingId != null) { isAsk = it }
+        BucksField(text, { text = it }, placeholder = stringResource(if (isAsk) R.string.ask_compose_hint else R.string.g2_new_post_hint), modifier = Modifier.padding(top = 12.dp), singleLine = false, minLines = 4)
         Label(stringResource(R.string.g2_who_can_see)); Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { listOf("LOCAL" to stringResource(R.string.g2_audience_nearby), "SYNCED" to stringResource(R.string.g2_visibility_synced), "PUBLIC" to stringResource(R.string.g2_audience_everyone)).forEach { (k, l) -> Chip(l, selected = visibility == k) { visibility = k } } }
         if (photos.isNotEmpty()) {
             Spacer(Modifier.height(10.dp))
@@ -591,10 +595,10 @@ fun NewPostSheet(vm: BucksViewModel, onDismiss: () -> Unit) {
             SmallButton(if (photos.isEmpty()) stringResource(R.string.g2_gallery) else pluralStringResource(R.plurals.g2_attached, photos.size, photos.size), tonal = true) { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) }
             SmallButton("PDF", tonal = true) { pickPdf.launch(arrayOf("application/pdf")) }
         }
-        PrimaryButton(if (social.busy) stringResource(R.string.g2_posting) else stringResource(R.string.g2_post_action), Modifier.padding(top = 14.dp), enabled = !social.busy && (text.isNotBlank() || photos.isNotEmpty())) {
+        PrimaryButton(if (social.busy) stringResource(R.string.g2_posting) else stringResource(if (isAsk && asListingId == null) R.string.ask_post_action else R.string.g2_post_action), Modifier.padding(top = 14.dp), enabled = !social.busy && (text.isNotBlank() || photos.isNotEmpty())) {
             val cleanBody = text.trim()
-            social.post(cleanBody, photos, visibility, s.user?.area?.substringBefore(',') ?: "", listingId = asListingId)
-            drafts.edit().clear().apply()
+            social.post(cleanBody, photos, visibility, s.user?.area?.substringBefore(',') ?: "", listingId = asListingId, isAsk = isAsk && asListingId == null)
+            if (initialText == null) drafts.edit().clear().apply()
             onDismiss()
         }
     } }
@@ -1335,6 +1339,7 @@ private fun noteIcon(kind: String) = when (kind) {
     "REVIEW" -> Icons.Rounded.SwapVert
     "JOB_APPLICATION", "JOB_UPDATE" -> Icons.Rounded.WorkOutline
     "MOMENT_SHARE" -> Icons.Rounded.AddCircleOutline
+    "ASK" -> Icons.Rounded.QuestionAnswer
     else -> Icons.Rounded.Notifications
 }
 

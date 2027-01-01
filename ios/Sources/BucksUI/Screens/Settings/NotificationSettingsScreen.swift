@@ -41,6 +41,7 @@ struct NotificationSettingsScreen: View {
                     VStack(alignment: .leading, spacing: 0) {
                         PhoneNotificationStatus()
                         ForEach(Self.keys, id: \.0) { k, l in SettingsToggleRow(l, on: binding(k)) }
+                        AskAlertsToggle(on: Binding(get: { Asks.alertsOn(row.notify) }, set: { binding("asks").wrappedValue = $0 })) // opt-in (Brief 2)
                         SettingsToggleRow("Quiet hours", detail: "No sounds or banners between these times. Ride requests still ring while you're online.", on: $qOn)
                         if qOn {
                             HStack(alignment: .top, spacing: 10) {

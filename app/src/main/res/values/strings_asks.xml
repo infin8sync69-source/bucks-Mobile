@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Social wave 1, Brief 2: Ask my Syncs (docs/SOCIAL_WAVE.md). English only for now; other languages fall back to it. Same copy on iOS (Screens/Social/Asks.swift). -->
+<resources>
+    <string name="ask_my_syncs">Ask my Syncs</string>
+    <string name="ask_compose_hint">What do you need? Your Syncs can answer with a page, product, job or post.</string>
+    <string name="ask_compose_detail">Whoever can see this post can answer. Syncs who turned on ask alerts get a notification.</string>
+    <string name="ask_post_action">Ask</string>
+    <string name="ask_label">Ask</string>
+    <plurals name="ask_answers">
+        <item quantity="one">%1$d answer</item>
+        <item quantity="other">%1$d answers</item>
+    </plurals>
+    <string name="ask_no_answers">No answers yet</string>
+    <string name="ask_solved">Solved</string>
+    <string name="ask_answers_title">Answers</string>
+    <string name="ask_suggested_title">Recommended by your Syncs</string>
+    <string name="ask_syncs_up">↑ by %1$d of your Syncs</string>
+    <string name="ask_empty">No answers yet. Your Syncs see your ask in their Feed.</string>
+    <string name="ask_notify_join">Tell me when one joins</string>
+    <string name="ask_notify_saved">We\'ll tell you when one joins nearby.</string>
+    <string name="ask_answer_hint">Answer with a note</string>
+    <string name="ask_add_card">Add a page, product, job or post</string>
+    <string name="ask_card_remove">Remove card</string>
+    <string name="ask_mark_solved">Mark solved</string>
+    <string name="ask_clear_solved">Not solved</string>
+    <string name="ask_marked">Marked as solved.</string>
+    <string name="ask_cleared">No longer marked solved.</string>
+    <string name="ask_pick_title">Add to your answer</string>
+    <string name="ask_pick_search">Search pages</string>
+    <string name="ask_pick_link">Or paste a bucks.app link</string>
+    <string name="ask_pick_link_bad">That isn\'t a link to a page, product, job or post on Bucks.</string>
+    <string name="ask_pick_use">Use link</string>
+    <string name="ask_pick_none">No pages match.</string>
+    <string name="ask_search_detail">Nothing listed yet? Your Syncs may know someone.</string>
+    <string name="ask_alerts">Asks from my Syncs</string>
+    <string name="ask_alerts_detail">At most one a day. Off unless you turn it on.</string>
+    <string name="ask_answered">Answer sent.</string>
+    <string name="ask_report_answer">Report answer</string>
+    <string name="ask_delete_answer">Delete answer</string>
+    <string name="ask_load_failed">Couldn\'t load the answers. Check your connection and try again.</string>
+</resources>
