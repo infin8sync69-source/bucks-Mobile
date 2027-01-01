@@ -69,6 +69,8 @@ struct UniversalProfile<BottomEnd: View, Extra: View, Content: View>: View {
     let onEditCover: (() -> Void)?
     let hasMoments: Bool
     let onOpenMoments: (() -> Void)?
+    /// My own profile: a "+" on the photo that starts a Moment (the photo itself changes in Edit profile).
+    let onAddMoment: (() -> Void)?
     let bottomEnd: BottomEnd
     let extra: Extra
     let content: (String) -> Content
@@ -78,11 +80,11 @@ struct UniversalProfile<BottomEnd: View, Extra: View, Content: View>: View {
     init(coverPhoto: URL? = nil, onBack: (() -> Void)? = nil, coverButtons: [ProfileCoverButton] = [], initials: String, photo: URL? = nil, square: Bool = false,
          name: String, line: String, verified: Bool = false, trust: ProfileTrust? = nil, stats: [ProfileStat], actions: [ProfileAction],
          tabs: [(key: String, label: String)], tab: Binding<String>, onEditPhoto: (() -> Void)? = nil, onEditCover: (() -> Void)? = nil,
-         hasMoments: Bool = false, onOpenMoments: (() -> Void)? = nil,
+         hasMoments: Bool = false, onOpenMoments: (() -> Void)? = nil, onAddMoment: (() -> Void)? = nil,
          @ViewBuilder bottomEnd: () -> BottomEnd, @ViewBuilder extra: () -> Extra, @ViewBuilder content: @escaping (String) -> Content) {
         self.coverPhoto = coverPhoto; self.onBack = onBack; self.coverButtons = coverButtons; self.initials = initials; self.photo = photo; self.square = square
         self.name = name; self.line = line; self.verified = verified; self.trust = trust; self.stats = stats; self.actions = actions
-        self.tabs = tabs; self._tab = tab; self.onEditPhoto = onEditPhoto; self.onEditCover = onEditCover; self.hasMoments = hasMoments; self.onOpenMoments = onOpenMoments; self.bottomEnd = bottomEnd(); self.extra = extra(); self.content = content
+        self.tabs = tabs; self._tab = tab; self.onEditPhoto = onEditPhoto; self.onEditCover = onEditCover; self.hasMoments = hasMoments; self.onOpenMoments = onOpenMoments; self.onAddMoment = onAddMoment; self.bottomEnd = bottomEnd(); self.extra = extra(); self.content = content
     }
 
     /// The open tab; an unknown key (a hidden type tab) falls back to the first.
@@ -195,6 +197,14 @@ struct UniversalProfile<BottomEnd: View, Extra: View, Content: View>: View {
                     if let onEditPhoto {
                         CameraBadge(label: photo == nil ? "Add a profile photo" : "Change profile photo", action: onEditPhoto)
                             .padding(2)
+                    } else if let onAddMoment {
+                        Button(action: onAddMoment) {
+                            Image(systemName: "plus").font(.system(size: 14, weight: .bold)).foregroundStyle(BucksColor.onPrimary)
+                                .frame(width: 28, height: 28).background(Circle().fill(BucksColor.primary))
+                                .overlay(Circle().stroke(BucksColor.background, lineWidth: 2))
+                                .padding(8).contentShape(Circle())
+                        }
+                        .buttonStyle(.plain).accessibilityLabel("Add to your Moment")
                     }
                 }
                 Spacer(minLength: 0)

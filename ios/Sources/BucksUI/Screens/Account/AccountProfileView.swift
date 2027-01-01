@@ -23,13 +23,6 @@ struct AccountProfileView: View {
     /// Phase 1b (B5): my own "% recommend", only when the server says `shown`.
     @State private var trust: PersonTrust?
     @State private var pickingType = false
-    /// Changing my profile photo or cover (QA BUG-038): which one, the picker or camera, and whether an upload is running.
-    @State private var mediaSlot: ProfileMediaSlot?
-    /// The slot the open picker or camera is for; kept apart from mediaSlot, which the dialog clears as it closes.
-    @State private var target: ProfileMediaSlot = .photo
-    @State private var choosingPhoto = false
-    @State private var takingPhoto = false
-    @State private var mediaBusy = false
 
     private var name: String { session.me.flatMap { $0.name.isEmpty ? nil : $0.name } ?? session.user?.name ?? "" }
     private var area: String { session.me.flatMap { $0.area.isEmpty ? nil : $0.area } ?? session.user?.area ?? "" }
@@ -54,9 +47,10 @@ struct AccountProfileView: View {
                 + (trust?.shown == true ? trust?.pct.map { [ProfileStat(value: "\($0)%", label: "recommend")] } ?? [] : []),
             actions: [],
             tabs: ProfileTabs.of(kind: "PERSON", hasProducts: false, hasServices: false, hasJobs: false), tab: $tab,
-            onEditPhoto: session.me == nil || mediaBusy ? nil : { mediaSlot = .photo }, onEditCover: session.me == nil || mediaBusy ? nil : { mediaSlot = .cover },
             hasMoments: session.me.map { me in session.feed.tray.contains { $0.authorId == me.id } } ?? false,
             onOpenMoments: session.me.map { me in { router.push(.moments(me.id)) } },
+            // The photo and cover change in Edit profile (pilot feedback); here "+" starts a Moment.
+            onAddMoment: session.me == nil ? nil : { router.push(.momentNew) },
             bottomEnd: {
                 HStack(spacing: 8) {
                     Button { router.push(.editProfile) } label: {
@@ -126,14 +120,6 @@ struct AccountProfileView: View {
         .bucksConfirm(isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), title: "Delete this post?", confirmTitle: "Delete", destructive: true) {
             if let p = deleting { Task { await delete(p) } }
         }
-        .confirmationDialog(mediaSlot == .cover ? "Cover photo" : "Profile photo", isPresented: Binding(get: { mediaSlot != nil }, set: { if !$0 { mediaSlot = nil } }), titleVisibility: .visible) {
-            Button("Choose from photos") { target = mediaSlot ?? .photo; choosingPhoto = true }
-            Button("Take a photo") { target = mediaSlot ?? .photo; takingPhoto = true }
-            if let slot = mediaSlot, current(slot) != nil { Button("Remove", role: .destructive) { Task { await clearPicture(slot) } } }
-            Button("Cancel", role: .cancel) {}
-        }
-        .bucksPhotoPicker(isPresented: $choosingPhoto) { picked in if let p = picked.first { let slot = target; Task { await setPicture(slot, p) } } }
-        .bucksCamera(isPresented: $takingPhoto) { p in let slot = target; Task { await setPicture(slot, p) } }
         .sheet(isPresented: $pickingType) {
             PageTypePickerSheet(
                 selected: nil,
@@ -225,26 +211,6 @@ struct AccountProfileView: View {
         }
     }
 
-    private func current(_ slot: ProfileMediaSlot) -> String? { slot == .photo ? session.me?.photoUrl : session.me?.coverUrl }
-
-    private func setPicture(_ slot: ProfileMediaSlot, _ picked: Picked) async {
-        guard let me = session.me else { return }
-        mediaBusy = true; defer { mediaBusy = false }
-        do {
-            let url = try await Backend.shared.setMyPicture(profileId: me.id, slot: slot, picked: picked, previous: current(slot))
-            if slot == .photo { session.me?.photoUrl = url } else { session.me?.coverUrl = url }
-            session.toast(slot == .photo ? "Profile photo updated" : "Cover photo updated")
-        } catch { session.toast("Couldn't save the photo. Check your connection and try again.") }
-    }
-
-    private func clearPicture(_ slot: ProfileMediaSlot) async {
-        guard let me = session.me else { return }
-        mediaBusy = true; defer { mediaBusy = false }
-        do {
-            try await Backend.shared.clearMyPicture(profileId: me.id, slot: slot, previous: current(slot))
-            if slot == .photo { session.me?.photoUrl = nil } else { session.me?.coverUrl = nil }
-        } catch { session.toast("Couldn't remove the photo. Check your connection and try again.") }
-    }
 
     private func load() async {
         guard let me = session.me?.id else { return }

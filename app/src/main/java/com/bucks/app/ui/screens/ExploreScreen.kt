@@ -525,6 +525,8 @@ private fun ExplorePinnedPlayer(
 /** A video the way a video site lists it: 16:9 thumbnail (poster JPEG, or cached frame fallback), duration pill, play mark, title & votes. */
 @Composable
 private fun VideoCard(vm: BucksViewModel, p: FeedRow, m: PostMediaItem, onOpen: () -> Unit, onVote: (Int) -> Unit, onPerson: () -> Unit, onComments: () -> Unit) {
+    var showRecommenders by remember { mutableStateOf(false) }
+    if (showRecommenders) com.bucks.app.ui.social.RecommendersSheet(vm, p.id, p.up, p.myVote ?: 0) { showRecommenders = false }
     val ctx = LocalContext.current
     val openListing = com.bucks.app.ui.social.LocalOpenListing.current
     val hasPage = !p.listingId.isNullOrBlank(); val pageId = p.listingId.orEmpty()
@@ -617,6 +619,7 @@ private fun VideoCard(vm: BucksViewModel, p: FeedRow, m: PostMediaItem, onOpen: 
                         modifier = Modifier.clip(MaterialTheme.shapes.small).clickable(onClick = onPerson))
                 }
                 if (p.recommenders > 0) RecommendedBy(p.recommenderName, p.recommenders, Modifier.padding(top = 6.dp))
+                com.bucks.app.ui.social.RecommendersLink(p.up, Modifier.padding(top = 2.dp)) { showRecommenders = true }
             }
         }
         Row(Modifier.padding(start = Gutter, end = Gutter, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {

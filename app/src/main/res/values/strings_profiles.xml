@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="rec_sheet_title">Recommended by</string>
+    <string name="rec_you">You</string>
+    <plurals name="rec_others">
+        <item quantity="one">and %d other person on Bucks</item>
+        <item quantity="other">and %d other people on Bucks</item>
+    </plurals>
+    <plurals name="rec_see_who">
+        <item quantity="one">Recommended by %d person · See who</item>
+        <item quantity="other">Recommended by %d people · See who</item>
+    </plurals>
+    <string name="rec_only_synced_named">Only people you sync with are named.</string>
+    <string name="profile_add_moment">Add to your Moment</string>
+    <string name="rec_load_failed">Couldn\'t load who recommended this. Try again later.</string>
+</resources>

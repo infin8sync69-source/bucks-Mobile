@@ -218,6 +218,7 @@ struct PostCard: View {
     @Environment(\.openPerson) private var openPerson
     @Environment(\.openListing) private var openListing
     @State private var confirmDelete = false
+    @State private var showRecommenders = false
     /// QA BUG-041: my post's words can be changed; the card shows the new words at once wherever it is listed.
     @State private var edited: String?
     @State private var editing = false
@@ -324,6 +325,9 @@ struct PostCard: View {
     private func report() { session.reportTarget = ReportTarget(kind: "POST", targetId: post.id, ownerId: post.authorId, ownerName: post.authorName) }
 
     private var actions: some View {
+        VStack(alignment: .leading, spacing: 0) {
+        RecommendersLink(up: post.up) { showRecommenders = true }.padding(.top, 4)
+            .sheet(isPresented: $showRecommenders) { RecommendersSheet(postId: post.id, up: post.up, myVote: post.myVote ?? 0).presentationDetents([.medium, .large]).presentationDragIndicator(.visible) }
         HStack(spacing: 0) {
             VotePill(my: post.myVote ?? 0, up: post.up, down: post.down, onVote: onVote)
             actionButton("bubble.left", "Comments", post.comments > 0 ? " \(post.comments)" : "", BucksColor.onSurfaceVariant, icon: 18, action: onComments).padding(.leading, 6)
@@ -332,6 +336,7 @@ struct PostCard: View {
                 Image(systemName: "square.and.arrow.up").font(.system(size: 18)).foregroundStyle(BucksColor.onSurfaceVariant).frame(width: 48, height: 48).contentShape(Rectangle())
             }.accessibilityLabel("Share")
         }.padding(.top, 8)
+        }
     }
 
     private func actionButton(_ icon: String, _ label: String, _ count: String, _ color: Color, icon size: CGFloat, action: @escaping () -> Void) -> some View {

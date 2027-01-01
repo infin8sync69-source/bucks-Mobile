@@ -60,8 +60,13 @@ struct CreateProfileScreen: View {
         VStack(alignment: .leading, spacing: 0) {
             Headline(editing ? "Edit your profile" : "What should we call you?")
             Muted("This is what people and providers nearby see.").padding(.top, 8).padding(.bottom, 24)
-            Avatar(initials: name.trimmingCharacters(in: .whitespaces).isEmpty ? "?" : initials(name), size: 84)
-                .frame(maxWidth: .infinity).padding(.bottom, 20)
+            if editing && session.me != nil {
+                // Editing: the photo and cover are changed here (the profile itself only shows them).
+                ProfilePhotoEditor(name: name).padding(.bottom, 20)
+            } else {
+                Avatar(initials: name.trimmingCharacters(in: .whitespaces).isEmpty ? "?" : initials(name), size: 84)
+                    .frame(maxWidth: .infinity).padding(.bottom, 20)
+            }
             BucksField($name, label: "Full name", placeholder: "Full name")
             PrimaryButton("Continue") {
                 if name.trimmingCharacters(in: .whitespaces).isEmpty { session.toast("Add your name") } else { step = 2 }
