@@ -845,6 +845,8 @@ begin
                                          or to_jsonb(new) -> 'card' is distinct from to_jsonb(old) -> 'card') then raise exception 'not allowed'; end if;
   if old.deleted_at is not null then new.deleted_at := old.deleted_at; new.body := ''; new.attachment := null; new.edited_at := old.edited_at; new := jsonb_populate_record(new, '{"card": null}'); return new; end if;
   if new.deleted_at is not null then new.body := ''; new.attachment := null; new.edited_at := old.edited_at; new := jsonb_populate_record(new, '{"card": null}'); return new; end if;
+  -- Under a card the text is the fallback older builds and push previews show: it can't be rewritten after sending.
+  if current_user = 'authenticated' and to_jsonb(old) ->> 'card' is not null and new.body is distinct from old.body then raise exception 'not allowed'; end if;
   if new.body is distinct from old.body then new.edited_at := now(); end if;
   return new;
 end $$;

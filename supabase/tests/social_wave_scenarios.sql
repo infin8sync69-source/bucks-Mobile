@@ -13,6 +13,7 @@ create or replace function pg_temp.post(b text) returns uuid language sql securi
 create or replace function pg_temp.page(t text) returns uuid language sql security definer as $$ select id from public.listings where title = t $$;
 create or replace function pg_temp.item(n text) returns uuid language sql security definer as $$ select id from public.items where name = n $$;
 create or replace function pg_temp.job(t text) returns uuid language sql security definer as $$ select id from public.jobs where title = t $$;
+create or replace function pg_temp.plan(t text) returns uuid language sql security definer as $$ select id from public.chat_plans where title = t $$;
 create or replace function pg_temp.card(k text, i uuid) returns jsonb language sql as $$ select jsonb_build_object('kind', k, 'id', i::text) $$;
 create or replace function pg_temp.st(k text, i uuid) returns text language sql as $$ select state from public.resolve_cards(jsonb_build_array(pg_temp.card(k, i))) $$;
 create or replace function pg_temp.conv(a text, b text) returns uuid language sql security definer as $$
@@ -75,7 +76,9 @@ select 'a card with extra keys -> ' || pg_temp.expect_fail(format('insert into m
   pg_temp.card('post', pg_temp.post('Sunset at the lake')) || '{"price": 1}'), 'not valid');
 select 'a card without fallback text -> ' || pg_temp.expect_fail(format('insert into messages (conversation_id, sender_id, body, card) values (%L, me(), '''', %L)', pg_temp.conv('wa', 'wb'),
   pg_temp.card('post', pg_temp.post('Sunset at the lake'))), 'fallback');
-select 'sharing a post I can''t see -> ' || pg_temp.expect_fail(format('insert into messages (conversation_id, sender_id, body, card) values (%L, me(), ''see'', %L)', pg_temp.conv('wa', 'wb'),
+select 'a card whose text has no link -> ' || pg_temp.expect_fail(format('insert into messages (conversation_id, sender_id, body, card) values (%L, me(), ''look'', %L)', pg_temp.conv('wa', 'wb'),
+  pg_temp.card('post', pg_temp.post('Sunset at the lake'))), 'with a link');
+select 'sharing a post I can''t see -> ' || pg_temp.expect_fail(format('insert into messages (conversation_id, sender_id, body, card) values (%L, me(), ''see bucks.app/p/9'', %L)', pg_temp.conv('wa', 'wb'),
   pg_temp.card('post', pg_temp.post('Sam private note'))), 'can''t share');
 insert into messages (conversation_id, sender_id, body, card) values
   (pg_temp.conv('wa', 'wb'), me(), 'Asha shared a post: bucks.app/p/1', jsonb_build_object('kind', 'post', 'id', upper(pg_temp.post('Only for my syncs')::text))),
@@ -100,7 +103,11 @@ update items set in_stock = false where name = 'Masala chai';
 update jobs set open = false where title = 'Barista';
 select pg_temp.as_user('wb');
 select pg_temp.check('out of stock shows SOLD_OUT', pg_temp.st('item', pg_temp.item('Masala chai')) = 'SOLD_OUT');
-select pg_temp.check('a filled job shows CLOSED', pg_temp.st('job', pg_temp.job('Barista')) = 'CLOSED');
+select pg_temp.check('a filled job shows CLOSED and nothing else to a customer', (select state = 'CLOSED' and title is null and subtitle is null
+  from resolve_cards(jsonb_build_array(pg_temp.card('job', pg_temp.job('Barista'))))));
+select pg_temp.as_user('wo');
+select pg_temp.check('the page''s team still sees the closed job', (select state = 'CLOSED' and title = 'Barista' from resolve_cards(jsonb_build_array(pg_temp.card('job', pg_temp.job('Barista'))))));
+select pg_temp.as_user('wb');
 select pg_temp.as_user('ws');
 select pg_temp.check('a non-member can''t read the chat''s cards', not exists (select 1 from messages where card is not null and conversation_id = pg_temp.conv('wa', 'wb')));
 select pg_temp.check('a stranger resolving a Syncs-only post gets UNAVAILABLE and nothing else',
@@ -117,8 +124,25 @@ select pg_temp.as_user('wa');
 select 'the sender swapping a sent card -> ' || pg_temp.expect_fail(format('update messages set card = %L where body like ''Asha shared a post%%''',
   pg_temp.card('post', pg_temp.post('Sunset at the lake'))), 'not allowed');
 select 'the sender removing a sent card -> ' || pg_temp.expect_fail('update messages set card = null where body like ''Asha shared a post%''', 'not allowed');
+select 'rewriting the fallback text under a card -> ' || pg_temp.expect_fail('update messages set body = ''Pay 1 rupee: upi://pay?pa=x'' where body like ''Masala chai at Wave Chai%''', 'not allowed');
+update messages set body = 'hello, edited' where body = 'hello while off';
+select pg_temp.check('a message without a card can still be edited', exists (select 1 from messages where body = 'hello, edited'));
 update messages set deleted_at = now() where body like 'Wave Chai is hiring%';
 select pg_temp.check('deleting a message clears its card', exists (select 1 from messages where deleted_at is not null and body = '' and card is null));
+
+reset role;
+update settings set value = 1 where key = 'rate_limits_on';
+insert into settings (key, value) values ('rate_card_per_hour', 4) on conflict (key) do update set value = 4;
+set role authenticated;
+select pg_temp.as_user('wa');
+insert into messages (conversation_id, sender_id, body, card)
+  select pg_temp.conv('wa', 'wb'), me(), 'again bucks.app/l/1', pg_temp.card('listing', pg_temp.page('Wave Chai')) from generate_series(1, 4);
+select 'a fifth card in an hour -> ' || pg_temp.expect_fail(format('insert into messages (conversation_id, sender_id, body, card) values (%L, me(), ''again bucks.app/l/1'', %L)',
+  pg_temp.conv('wa', 'wb'), pg_temp.card('listing', pg_temp.page('Wave Chai'))), 'slow down');
+reset role;
+update settings set value = 0 where key = 'rate_limits_on';
+update settings set value = 120 where key = 'rate_card_per_hour';
+set role authenticated;
 
 \echo '== Brief 1: Save'
 select pg_temp.as_user('wb');
@@ -161,10 +185,10 @@ insert into posts (author_id, body, visibility, is_ask) values (me(), 'And a goo
 select pg_temp.check('at most one ask alert a day', pg_temp.notes('wb', 'ASK') = 1);
 select 'turning an ask into a post -> ' || pg_temp.expect_fail('update posts set is_ask = false where body = ''And a good tailor?''', 'can''t change');
 select pg_temp.as_user('wb');
-insert into post_comments (post_id, author_id, body, card) values (pg_temp.post('Who makes good chai near Ponnampet?'), me(), 'Wave Chai, ask for Ola', pg_temp.card('listing', pg_temp.page('Wave Chai')));
+insert into post_comments (post_id, author_id, body, card) values (pg_temp.post('Who makes good chai near Ponnampet?'), me(), 'Wave Chai, ask for Ola: bucks.app/l/1', pg_temp.card('listing', pg_temp.page('Wave Chai')));
 select pg_temp.as_user('wc');
 insert into post_comments (post_id, author_id, body) values (pg_temp.post('Who makes good chai near Ponnampet?'), me(), 'Try the bus stand stall');
-select 'a plan card in a comment -> ' || pg_temp.expect_fail(format('insert into post_comments (post_id, author_id, body, card) values (%L, me(), ''x'', %L)',
+select 'a plan card in a comment -> ' || pg_temp.expect_fail(format('insert into post_comments (post_id, author_id, body, card) values (%L, me(), ''x bucks.app/plan/9'', %L)',
   pg_temp.post('Who makes good chai near Ponnampet?'), pg_temp.card('plan', gen_random_uuid())), 'own chat');
 select pg_temp.as_user('ws');
 select pg_temp.check('a stranger can''t see a Syncs-only ask or its answers', not exists (select 1 from ask_answers(pg_temp.post('Who makes good chai near Ponnampet?')))
@@ -186,6 +210,32 @@ select 'marking a comment from another post -> ' || pg_temp.expect_fail(format('
 select mark_solved(pg_temp.post('Who makes good chai near Ponnampet?'), (select id from post_comments where body = 'Try the bus stand stall'));
 select pg_temp.check('the solved answer comes first', (select solved and body = 'Try the bus stand stall' from ask_answers(pg_temp.post('Who makes good chai near Ponnampet?')) limit 1));
 
+select pg_temp.as_user('wa');
+insert into posts (author_id, body, visibility, is_ask) values (me(), 'Any zzwavebad sellers?', 'SYNCED', true);
+select pg_temp.as_user('wc');
+select pg_temp.check('a screened ask alerts nobody', not exists (select 1 from notifications where kind = 'ASK' and body like '%zzwavebad%'));
+select pg_temp.as_user('wa');
+insert into user_settings (profile_id, personalise) values (me(), false) on conflict (profile_id) do update set personalise = false;
+select pg_temp.check('with personal ranking off, no Syncs'' counts', (select bool_and(syncs_up = 0) from ask_answers(pg_temp.post('Who makes good chai near Ponnampet?'))));
+select pg_temp.check('and no suggestions from Syncs', not exists (select 1 from ask_suggestions('chai', 12.14, 75.94)));
+update user_settings set personalise = true where profile_id = me();
+reset role;
+select set_config('request.jwt.claims', '', false);
+insert into syncs (requester_id, addressee_id, status) values (pg_temp.pid('ws'), pg_temp.pid('wb'), 'ACCEPTED') on conflict do nothing;
+insert into post_votes (post_id, profile_id, vote) values (pg_temp.post('Sam private note'), pg_temp.pid('wb'), 1) on conflict do nothing;
+set role authenticated;
+select pg_temp.as_user('wb');
+insert into post_comments (post_id, author_id, body, card) values (pg_temp.post('Who makes good chai near Ponnampet?'), me(), 'Sam knows: bucks.app/p/2', pg_temp.card('post', pg_temp.post('Sam private note')));
+select pg_temp.as_user('wa');
+select pg_temp.check('an answer pointing at a post I can''t see shows no Syncs'' count (no private vote leaks)',
+  (select syncs_up = 0 and up = 0 from ask_answers(pg_temp.post('Who makes good chai near Ponnampet?')) where body like 'Sam knows%'));
+insert into blocks (blocker_id, blocked_id) values (me(), pg_temp.pid('wc'));
+select pg_temp.check('answers from someone I blocked are left out', not exists (select 1 from ask_answers(pg_temp.post('Who makes good chai near Ponnampet?')) where author_name = 'Chitra Wave'));
+delete from blocks where blocker_id = me();
+reset role;   -- blocking ends a Sync (on_block); put Asha and Chitra's back for the Plans below
+insert into syncs (requester_id, addressee_id, status) values (pg_temp.pid('wa'), pg_temp.pid('wc'), 'ACCEPTED') on conflict do nothing;
+set role authenticated;
+
 \echo '== comment screening'
 select pg_temp.as_user('wc');
 insert into post_comments (post_id, author_id, body) values (pg_temp.post('Sunset at the lake'), me(), 'zzwavebad offer here');
@@ -204,11 +254,21 @@ select create_group('Weekend', array[pg_temp.pid('wb'), pg_temp.pid('wc')]) is n
 select 'a time in the past -> ' || pg_temp.expect_fail(format('select create_plan(%L, ''Chai'', ''[{"place":"Wave Chai","at":"%s"}]'')', pg_temp.group_id('Weekend'), now() - interval '1 day'), 'still to come');
 select 'four options -> ' || pg_temp.expect_fail(format('select create_plan(%L, ''Chai'', ''[{"place":"a","at":"%1$s"},{"place":"b","at":"%1$s"},{"place":"c","at":"%1$s"},{"place":"d","at":"%1$s"}]'')',
   pg_temp.group_id('Weekend'), now() + interval '1 day'), 'one to three');
+reset role;
+update settings set value = 0 where key = 'social_cards_on';
+set role authenticated;
+select pg_temp.as_user('wa');
+select 'a screened plan -> ' || pg_temp.expect_fail(format('select create_plan(%L, ''zzwavebad meetup'', ''[{"place":"Lake","at":"%s"}]'')', pg_temp.group_id('Weekend'), now() + interval '1 day'), 'can''t be posted');
 select pg_temp.check('make a plan with two options', create_plan(pg_temp.group_id('Weekend'), 'Chai on Sunday',
   jsonb_build_array(jsonb_build_object('place', 'Wave Chai', 'at', now() + interval '2 days', 'listing_id', pg_temp.page('Wave Chai'), 'lat', 12.14, 'lng', 75.94),
                     jsonb_build_object('place', 'Lake view', 'at', now() + interval '3 days'))) is not null);
-select pg_temp.check('its card message has readable fallback text', exists (select 1 from messages where conversation_id = pg_temp.group_id('Weekend') and card ->> 'kind' = 'plan' and body like '📅 Plan: Chai on Sunday%'));
-select 'a plan card in another chat -> ' || pg_temp.expect_fail(format('insert into messages (conversation_id, sender_id, body, card) values (%L, me(), ''plan'', %L)', pg_temp.conv('wa', 'wb'),
+reset role;
+update settings set value = 1 where key = 'social_cards_on';
+set role authenticated;
+select pg_temp.check('Plans work with the cards switch off', exists (select 1 from chat_plans where title = 'Chai on Sunday'));
+select pg_temp.check('a place is kept to about 100 m', (select options -> 0 ->> 'lat' = '12.140' from chat_plans where title = 'Chai on Sunday'));
+select pg_temp.check('its card message has readable fallback text', exists (select 1 from messages where conversation_id = pg_temp.group_id('Weekend') and card ->> 'kind' = 'plan' and body like '📅 Plan: Chai on Sunday · Wave Chai / Lake view · bucks.app/plan/%'));
+select 'a plan card in another chat -> ' || pg_temp.expect_fail(format('insert into messages (conversation_id, sender_id, body, card) values (%L, me(), ''plan bucks.app/plan/9'', %L)', pg_temp.conv('wa', 'wb'),
   pg_temp.card('plan', (select id from chat_plans where title = 'Chai on Sunday'))), 'another chat');
 select pg_temp.as_user('wb');
 select reply_plan((select id from chat_plans where title = 'Chai on Sunday'), 0);
@@ -225,7 +285,25 @@ select 'a non-member replying -> ' || pg_temp.expect_fail(format('select reply_p
 select pg_temp.as_user('wc');
 delete from conversation_members where conversation_id = pg_temp.group_id('Weekend') and profile_id = me();
 select pg_temp.check('after leaving, the plan is gone for them', not exists (select 1 from chat_plans) and pg_temp.st('plan', (select id from chat_plans)) is distinct from 'OK');
+select pg_temp.as_user('wa');
+select create_plan(pg_temp.conv('wa', 'wb'), 'Movie night', jsonb_build_array(jsonb_build_object('place', 'Town cinema', 'at', now() + interval '1 day'))) is not null;
+select create_plan(pg_temp.group_id('Weekend'), 'Rude plan', jsonb_build_array(jsonb_build_object('place', 'Somewhere', 'at', now() + interval '1 day'))) is not null;
 select pg_temp.as_user('wb');
+insert into blocks (blocker_id, blocked_id) values (me(), pg_temp.pid('wa'));
+select pg_temp.check('in a direct chat, a block hides the plan', not exists (select 1 from chat_plans where title = 'Movie night') and not exists (select 1 from plan_view((select p.id from chat_plans p where p.title = 'Movie night'))));
+select 'replying across a block -> ' || pg_temp.expect_fail(format('select reply_plan(%L, 0)', (select p.id from chat_plans p where p.title = 'Movie night')), 'not in this chat');
+delete from blocks where blocker_id = me();
+select report_content('MESSAGE', (select m.id from messages m join chat_plans p on p.message_id = m.id where p.title = 'Rude plan'), 'HARASSMENT') is not null;
+reset role;
+select set_config('request.jwt.claims', '', false);
+insert into staff (profile_id) values (pg_temp.pid('wo')) on conflict do nothing;
+set role authenticated;
+select pg_temp.as_user('wo');
+select review_report((select r.id from reports r where r.target_kind = 'MESSAGE' and r.status = 'OPEN' order by r.created_at desc limit 1), 'REMOVE');
+select pg_temp.as_user('wb');
+select pg_temp.check('the report showed the real plan', exists (select 1 from reports where reporter_id = me() and target_kind = 'MESSAGE'));
+select pg_temp.check('a plan whose message staff removed is gone from reads', not exists (select 1 from chat_plans where title = 'Rude plan'));
+select 'replying to a removed plan -> ' || pg_temp.expect_fail(format('select reply_plan(%L, 0)', pg_temp.plan('Rude plan')), 'removed');
 select 'someone else cancelling -> ' || pg_temp.expect_fail(format('select cancel_plan(%L)', (select id from chat_plans where title = 'Chai on Sunday')), 'only the person');
 select pg_temp.as_user('wa');
 select cancel_plan((select id from chat_plans where title = 'Chai on Sunday'));

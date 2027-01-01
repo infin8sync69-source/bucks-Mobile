@@ -75,13 +75,24 @@ create table if not exists public.chat_plan_replies (
 );
 create index if not exists chat_plan_replies_profile_idx on public.chat_plan_replies (profile_id);
 
+-- May the signed-in person see and answer this plan? A member of its chat, while its card message stands (a sender's delete or a
+-- staff takedown of that MESSAGE removes the plan too), and, in a direct chat, while neither side has blocked the other.
+create or replace function public.plan_readable(p_plan uuid) returns boolean language sql stable security definer set search_path = public, extensions as $$
+  select exists (
+    select 1 from chat_plans pl join conversations c on c.id = pl.conversation_id
+    where pl.id = p_plan and is_member(pl.conversation_id)
+      and (pl.message_id is null or exists (select 1 from messages m where m.id = pl.message_id and m.deleted_at is null))
+      and not (c.kind = 'DIRECT' and exists (select 1 from conversation_members o where o.conversation_id = c.id and o.profile_id <> me()
+                                                                                    and blocked_between(me(), o.profile_id))))
+$$;
+
 alter table public.chat_plans enable row level security;
 alter table public.chat_plan_replies enable row level security;
 drop policy if exists chat_plans_read on public.chat_plans;
-create policy chat_plans_read on public.chat_plans for select to authenticated using (public.is_member(conversation_id));
+create policy chat_plans_read on public.chat_plans for select to authenticated using (public.plan_readable(id));
 drop policy if exists chat_plan_replies_read on public.chat_plan_replies;
 create policy chat_plan_replies_read on public.chat_plan_replies for select to authenticated
-  using (exists (select 1 from public.chat_plans p where p.id = plan_id and public.is_member(p.conversation_id)));
+  using (public.plan_readable(plan_id));
 -- Writes go through create_plan, reply_plan and cancel_plan only.
 revoke all on public.chat_plans, public.chat_plan_replies from anon;
 revoke insert, update, delete on public.chat_plans, public.chat_plan_replies from authenticated;
@@ -132,6 +143,10 @@ begin
     select * into j from jobs where id = p_id;
     if found then select * into l from listings where id = j.listing_id; end if;
     if j.id is not null and card_listing_ok(l) and (listing_role(l.id) is not null or not is_screened('JOB', j.id)) then
+      if not j.open and listing_role(l.id) is null then
+        return query select 'CLOSED'::text, null::text, null::text, null::text, null::int, null::text, null::text, null::int, null::smallint;
+        return;
+      end if;
       return query select case when j.open then 'OK' else 'CLOSED' end, j.title, concat_ws(' · ', l.title, nullif(j.pay, '')), l.photo_url,
                           null::int, l.currency, 'job/' || j.id, null::int, null::smallint;
       return;
@@ -147,8 +162,7 @@ begin
     end if;
   elsif p_kind = 'plan' then
     select * into pl from chat_plans where id = p_id;
-    if found and is_member(pl.conversation_id)
-       and (pl.message_id is null or exists (select 1 from messages m where m.id = pl.message_id and m.deleted_at is null)) then
+    if found and plan_readable(pl.id) then
       select count(*)::int into going from chat_plan_replies r where r.plan_id = pl.id and r.choice >= 0;
       return query select case when pl.cancelled_at is null then 'OK' else 'CLOSED' end, pl.title,
                           going || ' going', null::text, null::int, null::text,
@@ -178,8 +192,11 @@ begin
   if not card_ok(new.card) then raise exception 'that card is not valid' using errcode = '23514'; end if;
   new.card := jsonb_build_object('kind', new.card ->> 'kind', 'id', lower(new.card ->> 'id'));
   if me() is null then return new; end if;
-  if not wave_on('social_cards_on') then raise exception 'sharing to chat is not switched on yet' using detail = 'BK_FEATURE_OFF'; end if;
-  if length(btrim(coalesce(new.body, ''))) = 0 then raise exception 'a card needs its fallback text'; end if;
+  if not wave_on(case when new.card ->> 'kind' = 'plan' then 'chat_plans_on' else 'social_cards_on' end) then
+    raise exception 'sharing to chat is not switched on yet' using detail = 'BK_FEATURE_OFF';
+  end if;
+  -- The readable text older builds and push previews show, with a link to the thing (e.g. bucks.app/p/<id>).
+  if coalesce(new.body, '') !~* '(https?://|bucks\.app/)[^[:space:]]+' then raise exception 'a card needs its fallback text with a link'; end if;
   if new.card ->> 'kind' = 'plan' then
     if tg_table_name <> 'messages' then raise exception 'a plan can only be shared in its own chat'; end if;
     if not exists (select 1 from chat_plans p where p.id = (new.card ->> 'id')::uuid and p.conversation_id = (to_jsonb(new) ->> 'conversation_id')::uuid) then
@@ -258,7 +275,8 @@ create or replace function public.note_moment_share() returns trigger language p
 declare a uuid;
 begin
   select author_id into a from posts where id = new.post_id;
-  if a is not null and a <> new.author_id and not blocked_between(new.author_id, a) then
+  if a is not null and a <> new.author_id and not blocked_between(new.author_id, a)
+     and not (is_minor(new.author_id) and not synced(new.author_id, a)) then
     perform push_note(a, 'MOMENT_SHARE', pname(new.author_id) || ' shared your post to their Moment', '', 'post/' || new.post_id);
   end if;
   return null;
@@ -307,7 +325,7 @@ end $$;
 create or replace function public.note_ask() returns trigger language plpgsql security definer set search_path = public, extensions as $$
 declare s uuid; who text;
 begin
-  if me() is null then return null; end if;
+  if me() is null or is_screened('POST', new.id) then return null; end if;
   who := pname(new.author_id);
   for s in
     select case when y.requester_id = new.author_id then y.addressee_id else y.requester_id end
@@ -322,7 +340,8 @@ begin
   return null;
 end $$;
 drop trigger if exists note_ask on public.posts;
-create trigger note_ask after insert on public.posts for each row when (new.is_ask) execute function public.note_ask();
+drop trigger if exists zz_note_ask on public.posts;
+create trigger zz_note_ask after insert on public.posts for each row when (new.is_ask) execute function public.note_ask();
 
 -- feed_v2 returns fixed columns, so the app asks for the ask state of the posts it shows. Only asks come back.
 create or replace function public.ask_state(p_posts uuid[]) returns table (post_id uuid, solved_comment_id uuid, answers int)
@@ -333,14 +352,14 @@ $$;
 
 -- How many of my Syncs (adults only) ↑ what a card points at. A count, never names; ↓ is never read.
 create or replace function public.syncs_up(p_kind text, p_id uuid) returns int language sql stable security definer set search_path = public, extensions as $$
-  select case p_kind
+  select case when not personalised_for(me()) or (select v.state from card_view(p_kind, p_id) v) = 'UNAVAILABLE' then 0 else case p_kind
     when 'listing' then (select count(*) from reviews r where r.listing_id = p_id and r.vote = 1 and r.author_id <> me() and synced(me(), r.author_id) and not is_minor(r.author_id))
     when 'item'    then (select count(*) from items i join product_ratings r on r.listing_id = i.listing_id and r.product_key = item_product_key(i.details, i.id)
                           where i.id = p_id and r.vote = 1 and r.profile_id <> me() and synced(me(), r.profile_id) and not is_minor(r.profile_id))
     when 'job'     then (select count(*) from jobs j join reviews r on r.listing_id = j.listing_id
                           where j.id = p_id and r.vote = 1 and r.author_id <> me() and synced(me(), r.author_id) and not is_minor(r.author_id))
     when 'post'    then (select count(*) from post_votes v where v.post_id = p_id and v.vote = 1 and v.profile_id <> me() and synced(me(), v.profile_id) and not is_minor(v.profile_id))
-    else 0 end::int
+    else 0 end end::int
 $$;
 
 -- The answers to an ask, best first: the solved one, then by how many of the viewer's Syncs ↑ what the answer points at, then the public ↑
@@ -371,7 +390,7 @@ language sql stable security definer set search_path = public, extensions as $$
   select s.id, s.title, s.category, s.photo_url, s.area, s.distance_m, n.c
   from search_listings(q, lat, lng, 50000, null, 40) s
   cross join lateral (select syncs_up('listing', s.id) c) n
-  where wave_on('social_asks_on') and me() is not null and length(btrim(coalesce(q, ''))) > 1
+  where wave_on('social_asks_on') and personalised_for(me()) and length(btrim(coalesce(q, ''))) > 1
     and n.c >= greatest(coalesce(setting('ask_min_sync_up'), 2), 2)
   order by n.c desc, s.distance_m nulls last
   limit 5
@@ -403,14 +422,21 @@ begin
     if (o ? 'lat') <> (o ? 'lng') or (o ? 'lat' and ((o ->> 'lat')::double precision not between -90 and 90 or (o ->> 'lng')::double precision not between -180 and 180)) then
       raise exception 'that place''s position is not valid';
     end if;
+    -- A place to meet, never someone's position: about 100 m for adults; a minor's plan keeps a page, not coordinates.
     opts := opts || jsonb_strip_nulls(jsonb_build_object('place', btrim(o ->> 'place'), 'at', t,
               'listing_id', case when o ->> 'listing_id' ~* '^[0-9a-f-]{36}$' then lower(o ->> 'listing_id') end,
-              'lat', case when o ? 'lat' then round((o ->> 'lat')::numeric, 5) end, 'lng', case when o ? 'lng' then round((o ->> 'lng')::numeric, 5) end));
+              'lat', case when o ? 'lat' and not is_minor(my) then round((o ->> 'lat')::numeric, 3) end,
+              'lng', case when o ? 'lng' and not is_minor(my) then round((o ->> 'lng')::numeric, 3) end));
   end loop;
+  if screen_hit(btrim(p_title) || ' ' || (select string_agg(x ->> 'place', ' ') from jsonb_array_elements(opts) x), 'ALL') then
+    raise exception 'this plan can''t be posted';
+  end if;
   perform rate_hit('plan');
   insert into chat_plans (conversation_id, created_by, title, options) values (p_conv, my, btrim(p_title), opts) returning id into pid;
-  body := coalesce(nullif(left(btrim(coalesce(p_fallback, '')), 500), ''),
-                   '📅 Plan: ' || btrim(p_title) || ' · ' || (select string_agg(x ->> 'place', ' / ') from jsonb_array_elements(opts) x) || ' · open Bucks to reply');
+  -- The server writes the first line (so a report always shows the real plan); the phone's text with local times follows.
+  body := '📅 Plan: ' || btrim(p_title) || ' · ' || (select string_agg(x ->> 'place', ' / ') from jsonb_array_elements(opts) x)
+          || ' · bucks.app/plan/' || pid
+          || coalesce(E'\n' || nullif(left(btrim(coalesce(p_fallback, '')), 300), ''), '');
   insert into messages (conversation_id, sender_id, body, card) values (p_conv, my, body, jsonb_build_object('kind', 'plan', 'id', pid::text)) returning id into mid;
   update chat_plans set message_id = mid where id = pid;
   return pid;
@@ -423,7 +449,7 @@ declare pl chat_plans;
 begin
   if me() is null then raise exception 'not signed in'; end if;
   select * into pl from chat_plans where id = p_plan;
-  if not found or not is_member(pl.conversation_id) then raise exception 'you are not in this chat'; end if;
+  if not found or not plan_readable(p_plan) then raise exception 'you are not in this chat, or this plan was removed'; end if;
   if pl.cancelled_at is not null then raise exception 'this plan was cancelled'; end if;
   if p_choice is null or p_choice < -1 or p_choice >= jsonb_array_length(pl.options) then raise exception 'pick one of the options'; end if;
   insert into chat_plan_replies (plan_id, profile_id, choice) values (p_plan, me(), p_choice)
@@ -433,7 +459,7 @@ end $$;
 create or replace function public.cancel_plan(p_plan uuid) returns void
 language plpgsql security definer set search_path = public, extensions as $$
 begin
-  update chat_plans set cancelled_at = now() where id = p_plan and created_by = me() and cancelled_at is null and is_member(conversation_id);
+  update chat_plans set cancelled_at = now() where id = p_plan and created_by = me() and cancelled_at is null and plan_readable(id);
   if not found then raise exception 'only the person who made the plan can cancel it'; end if;
 end $$;
 
@@ -446,8 +472,7 @@ language sql stable security definer set search_path = public, extensions as $$
          coalesce((select jsonb_agg(jsonb_build_object('profile_id', r.profile_id, 'name', nullif(p.name, ''), 'choice', r.choice) order by r.updated_at)
                    from chat_plan_replies r join profiles p on p.id = r.profile_id where r.plan_id = pl.id), '[]')
   from chat_plans pl
-  where pl.id = p_plan and is_member(pl.conversation_id)
-    and (pl.message_id is null or exists (select 1 from messages m where m.id = pl.message_id and m.deleted_at is null))
+  where pl.id = p_plan and plan_readable(pl.id)
 $$;
 
 -- ---------- consent gate on the new tables (guardian_gate.sql runs before this file) ----------
@@ -464,9 +489,30 @@ end $$;
 revoke execute on function public.wave_on(text), public.card_listing_ok(public.listings), public.card_view(text, uuid), public.card_guard(),
   public.moment_share_guard(), public.note_moment_share(), public.ask_guard(), public.note_ask(), public.syncs_up(text, uuid)
   from public, anon, authenticated;
+revoke execute on function public.plan_readable(uuid) from public, anon;
+grant execute on function public.plan_readable(uuid) to authenticated;
 revoke execute on function public.resolve_cards(jsonb), public.save_post(uuid, boolean), public.my_saved_posts(int, timestamptz), public.mark_solved(uuid, uuid),
   public.ask_state(uuid[]), public.ask_answers(uuid), public.ask_suggestions(text, double precision, double precision),
   public.create_plan(uuid, text, jsonb, text), public.reply_plan(uuid, int), public.cancel_plan(uuid), public.plan_view(uuid) from public, anon;
 grant execute on function public.resolve_cards(jsonb), public.save_post(uuid, boolean), public.my_saved_posts(int, timestamptz), public.mark_solved(uuid, uuid),
   public.ask_state(uuid[]), public.ask_answers(uuid), public.ask_suggestions(text, double precision, double precision),
   public.create_plan(uuid, text, jsonb, text), public.reply_plan(uuid, int), public.cancel_plan(uuid), public.plan_view(uuid) to authenticated;
+
+-- ---------- this wave's edits elsewhere must be in place ----------
+-- The rest of the contract lives where those functions are defined (see the top of this file). Applying this file alone would leave sent
+-- cards editable, comments unscreened and deleted accounts' saves and plans behind, so stop instead.
+do $$
+declare missing text[] := '{}';
+begin
+  if pg_get_functiondef('public.guard_message()'::regprocedure) not like '%card%' then missing := array_append(missing, 'guard_message (schema.sql)'); end if;
+  if pg_get_functiondef('public.can_see_moment(public.moments, double precision, double precision)'::regprocedure) not like '%post_id%' then missing := array_append(missing, 'can_see_moment (schema.sql)'); end if;
+  if pg_get_functiondef('public.note_comment()'::regprocedure) not like '%COMMENT%' then missing := array_append(missing, 'note_comment (interactions.sql)'); end if;
+  if pg_get_functiondef('public.push_notify()'::regprocedure) not like '%post_comments%' then missing := array_append(missing, 'push_notify (push.sql)'); end if;
+  if pg_get_functiondef('public.rescreen_one(text, uuid)'::regprocedure) not like '%COMMENT%' then missing := array_append(missing, 'rescreen_one (content_screen.sql)'); end if;
+  if not exists (select 1 from pg_trigger where tgname = 'a0_screen_row' and tgrelid = 'public.post_comments'::regclass) then missing := array_append(missing, 'a0_screen_row trigger (content_screen.sql)'); end if;
+  if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'post_comments' and policyname = 'comments_screen') then missing := array_append(missing, 'comments_screen policy (content_screen.sql)'); end if;
+  if pg_get_functiondef('public.delete_my_account()'::regprocedure) not like '%chat_plans%' then missing := array_append(missing, 'delete_my_account (dispatch.sql)'); end if;
+  if cardinality(missing) > 0 then
+    raise exception 'social_wave.sql needs its edits in other files first: %', array_to_string(missing, ', ');
+  end if;
+end $$;
