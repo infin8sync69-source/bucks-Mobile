@@ -147,5 +147,6 @@ public final class SocialStore {
 
     // MARK: settings
 
-    public func saveSettings(_ row: SettingsRow) { go { try await Backend.shared.saveSettings(row); self.settings = row; self.session.toast("Saved.") } }
+    /// `onSaved` runs once the server has it (a preferences screen goes back); on failure the error shows and the screen stays.
+    public func saveSettings(_ row: SettingsRow, onSaved: @escaping @MainActor () -> Void = {}) { go { try await Backend.shared.saveSettings(row); self.settings = row; self.session.toast("Saved."); onSaved() } }
 }

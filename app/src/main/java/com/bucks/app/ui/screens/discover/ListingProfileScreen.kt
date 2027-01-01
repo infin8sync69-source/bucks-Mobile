@@ -522,7 +522,7 @@ private fun TeamTab(vm: BucksViewModel, p: ListingProfile) {
             else -> list.forEachIndexed { i, m ->
                 if (i > 0) Divider()
                 Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Avatar(initials(social.nameOf(m.profileId)).ifBlank { "?" }, size = 40)
+                    Avatar(initials(social.nameOf(m.profileId)).ifBlank { "?" }, size = 40, photoUrl = social.photoOf(m.profileId))
                     Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                         Text(if (m.profileId == meId) stringResource(R.string.g3_lp_you_suffix, social.nameOf(m.profileId)) else social.nameOf(m.profileId), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Muted(teamRole(m.role), maxLines = 1)

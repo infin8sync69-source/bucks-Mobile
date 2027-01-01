@@ -95,7 +95,7 @@ struct YouHubView: View {
     private var header: some View {
         HStack(spacing: BucksSpace.s) {
             if let onBack { GlassIconButton("arrow.left", label: "Back", action: onBack) }
-            Text("You Hub").glass(.title).foregroundStyle(BucksColor.onSurface)
+            Text("Your Hub").glass(.title).foregroundStyle(BucksColor.onSurface)
             Spacer(minLength: 0)
             GlassIconButton("qrcode.viewfinder", label: "Scan or show QR") {
                 qrSheetScanTab = true
@@ -332,8 +332,6 @@ struct YouHubView: View {
             hubRow("Invites", count: session.listings.pendingCount) { router.push(.invites) }
             BucksDivider()
             hubRow("Refer & invite", icon: "person.badge.plus") { router.push(.referrals) }
-            BucksDivider()
-            hubRow("Recommend a local") { router.push(.recommendScan) }
         }
         .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(BucksColor.surface))
         .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(BucksColor.outlineVariant, lineWidth: 1))

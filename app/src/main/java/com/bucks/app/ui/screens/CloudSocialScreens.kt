@@ -316,7 +316,7 @@ fun CloudFeedScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Un
     ContentColumn(Modifier.fillMaxHeight()) {
         GlassLargeTitle(stringResource(R.string.g2_feed_title)) {
             IconButton(onClick = { compose = true }) { Icon(Icons.Rounded.Add, stringResource(R.string.g5_cd_create_post)) }
-            IconButton(onClick = onMessages) { BadgedIcon(androidx.compose.material.icons.Icons.Outlined.Inbox, stringResource(R.string.g4_cd_messages), social.unread, size = 24) }
+            InboxButton(social.unread, onMessages)
         }
         // No sort or kind chips above Moments (QA BUG-074): the Feed is newest first.
         LazyColumn {
@@ -472,7 +472,6 @@ fun CloudPostCard(vm: BucksViewModel, p: FeedRow, onVote: (Int) -> Unit, onComme
             Row(Modifier.minimumInteractiveComponentSize().clip(MaterialTheme.shapes.small).clickable(onClick = onComments).padding(6.dp), verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Rounded.ChatBubbleOutline, stringResource(R.string.g2_comments), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant); Text(" ${p.comments}", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge) }
             IconButton(onClick = onShare) { Icon(Icons.Rounded.IosShare, stringResource(R.string.g2_cd_share), Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
-        InlineCommentBox(Modifier.padding(top = 2.dp)) { vm.social.comment(p.id, it) {} }
     }
     Divider()
 }

@@ -51,7 +51,7 @@ struct NotificationSettingsScreen: View {
                         PrimaryButton("Save") {
                             var r = row
                             r.quietHours = qOn && validTime(from) && validTime(to) ? .object(["from": .string(from), "to": .string(to)]) : nil
-                            session.social.saveSettings(r)
+                            session.social.saveSettings(r) { router.pop() }
                         }.padding(.top, 20)
                         Muted("Notifications reach this phone even when Bucks is closed. Quiet hours make them silent; ride, delivery and new-order alerts still ring, because someone is waiting.").padding(.top, 12)
                     }.padding(Gutter)

@@ -93,7 +93,7 @@ fun YouHubScreen(
         ) {
             GlassBackButton(onBack)
             Text(
-                "You Hub",
+                "Your Hub",
                 style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.weight(1f).padding(start = 12.dp)
@@ -214,8 +214,6 @@ fun YouHubScreen(
                 HubMenuRow(stringResource(R.string.you_row_invites), count = vm.myListings.pendingCount) { onOpen(Routes.INVITES) }
                 Divider()
                 HubMenuRow("Refer & invite", icon = Icons.Rounded.PersonAddAlt1) { onOpen(Routes.REFERRALS) }
-                Divider()
-                HubMenuRow(stringResource(R.string.you_row_recommend)) { onOpen(Routes.RECOMMEND_SCAN) }
             }
 
             HubGroupCard {

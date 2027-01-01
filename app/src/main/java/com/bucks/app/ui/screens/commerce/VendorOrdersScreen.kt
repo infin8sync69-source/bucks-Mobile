@@ -109,7 +109,7 @@ fun VendorOrdersScreen(vm: BucksViewModel, listingId: String, onBack: () -> Unit
             else -> LazyColumn(contentPadding = PaddingValues(horizontal = Gutter, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(shown, key = { it.id }) { o ->
                     val riders = commerce.riders[listingId].orEmpty()
-                    VendorOrderCard(o, buyer = social.nameOf(o.buyerId), assignedName = admins.firstOrNull { it.profileId == o.assignedTo }?.name, now = now, busy = commerce.isActing(o.id) || resBusy, onOpen = { onOpen(o.id) },
+                    VendorOrderCard(o, buyer = social.nameOf(o.buyerId), buyerPhoto = social.photoOf(o.buyerId), assignedName = admins.firstOrNull { it.profileId == o.assignedTo }?.name, now = now, busy = commerce.isActing(o.id) || resBusy, onOpen = { onOpen(o.id) },
                         delivery = commerce.deliveries[o.id], hasRiders = riders.isNotEmpty(), hasAdmins = admins.isNotEmpty(),
                         onAccept = { if (o.deliveryMode in setOf("MARKETPLACE", "STORE_RIDER")) smartAcceptFor = o else commerce.respondOrder(o.id, true) },
                         onChooseRider = { choosing = Choosing(o, accept = true) },
@@ -212,13 +212,13 @@ fun VendorOrdersScreen(vm: BucksViewModel, listingId: String, onBack: () -> Unit
 }
 
 @Composable
-private fun VendorOrderCard(o: CloudOrderRow, buyer: String, assignedName: String?, now: Long, busy: Boolean, onOpen: () -> Unit, delivery: OrderDelivery?, hasRiders: Boolean, hasAdmins: Boolean,
+private fun VendorOrderCard(o: CloudOrderRow, buyer: String, buyerPhoto: String?, assignedName: String?, now: Long, busy: Boolean, onOpen: () -> Unit, delivery: OrderDelivery?, hasRiders: Boolean, hasAdmins: Boolean,
                             onAccept: () -> Unit, onChooseRider: () -> Unit, onAssign: () -> Unit, onItemUnavailable: () -> Unit, onMore: () -> Unit, onCompleteSelfDelivery: () -> Unit,
                             onRingAgain: () -> Unit, onSendRider: () -> Unit, onCallRider: (String) -> Unit, onReject: () -> Unit, onReady: () -> Unit, onCollected: () -> Unit, onShip: () -> Unit, onDelivered: () -> Unit, onCall: () -> Unit) {
     val st = MaterialTheme.status
     BucksCard(onClick = onOpen) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Avatar(initials(buyer.ifBlank { "?" }), size = 40)
+            Avatar(initials(buyer.ifBlank { "?" }), size = 40, photoUrl = buyerPhoto)
             Column(Modifier.weight(1f).padding(start = 10.dp)) { Text(buyer, style = MaterialTheme.typography.titleMedium); Muted("${ago(o.createdAt)} · ${shortOrderId(o.id)}") }
             if (o.status == "PLACED") {
                 val left = epochMillis(o.acceptBy) - now

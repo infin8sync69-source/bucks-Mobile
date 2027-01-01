@@ -128,10 +128,11 @@ private fun statusRank(s: String) = when (s) { "HIRED" -> 0; "SHORTLISTED" -> 1;
 @Composable
 private fun ApplicationCard(vm: BucksViewModel, a: JobApplicationRow, onOpenListing: (String) -> Unit, onOpenChat: (String) -> Unit, onConfirm: (Confirm) -> Unit) {
     val jobs = vm.jobs; val name = jobs.nameOf(a.applicantId); val openPerson = com.bucks.app.ui.social.LocalOpenPerson.current
+    LaunchedEffect(a.applicantId) { runCatching { vm.social.namesFor(listOf(a.applicantId)) } }
     BucksCard(Modifier.padding(top = 10.dp)) {
         // The applicant's profile goes with the application (QA BUG-059): a tap opens it, About (their professional profile) and their posts.
         Row(Modifier.clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = stringResource(R.string.gl_job_view_profile)) { openPerson(a.applicantId) }, verticalAlignment = Alignment.CenterVertically) {
-            Avatar(initials(name.ifBlank { "?" }), size = 40)
+            Avatar(initials(name.ifBlank { "?" }), size = 40, photoUrl = vm.social.photoOf(a.applicantId))
             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) { Text(name, style = MaterialTheme.typography.titleMedium); Muted(stringResource(R.string.g1_job_applied_ago, timeSince(a.createdAt))) }
             ApplicationStatusPill(a.status)
         }

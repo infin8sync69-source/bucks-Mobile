@@ -30,9 +30,7 @@ struct AccountScreen: View {
                 ContentColumn {
                     VStack(spacing: 0) {
                         GlassHeader("Account", onBack: { tab = returnTab; router.accountTab = returnTab }) {
-                            GlassIconButton("bubble.left.and.bubble.right", label: "Messages", dot: session.chat.unread > 0) {
-                                router.push(.messages)
-                            }
+                            InboxButton()
                         }
                         tabRow
                         if tab == "activity" {
