@@ -513,6 +513,7 @@ private struct VideoCard: View {
     let onOpen: () -> Void, onVote: (Int) -> Void, onPerson: () -> Void, onComments: () -> Void
     @State private var fallbackPoster: CGImage?
     @State private var duration: String?
+    @State private var showRecommenders = false
 
     var body: some View {
         let hasPage = !(post.listingId?.isEmpty ?? true)
@@ -571,7 +572,9 @@ private struct VideoCard: View {
                         }.buttonStyle(.plain).accessibilityHint("Opens \(post.authorName)'s profile")
                     }
                     if post.recommenders > 0 { RecommendedBy(name: post.recommenderName, count: post.recommenders).padding(.top, 4) }
+                    RecommendersLink(up: post.up) { showRecommenders = true }
                 }.frame(maxWidth: .infinity, alignment: .leading)
+                .sheet(isPresented: $showRecommenders) { RecommendersSheet(postId: post.id, up: post.up, myVote: post.myVote ?? 0).presentationDetents([.medium, .large]).presentationDragIndicator(.visible) }
             }.padding(.horizontal, Gutter).padding(.top, 10)
             HStack(spacing: 0) {
                 VotePill(my: post.myVote ?? 0, up: post.up, down: post.down, onVote: onVote)
