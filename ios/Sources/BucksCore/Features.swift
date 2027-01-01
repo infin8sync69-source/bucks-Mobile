@@ -32,6 +32,8 @@ public final class Features {
         case socialCards = "social_cards_on"
         case postSaves = "post_saves_on"
         case shareToMoment = "share_to_moment_on"
+        /// Social wave 1, Brief 2: Ask my Syncs (BackendAsks.swift).
+        case socialAsks = "social_asks_on"
         /// Brief 3: making plans in chats (Plans.swift). A plan card still shows while it is 0.
         case chatPlans = "chat_plans_on"
     }

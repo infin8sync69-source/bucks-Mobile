@@ -24,12 +24,15 @@ object SocialWave {
     const val CARDS = "social_cards_on"
     const val SAVES = "post_saves_on"
     const val MOMENT = "share_to_moment_on"
+    /** Brief 2, Ask my Syncs (BackendAsks.kt). */
+    const val ASKS = "social_asks_on"
     /** Brief 3: making plans in chats (data/Plans.kt). A plan card still shows while it is 0. */
     const val PLANS = "chat_plans_on"
-    val ALL = listOf(CARDS, SAVES, MOMENT, PLANS)
+    val ALL = listOf(CARDS, SAVES, MOMENT, ASKS, PLANS)
     val cards get() = Features.has(CARDS)
     val saves get() = Features.has(SAVES)
     val moment get() = Features.has(MOMENT)
+    val asks get() = Features.has(ASKS)
     val plans get() = Features.has(PLANS)
 }
 

@@ -177,7 +177,7 @@ fun ShareDrawer(vm: BucksViewModel, target: ShareTarget, onDismiss: () -> Unit, 
                     val on = saved == true
                     StripAction(if (on) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder, stringResource(if (on) R.string.sw_saved else R.string.sw_save), selected = on) {
                         if (saved == null) return@StripAction
-                        scope.launch { runCatching { Backend.savePost(target.ref.id, !on) }.onSuccess { now -> saved = now; vm.toast(Str.get(if (now) R.string.sw_saved_toast else R.string.sw_unsaved_toast)) }.onFailure { vm.toast(friendlyError(it)) } }
+                        scope.launch { runCatching { Backend.savePost(target.ref.id, !on) }.onSuccess { now -> saved = now; PostSaves.set(target.ref.id, now); vm.toast(Str.get(if (now) R.string.sw_saved_toast else R.string.sw_unsaved_toast)) }.onFailure { vm.toast(friendlyError(it)) } }
                     }
                 }
                 StripAction(Icons.Rounded.Link, stringResource(R.string.sw_copy_link)) { clipboard.setText(AnnotatedString(target.ref.link)); vm.toast(Str.get(R.string.sw_link_copied)) }

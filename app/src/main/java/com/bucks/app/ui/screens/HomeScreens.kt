@@ -1436,8 +1436,8 @@ fun ServicesScreen(
 
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         ContentColumn(Modifier.fillMaxSize()) {
+            // No search icon here (Brief 5): the full-width search bar right below is the one way in.
             GlassLargeTitle(stringResource(R.string.g4_tab_services)) {
-                IconButton(onClick = onSearch) { Icon(Icons.Rounded.Search, stringResource(R.string.gl_cd_search_services)) }
                 cart?.let { c ->
                     IconButton(onClick = c.open) { BadgedIcon(Icons.Outlined.ShoppingCart, pluralStringResource(R.plurals.g4_cd_cart_items, c.count, c.count), c.count, size = 22) }
                 }
@@ -1471,18 +1471,19 @@ fun ServicesScreen(
                         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
+                        // Brief 5: vector icons on every tile in this row (Glass: photos only when every item in a list has one).
                         VehicleQuickTile(
-                            artworkKind = "AUTO",
+                            icon = VehicleKind.AUTO.icon,
                             title = "Auto",
                             sub = if (autoCount > 0) "$autoCount online · ₹${VehicleKind.AUTO.farePerKm}/km+" else "Book · ₹${VehicleKind.AUTO.farePerKm}/km+"
                         ) { vm.setRideKind(VehicleKind.AUTO); onRide() }
                         VehicleQuickTile(
-                            artworkKind = "CAB",
+                            icon = VehicleKind.CAB.icon,
                             title = "Cab",
                             sub = if (cabCount > 0) "$cabCount online · ₹${VehicleKind.CAB.farePerKm}/km+" else "Book · ₹${VehicleKind.CAB.farePerKm}/km+"
                         ) { vm.setRideKind(VehicleKind.CAB); onRide() }
                         VehicleQuickTile(
-                            artworkKind = "BIKE",
+                            icon = Icons.Rounded.Inventory2,
                             title = "Send parcel",
                             sub = if (bikeCount > 0) "$bikeCount bikes · Pickup & drop" else "Bike pickup & drop"
                         ) { if (bookingsOn) vm.open(com.bucks.app.ui.nav.Routes.book("GOODS")) else onOpenService("PARCEL") }

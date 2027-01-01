@@ -348,9 +348,10 @@ object Backend {
             .getOrElse { feed(at, beforeIso).filter { it.synced || it.authorId == me } }
     /** [media]: storage path in the posts bucket to its mime type (image/jpeg, video/mp4), so the feed knows what to show. */
     /** [posters]: a video's path to the path of its still frame (a JPEG beside it), which Explore shows as the video's thumbnail. */
-    suspend fun post(me: String, body: String, media: List<Pair<String, String>>, visibility: String, at: LatLng?, area: String, listingId: String? = null, posters: Map<String, String> = emptyMap()) {
+    suspend fun post(me: String, body: String, media: List<Pair<String, String>>, visibility: String, at: LatLng?, area: String, listingId: String? = null, posters: Map<String, String> = emptyMap(), isAsk: Boolean = false) {
         db.from("posts").insert(buildJsonObject {
             put("author_id", me); put("body", body); put("visibility", visibility); put("area", area); listingId?.let { put("listing_id", it) }
+            if (isAsk) put("is_ask", true) // Ask my Syncs (BackendAsks.kt)
             at?.let { put("location", point(it)) }
             put("media", buildJsonArray { media.forEach { (path, mime) -> add(buildJsonObject { put("path", path); put("mime", mime); posters[path]?.let { put("poster", it) } }) } })
         })

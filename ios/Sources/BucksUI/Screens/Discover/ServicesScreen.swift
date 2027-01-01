@@ -37,8 +37,8 @@ struct ServicesScreen: View {
         ScrollView {
             VStack(alignment: .leading, spacing: BucksSpace.l) {
                 GlassHeader(large: "Services", onPro: openMenu, proDot: session.listings.pendingCount > 0 || session.providerOnline) {
+                    // No search icon here (Brief 5): the full-width search pill right below is the one way in.
                     HStack(spacing: 2) {
-                        HeaderIconButton("magnifyingglass", label: "Search services") { session.discover.useService(nil); router.push(.search) }
                         if session.commerce.count > 0 {
                             HeaderIconButton("cart", label: "Cart, \(session.commerce.count) items", dot: true) { router.push(.cart) }
                         }
@@ -105,20 +105,21 @@ struct ServicesScreen: View {
 
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 10) {
+                    // Brief 5: vector icons on every tile in this row (Glass: photos only when every item in a list has one).
                     VehicleQuickTile(
-                        artworkKind: "AUTO",
+                        icon: "car.side.fill",
                         title: "Auto",
                         sub: autoCount > 0 ? "\(autoCount) online · ₹\(VehicleKind.auto.farePerKm)/km+" : "Book · ₹\(VehicleKind.auto.farePerKm)/km+"
                     ) { startRide(session, router, kind: .auto) }
 
                     VehicleQuickTile(
-                        artworkKind: "CAB",
+                        icon: "car.fill",
                         title: "Cab",
                         sub: cabCount > 0 ? "\(cabCount) online · ₹\(VehicleKind.cab.farePerKm)/km+" : "Book · ₹\(VehicleKind.cab.farePerKm)/km+"
                     ) { startRide(session, router, kind: .cab) }
 
                     VehicleQuickTile(
-                        artworkKind: "BIKE",
+                        icon: "shippingbox.fill",
                         title: "Send parcel",
                         sub: bikeCount > 0 ? "\(bikeCount) bikes · Pickup & drop" : "Bike pickup & drop"
                     ) { sendParcel() }

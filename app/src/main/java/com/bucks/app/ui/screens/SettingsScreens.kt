@@ -129,6 +129,7 @@ fun NotificationsScreen(vm: BucksViewModel, onBack: () -> Unit) {
                 com.bucks.app.data.Push.setCallRingChoice(ctx, picked)
             }
             NOTIFY_KEYS.forEach { (k, l) -> ToggleRow(stringResource(l), null, on(k)) { set(k, it) } }
+            com.bucks.app.ui.social.AskAlertsToggle(row.notify) { set("asks", it) } // opt-in, off when unset (Brief 2)
             ToggleRow(stringResource(R.string.g1_notif_quiet), stringResource(R.string.g1_notif_quiet_detail), qOn) { qOn = it }
             if (qOn) Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) { BucksField(from, { from = it.take(5) }, stringResource(R.string.g1_notif_from), "22:00", Modifier.weight(1f)); BucksField(to, { to = it.take(5) }, stringResource(R.string.g1_notif_to), "07:00", Modifier.weight(1f)) }
             PrimaryButton(stringResource(R.string.g1_action_save), Modifier.padding(top = 20.dp)) {

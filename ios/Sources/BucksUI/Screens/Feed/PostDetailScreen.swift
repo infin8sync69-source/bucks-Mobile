@@ -52,6 +52,7 @@ struct PostDetailScreen: View {
                 if let me = session.me?.id, p.authorId != me, !session.social.synced.contains(where: { $0.id == p.authorId }) {
                     SmallButton(syncAsked ? "Requested" : "Sync", tonal: syncAsked, enabled: !syncAsked) { syncAsked = true; session.social.syncWith(p.authorId, name: name) }.padding(.top, 10)
                 }
+                AskBadge(postId: p.id)
                 if !p.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     Text(p.body).bucks(.bodyLarge).foregroundStyle(BucksColor.onSurface).padding(.top, 12).frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -65,7 +66,8 @@ struct PostDetailScreen: View {
     private func load() async {
         state = "loading"
         do {
-            if let p = try await session.feed.post(id: id) { post = p; state = "ok" } else { state = "gone" }
+            // An ask opens its answers rather than comments (Brief 2), so its state is known before the sheet opens.
+            if let p = try await session.feed.post(id: id) { await AskStates.shared.load([p.id]); post = p; state = "ok" } else { state = "gone" }
         } catch { state = "error" }
     }
 }
