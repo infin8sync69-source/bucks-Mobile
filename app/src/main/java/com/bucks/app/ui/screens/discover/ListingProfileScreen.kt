@@ -118,7 +118,10 @@ fun ListingProfileScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onO
     val cartHere = cartCount > 0
     val distance = p.at?.let { formatDistance(Geo.distanceKm(social.here, it) * 1000) }
     val synced = d.isSynced(id)
-    fun share() = shareText(ctx, listOfNotNull(l.category.ifBlank { null }, l.area.ifBlank { null }).joinToString(", ").let { if (it.isBlank()) Str.get(R.string.g3_lp_share, l.title) else Str.get(R.string.g3_lp_share_details, l.title, it) })
+    val sharer = com.bucks.app.ui.social.LocalShare.current
+    // The Bucks share drawer (social wave 1) sends the page as a card; while it is switched off, the phone's share sheet as before.
+    fun share() = sharer(com.bucks.app.ui.social.ShareTarget(com.bucks.app.data.CardRef("listing", l.id), l.title,
+        listOfNotNull(l.category.ifBlank { null }, l.area.ifBlank { null }).joinToString(", ").let { if (it.isBlank()) Str.get(R.string.g3_lp_share, l.title) else Str.get(R.string.g3_lp_share_details, l.title, it) }))
     fun message() = d.startListingChat(id, onOpenChat)
     // Shown only when the owner turned calls on; the number is fetched, never part of the page.
     var phone by remember(id) { mutableStateOf<String?>(null) }

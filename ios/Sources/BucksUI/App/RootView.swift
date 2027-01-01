@@ -37,6 +37,8 @@ public struct RootView: View {
         // A new colour theme: every colour is looked up again when the screens are rebuilt (the open screens stay open, the router keeps them).
         .id(Prefs.shared.accent)
         .sheet(item: Binding(get: { session.reportTarget }, set: { session.reportTarget = $0 })) { t in ReportSheet(target: t) }
+        // Share a post, page, product or job (social wave 1): one drawer for the whole app.
+        .sheet(item: Binding(get: { session.shareTarget }, set: { session.shareTarget = $0 })) { t in ShareDrawer(target: t).environment(router) }
         .environment(session)
         .environment(router)
         .environmentObject(toasts)
@@ -71,6 +73,8 @@ public struct RootView: View {
             if old == .ready { _ = PushInbox.shared.take() }
         }
         .onOpenURL { url in
+            // A shared Bucks link (bucks.app/post/<id>, /listing/<id>, /job/<id>) opens that screen, like a tapped notification.
+            if let r = CardText.route(for: url) { PushInbox.shared.open(r); return }
             if PendingReferral.shared.capture(url) != nil, session.phase == .ready {
                 router.push(.referrals)
             }
@@ -337,6 +341,8 @@ struct MainStack: View {
         case .sync: SyncScreen()
         case .moments(let author): MomentViewerScreen(author: author)
         case .momentNew: NewMomentScreen()
+        case .momentFromPost(let id): PostToMomentScreen(postId: id)
+        case .saved: SavedPostsScreen()
         case .post(let id): PostDetailScreen(id: id)
         case .createPost: CreatePostScreen()
         case .contacts: ContactsScreen()

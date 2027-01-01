@@ -14,6 +14,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.*
@@ -208,6 +209,8 @@ fun YouHubScreen(
                 }
                 Divider()
                 HubMenuRow("Saved addresses") { showAddresses = true }
+                // Posts saved from the share drawer (social wave 1), once Save is switched on.
+                if (com.bucks.app.data.SocialWave.saves) HubMenuRow(stringResource(R.string.sw_saved_title), icon = Icons.Rounded.Bookmark) { onOpen(Routes.SAVED) }
                 Divider()
                 HubMenuRow(stringResource(R.string.you_row_licence), badge = primaryLicence?.planLabel, badgeGood = true) { onOpen(Routes.BUCKS_ID) }
                 Divider()

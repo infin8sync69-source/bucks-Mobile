@@ -113,7 +113,7 @@ struct ListingProfileScreen: View {
     /// My own page: Share and Edit.
     private func actions(_ p: ListingProfile, synced: Bool, cartCount: Int) -> [ProfileAction] {
         let l = p.listing
-        let share = ProfileAction(systemImage: "square.and.arrow.up", label: "Share", share: shareText(l))
+        let share = ProfileAction(systemImage: "square.and.arrow.up", label: "Share", share: shareText(l), shareTarget: ShareTarget(ref: CardRef("listing", l.id), title: l.title, external: shareText(l)))
         if p.mine { return [share, ProfileAction(systemImage: "square.and.pencil", label: "Edit") { router.push(.studio(l.id)) }] }
         let pending = d.pendingSyncs.contains(l.id)
         var out = [

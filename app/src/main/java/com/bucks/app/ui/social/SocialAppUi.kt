@@ -10,3 +10,6 @@ val LocalOpenPerson = staticCompositionLocalOf<(String) -> Unit> { {} }
 
 /** Open a business/skill/asset/driver page from anywhere (post header, explore, owner sheet). Provided by BucksAppUi. */
 val LocalOpenListing = staticCompositionLocalOf<(String) -> Unit> { {} }
+
+/** Share a post, page, product or job from anywhere: the Bucks share drawer when it is switched on, else the phone's share sheet. Provided by BucksAppUi. */
+val LocalShare = staticCompositionLocalOf<(ShareTarget) -> Unit> { {} }

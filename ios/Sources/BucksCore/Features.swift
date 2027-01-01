@@ -28,6 +28,10 @@ public final class Features {
         case fleet = "ios_fleet"
         /// Global: countries, currencies, address formats, listing currency.
         case global = "ios_global"
+        /// Social wave 1 (social_wave.sql; the same rows as Android): cards in chat and the share drawer, Save, Share to Moment.
+        case socialCards = "social_cards_on"
+        case postSaves = "post_saves_on"
+        case shareToMoment = "share_to_moment_on"
     }
 
     public private(set) var on: Set<Key> = []

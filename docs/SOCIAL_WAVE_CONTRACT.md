@@ -26,6 +26,13 @@ An app hides a feature while its switch is 0. Refusals for a switch that is off 
   - `up` is the public ↑ count. ↓ is never returned. `my_vote` is the viewer's own vote on a post (for the inline ↑).
 - A sent card can't be changed. Deleting the message clears it.
 
+### How the apps write a card message (Brief 1)
+
+- Body: the note (if any), then one last line `<title> · https://bucks.app/<kind>/<id>`. New builds show only the note above the card; older builds and push previews show the whole text. Both apps build it the same way (`CardText.body` / `CardText.note`).
+- Links the apps open: `https://bucks.app/post/<id>`, `/listing/<id>` and `/job/<id>` (and `www.`), from outside the app or inside a chat. The Android manifest and the iOS `applinks:bucks.app` entitlement already claim them. Verified opening needs `assetlinks.json` and `apple-app-site-association` on bucks.app that cover these paths: the owner hosts them, along with web pages for people without the app.
+- A sent card message can't be edited. The apps hide Edit on it.
+- While every switch is 0, sharing opens the phone's share sheet with the same text as before. The only visible change is a Share button on an open job.
+
 ## Save and Share to Moment (Brief 1)
 
 - `save_post(post, on default true) → boolean` (saved now?). `my_saved_posts(lim, before) → (post_id, saved_at)` lists only posts you can still see. The app loads the posts by id.

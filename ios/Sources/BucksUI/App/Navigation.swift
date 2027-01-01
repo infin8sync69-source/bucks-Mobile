@@ -20,6 +20,8 @@ public enum Route: Hashable {
     case listingJobs(String), job(String), jobNew(String), jobEdit(String), myApplications, jobsNear
     // Social
     case messages, notifications, person(String), chat(String), newGroup, sync, moments(String), momentNew, post(String), createPost, contacts, bucksId, proOnboard, referrals
+    // Social wave 1: a public post as a Moment sticker, and the posts I saved.
+    case momentFromPost(String), saved
     // Settings
     case cloudAi, settingsPrivacy, settingsNotifications, settingsAppearance, settingsBlocked, settingsCloseFriends, help, feedback, settingsSafety, staffSos
     // Maps

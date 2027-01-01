@@ -12,6 +12,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.OutlinedFlag
 import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material3.*
@@ -43,6 +44,9 @@ fun JobScreen(vm: BucksViewModel, jobId: String, onBack: () -> Unit, onOpenListi
         val report = com.bucks.app.ui.social.LocalReporter.current
         BucksTopBar(job?.title ?: stringResource(R.string.g1_job_title), onBack = onBack, actions = {
             job?.let { j -> if (report != null && !vm.myListings.listings.any { it.id == j.listingId }) IconButton({ report(com.bucks.app.ui.social.ReportTarget("JOB", j.id, null, j.title)) }) { Icon(Icons.Rounded.OutlinedFlag, stringResource(R.string.g1_cd_report_job)) } }
+            // Share the job as a card in chat (social wave 1), or with the phone's share sheet while that is switched off.
+            job?.takeIf { it.open }?.let { j -> val sharer = com.bucks.app.ui.social.LocalShare.current
+                IconButton({ sharer(com.bucks.app.ui.social.ShareTarget(com.bucks.app.data.CardRef("job", j.id), j.title, Str.get(R.string.sw_job_external, j.title))) }) { Icon(Icons.Rounded.IosShare, stringResource(R.string.sw_share)) } }
             IconButton({ jobs.loadJob(jobId) }) { Icon(Icons.Rounded.Refresh, stringResource(R.string.g1_cd_refresh)) } })
         when {
             job == null && jobs.jobMissing == jobId -> Column(Modifier.padding(Gutter)) {

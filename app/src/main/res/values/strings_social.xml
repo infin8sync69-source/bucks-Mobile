@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Social wave 1, Brief 1: chat cards, the share drawer, Save and Share to Moment (docs/SOCIAL_WAVE.md). English only for now; other languages fall back to it. Same copy on iOS. -->
+<resources>
+    <string name="sw_share">Share</string>
+    <string name="sw_send_to">Send to</string>
+    <string name="sw_search">Search chats and Syncs</string>
+    <string name="sw_note">Add a note…</string>
+    <string name="sw_send">Send</string>
+    <string name="sw_sent_one">Sent to %1$s</string>
+    <string name="sw_sent_many">Sent to %1$d chats</string>
+    <string name="sw_no_chats">No chats yet. Sync with people to share with them.</string>
+    <string name="sw_no_match">No chats or Syncs match.</string>
+    <string name="sw_add_moment">Add to Moment</string>
+    <string name="sw_save">Save</string>
+    <string name="sw_saved">Saved</string>
+    <string name="sw_saved_toast">Saved.</string>
+    <string name="sw_unsaved_toast">Removed from Saved.</string>
+    <string name="sw_external">Share externally</string>
+    <string name="sw_copy_link">Copy link</string>
+    <string name="sw_link_copied">Link copied.</string>
+    <string name="sw_selected">%1$d selected</string>
+    <string name="sw_card_post">Post</string>
+    <string name="sw_card_listing">Page</string>
+    <string name="sw_card_item">Product</string>
+    <string name="sw_card_job">Job</string>
+    <string name="sw_card_plan">Plan</string>
+    <string name="sw_open_post">View post</string>
+    <string name="sw_open_listing">Open page</string>
+    <string name="sw_open_item">View product</string>
+    <string name="sw_open_job">View job</string>
+    <string name="sw_open_plan">Open plan</string>
+    <string name="sw_unavailable">No longer available</string>
+    <string name="sw_sold_out">Sold out</string>
+    <string name="sw_closed">Closed</string>
+    <string name="sw_shared_thing">Shared a %1$s</string>
+    <string name="sw_moment_title">Add to Moment</string>
+    <string name="sw_moment_hint">Tap the card to switch between photo and quote.</string>
+    <string name="sw_moment_text">Add text</string>
+    <string name="sw_moment_share">Share to Moment</string>
+    <string name="sw_moment_shared">Shared to your Moment.</string>
+    <string name="sw_moment_public_only">Only public posts can be added to a Moment.</string>
+    <string name="sw_view_original">View original post</string>
+    <string name="sw_saved_title">Saved</string>
+    <string name="sw_saved_empty">Nothing saved yet. Tap Save when you share a post.</string>
+    <string name="sw_remove">Remove</string>
+    <string name="sw_sync">Sync</string>
+    <string name="sw_sync_requested">Requested</string>
+    <string name="sw_job_external">Job on Bucks: %1$s</string>
+</resources>
