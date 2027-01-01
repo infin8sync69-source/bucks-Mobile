@@ -9,6 +9,7 @@ declare p posts; who text; m uuid;
 begin
   select * into p from posts where id = new.post_id;
   if not found or p.deleted_at is not null then return null; end if;
+  if is_screened('COMMENT', new.id) then return null; end if;   -- screened (content_screen.sql): nobody is told
   who := pname(new.author_id);
   if p.author_id <> new.author_id and not blocked_between(new.author_id, p.author_id) then
     perform push_note(p.author_id, 'COMMENT', who || ' commented on your post', new.body, 'post/' || p.id);

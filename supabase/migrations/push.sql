@@ -98,6 +98,8 @@ begin
   if to_regproc('net.http_post') is null then return null; end if;
   select value into secret from push_config where key = 'webhook_secret';
   if secret is null or secret = '' then return null; end if;
+  -- A screened comment (content_screen.sql) is not pushed.
+  if tg_table_name = 'post_comments' and tg_op = 'INSERT' and is_screened('COMMENT', new.id) then return null; end if;
   -- On UPDATE, tables with a status column only report a change of status (or of status_at: a fresh ringing round); tables without one
   -- (a reaction on a moment) report every update.
   if tg_op = 'UPDATE' and (to_jsonb(new) ? 'status') then

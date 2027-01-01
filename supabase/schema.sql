@@ -840,9 +840,11 @@ create trigger message_touch after insert on public.messages for each row execut
 -- Senders can edit their text or delete ("This message was deleted"); nothing else about a message changes.
 create or replace function public.guard_message() returns trigger language plpgsql set search_path = public, extensions as $$
 begin
-  if current_user = 'authenticated' and (new.sender_id <> old.sender_id or new.conversation_id <> old.conversation_id or new.created_at <> old.created_at) then raise exception 'not allowed'; end if;
-  if old.deleted_at is not null then new.deleted_at := old.deleted_at; new.body := ''; new.attachment := null; new.edited_at := old.edited_at; return new; end if;
-  if new.deleted_at is not null then new.body := ''; new.attachment := null; new.edited_at := old.edited_at; return new; end if;
+  -- A sent card (social_wave.sql) is fixed like the sender and the time: it can't be swapped for another.
+  if current_user = 'authenticated' and (new.sender_id <> old.sender_id or new.conversation_id <> old.conversation_id or new.created_at <> old.created_at
+                                         or to_jsonb(new) -> 'card' is distinct from to_jsonb(old) -> 'card') then raise exception 'not allowed'; end if;
+  if old.deleted_at is not null then new.deleted_at := old.deleted_at; new.body := ''; new.attachment := null; new.edited_at := old.edited_at; new := jsonb_populate_record(new, '{"card": null}'); return new; end if;
+  if new.deleted_at is not null then new.body := ''; new.attachment := null; new.edited_at := old.edited_at; new := jsonb_populate_record(new, '{"card": null}'); return new; end if;
   if new.body is distinct from old.body then new.edited_at := now(); end if;
   return new;
 end $$;
@@ -980,6 +982,8 @@ language sql stable security definer set search_path = public, extensions as $$
         or (lat is not null and m.location is not null and st_dwithin(m.location, geo(lat, lng), 5000))
         or exists (select 1 from moment_access a where a.viewer_id = me() and a.moment_id = m.id))))
     and (m.author_id = me() or not (is_screened('MOMENT', m.id) or is_screened('LISTING', m.listing_id)))
+    -- A Moment made from a post (social_wave.sql) goes when the post stops being public or visible to this viewer.
+    and (to_jsonb(m) ->> 'post_id' is null or exists (select 1 from posts p where p.id = (to_jsonb(m) ->> 'post_id')::uuid and p.visibility = 'PUBLIC' and can_see_post(p)))
 $$;
 
 -- The row of circles at the top of the feed: me first, then people with unseen moments, newest first.

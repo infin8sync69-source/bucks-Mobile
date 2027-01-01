@@ -1,4 +1,4 @@
--- Content screen: listings, items, jobs, posts and moments whose text matches content_screen_terms are left out of search, explore,
+-- Content screen: listings, items, jobs, posts, moments and comments whose text matches content_screen_terms are left out of search, explore,
 -- the feeds, recommendations, the map, store pages, the job board and orders. Matching rows stay in the database.
 --
 -- How it works
@@ -58,12 +58,22 @@ alter table public.content_screen_terms enable row level security;
 revoke all on public.content_screen_terms from public, anon, authenticated;
 
 create table if not exists public.content_screened (
-  kind text not null check (kind in ('LISTING', 'ITEM', 'JOB', 'POST', 'MOMENT')),
+  kind text not null check (kind in ('LISTING', 'ITEM', 'JOB', 'POST', 'MOMENT', 'COMMENT')),
   ref  uuid not null,
   at   timestamptz not null default now(),
   primary key (kind, ref)
 );
 alter table public.content_screened enable row level security;
+-- Comments joined the screen with the social wave (social_wave.sql): widen the kind check on a database built before then.
+do $$
+declare c text;
+begin
+  for c in select conname from pg_constraint where conrelid = 'public.content_screened'::regclass and contype = 'c'
+             and pg_get_constraintdef(oid) like '%kind%' and pg_get_constraintdef(oid) not like '%COMMENT%' loop
+    execute format('alter table public.content_screened drop constraint %I', c);
+    execute 'alter table public.content_screened add constraint content_screened_kind_check check (kind in (''LISTING'', ''ITEM'', ''JOB'', ''POST'', ''MOMENT'', ''COMMENT''))';
+  end loop;
+end $$;
 revoke all on public.content_screened from public, anon, authenticated;
 
 -- ---------- matching ----------
@@ -116,6 +126,8 @@ begin
     insert into content_screened (kind, ref) select 'POST', p.id from posts p where p.id = p_ref and screen_hit(p.body, 'ALL') on conflict do nothing;
   elsif p_kind = 'MOMENT' then
     insert into content_screened (kind, ref) select 'MOMENT', m.id from moments m where m.id = p_ref and screen_hit(m.caption, 'ALL') on conflict do nothing;
+  elsif p_kind = 'COMMENT' then
+    insert into content_screened (kind, ref) select 'COMMENT', c.id from post_comments c where c.id = p_ref and screen_hit(c.body, 'ALL') on conflict do nothing;
   end if;
 end $$;
 revoke execute on function public.rescreen_one(text, uuid) from public, anon, authenticated;
@@ -129,6 +141,7 @@ begin
   insert into content_screened (kind, ref) select 'JOB', j.id from jobs j where screen_hit(concat_ws(' ', j.title, j.description), 'SHOP');
   insert into content_screened (kind, ref) select 'POST', p.id from posts p where screen_hit(p.body, 'ALL');
   insert into content_screened (kind, ref) select 'MOMENT', m.id from moments m where screen_hit(m.caption, 'ALL');
+  insert into content_screened (kind, ref) select 'COMMENT', c.id from post_comments c where screen_hit(c.body, 'ALL');
 end $$;
 revoke execute on function public.rescreen_all() from public, anon, authenticated;
 
@@ -170,6 +183,10 @@ create trigger screen_row after insert or update of body or delete on public.pos
 drop trigger if exists screen_row on public.moments;
 create trigger screen_row after insert or update of caption or delete on public.moments
   for each row execute function public.screen_row('MOMENT');
+-- Named a0_ so it runs before note_comment (triggers on one event fire in name order) and the comment is screened before anyone is told.
+drop trigger if exists a0_screen_row on public.post_comments;
+create trigger a0_screen_row after insert or update of body or delete on public.post_comments
+  for each row execute function public.screen_row('COMMENT');
 
 -- ---------- read-side helpers ----------
 create or replace function public.is_screened(p_kind text, p_ref uuid) returns boolean
@@ -195,6 +212,10 @@ drop policy if exists items_screen on public.items;
 create policy items_screen on public.items as restrictive for select to authenticated using (public.screen_visible('ITEM', id, listing_id));
 drop policy if exists jobs_screen on public.jobs;
 create policy jobs_screen on public.jobs as restrictive for select to authenticated using (public.screen_visible('JOB', id, listing_id));
+-- A screened comment: its author (and staff) still see it; nobody else does.
+drop policy if exists comments_screen on public.post_comments;
+create policy comments_screen on public.post_comments as restrictive for select to authenticated
+  using (author_id = public.me() or public.screen_visible('COMMENT', id, null));
 
 -- ---------- posts, moments, the map ----------
 -- ---------- search and discovery ----------

@@ -242,6 +242,10 @@ begin
   if to_regclass('public.doc_access_requests') is not null then delete from doc_access_requests where requester_id = my; end if;
   if to_regclass('public.doc_views') is not null then delete from doc_views where viewer_id = my; end if;
   if to_regclass('public.doc_checks') is not null then delete from doc_checks where profile_id = my; end if;
+  if to_regclass('public.post_saves') is not null then delete from post_saves where profile_id = my; end if;
+  if to_regclass('public.chat_plans') is not null then
+    delete from chat_plan_replies where profile_id = my; delete from chat_plans where created_by = my;
+  end if;
   delete from reports where reporter_id = my;
   delete from guardian_consents where profile_id = my;
   delete from profile_safety where profile_id = my;
