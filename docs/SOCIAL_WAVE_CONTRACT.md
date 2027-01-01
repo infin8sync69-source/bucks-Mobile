@@ -12,6 +12,7 @@ What `supabase/migrations/social_wave.sql` gives the Android and iOS apps for Br
 | `share_to_moment_on` | Moments with `post_id` | refused |
 | `social_asks_on` | posts with `is_ask = true`, `ask_suggestions` | ask refused; suggestions empty |
 | `chat_plans_on` | `create_plan` | refused |
+| `scam_shield_on` | the Scam Shield warning under incoming chat messages (checked on the phone only; no backend) | no banner. There is no row on live yet: insert one with value 1 to turn it on |
 | `ask_min_sync_up` | Syncs' ↑ needed before a page is suggested for an ask (never under 2) | — |
 
 An app hides a feature while its switch is 0. Refusals for a switch that is off always carry `BK_FEATURE_OFF`.

@@ -272,6 +272,7 @@ struct ChatScreen: View {
                                                   onReply: m.deletedAt == nil ? { startReply(m) } : nil, onOpen: open,
                                                   card: m.deletedAt == nil ? CardRef(m.card) : nil, cards: cards, onCardOpen: { router.push($0) })
                                         .id(m.id).padding(.top, first ? 6 : 2)
+                                    ScamShieldBanner(m: m, indent: kind != "DIRECT")   // Scam Shield (Brief 4): incoming only, behind scam_shield_on
                                 }
                             }
                         }

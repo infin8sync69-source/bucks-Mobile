@@ -34,6 +34,8 @@ public final class Features {
         case shareToMoment = "share_to_moment_on"
         /// Social wave 1, Brief 2: Ask my Syncs (BackendAsks.swift).
         case socialAsks = "social_asks_on"
+        /// Social wave 1, Brief 4: the on-device Scam Shield banner in chats (same row as Android).
+        case scamShield = "scam_shield_on"
     }
 
     public private(set) var on: Set<Key> = []
