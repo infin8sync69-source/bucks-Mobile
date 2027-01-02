@@ -8,8 +8,9 @@
 set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$root/crypto"
-cargo build --release --lib --locked
-case "$(uname -s)" in Darwin) lib=target/release/libbucks_crypto.dylib ;; *) lib=target/release/libbucks_crypto.so ;; esac
+# The bindings profile (Cargo.toml): release code, unstripped, so the UniFFI metadata is still in the library on Linux too.
+cargo build --profile bindings --lib --locked
+case "$(uname -s)" in Darwin) lib=target/bindings/libbucks_crypto.dylib ;; *) lib=target/bindings/libbucks_crypto.so ;; esac
 out="$(mktemp -d)"; trap 'rm -rf "$out"' EXIT
 gen() { cargo run --quiet --release --locked --features cli --bin uniffi-bindgen -- generate --no-format --library "$lib" --language "$1" --out-dir "$out/$1"; }
 gen kotlin

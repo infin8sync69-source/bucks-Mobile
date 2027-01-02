@@ -32,3 +32,11 @@ lto = true
 codegen-units = 1
 strip = "symbols"
 panic = "unwind"
+
+# Only for scripts/crypto/bindings.sh: the same code, unstripped, so uniffi-bindgen can read the UniFFI metadata from the library
+# (strip = "symbols" removes it from a Linux .so; a macOS .dylib keeps it). The shipped libraries are still built with `release`.
+[profile.bindings]
+inherits = "release"
+strip = "none"
+lto = false
+codegen-units = 16
