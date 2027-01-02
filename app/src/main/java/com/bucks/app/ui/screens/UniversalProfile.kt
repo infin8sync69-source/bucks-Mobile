@@ -62,9 +62,11 @@ enum class ProfileKind { PERSON, BUSINESS, SKILL, OTHER }
 fun universalTabs(kind: ProfileKind, products: Boolean = false, services: Boolean = false, jobs: Boolean = false, more: String? = null): List<Pair<String, String>> {
     if (kind == ProfileKind.BUSINESS) {
         val tabs = mutableListOf(
+            // Locked order (SOCIAL_AND_ALGORITHMS_AUDIT §6 #8): Feed · About · Media · Products · Services · Jobs · Recommendations.
+            // A page's documents live in Media, after the gallery ("Media on pages = gallery + showcase files").
             ProfileTab.FEED to stringResource(R.string.gl_tab_feed),
             ProfileTab.ABOUT to stringResource(R.string.gl_tab_about),
-            ProfileTab.FILES to "Documents",
+            ProfileTab.MEDIA to stringResource(R.string.gl_tab_media),
         )
         if (products) tabs += ProfileTab.PRODUCTS to stringResource(R.string.gl_tab_products)
         if (services) tabs += ProfileTab.SERVICES to stringResource(R.string.gl_tab_services)
