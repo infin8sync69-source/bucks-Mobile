@@ -42,6 +42,8 @@ public final class Features {
         case translate = "translate_on"
         case translateEn = "translate_en"
         case translateHi = "translate_hi"
+        /// Nudity reports and chat media bans (nudity_flags.sql; the same row as Android): blur, Report nudity and the ban notice.
+        case nudityFlags = "nudity_flags_on"
     }
 
     /// The raw names of the switches that are on (Translate's rules take them as plain strings, like Android's).

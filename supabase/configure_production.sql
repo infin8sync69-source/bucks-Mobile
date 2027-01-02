@@ -72,7 +72,8 @@ create trigger push_notifications_v2
     'TASK_NUDGE',
     'PRO',
     'ASK',            -- social_wave.sql: opt-in, at most one a day
-    'MOMENT_SHARE'    -- social_wave.sql
+    'MOMENT_SHARE',   -- social_wave.sql
+    'CHAT_MEDIA_BAN'  -- nudity_flags.sql
   ))
   execute function public.push_notify();
 

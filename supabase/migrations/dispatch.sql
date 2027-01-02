@@ -250,6 +250,11 @@ begin
     delete from call_media_keys k where k.offered_by = my or exists (select 1 from calls c where c.id = k.call_id and my in (c.caller_id, c.callee_id));
   end if;
   delete from reports where reporter_id = my;
+  -- nudity_flags.sql: the reports this person filed, the media metadata of what they sent, and their chat media bans. Reports others
+  -- filed about them stay with those reporters (as reports.target_owner does).
+  if to_regclass('public.nudity_reports') is not null then
+    delete from nudity_reports where reporter_id = my; delete from chat_media_log where sender_id = my; delete from chat_media_bans where profile_id = my;
+  end if;
   delete from guardian_consents where profile_id = my;
   delete from profile_safety where profile_id = my;
   if to_regclass('public.feedback_posts') is not null then delete from feedback_votes where profile_id = my; delete from feedback_posts where author_id = my; end if;
