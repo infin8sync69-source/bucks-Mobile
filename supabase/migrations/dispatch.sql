@@ -247,6 +247,11 @@ begin
     delete from chat_plan_replies where profile_id = my; delete from chat_plans where created_by = my;
   end if;
   delete from reports where reporter_id = my;
+  -- nudity_flags.sql: the reports this person filed, the media metadata of what they sent, and their chat media bans. Reports others
+  -- filed about them stay with those reporters (as reports.target_owner does).
+  if to_regclass('public.nudity_reports') is not null then
+    delete from nudity_reports where reporter_id = my; delete from chat_media_log where sender_id = my; delete from chat_media_bans where profile_id = my;
+  end if;
   delete from guardian_consents where profile_id = my;
   delete from profile_safety where profile_id = my;
   if to_regclass('public.feedback_posts') is not null then delete from feedback_votes where profile_id = my; delete from feedback_posts where author_id = my; end if;

@@ -38,6 +38,8 @@ public final class Features {
         case scamShield = "scam_shield_on"
         /// Brief 3: making plans in chats (Plans.swift). A plan card still shows while it is 0.
         case chatPlans = "chat_plans_on"
+        /// Nudity reports and chat media bans (nudity_flags.sql; the same row as Android): blur, Report nudity and the ban notice.
+        case nudityFlags = "nudity_flags_on"
     }
 
     public private(set) var on: Set<Key> = []

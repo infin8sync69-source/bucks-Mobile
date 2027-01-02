@@ -13,6 +13,7 @@ What `supabase/migrations/social_wave.sql` gives the Android and iOS apps for Br
 | `social_asks_on` | posts with `is_ask = true`, `ask_suggestions` | ask refused; suggestions empty |
 | `chat_plans_on` | `create_plan` | refused |
 | `scam_shield_on` | the Scam Shield warning under incoming chat messages (checked on the phone only; no backend) | no banner. There is no row on live yet: insert one with value 1 to turn it on |
+| `nudity_flags_on` | nudity reports and chat media bans (`nudity_flags.sql`, below): the blur, Report nudity, the ban notice, and the server counting reports and enforcing bans. A missing row is off | no blur, no Report nudity; `report_nudity` refused with `BK_FEATURE_OFF`; nothing counted or enforced |
 | `ask_min_sync_up` | Syncs' ↑ needed before a page is suggested for an ask (never under 2) | — |
 
 An app hides a feature while its switch is 0. Refusals for a switch that is off always carry `BK_FEATURE_OFF`.
@@ -74,6 +75,32 @@ An app hides a feature while its switch is 0. Refusals for a switch that is off 
 - Who can see a plan: current members of its chat, while its card message stands, and in a direct chat only while neither side has blocked the other. Leaving the chat, deleting the plan's message, or staff removing it after a report ends access at once, for reads, replies and realtime.
 - Realtime: `chat_plans` and `chat_plan_replies` are in `supabase_realtime`. Realtime doesn't apply row-level security to DELETE events, so a removed reply's ids (plan and person) can reach other subscribers. The apps should ignore deletes for plans they can't load.
 - "Book auto there" only pre-fills the ride screen. Reminders are local notifications on the phone.
+
+## Nudity reports and chat media bans (`nudity_flags.sql`)
+
+Tests: `supabase/tests/nudity_flags_scenarios.sql`. Behind `nudity_flags_on`. Rate limit: `rate_nudity_reports_per_hour` (10).
+
+- **Only people flag.** `report_nudity(p_message, p_media_path default '', p_detail default '')` is a recipient tapping "Report nudity" on a photo or video they received in a DIRECT or GROUP chat. No detector files reports or counts toward a ban. The phone's blur (Android: people I don't Sync with; iOS: Apple's SensitiveContentAnalysis, docs/PARITY.md) only helps the person choose, and nothing about it leaves the phone.
+- It returns nothing, and never says whether the report counted or whether a ban started. It refuses: the sender, non-members, text, voice notes and other files ("Report nudity is for photos and videos"), shop chats ("Use Report for shop chats"), and a `p_media_path` from another chat's folder.
+- **What counts.** A report counts when:
+  - the reporter is a member of the chat, and not the sender;
+  - the message has a photo or video (`attachment.mime` image/ or video/; a deleted message is checked against `chat_media_log`, the metadata kept when it was sent, so deleting right after sending doesn't escape a report);
+  - it's the reporter's first report of that message (later ones are ignored) and their first counting report of that sender in 90 days;
+  - the message is at most 90 days old, and the sender isn't banned right now (reports during a ban are kept but don't count);
+  - **blocks:** a report doesn't count when the sender has blocked the reporter (retaliation by someone the sender shut out). When the reporter has blocked the sender, it counts only if the block came no more than 24 hours after the message: a harassed person blocks and reports, while someone who falls out with the sender later can't dig up old photos to get them banned. The apps' "Report and block" reports first, then blocks.
+- **Bans** (`chat_media_bans`): 3 counting reports from 3 different reporters in 90 days start a 7-day ban. After a ban ends, 3 more from 3 different reporters, filed after it ended, start a 365-day ban, and every later ban is 365 days. A ban staff lifted doesn't count toward the escalation, and reports filed before a lift never count again.
+- **What a ban blocks:** sending photos, videos and files into DIRECT and GROUP chats: new messages, forwards, swapping an attachment into an old message, and uploads into the chat's storage folder. Voice notes (audio with a voice file ending), call cards, text and cards still send. LISTING (shop, order, delivery) chats are never blocked. The refusal: `You can't send photos or videos in chats until 9 Jan 2027.` with detail `MEDIA_BANNED` and hint = the end time (ISO, UTC). A storage upload is refused by row-level security (the apps check first and show the same sentence).
+- **The banned person:** `my_chat_media_ban() → timestamptz | null` (null when the switch is off). They can read their own `chat_media_bans` rows, nobody else can. A `CHAT_MEDIA_BAN` notification (route `messages`) says a ban started, and points to You > Help and support for a review; another says when staff lift it. The apps show "You can't send photos or videos in chats until <date>." above the composer in direct and group chats, with **Why?** (explanation and Help and support), and turn off the photo, camera, video and document items.
+- **Privacy:** `nudity_reports` and `chat_media_log` have no grants for signed-in users. Staff see each report in the ordinary queue (`reports`, kind `MESSAGE`, reason `NUDITY`). Its snapshot is the media path the reporter's phone sent, never the message body. Nothing anywhere names a reporter to the sender.
+- **Staff:** `lift_chat_media_ban(profile, note) → int` (rows lifted; `is_staff()` only).
+- **End-to-end encryption:** nothing here reads a chat body or a file. The guard needs only "this message has a file, and its mime type", which stays cleartext metadata on an encrypted message (`attachment.path` and `attachment.mime`). The report carries what the reporter's phone sees. Today that is the message id and the attachment path. Once chats are encrypted, the reporter's phone decrypts the file, re-uploads a copy into the chat's folder, and passes that path as `p_media_path` for staff review (with the legal check in docs/E2EE_ARCHITECTURE.md §3.5). Scam Shield stays on the phone and is untouched.
+- `delete_my_account` removes the person's nudity reports, their media log and their bans. Reports others filed about them stay with those reporters, as `reports.target_owner` does.
+- Applying to live (the owner):
+  - apply `nudity_flags.sql` by hand;
+  - update `delete_my_account` from `dispatch.sql` (compare it with the live version first);
+  - re-run the push step of `configure_production.sql` so `CHAT_MEDIA_BAN` is pushed, and deploy `supabase/functions/notify` (it now knows `CHAT_MEDIA_BAN`);
+  - for iOS, turn on the Sensitive Content Analysis capability for the App ID and add `com.apple.developer.sensitivecontentanalysis.client` (true) to `ios/App/Bucks.entitlements`. Without it, iOS blurs nothing; Report nudity still works;
+  - turn it on with `insert into settings (key, value) values ('nudity_flags_on', 1) on conflict (key) do update set value = 1`.
 
 ## Reports and deletion
 

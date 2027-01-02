@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Nudity reports and chat media bans (nudity_flags.sql). English only for now; other languages fall back to it. Same copy on iOS (NudityShield.swift). -->
+<resources>
+    <string name="nf_tap_to_view">Tap to view</string>
+    <string name="nf_hidden_hint">Photo or video from someone you don\'t Sync with</string>
+    <string name="nf_report">Report nudity</string>
+    <string name="nf_report_title">Report nudity?</string>
+    <string name="nf_report_body">We\'ll review this photo or video. %1$s won\'t be told who reported it.</string>
+    <string name="nf_this_person">The sender</string>
+    <string name="nf_report_and_block">Report and block %1$s</string>
+    <string name="nf_send">Report</string>
+    <string name="nf_cancel">Cancel</string>
+    <string name="nf_thanks">Thanks for reporting. We\'ll review it.</string>
+    <string name="nf_failed">Couldn\'t send your report. Try again.</string>
+    <string name="nf_banned">You can\'t send photos or videos in chats until %1$s.</string>
+    <string name="nf_why">Why?</string>
+    <string name="nf_why_title">Photos and videos are paused</string>
+    <string name="nf_why_body">People you chat with reported photos or videos you sent as nudity. Until %1$s you can\'t send photos, videos or files in chats. Text, voice notes and calls still work, and shop chats aren\'t affected.\n\nIf you think this is a mistake, ask for a review in Help and support.</string>
+    <string name="nf_help">Help and support</string>
+    <string name="nf_ok">OK</string>
+</resources>

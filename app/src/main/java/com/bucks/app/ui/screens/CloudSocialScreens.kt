@@ -947,6 +947,7 @@ fun CloudChatScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onOpenLi
     val camera = com.bucks.app.ui.rememberCamera(onError = { vm.toast(it) }, onPhoto = { sendPicked(it) }, onVideo = { sendPicked(it) })
     val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { sendPicked(it) } }
     var attachMenu by remember { mutableStateOf(false) }
+    val mediaOk = !com.bucks.app.data.NudityFlags.blocked(kind)   // a chat media ban (nudity_flags.sql) pauses photos, videos and files
     val listingId = conv?.listingId
     fun submit() { val t = text.trim(); if (t.isEmpty() || sending) return
         editing?.let { e -> val before = msgs.firstOrNull { it.id == e.id }
@@ -1089,14 +1090,14 @@ fun CloudChatScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onOpenLi
                                     ReplyQuote(vm, orig?.let { senderLabel(it) } ?: "", orig?.let { messageSummary(it) } ?: stringResource(R.string.chat_original_gone), orig?.let { replyThumb(it) }, fg, accent, onClick = orig?.let { { jumpTo(it.id) } }) }
                                 if (m.deletedAt == null) m.attachment?.let { a -> val path = a.s("path"); val mime = a.s("mime"); val name = a.s("name")
                                     when {
-                                        mime.startsWith("image/") -> SignedImage(vm, "chat", path, Modifier.size(240.dp).clip(RoundedCornerShape(16.dp)).clickable { viewing = Triple(path, mime, name) })
+                                        mime.startsWith("image/") -> com.bucks.app.ui.social.NudityShield(vm, m, kind) { SignedImage(vm, "chat", path, Modifier.size(240.dp).clip(RoundedCornerShape(16.dp)).clickable { viewing = Triple(path, mime, name) }) }
                                         mime.startsWith("audio/") -> VoiceNoteBubble(vm, path, name, fg, accent)
                                         isPdf(a) -> PdfCard(vm, "chat", path, name, humanSize(a.s("size").toLongOrNull() ?: 0), fg) { reading = path to name }
-                                        else -> Row(Modifier.clip(RoundedCornerShape(14.dp)).background(fg.copy(alpha = .10f)).clickable {
+                                        else -> com.bucks.app.ui.social.NudityShield(vm, m, kind) { Row(Modifier.clip(RoundedCornerShape(14.dp)).background(fg.copy(alpha = .10f)).clickable {
                                             if (mime.startsWith("video/")) viewing = Triple(path, mime, name)
                                             else scope.launch { vm.toast(Str.get(R.string.g2_opening)); if (!com.bucks.app.ui.FileOpener.open(ctx, social, "chat", path, name, mime)) vm.toast(Str.get(R.string.g2_file_cant_open)) } }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                                             Icon(if (mime.startsWith("video/")) Icons.Rounded.PlayCircle else Icons.Rounded.Description, null, tint = fg, modifier = Modifier.size(28.dp))
-                                            Column(Modifier.padding(start = 10.dp)) { Text(name, style = MaterialTheme.typography.titleSmall, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis); Text(humanSize(a.s("size").toLongOrNull() ?: 0), style = MaterialTheme.typography.labelSmall, color = fg.copy(alpha = .8f)) } }
+                                            Column(Modifier.padding(start = 10.dp)) { Text(name, style = MaterialTheme.typography.titleSmall, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis); Text(humanSize(a.s("size").toLongOrNull() ?: 0), style = MaterialTheme.typography.labelSmall, color = fg.copy(alpha = .8f)) } } }
                                     } }
                                 val cardRef = if (m.deletedAt == null) CardRef.of(m.card) else null
                                 cardRef?.let { ref -> Box(Modifier.padding(2.dp)) {
@@ -1128,6 +1129,7 @@ fun CloudChatScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onOpenLi
             }
         }
         if (social.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        com.bucks.app.ui.social.NudityChatHost(vm, kind)   // chat media ban notice and the Report nudity confirmation
         // Above the composer: what I'm replying to, or that I'm editing.
         replyTo?.let { r -> val label = stringResource(R.string.chat_replying_to, senderLabel(r))
             Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).padding(start = 16.dp, top = 2.dp, bottom = 2.dp).semantics(mergeDescendants = false) { contentDescription = label }, verticalAlignment = Alignment.CenterVertically) {
@@ -1194,10 +1196,10 @@ fun CloudChatScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onOpenLi
                 Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.Bottom) {
                     Box { IconButton({ attachMenu = true }, enabled = !social.busy && editing == null) { Icon(Icons.Rounded.AddCircleOutline, stringResource(R.string.chat_attach), tint = MaterialTheme.colorScheme.primary) }
                         DropdownMenu(attachMenu, { attachMenu = false }) {
-                            DropdownMenuItem({ Text(stringResource(R.string.chat_attach_gallery)) }, { attachMenu = false; pickImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) }, leadingIcon = { Icon(Icons.Rounded.Image, null) })
-                            DropdownMenuItem({ Text(stringResource(R.string.g2_take_photo)) }, { attachMenu = false; camera.takePhoto() }, leadingIcon = { Icon(Icons.Rounded.PhotoCamera, null) })
-                            DropdownMenuItem({ Text(stringResource(R.string.g2_record_video)) }, { attachMenu = false; camera.recordVideo() }, leadingIcon = { Icon(Icons.Rounded.Videocam, null) })
-                            DropdownMenuItem({ Text(stringResource(R.string.chat_attach_document)) }, { attachMenu = false; pickFile.launch(arrayOf("application/pdf", "*/*")) }, leadingIcon = { Icon(Icons.Rounded.Description, null) })
+                            DropdownMenuItem({ Text(stringResource(R.string.chat_attach_gallery)) }, { attachMenu = false; pickImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) }, leadingIcon = { Icon(Icons.Rounded.Image, null) }, enabled = mediaOk)
+                            DropdownMenuItem({ Text(stringResource(R.string.g2_take_photo)) }, { attachMenu = false; camera.takePhoto() }, leadingIcon = { Icon(Icons.Rounded.PhotoCamera, null) }, enabled = mediaOk)
+                            DropdownMenuItem({ Text(stringResource(R.string.g2_record_video)) }, { attachMenu = false; camera.recordVideo() }, leadingIcon = { Icon(Icons.Rounded.Videocam, null) }, enabled = mediaOk)
+                            DropdownMenuItem({ Text(stringResource(R.string.chat_attach_document)) }, { attachMenu = false; pickFile.launch(arrayOf("application/pdf", "*/*")) }, leadingIcon = { Icon(Icons.Rounded.Description, null) }, enabled = mediaOk)
                             com.bucks.app.ui.social.PlanMenuItem(kind) { attachMenu = false; planSheet = true }
                         } }
                     // The server posts the plan's message; load the chat again so it shows even if realtime is slow.
@@ -1248,6 +1250,7 @@ fun CloudChatScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onOpenLi
             if (mine) action(Icons.Rounded.Info, stringResource(R.string.chat_info)) { infoFor = m }
             if (mine && m.body.isNotBlank() && m.card == null) action(Icons.Rounded.Edit, stringResource(R.string.g2_edit)) { replyTo = null; editing = m; text = m.body }
             if (mine) action(Icons.Rounded.Delete, stringResource(R.string.g2_delete_for_everyone), danger = true) { social.deleteMessage(m.id) { msgs = msgs.map { if (it.id == m.id) m else it } }; msgs = msgs.map { if (it.id == m.id) it.copy(body = "", attachment = null, deletedAt = "now") else it } }
+            if (com.bucks.app.ui.social.NudityUi.canReport(vm, m, kind)) action(Icons.Rounded.VisibilityOff, stringResource(R.string.nf_report), danger = true) { com.bucks.app.ui.social.NudityUi.ask(m) }
             if (!mine && reportMsg != null) action(Icons.Rounded.Flag, stringResource(R.string.g2_report), danger = true) { reportMsg(com.bucks.app.ui.social.ReportTarget("MESSAGE", m.id, m.senderId, social.nameOf(m.senderId))) }
         } }
     }
