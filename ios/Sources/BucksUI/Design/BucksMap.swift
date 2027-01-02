@@ -22,8 +22,13 @@ public struct MapPin: Identifiable {
     public var badge: String?
     /// The chosen place: its label is drawn filled.
     public var selected: Bool
-    public init(id: String, at: LatLng, title: String = "", tint: Color = BucksColor.primary, isMe: Bool = false, badge: String? = nil, selected: Bool = false) {
+    /// A page's pin: drawn as its photo (`photo`) in a ring of `tint`, or its first letter while there is no photo.
+    public var avatar: Bool
+    public var photo: URL?
+    public init(id: String, at: LatLng, title: String = "", tint: Color = BucksColor.primary, isMe: Bool = false, badge: String? = nil, selected: Bool = false,
+                avatar: Bool = false, photo: URL? = nil) {
         self.id = id; self.at = at; self.title = title; self.tint = tint; self.isMe = isMe; self.badge = badge; self.selected = selected
+        self.avatar = avatar; self.photo = photo
     }
 }
 
@@ -52,6 +57,8 @@ extension LatLng {
 /// `commands` moves and zooms it from outside, `onLongPress` drops a point, `onUserMove` fires when the person drags the map.
 /// `recentre` false (Home): the camera centres on my pin once, then only the person and `commands` move it, so riders appearing or my
 /// position updating never pull the map away from what the person is looking at. `onPinTap` gets the id of a tapped pin.
+/// `followMe` false (Home): the map never moves to my pin by itself; it opens over southern India and only `commands` and the person move
+/// it (Home frames the overview of every page there).
 public struct BucksMap: MapViewRepresentable {
     var pins: [MapPin]
     var route: [LatLng]
@@ -66,14 +73,16 @@ public struct BucksMap: MapViewRepresentable {
     var onUserMove: (() -> Void)?
     var recentre: Bool
     var onPinTap: ((String) -> Void)?
+    var followMe: Bool
     @Environment(\.colorScheme) private var scheme
 
     public init(pins: [MapPin], route: [LatLng] = [], secondaryRoute: [LatLng] = [], circle: (center: LatLng, meters: Double)? = nil, zoomMeters: Double = 3000, followPin: String? = nil,
                 onCenterChange: ((LatLng) -> Void)? = nil, commands: MapCommands? = nil, satellite: Bool = false,
-                onLongPress: ((LatLng) -> Void)? = nil, onUserMove: (() -> Void)? = nil, recentre: Bool = true, onPinTap: ((String) -> Void)? = nil) {
+                onLongPress: ((LatLng) -> Void)? = nil, onUserMove: (() -> Void)? = nil, recentre: Bool = true, onPinTap: ((String) -> Void)? = nil,
+                followMe: Bool = true) {
         self.pins = pins; self.route = route; self.secondaryRoute = secondaryRoute; self.circle = circle; self.zoomMeters = zoomMeters; self.followPin = followPin; self.onCenterChange = onCenterChange
         self.commands = commands; self.satellite = satellite; self.onLongPress = onLongPress; self.onUserMove = onUserMove
-        self.recentre = recentre; self.onPinTap = onPinTap
+        self.recentre = recentre; self.onPinTap = onPinTap; self.followMe = followMe
     }
 
     public func makeCoordinator() -> BucksMapCoordinator { BucksMapCoordinator() }
@@ -98,7 +107,11 @@ public struct BucksMap: MapViewRepresentable {
         #endif
         let start = (pins.first(where: \.isMe) ?? pins.first)?.at ?? Geo.center
         context.coordinator.attach(map)
-        context.coordinator.setRegion(MKCoordinateRegion(center: start.coordinate, latitudinalMeters: zoomMeters, longitudinalMeters: zoomMeters), animated: false)
+        if followMe {
+            context.coordinator.setRegion(MKCoordinateRegion(center: start.coordinate, latitudinalMeters: zoomMeters, longitudinalMeters: zoomMeters), animated: false)
+        } else {
+            context.coordinator.setRegion(MKCoordinateRegion(center: Geo.center.coordinate, latitudinalMeters: 1_600_000, longitudinalMeters: 1_600_000), animated: false)
+        }
         return map
     }
 
@@ -176,8 +189,10 @@ public struct MapAttribution: View {
         for pin in pins {
             if let a = annotations[pin.id] {
                 if a.coordinate.latitude != pin.at.lat || a.coordinate.longitude != pin.at.lng { a.coordinate = pin.at.coordinate }
-                if a.title != pin.title || a.isMe != pin.isMe || a.tint != pin.tint || a.badge != pin.badge || a.selected != pin.selected || a.tappable != tappable {
+                if a.title != pin.title || a.isMe != pin.isMe || a.tint != pin.tint || a.badge != pin.badge || a.selected != pin.selected || a.tappable != tappable
+                    || a.avatar != pin.avatar || a.photo != pin.photo {
                     a.title = pin.title; a.isMe = pin.isMe; a.tint = pin.tint; a.badge = pin.badge; a.selected = pin.selected; a.tappable = tappable
+                    a.avatar = pin.avatar; a.photo = pin.photo
                     (map.view(for: a) as? PinAnnotationView)?.refresh()
                 }
             } else {
@@ -313,6 +328,7 @@ public struct MapAttribution: View {
     }
 
     private func syncCamera(_ map: MKMapView, _ p: BucksMap) {
+        if !p.followMe { return }
         // Centre once on me, then leave the camera to the person and to commands.
         if !p.recentre {
             if !centred, let me = (p.pins.first(where: \.isMe) ?? p.pins.first) {
@@ -442,7 +458,12 @@ final class PinAnnotation: NSObject, MKAnnotation {
     var badge: String?
     var selected: Bool
     var tappable = false
-    init(_ pin: MapPin) { pinId = pin.id; coordinate = pin.at.coordinate; title = pin.title; isMe = pin.isMe; tint = pin.tint; badge = pin.badge; selected = pin.selected }
+    var avatar: Bool
+    var photo: URL?
+    init(_ pin: MapPin) {
+        pinId = pin.id; coordinate = pin.at.coordinate; title = pin.title; isMe = pin.isMe; tint = pin.tint; badge = pin.badge; selected = pin.selected
+        avatar = pin.avatar; photo = pin.photo
+    }
 }
 
 /// A filled dot with a white ring, larger for "me" (the markers Android draws), or for a place a rounded label with its rank and count.
@@ -453,9 +474,12 @@ final class PinAnnotationView: MKAnnotationView {
         guard let a = annotation as? PinAnnotation else { return }
         let size: CGFloat = a.isMe ? 18 : 12, ring: CGFloat = 2.5
         let dot = size + ring * 2
+        var offset = CGPoint.zero
         #if canImport(UIKit)
         let tint = UIColor(a.tint)
-        if let badge = a.badge {
+        if a.avatar {
+            offset = drawAvatar(a, tint: tint)
+        } else if let badge = a.badge {
             let font = UIFont.systemFont(ofSize: 13, weight: .bold)
             let text = NSAttributedString(string: badge, attributes: [.font: font, .foregroundColor: a.selected ? UIColor.white : tint])
             let h: CGFloat = 26, w = max(text.size().width + 18, h)
@@ -483,8 +507,8 @@ final class PinAnnotationView: MKAnnotationView {
             return true
         }
         #endif
-        centerOffset = .zero
-        displayPriority = a.isMe || a.badge != nil ? .required : .defaultHigh
+        centerOffset = offset
+        displayPriority = a.isMe || a.badge != nil || a.selected ? .required : .defaultHigh
         zPriority = a.isMe ? .max : (a.selected ? .defaultSelected : .defaultUnselected)
         canShowCallout = false
         #if canImport(UIKit)
@@ -494,6 +518,71 @@ final class PinAnnotationView: MKAnnotationView {
         #endif
     }
 }
+
+#if canImport(UIKit)
+extension PinAnnotationView {
+    /// A page's pin: its photo cropped to a circle inside a ring of its colour, or its first letter while there is no photo; a badge becomes
+    /// a small label under the circle (Android's avatarIcon). Returns the offset that puts the circle's centre, not the label's, on the point.
+    func drawAvatar(_ a: PinAnnotation, tint: UIColor) -> CGPoint {
+        let d: CGFloat = a.selected ? 46 : 38, ringW: CGFloat = a.selected ? 3.5 : 2.5
+        let label = a.badge.map { NSAttributedString(string: $0, attributes: [.font: UIFont.systemFont(ofSize: 12, weight: .bold), .foregroundColor: a.selected ? UIColor.white : tint]) }
+        let labelH: CGFloat = 22, gap: CGFloat = 3
+        let labelW = label.map { $0.size().width + 16 } ?? 0
+        let top = max(d + 4, 44)
+        let box = CGSize(width: max(d + 4, labelW + 4, 44), height: top + (label != nil ? labelH + gap : 0))
+        let photo = a.photo.flatMap { PinPhotos.shared.image($0) }
+        if let url = a.photo, photo == nil { PinPhotos.shared.load(url) { [weak self] in self?.refresh() } }
+        image = UIGraphicsImageRenderer(size: box).image { ctx in
+            let cg = ctx.cgContext
+            let c = CGPoint(x: box.width / 2, y: top / 2), r = d / 2
+            UIColor.black.withAlphaComponent(0.2).setFill(); cg.fillEllipse(in: CGRect(x: c.x - r - 1, y: c.y - r + 0.5, width: 2 * r + 2, height: 2 * r + 2))
+            tint.setFill(); cg.fillEllipse(in: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r))
+            let ir = r - ringW
+            let inner = CGRect(x: c.x - ir, y: c.y - ir, width: 2 * ir, height: 2 * ir)
+            if let photo, photo.size.width > 0, photo.size.height > 0 {
+                cg.saveGState(); UIBezierPath(ovalIn: inner).addClip()
+                let k = max(inner.width / photo.size.width, inner.height / photo.size.height)
+                let w = photo.size.width * k, h = photo.size.height * k
+                photo.draw(in: CGRect(x: c.x - w / 2, y: c.y - h / 2, width: w, height: h))
+                cg.restoreGState()
+            } else {
+                UIColor.systemBackground.setFill(); cg.fillEllipse(in: inner)
+                let t = NSAttributedString(string: pinLetter(a.title ?? ""), attributes: [.font: UIFont.systemFont(ofSize: ir * 1.05, weight: .bold), .foregroundColor: tint])
+                let ts = t.size(); t.draw(at: CGPoint(x: c.x - ts.width / 2, y: c.y - ts.height / 2))
+            }
+            if let label {
+                let rect = CGRect(x: c.x - labelW / 2, y: c.y + r + gap, width: labelW, height: labelH)
+                let path = UIBezierPath(roundedRect: rect.insetBy(dx: 0.75, dy: 0.75), cornerRadius: labelH / 2)
+                (a.selected ? tint : UIColor.systemBackground).setFill(); path.fill()
+                tint.setStroke(); path.lineWidth = 1.5; path.stroke()
+                let ts = label.size(); label.draw(at: CGPoint(x: rect.midX - ts.width / 2, y: rect.midY - ts.height / 2))
+            }
+        }
+        return CGPoint(x: 0, y: box.height / 2 - top / 2)
+    }
+}
+
+/// Pages' photos for their pins: fetched once each, kept small, shared by every map.
+@MainActor final class PinPhotos {
+    static let shared = PinPhotos()
+    private let cache: NSCache<NSURL, UIImage> = { let c = NSCache<NSURL, UIImage>(); c.countLimit = 400; return c }()
+    private var waiting: [URL: [() -> Void]] = [:]
+    func image(_ url: URL) -> UIImage? { cache.object(forKey: url as NSURL) }
+    func load(_ url: URL, then done: @escaping () -> Void) {
+        if image(url) != nil { done(); return }
+        if waiting[url] != nil { waiting[url]?.append(done); return }
+        waiting[url] = [done]
+        Task {
+            let data = try? await URLSession.shared.data(from: url).0
+            if let data, let img = UIImage(data: data) {
+                cache.setObject(img.preparingThumbnail(of: CGSize(width: 120, height: 120)) ?? img, forKey: url as NSURL)
+            }
+            let calls = waiting.removeValue(forKey: url) ?? []
+            if image(url) != nil { calls.forEach { $0() } }
+        }
+    }
+}
+#endif
 
 // MARK: - Tiles
 

@@ -404,7 +404,9 @@ private fun ListRowGlass(title: String, subtitle: String? = null, leading: @Comp
  * a small rounded label with that text (a place's rank and recommend count) instead of a dot; [selected] draws it filled.
  */
 data class MapPin(val x: Float, val y: Float, val label: String, val color: Color, val big: Boolean = false, val at: com.bucks.app.data.LatLng? = null,
-    val id: String? = null, val badge: String? = null, val selected: Boolean = false)
+    val id: String? = null, val badge: String? = null, val selected: Boolean = false,
+    /** A page's pin: drawn as its photo ([photoUrl]) in a ring of [color], or its first letter while there is no photo (BucksMap). */
+    val avatar: Boolean = false, val photoUrl: String? = null)
 fun pinAt(at: com.bucks.app.data.LatLng, label: String, color: Color, big: Boolean = false) = com.bucks.app.data.Geo.toPercent(at).let { (x, y) -> MapPin(x, y, label, color, big, at) }
 
 /** Simulated map. Swap for Google Maps Compose once an API key exists; pins use 0–100 percent coordinates. */
