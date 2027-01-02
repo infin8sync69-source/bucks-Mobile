@@ -45,9 +45,9 @@ object BackendSafety {
     }
 
     /** [kind]: POST, COMMENT, MOMENT, MESSAGE or PROFILE. [reason]: one of [ReportReason]. Reporting the same thing twice is a no-op. */
-    suspend fun report(kind: String, targetId: String, reason: String, detail: String) {
+    suspend fun report(kind: String, targetId: String, reason: String, detail: String): String? =
         db.rpc("report_content", buildJsonObject { put("p_kind", kind); put("p_target", targetId); put("p_reason", reason); put("p_detail", detail) })
-    }
+            .let { r -> runCatching { r.decodeAs<String>() }.getOrNull() }   // the report's id (an encrypted message's text is attached to it)
     suspend fun reportQueue(): List<ReportQueueRow> = db.rpc("report_queue").decodeList()
     /** [action]: REMOVE, BAN or DISMISS. Staff only. */
     suspend fun reviewReport(id: String, action: String) { db.rpc("review_report", buildJsonObject { put("p_report", id); put("p_action", action) }) }

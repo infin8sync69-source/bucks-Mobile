@@ -52,6 +52,7 @@ fun serverSentence(e: Throwable): String? {
 fun friendlyError(e: Throwable, fallback: String = Str.get(R.string.g6_err_generic)): String {
     if (e is CancellationException || e is SerializationException) return fallback
     if (isTransportError(e)) return Str.get(R.string.g6_err_offline)
+    if (errorCode(e) == "BK_E2EE_REQUIRED") return Str.get(R.string.e2ee_send_update)
     val text = serverSentence(e) ?: return fallback
     return when (rawDbText(text)) {
         RawDbText.DUPLICATE -> Str.get(R.string.err_duplicate)

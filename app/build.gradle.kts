@@ -85,6 +85,11 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     buildFeatures { compose = true; buildConfig = true }
+    // Encrypted chats (docs/E2EE_ARCHITECTURE.md): the committed UniFFI bindings of crypto/, and the native library
+    // scripts/crypto/build-android.sh writes (CI runs it before Gradle; never committed). Without the .so files the app still builds and
+    // encrypted chats report "unavailable" (data/e2ee/E2eeNative.kt).
+    sourceSets["main"].java.srcDir("src/main/uniffi")
+    sourceSets["main"].jniLibs.srcDir(rootProject.file("crypto/target/android-jniLibs"))
     // Android 13+ lists the app's languages in system settings (generated from the res/values-* folders; see res/resources.properties).
     androidResources { generateLocaleConfig = true }
 }
@@ -136,6 +141,7 @@ dependencies {
     implementation(libs.litertlm.android)
     implementation(libs.livekit.android)
     implementation(libs.razorpay.checkout)
+    implementation("${libs.jna.get()}@aar")
     debugImplementation(libs.androidx.ui.tooling)
     testImplementation(libs.junit)
 }

@@ -60,7 +60,7 @@ class Safety(private val scope: CoroutineScope, private val toast: (String) -> U
 
     fun report(kind: String, targetId: String, reason: String, detail: String, onDone: () -> Unit = {}) = scope.launch {
         busy = true
-        try { BackendSafety.report(kind, targetId, reason, detail); com.bucks.app.data.Analytics.log(com.bucks.app.data.Analytics.REPORT, "kind" to kind, "reason" to reason); toast(Str.get(R.string.g6_safety_report_thanks)); onDone() }
+        try { com.bucks.app.data.e2ee.E2ee.afterReport(kind, targetId, BackendSafety.report(kind, targetId, reason, detail)); com.bucks.app.data.Analytics.log(com.bucks.app.data.Analytics.REPORT, "kind" to kind, "reason" to reason); toast(Str.get(R.string.g6_safety_report_thanks)); onDone() }
         catch (e: Exception) { toast(friendly(e)) }
         finally { busy = false }
     }

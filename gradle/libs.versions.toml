@@ -65,6 +65,9 @@ junit = { group = "junit", name = "junit", version = "4.13.2" }
 litertlm-android = { group = "com.google.ai.edge.litertlm", name = "litertlm-android", version = "0.19.1" }
 livekit-android = { group = "io.livekit", name = "livekit-android", version = "2.32.0" }
 razorpay-checkout = { group = "com.razorpay", name = "checkout", version = "1.6.41" }
+# Encrypted chats: the UniFFI Kotlin bindings of crypto/ (app/src/main/uniffi) load libbucks_crypto.so through JNA. The @aar carries
+# libjnidispatch.so for every ABI.
+jna = { group = "net.java.dev.jna", name = "jna", version = "5.19.1" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
