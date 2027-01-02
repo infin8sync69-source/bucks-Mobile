@@ -109,6 +109,7 @@ files=(
   migrations/social_wave.sql
   migrations/post_recommenders.sql
   migrations/map_overview.sql
+  migrations/chat_e2ee.sql
 )
 
 case "${1:-}" in

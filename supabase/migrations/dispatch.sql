@@ -201,7 +201,7 @@ begin
       select o.bucket_id, o.name from storage.objects o
        where (o.bucket_id in ('avatars', 'posts', 'moments', 'docs') and (storage.foldername(o.name))[1] = my::text)
           or (o.bucket_id = 'listing-media' and (storage.foldername(o.name))[1] = any(mine))
-          or (o.bucket_id = 'chat' and uid in (to_jsonb(o) ->> 'owner_id', to_jsonb(o) ->> 'owner'))
+          or (o.bucket_id in ('chat', 'chat-e2ee') and uid in (to_jsonb(o) ->> 'owner_id', to_jsonb(o) ->> 'owner'))
     on conflict do nothing;
   end if;
   delete from driver_presence where profile_id = my;
@@ -246,6 +246,9 @@ begin
   if to_regclass('public.chat_plans') is not null then
     delete from chat_plan_replies where profile_id = my; delete from chat_plans where created_by = my;
   end if;
+  -- Encrypted chats (chat_e2ee.sql): this account's phones leave the key directory; its handshake rows stay for the others, unnamed.
+  if to_regclass('public.e2ee_devices') is not null then delete from e2ee_devices where profile_id = my; end if;
+  if to_regclass('public.e2ee_handshakes') is not null then update e2ee_handshakes set sender_id = null where sender_id = my; end if;
   delete from reports where reporter_id = my;
   delete from guardian_consents where profile_id = my;
   delete from profile_safety where profile_id = my;

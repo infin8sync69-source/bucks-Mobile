@@ -187,7 +187,10 @@ async function forMessage(m: Row): Promise<Note[]> {
   const blocked = new Set(blocks.map((b) => b.blocker_id));
   const now = Date.now();
   const sender = nameOf(await names([m.sender_id]), m.sender_id);
-  const body = m.moment_id ? `Replied to your moment: ${m.body || ""}`.trim() : (String(m.body ?? "").trim() || attachmentText(m.attachment));
+  // An end-to-end encrypted message (chat_e2ee.sql): the server can't read it, and the envelope must never reach a lock screen.
+  const encrypted = String(m.body ?? "").startsWith("mls1:");
+  const body = encrypted ? "New encrypted message"
+    : m.moment_id ? `Replied to your moment: ${m.body || ""}`.trim() : (String(m.body ?? "").trim() || attachmentText(m.attachment));
   const title = conv.kind === "DIRECT" ? sender : `${sender} · ${conv.title || (conv.kind === "GROUP" ? "Group" : "Chat")}`;
   return others
     .filter((x) => !blocked.has(x.profile_id) && !(x.muted_until && Date.parse(x.muted_until) > now))
