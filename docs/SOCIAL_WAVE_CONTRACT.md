@@ -15,6 +15,7 @@ What `supabase/migrations/social_wave.sql` gives the Android and iOS apps for Br
 | `scam_shield_on` | the Scam Shield warning under incoming chat messages (checked on the phone only; no backend) | no banner. There is no row on live yet: insert one with value 1 to turn it on |
 | `translate_on` | Social wave 2, Translate: the master switch for "Translate" on posts, comments and chat messages (on the phone only; no backend) | no Translate anywhere. There is no row on live yet |
 | `translate_en`, `translate_hi`, `translate_kn`, `translate_ta`, `translate_te`, `translate_mr`, `translate_gu`, `translate_bn`, `translate_ur` | one language each, as the source or the target of a translation; both sides of a pair must be on. iOS reads only `translate_en` and `translate_hi` (Hindi first). There is no Malayalam switch: ML Kit has no Malayalam model | that language is never offered. Turn one on only after a native speaker has checked 30 real messages translated from and into it |
+| `call_e2ee_on` | frame encryption of 1:1 voice and video calls (`call_media_keys.sql`, docs/E2EE_ARCHITECTURE.md §4.1) | `offer_call_key` returns `stored: false` and calls connect unencrypted as before. There is no row on live yet: insert one with value 1 to turn it on |
 | `ask_min_sync_up` | Syncs' ↑ needed before a page is suggested for an ask (never under 2) | — |
 
 An app hides a feature while its switch is 0. Refusals for a switch that is off always carry `BK_FEATURE_OFF`.

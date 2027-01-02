@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Call encryption, phase 1 (docs/E2EE_ARCHITECTURE.md §4). English only for now; other languages fall back to it. Same copy on iOS
+     (BucksCore/CallEncryption.swift, CallEncryptionCopy). Not "end-to-end": the Bucks server hands over the key in phase 1. -->
+<resources>
+    <string name="call_enc_lock">Encrypted so the call provider can\'t listen in</string>
+    <string name="call_enc_trouble">Can\'t decrypt this call. Hang up and call again.</string>
+    <string name="call_enc_no_add">You can\'t add people to an encrypted call yet.</string>
+</resources>

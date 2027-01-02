@@ -58,6 +58,7 @@ struct LiveKitCallScreen: View {
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(model.reconnecting ? Color(red: 0.984, green: 0.749, blue: 0.141) : .white.opacity(0.82))
                     }
+                    if model.inTalk { CallLockLine(encrypted: model.encrypted, trouble: model.e2eeTrouble) }
                 }
                 .padding(.horizontal, 20)
                 .padding(.top, 16)
@@ -65,7 +66,17 @@ struct LiveKitCallScreen: View {
             }
 
             if model.inTalk {
-                Button { showAddPeer = true } label: {
+                Button {
+                    if model.encrypted {
+                        addNotice = CallEncryptionCopy.noAdd
+                        Task {
+                            try? await Task.sleep(for: .seconds(3))
+                            addNotice = nil
+                        }
+                    } else {
+                        showAddPeer = true
+                    }
+                } label: {
                     Label("Add", systemImage: "person.badge.plus")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.white)
@@ -211,10 +222,8 @@ struct LiveKitCallScreen: View {
                 }
                 .buttonStyle(.plain)
                 .padding(.top, 4)
-            } else if model.inTalk {
-                Text("Encrypted via LiveKit · Bucks")
-                    .font(.caption2)
-                    .foregroundStyle(.white.opacity(0.52))
+            } else if model.inTalk && model.encrypted {
+                CallLockLine(encrypted: model.encrypted, trouble: model.e2eeTrouble)
             }
         }
         .padding(.horizontal, 32)
@@ -335,6 +344,11 @@ private final class LiveKitCallModel: ObservableObject {
     @Published var secs = 0
     @Published var remoteVideo: VideoTrack?
     @Published var localVideo: LocalVideoTrack?
+    /// True only while the room is connected with frame encryption (CallRoomEncryption.swift).
+    @Published var encrypted = false
+    @Published var e2eeTrouble = false
+    private let crypto: CallEncryptionSession
+    private var e2eeWatcher: CallE2EEWatcher?
 
     private var room: Room?
     private var delegateProxy: RoomDelegateProxy?
@@ -359,6 +373,7 @@ private final class LiveKitCallModel: ObservableObject {
         self.answeredOnServer = call.row.status == "ANSWERED"
         self.speaker = call.row.kind == "VIDEO"
         self.camOn = call.row.kind == "VIDEO"
+        self.crypto = CallEncryptionSession(callId: call.row.id)
     }
 
     var durationText: String {
@@ -549,6 +564,7 @@ private final class LiveKitCallModel: ObservableObject {
         let activeRoom = room
         room = nil
         delegateProxy = nil
+        e2eeWatcher = nil
         if let activeRoom {
             Task { await activeRoom.disconnect() }
         }
@@ -602,7 +618,7 @@ private final class LiveKitCallModel: ObservableObject {
         timeoutTask?.cancel()
         timeoutTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(45))
-            guard let self, !self.finished, !self.inTalk, self.errorMsg == nil else { return }
+            guard let self, !self.finished, !self.inTalk, self.errorMsg == nil, self.status != "ANSWERED" else { return }
             self.finish("MISSED")
         }
     }
@@ -627,6 +643,7 @@ private final class LiveKitCallModel: ObservableObject {
                     await oldRoom.disconnect()
                 }
                 let tok: CallToken
+                var mediaKey: String?
                 if let roomId = self.call.roomId {
                     if !self.answeredOnServer {
                         _ = try await Backend.shared.respondCallRoom(roomId: roomId, state: "JOINED")
@@ -635,9 +652,15 @@ private final class LiveKitCallModel: ObservableObject {
                     }
                     tok = try await Backend.shared.fetchCallRoomToken(roomId: roomId)
                 } else {
-                    if self.call.incoming && !self.answeredOnServer {
-                        _ = try await Backend.shared.answerCall(callId: self.call.row.id)
+                    if self.call.incoming {
+                        mediaKey = try await self.crypto.forIncoming(alreadyAnswered: self.answeredOnServer)
                         self.answeredOnServer = true
+                    } else {
+                        mediaKey = try await self.crypto.forOutgoing { [weak self] in
+                            while let self, self.status != "ANSWERED" {
+                                try await Task.sleep(for: .milliseconds(250))
+                            }
+                        }
                     }
                     tok = try await Backend.shared.fetchCallToken(callId: self.call.row.id)
                 }
@@ -657,11 +680,15 @@ private final class LiveKitCallModel: ObservableObject {
                         self.finish("ENDED")
                     }
                 )
-                let newRoom = Room(delegate: proxy)
+                let newRoom = Room(delegate: proxy, roomOptions: CallRoomEncryption.roomOptions(key: mediaKey))
                 self.delegateProxy = proxy
                 self.room = newRoom
+                let watcher = CallE2EEWatcher(onTrouble: { [weak self] t in self?.e2eeTrouble = t })
+                newRoom.add(delegate: watcher)
+                self.e2eeWatcher = watcher
 
                 try await newRoom.connect(url: tok.url, token: tok.token)
+                self.encrypted = CallRoomEncryption.isEncrypted(newRoom, key: mediaKey)
                 guard !Task.isCancelled, !self.finished else {
                     await newRoom.disconnect()
                     return
