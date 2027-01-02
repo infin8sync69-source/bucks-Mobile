@@ -19,7 +19,7 @@
     <string name="g6_confirm">Confirm</string>
     <string name="g6_cancel">Cancel</string>
     <string name="g6_confirm_footer">Nothing is booked or ordered until you confirm. The assistant can only propose.</string>
-    <string name="g6_svc_taxi">Taxi</string>
+    <string name="g6_svc_taxi">Cab</string>
     <string name="g6_svc_taxi_join">Drive a cab?</string>
     <string name="g6_svc_auto">Auto</string>
     <string name="g6_svc_auto_join">Drive an auto?</string>

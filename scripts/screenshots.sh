@@ -20,6 +20,8 @@ tap_any() { for _ in 1 2 3 4 5 6 7 8; do
     done
     sleep 1
   done; echo "::warning::not found on screen: $*"; missed="$missed $1;"; return 1; }
+# Taps a button that may or may not be there (first-run screens): never counts as a missed step.
+tap_if() { for _ in 1 2 3; do dump; if xy=$(python3 scripts/ui_find.py "$1" < /tmp/ui.xml); then adb shell input tap $xy; sleep 1.5; return 0; fi; sleep 1; done; return 0; }
 # Types into a field and closes the keyboard (ESC), so the keyboard never covers the next button.
 type_in() { tap "$1" && adb shell input text "$2" && adb shell input keyevent 111; sleep 1; }
 shot() { n=$((n+1)); f=$(printf "shots/%02d_%s.png" $n "$1"); adb exec-out screencap -p > "$f"; echo "saved $f"; }
@@ -34,8 +36,16 @@ adb emu geo fix 77.5938 12.9250   # Jayanagar, Bengaluru
 # Not `monkey`: on newer emulator images it aborts ("SYS_KEYS has no physical keys") without opening anything.
 act=$(adb shell cmd package resolve-activity --brief -c android.intent.category.LAUNCHER $PKG | tail -1 | tr -d '\r')
 adb shell am start -W -n "$act" >/dev/null; sleep 8
-[ -n "$(adb shell pidof $PKG | tr -d '\r')" ] || { echo "::error::the app did not start"; exit 1; }
+# Slow CI emulators can take a while to bring the process up: give it up to 30 more seconds before calling it a failure.
+for _ in $(seq 1 15); do [ -n "$(adb shell pidof $PKG | tr -d '\r')" ] && break; sleep 2; done
+if [ -z "$(adb shell pidof $PKG | tr -d '\r')" ]; then
+  echo "::error::the app did not start"; shot not_started
+  adb logcat -d -b crash 2>/dev/null | tail -60; adb logcat -d -s AndroidRuntime:E ActivityManager:W 2>/dev/null | grep -iE "$PKG|FATAL|Exception|Caused by" | tail -40
+  exit 1
+fi
 tap "Wait" >/dev/null 2>&1 || true; missed=""
+# First run (FirstRun.kt): the intro cards come before the phone screen.
+tap_if "Skip"
 
 # Sign-in (demo code 1234: debug and -Psmoke builds without Firebase). Four digits verify by themselves.
 shot phone
@@ -45,7 +55,9 @@ type_in "@edit:0" 1234; sleep 3
 type_in "@edit:0" Deepa; type_in "@edit:1" 15; type_in "@edit:2" 06; type_in "@edit:3" 1995
 shot name_birthday
 tap "Let's go"; sleep 4;                 shot profile_details
-tap "Finish"; sleep 6;                   shot home
+tap "Finish"; sleep 6
+# First run on Home: the app tour (Skip) and the page/vehicle nudge (Not now) sit over the screen.
+tap_if "Skip"; tap_if "Done"; tap_if "Not now"; shot home
 # A ride with the demo driver, from booking to review.
 tap "Services"; sleep 4;                 shot services
 tap "Send parcel"; sleep 1;              shot coming_soon

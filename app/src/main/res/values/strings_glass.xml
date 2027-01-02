@@ -135,6 +135,8 @@
     <string name="gl_people_may_know">People you may know</string>
     <string name="gl_pages_near">Pages near you</string>
     <string name="gl_lives_near">Lives near you</string>
+    <string name="gl_people_not_now">Not now</string>
+    <string name="gl_people_not_now_cd">Not now: %1$s</string>
     <plurals name="gl_synced_recommend">
         <item quantity="one">%d sync recommends</item>
         <item quantity="other">%d syncs recommend</item>

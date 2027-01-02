@@ -59,6 +59,8 @@ struct ExploreScreen: View {
     @State private var inviteGap: SearchGap?
     /// Phase 1b cold start (explore_v2 switch): pages near me that are popular and not mine or synced (popular_pages_near).
     @State private var popularPages: [PopularPage] = []
+    /// People I said "Not now" to in the row below; kept on this phone only (ExplorePeople).
+    @State private var notNow: Set<String> = []
 
     /// explore() returns the posts most recommended first (by how many of my synced people voted them up, then newest): the board's
     /// default order. Other sorts are Phase 1b and are not done on the phone.
@@ -74,6 +76,12 @@ struct ExploreScreen: View {
         // Most recommended first, as the posts are.
         return hits.enumerated().sorted { a, b in a.element.recommenders != b.element.recommenders ? a.element.recommenders > b.element.recommenders : a.offset < b.offset }.map(\.element)
     }
+
+    /// People you may know (QA BUG-086): a row inside All for adults with fewer than 5 syncs; a failed read leaves it out.
+    private var pymk: [PersonSuggestion] {
+        ExplorePeople.pick(session.social.suggestions, viewerBand: session.ageBand, syncedIds: Set(session.social.synced.map(\.id)), dismissed: notNow)
+    }
+    private var showPeople: Bool { kind == .all && !searchingText && !pymk.isEmpty }
 
     private var showExpandedPlayer: Bool { activeVideo != nil && !videoMinimized && kind == .video }
     private var showMiniBar: Bool { activeVideo != nil && (videoMinimized || kind != .video) }
@@ -120,6 +128,12 @@ struct ExploreScreen: View {
         .task(id: "\(session.me?.id ?? "")|\(kind.rawValue)|\(q)") { await load() }
         .task(id: session.me?.id) { if session.me != nil { places = (try? await Backend.shared.forYouNamed()) ?? [] } }
         .task { if !session.discover.topLoaded { session.discover.loadTop() } }
+        .task(id: session.me?.id) {
+            guard let me = session.me?.id else { return }
+            notNow = ExplorePeople.dismissed(me: me)
+            await session.social.refreshSuggestionsQuietly()
+            await session.social.namesFor(session.social.suggestions.map(\.id))
+        }
         .task(id: session.me?.id) {
             guard session.me != nil, session.locationGranted, Features.shared.isOn(.exploreV2) else { return }
             popularPages = (try? await Backend.shared.popularPagesNear(session.here)) ?? []
@@ -248,7 +262,7 @@ struct ExploreScreen: View {
                     } }.padding(.top, 8).padding(.bottom, showMiniBar ? 88 : 16) }
                 }
             default:
-                if list.isEmpty && shownPlaces.isEmpty && nearHits.isEmpty && !(searchingText && kind == .all) { empty("Public posts, and what the people you're synced with recommend, show up here.") } else {
+                if list.isEmpty && shownPlaces.isEmpty && nearHits.isEmpty && !showPeople && !(searchingText && kind == .all) { empty("Public posts, and what the people you're synced with recommend, show up here.") } else {
                     ScrollView { LazyVStack(alignment: .leading, spacing: 0) {
                         if kind == .all && searchingText {
                             PeopleResults(query: q) { matchedPeople = $0 }.padding(.horizontal, Gutter).padding(.bottom, 6)
@@ -264,6 +278,12 @@ struct ExploreScreen: View {
                             ScrollView(.horizontal, showsIndicators: false) {
                                 HStack(spacing: 10) { ForEach(shownPlaces) { r in PlaceCard(item: r) { if let l = r.listingId { router.push(.listing(l)) } } } }.padding(.horizontal, Gutter)
                             }.padding(.bottom, 10)
+                        }
+                        if showPeople {
+                            ExplorePeopleRow(people: pymk) { id in
+                                if let me = session.me?.id { ExplorePeople.dismiss(id, me: me) }
+                                notNow.insert(id)
+                            }
                         }
                         if kind == .all && searchingText && list.isEmpty && shownPlaces.isEmpty && nearHits.isEmpty && matchedPeople.isEmpty {
                             empty("Public posts, and what the people you're synced with recommend, show up here.")

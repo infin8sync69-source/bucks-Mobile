@@ -79,7 +79,7 @@ private struct AccountActivityTab: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             SectionTitle("Rides").padding(.bottom, 4)
-            if model.rides.isEmpty { Muted("No rides yet. Tap Taxi in Services when you need to go somewhere.") }
+            if model.rides.isEmpty { Muted("No rides yet. To get a ride, tap Cab or Auto in Services.") }
             else {
                 ForEach(model.rides) { r in
                     AccountCompactRow(systemImage: VehicleKind(serverValue: r.vehicleKind).systemImage, title: r.dropLabel,

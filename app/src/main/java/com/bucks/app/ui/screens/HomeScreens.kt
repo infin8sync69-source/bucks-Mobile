@@ -435,6 +435,18 @@ fun HomeScreen(
     var hasLocPermission by remember { mutableStateOf(Here.hasPermission(ctx)) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { hasLocPermission = Here.hasPermission(ctx) }
     var nudgeOpen by rememberSaveable { mutableStateOf(true) }
+    // QA BUG-079 follow-up: "Book ride" follows which ride services are open here, like the Auto and Cab tiles on Services. With
+    // neither open it shows a padlock and opens the lock sheet (Notify me, List it); with only one open it books that one.
+    var rideLock by remember { mutableStateOf<String?>(null) }
+    val rideLocKey = s.me?.let { (it.lat * 200).toInt() to (it.lng * 200).toInt() }
+    LaunchedEffect(rideLocKey) { if (s.me != null && vm.social.enabled) vm.services.refresh() }
+    fun rideClosed(key: String) = vm.social.enabled && ServiceGate.closed(vm.services.state(key), vm.services.loaded)
+    val rideGate = ServiceGate.ride(if (s.rideKind == VehicleKind.CAB) "TAXI" else "AUTO", autoClosed = rideClosed("AUTO"), cabClosed = rideClosed("TAXI"))
+    rideLock?.let { key -> serviceDef(key)?.let { def ->
+        ServiceLockSheet(vm, def, vm.services.state(key), onDismiss = { rideLock = null },
+            onList = { rideLock = null; vm.open(com.bucks.app.ui.nav.Routes.MY_VEHICLES) },
+            onRecommend = { rideLock = null; vm.open(com.bucks.app.ui.nav.Routes.RECOMMEND_SCAN) })
+    } }
     val hostActivity = ctx.findActivity()
     BackHandler(enabled = hostActivity != null && (s.vehicleOnline || s.driverRide != null)) { hostActivity?.moveTaskToBack(true) }
 
@@ -1190,14 +1202,21 @@ fun HomeScreen(
                                 )
                             }
                         } else {
+                            val rideFg = if (rideGate.closed) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface
+                            val rideCd = stringResource(R.string.svc_not_here_cd, "Book ride")
                             Row(
                                 Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.7f))
-                                    .clickable { onRide() }.padding(horizontal = 12.dp, vertical = 6.dp),
+                                    .clickable {
+                                        if (rideGate.closed) rideLock = rideGate.key
+                                        else { vm.setRideKind(if (rideGate.key == "TAXI") VehicleKind.CAB else VehicleKind.AUTO); onRide() }
+                                    }
+                                    .semantics { if (rideGate.closed) contentDescription = rideCd }
+                                    .padding(horizontal = 12.dp, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
-                                Icon(Icons.Rounded.DirectionsCar, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurface)
-                                Text("Book ride", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.onSurface)
+                                Icon(if (rideGate.closed) Icons.Rounded.Lock else Icons.Rounded.DirectionsCar, null, Modifier.size(14.dp), tint = rideFg)
+                                Text("Book ride", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = rideFg)
                             }
                         }
                     }
@@ -1381,7 +1400,7 @@ private fun ServiceLockSheet(vm: BucksViewModel, def: ServiceDef, st: ServiceSta
                 Text(if (soon || st?.state == "SOON" || !cloud) stringResource(R.string.g3_service_soon_title, def.label) else stringResource(R.string.g3_service_locked_title, def.label), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 14.dp))
             }
             if (!soon && st != null && st.state == "LOCKED") {
-                Text(stringResource(R.string.g3_service_locked_body, st.supplyNoun, st.minSupply.toString(), st.radiusKm), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 16.dp))
+                Text(if (st.minSupply == 1) stringResource(R.string.g3_service_locked_body_one, st.supplyNoun, st.radiusKm) else stringResource(R.string.g3_service_locked_body, st.supplyNoun, st.minSupply.toString(), st.radiusKm), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 16.dp))
                 val progress = if (st.minSupply == 0) 1f else (st.supply.toFloat() / st.minSupply).coerceIn(0f, 1f)
                 val shown by animateFloatAsState(progress, tween(Motion.LONG * 2, easing = Motion.Emphasized), label = "unlock")
                 LinearProgressIndicator(progress = { shown }, Modifier.fillMaxWidth().padding(top = 14.dp).height(8.dp).clip(CircleShape))
@@ -1439,11 +1458,19 @@ fun ServicesScreen(
     var localError by remember { mutableStateOf<String?>(null) }
     var refreshTick by remember { mutableIntStateOf(0) }
     var refreshing by remember { mutableStateOf(false) }
+    // QA BUG-079: which services are open where I am (services_near). A closed one shows dimmed with a padlock and opens the lock
+    // sheet (Notify me, List it) instead of a search with nothing in it or a ride nobody can take.
+    var lockFor by remember { mutableStateOf<String?>(null) }
+    fun closed(key: String) = vm.social.enabled && ServiceGate.closed(vm.services.state(key), vm.services.loaded)
 
     val bizServiceKeys = remember {
         listOf("VEGETABLES", "MEAT", "GROCERY", "FOOD", "SHOPPING", "LOCAL_SERVICES", "BIZ_PRO", "COMMUNITY", "INSTITUTIONS", "PROPERTIES")
     }
     val locKey = s.me?.let { (it.lat * 200).toInt() to (it.lng * 200).toInt() }
+    LaunchedEffect(locKey, refreshTick) { if (s.me != null && vm.social.enabled) vm.services.refresh() }
+    lockFor?.let { key -> serviceDef(key)?.let { def ->
+        ServiceLockSheet(vm, def, vm.services.state(key), onDismiss = { lockFor = null }, onList = { lockFor = null; onListService(key) }, onRecommend = { lockFor = null; onRecommend() })
+    } }
     LaunchedEffect(locKey, refreshTick) {
         val at = s.me ?: return@LaunchedEffect
         if (!vm.social.enabled) return@LaunchedEffect
@@ -1528,18 +1555,21 @@ fun ServicesScreen(
                         VehicleQuickTile(
                             icon = VehicleKind.AUTO.icon,
                             title = "Auto",
-                            sub = if (autoCount > 0) "$autoCount online · ₹${VehicleKind.AUTO.farePerKm}/km+" else "Book · ₹${VehicleKind.AUTO.farePerKm}/km+"
-                        ) { vm.setRideKind(VehicleKind.AUTO); onRide() }
+                            sub = if (autoCount > 0) "$autoCount online · ₹${VehicleKind.AUTO.farePerKm}/km+" else "Book · ₹${VehicleKind.AUTO.farePerKm}/km+",
+                            locked = closed("AUTO")
+                        ) { if (closed("AUTO")) lockFor = "AUTO" else { vm.setRideKind(VehicleKind.AUTO); onRide() } }
                         VehicleQuickTile(
                             icon = VehicleKind.CAB.icon,
                             title = "Cab",
-                            sub = if (cabCount > 0) "$cabCount online · ₹${VehicleKind.CAB.farePerKm}/km+" else "Book · ₹${VehicleKind.CAB.farePerKm}/km+"
-                        ) { vm.setRideKind(VehicleKind.CAB); onRide() }
+                            sub = if (cabCount > 0) "$cabCount online · ₹${VehicleKind.CAB.farePerKm}/km+" else "Book · ₹${VehicleKind.CAB.farePerKm}/km+",
+                            locked = closed("TAXI")
+                        ) { if (closed("TAXI")) lockFor = "TAXI" else { vm.setRideKind(VehicleKind.CAB); onRide() } }
                         VehicleQuickTile(
                             icon = Icons.Rounded.Inventory2,
                             title = "Send parcel",
-                            sub = if (bikeCount > 0) "$bikeCount bikes · Pickup & drop" else "Bike pickup & drop"
-                        ) { if (bookingsOn) vm.open(com.bucks.app.ui.nav.Routes.book("GOODS")) else onOpenService("PARCEL") }
+                            sub = if (bikeCount > 0) "$bikeCount bikes · Pickup & drop" else "Bike pickup & drop",
+                            locked = closed("PARCEL")
+                        ) { if (closed("PARCEL")) lockFor = "PARCEL" else if (bookingsOn) vm.open(com.bucks.app.ui.nav.Routes.book("GOODS")) else onOpenService("PARCEL") }
                         if (bookingsOn) {
                             VehicleQuickTile(
                                 icon = Icons.Rounded.DirectionsCar,
@@ -1581,7 +1611,8 @@ fun ServicesScreen(
                         bizServiceKeys.forEach { key ->
                             val def = serviceDef(key) ?: return@forEach
                             val n = counts[key] ?: 0
-                            Chip(if (n > 0) "${def.label} ($n)" else def.label, selected = bizCat == key, icon = def.icon) { bizCat = key }
+                            if (closed(key)) Chip(def.label, icon = Icons.Rounded.Lock) { lockFor = key }
+                            else Chip(if (n > 0) "${def.label} ($n)" else def.label, selected = bizCat == key, icon = def.icon) { bizCat = key }
                         }
                     }
 
@@ -1660,20 +1691,23 @@ fun ServicesScreen(
                             ServiceDirectoryRow(
                                 icon = Icons.Rounded.Handyman,
                                 title = stringResource(R.string.gl_svc_skills_title),
-                                sub = "Plumber, electrician, tutor, repair & local pros"
-                            ) { onOpenService("GIGS") }
+                                sub = "Plumber, electrician, tutor, repair & local pros",
+                                locked = closed("GIGS")
+                            ) { if (closed("GIGS")) lockFor = "GIGS" else onOpenService("GIGS") }
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                             ServiceDirectoryRow(
                                 icon = Icons.Rounded.WorkOutline,
                                 title = stringResource(R.string.gl_svc_jobs_title),
-                                sub = "Open roles at local businesses · apply in a tap"
-                            ) { vm.open(com.bucks.app.ui.nav.Routes.JOBS_NEAR) }
+                                sub = "Open roles at local businesses · apply in a tap",
+                                locked = closed("JOBS")
+                            ) { if (closed("JOBS")) lockFor = "JOBS" else vm.open(com.bucks.app.ui.nav.Routes.JOBS_NEAR) }
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                             ServiceDirectoryRow(
                                 icon = Icons.Rounded.Apartment,
                                 title = stringResource(R.string.gl_svc_spaces_title),
-                                sub = "Homes, shops, offices and land to rent or buy"
-                            ) { vm.open(com.bucks.app.ui.nav.Routes.SPACES) }
+                                sub = "Homes, shops, offices and land to rent or buy",
+                                locked = closed("PROPERTIES")
+                            ) { if (closed("PROPERTIES")) lockFor = "PROPERTIES" else vm.open(com.bucks.app.ui.nav.Routes.SPACES) }
                         }
                     }
                 }
@@ -1690,9 +1724,11 @@ fun ServicesScreen(
 }
 
 @Composable
-private fun VehicleQuickTile(icon: ImageVector? = null, title: String, sub: String, artworkKind: String? = null, onClick: () -> Unit) {
+private fun VehicleQuickTile(icon: ImageVector? = null, title: String, sub: String, artworkKind: String? = null, locked: Boolean = false, onClick: () -> Unit) {
+    val lockedCd = stringResource(R.string.svc_not_here_cd, title)
     Surface(
-        modifier = Modifier.width(136.dp).clip(RoundedCornerShape(18.dp)).clickable(onClick = onClick),
+        modifier = Modifier.width(136.dp).clip(RoundedCornerShape(18.dp)).clickable(onClick = onClick)
+            .then(if (locked) Modifier.semantics { contentDescription = lockedCd } else Modifier),
         shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
@@ -1708,24 +1744,32 @@ private fun VehicleQuickTile(icon: ImageVector? = null, title: String, sub: Stri
                     Icon(icon, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
                 }
             }
-            Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(sub, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                color = if (locked) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
+            if (locked) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Icon(Icons.Rounded.Lock, null, Modifier.size(12.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(stringResource(R.string.svc_not_here_yet), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+            }
+            else Text(sub, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }
 
 @Composable
-private fun ServiceDirectoryRow(icon: ImageVector, title: String, sub: String, onClick: () -> Unit) {
+private fun ServiceDirectoryRow(icon: ImageVector, title: String, sub: String, locked: Boolean = false, onClick: () -> Unit) {
+    val lockedCd = stringResource(R.string.svc_not_here_cd, title)
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(vertical = 10.dp, horizontal = 4.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(vertical = 10.dp, horizontal = 4.dp)
+            .then(if (locked) Modifier.semantics { contentDescription = lockedCd } else Modifier),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Icon(icon, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
+        Icon(icon, null, Modifier.size(22.dp), tint = if (locked) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary)
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Muted(sub)
+            Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                color = if (locked) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
+            Muted(if (locked) stringResource(R.string.svc_not_here_yet) else sub)
         }
-        Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Icon(if (locked) Icons.Rounded.Lock else Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

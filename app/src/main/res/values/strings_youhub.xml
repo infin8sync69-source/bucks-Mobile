@@ -59,4 +59,7 @@
     <string name="act_vehicle_job_title">Vehicle job · %1$s</string>
     <string name="act_invites_title">Team invites</string>
     <string name="act_invites_count">%1$d waiting for your answer</string>
+    <!-- Services tab: a service the server says isn't open where you are (QA BUG-079). Same copy on iOS. -->
+    <string name="svc_not_here_yet">Not here yet</string>
+    <string name="svc_not_here_cd">%1$s, not open near you yet</string>
 </resources>

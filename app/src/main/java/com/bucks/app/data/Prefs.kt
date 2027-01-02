@@ -36,6 +36,15 @@ object Prefs {
         sp.getString("country", null)?.let { Money.country = Countries.of(it) }
     }
 
+    /** People put away with Not now in Explore's "People you may know" row (ExplorePeople), per signed-in person, on this phone only. */
+    private const val MAX_DISMISSED_PEOPLE = 200
+    fun dismissedPeople(me: String): Set<String> = if (!::sp.isInitialized) emptySet() else sp.getStringSet("dismissed_people_$me", emptySet()).orEmpty().toSet()
+    fun dismissPerson(me: String, id: String) {
+        if (!::sp.isInitialized) return
+        val next = (dismissedPeople(me) + id).toList().takeLast(MAX_DISMISSED_PEOPLE).toSet()
+        sp.edit().putStringSet("dismissed_people_$me", next).apply()
+    }
+
     private const val MAX_SEARCH_HISTORY = 8
     private const val MAX_SEARCH_LEN = 40
     var recentSearches by mutableStateOf<List<String>>(emptyList()); private set

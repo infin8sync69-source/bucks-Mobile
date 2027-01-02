@@ -94,6 +94,10 @@ public final class SocialStore {
         } catch is CancellationError {} catch { session.toast(friendlyError(error)) }
     }
     public func refreshSuggestions() { go { self.suggestions = try await Backend.shared.suggestPeople(self.session.here) } }
+    /// For Explore's "People you may know" row: a failed read keeps what is shown and says nothing (the row is simply left out).
+    public func refreshSuggestionsQuietly() async {
+        if let rows = try? await Backend.shared.suggestPeople(session.here) { suggestions = rows }
+    }
 
     /// Sync by Bucks ID, typed or scanned.
     public func syncWithCode(_ code: String) {
