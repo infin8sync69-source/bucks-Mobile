@@ -275,6 +275,7 @@ struct CloudSearchScreen: View {
     private var groupOrder: [ResultGroup] { SearchMatch.order(ResultGroup.allCases.filter { $0 != .ships }.map { (key: $0, best: best($0)) }) + [.ships] }
 
     @ViewBuilder private var grouped: some View {
+        if d.searchFailed && !d.searching { LoadFailedBar(kept: false) { d.search() }.padding(.horizontal, Gutter).padding(.bottom, 8) }
         ForEach(groupOrder, id: \.self) { g in
             switch g {
             case .people:
@@ -284,7 +285,7 @@ struct CloudSearchScreen: View {
             default: cardRowIfAny(g)
             }
         }
-        if d.searched && !d.searching && d.results.isEmpty && people.isEmpty {
+        if d.searched && !d.searching && !d.searchFailed && d.results.isEmpty && people.isEmpty {
             EmptyResults(area: gapArea, suppressInvite: wantsRide) { inviteGap = $0 }
         }
         savedPlaces
@@ -353,8 +354,9 @@ struct CloudSearchScreen: View {
                     GlassSectionLabel("On Bucks nearby")
                     if !d.results.isEmpty { Text("\(d.results.count) within \(d.radiusKm) km").bucks(.bodySmall).foregroundStyle(BucksColor.onSurfaceVariant).fixedSize() }
                 }.padding(.horizontal, Gutter).padding(.bottom, 4)
+                if d.searchFailed && !d.searching { LoadFailedBar(kept: false) { d.search() }.padding(.horizontal, Gutter).padding(.bottom, 8) }
                 ForEach(sorted(d.results)) { h in DiscoverListingCard(hit: h).padding(.horizontal, Gutter).padding(.bottom, 12) }
-                if d.searched && !d.searching && d.results.isEmpty {
+                if d.searched && !d.searching && !d.searchFailed && d.results.isEmpty {
                     EmptyResults(area: gapArea, suppressInvite: wantsRide) { inviteGap = $0 }
                 }
                 savedPlaces

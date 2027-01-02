@@ -15,6 +15,8 @@ struct MyOrdersScreen: View {
     @Environment(Router.self) private var router
     @State private var filter: ActivityHubFilter = .all
     @State private var deliveryTasks: [TaskGeoRow] = []
+    /// A failed read keeps what was shown and says "couldn't load" with Try again, never "nothing yet".
+    @State private var deliveriesFailed = false
     @State private var started = false
 
     private var commerce: CommerceStore { session.commerce }
@@ -48,10 +50,12 @@ struct MyOrdersScreen: View {
     }
 
     private func refresh() async {
-        commerce.refreshMyOrders()
+        // Quiet: a failure shows as the bar below, not a toast every 15 seconds.
+        commerce.refreshMyOrders(quiet: true)
         if session.listings.listings.isEmpty && session.cloud { session.listings.refresh() }
         if let me = session.me?.id {
-            deliveryTasks = (try? await Backend.shared.myDeliveryTasks(me: me, limit: 30)) ?? deliveryTasks
+            do { deliveryTasks = try await Backend.shared.myDeliveryTasks(me: me, limit: 30); deliveriesFailed = false }
+            catch is CancellationError {} catch { deliveriesFailed = true }
         }
     }
 
@@ -61,6 +65,9 @@ struct MyOrdersScreen: View {
         let liveOrders = commerce.myOrders.filter { orderLive($0.status) }
         let pastOrders = commerce.myOrders.filter { !orderLive($0.status) }
         let deliveriesCount = (session.dispatch.driverRide != nil ? 1 : 0) + deliveryTasks.count
+        let ordersFailed = session.cloud && commerce.myOrdersFailed
+        let failedHere: Bool = switch filter { case .all: ordersFailed || deliveriesFailed; case .orders: ordersFailed; case .deliveries: deliveriesFailed }
+        let kept: Bool = switch filter { case .orders: !commerce.myOrders.isEmpty; case .deliveries: !deliveryTasks.isEmpty; case .all: !commerce.myOrders.isEmpty || !deliveryTasks.isEmpty }
 
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 12) {
@@ -71,6 +78,7 @@ struct MyOrdersScreen: View {
                     }
                     Spacer(minLength: 0)
                 }
+                if failedHere { LoadFailedBar(kept: kept) { Task { await refresh() } } }
 
                 switch filter {
                 case .all:
@@ -105,7 +113,7 @@ struct MyOrdersScreen: View {
                         if let dr = session.dispatch.driverRide { liveDeliveryCard(dr) }
                         ForEach(deliveryTasks.prefix(3)) { deliveryRow($0) }
                     }
-                    if openItems.isEmpty && myShops.isEmpty && commerce.myOrders.isEmpty && deliveryTasks.isEmpty && session.dispatch.driverRide == nil {
+                    if !failedHere && openItems.isEmpty && myShops.isEmpty && commerce.myOrders.isEmpty && deliveryTasks.isEmpty && session.dispatch.driverRide == nil {
                         BucksCard {
                             Text("No activity yet").bucks(.titleMedium).foregroundStyle(BucksColor.onSurface)
                             Muted("No active orders or deliveries right now. Explore nearby shops to get started.").padding(.top, 4)
@@ -129,9 +137,9 @@ struct MyOrdersScreen: View {
                         ForEach(myShops) { shop in shopInboxRow(shop) }
                     }
                     if !commerce.myOrdersLoaded {
-                        BucksLoader().frame(maxWidth: .infinity).padding(.top, 40)
+                        if !ordersFailed { BucksLoader().frame(maxWidth: .infinity).padding(.top, 40) }
                     } else if commerce.myOrders.isEmpty {
-                        emptyOrders
+                        if !ordersFailed { emptyOrders }
                     } else {
                         if !liveOrders.isEmpty {
                             SectionTitle("In progress")
@@ -147,7 +155,7 @@ struct MyOrdersScreen: View {
                     if let dr = session.dispatch.driverRide { liveDeliveryCard(dr) }
                     if !deliveryTasks.isEmpty {
                         ForEach(deliveryTasks) { deliveryRow($0) }
-                    } else if session.dispatch.driverRide == nil {
+                    } else if session.dispatch.driverRide == nil && !deliveriesFailed {
                         BucksCard {
                             Text("No deliveries yet").bucks(.titleMedium).foregroundStyle(BucksColor.onSurface)
                             Muted("Attach a vehicle or place a local delivery order to see deliveries here.").padding(.top, 4)

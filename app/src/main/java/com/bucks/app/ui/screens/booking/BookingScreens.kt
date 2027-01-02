@@ -197,9 +197,15 @@ fun BookingScreen(vm: BucksViewModel, id: String, onBack: () -> Unit) {
     var b by remember { mutableStateOf<Booking?>(null) }; var failed by remember { mutableStateOf(false) }
     var offers by remember { mutableStateOf<List<BookingOffer>?>(null) }; var sort by rememberSaveable { mutableIntStateOf(0) }
     var picked by remember { mutableStateOf<String?>(null) }; var busy by remember { mutableStateOf(false) }; var tick by remember { mutableIntStateOf(0) }
+    // A failed read keeps the booking and offers on screen and says "couldn't load" with Try again, never "no offers yet".
+    var offersFailed by remember { mutableStateOf(false) }
     LaunchedEffect(id, tick) {
-        b = runCatching { Phase2.myBookings().firstOrNull { it.id == id } }.onFailure { failed = true }.getOrNull()
-        if (b?.status == "OPEN") offers = runCatching { Phase2.offers(id) }.getOrDefault(emptyList())
+        try { b = Phase2.myBookings().firstOrNull { it.id == id }; failed = false }
+        catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { failed = true }
+        if (b?.status == "OPEN") {
+            try { offers = Phase2.offers(id); offersFailed = false }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { offersFailed = true }
+        }
     }
     // While the owner is answering (15 minutes) or the job is on, look again every 20 seconds.
     LaunchedEffect(b?.status) { if (b?.status in setOf("OFFERED", "BOOKED", "IN_PROGRESS")) { delay(20_000); tick++ } }
@@ -207,7 +213,8 @@ fun BookingScreen(vm: BucksViewModel, id: String, onBack: () -> Unit) {
     Column(Modifier.fillMaxSize()) {
         val cur = b
         GlassBackHeader(cur?.let { useLabel(it.use) } ?: stringResource(R.string.gl_bk_title), onBack)
-        if (cur == null) { if (failed) Muted(stringResource(R.string.gl_bk_load_failed), Modifier.padding(Gutter)) else com.bucks.app.ui.screens.manage.CenteredLoading(); return@Column }
+        if (cur == null) { if (failed) LoadFailedBar(kept = false, Modifier.fillMaxWidth().padding(Gutter)) { tick++ } else com.bucks.app.ui.screens.manage.CenteredLoading(); return@Column }
+        if (failed || offersFailed) LoadFailedBar(kept = true, Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 6.dp)) { tick++ }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = Gutter), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Muted(listOfNotNull(cur.pickupLabel.ifBlank { null }, cur.dropLabel.ifBlank { null }).joinToString(" → ") + (if (cur.km > 0) " · ${"%.0f".format(cur.km)} km" else ""))
             Box(Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(horizontal = 12.dp, vertical = 6.dp)) { Text(bookingStatusLabel(cur.status), style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold)) }
@@ -218,8 +225,8 @@ fun BookingScreen(vm: BucksViewModel, id: String, onBack: () -> Unit) {
                     SegmentedControl(listOf(stringResource(R.string.gl_bk_best), stringResource(R.string.gl_bk_cheapest), stringResource(R.string.gl_bk_most_recommended), stringResource(R.string.gl_bk_nearest)), sort, { sort = it })
                     Muted(stringResource(R.string.gl_bk_offers_note))
                     when {
-                        list == null -> com.bucks.app.ui.screens.manage.CenteredLoading()
-                        list.isEmpty() -> Muted(stringResource(R.string.gl_bk_no_offers))
+                        list == null -> if (!offersFailed) com.bucks.app.ui.screens.manage.CenteredLoading()
+                        list.isEmpty() -> if (!offersFailed) Muted(stringResource(R.string.gl_bk_no_offers))
                         else -> {
                             val shown = when (sort) { 1 -> list.sortedBy { it.price }; 2 -> list.sortedByDescending { o -> val t = o.ownerTrustUp + o.ownerTrustDown; if (t == 0) -1.0 else o.ownerTrustUp.toDouble() / t }
                                 3 -> list.sortedBy { it.distanceM ?: Double.MAX_VALUE }; else -> list }
@@ -347,13 +354,14 @@ private fun RateOtherSide(vm: BucksViewModel, booking: String) {
 @Composable
 fun MyBookingsScreen(vm: BucksViewModel, onBack: () -> Unit, onOpen: (String) -> Unit, onNew: () -> Unit) {
     var rows by remember { mutableStateOf<List<Booking>?>(null) }; var failed by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { rows = runCatching { Phase2.myBookings() }.onFailure { failed = true }.getOrNull() }
+    var retry by remember { mutableIntStateOf(0) }
+    LaunchedEffect(retry) { try { rows = Phase2.myBookings(); failed = false } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { failed = true } }
     Column(Modifier.fillMaxSize()) {
         GlassBackHeader(stringResource(R.string.gl_bk_mine), onBack)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
             val list = rows
             when {
-                failed -> Muted(stringResource(R.string.gl_bk_load_failed), Modifier.padding(Gutter))
+                failed -> LoadFailedBar(kept = false, Modifier.fillMaxWidth().padding(Gutter)) { retry++ }
                 list == null -> com.bucks.app.ui.screens.manage.CenteredLoading()
                 list.isEmpty() -> Muted(stringResource(R.string.gl_bk_none), Modifier.padding(Gutter))
                 else -> list.forEach { b -> ListRow(useLabel(b.use) + " · " + bookingStatusLabel(b.status),
