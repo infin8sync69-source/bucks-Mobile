@@ -123,7 +123,7 @@ struct ServicesTab: View {
             }
         }.padding(Gutter).frame(maxWidth: .infinity, alignment: .leading)
         .task(id: l.id) {
-            let rows = (try? await Backend.shared.productRatings(l.id)) ?? []
+            guard let rows = try? await Backend.shared.productRatings(l.id) else { return }
             ratings = Dictionary(rows.map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
         }
     }
