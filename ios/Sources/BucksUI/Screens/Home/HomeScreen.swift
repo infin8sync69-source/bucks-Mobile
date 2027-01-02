@@ -57,6 +57,10 @@ struct HomeScreen: View {
 
     @State private var mapHits: [SearchHit] = []
     @State private var mapPoints: [String: LatLng] = [:]
+    /// Every page on Bucks, wherever it is (map_overview.sql). Home opens framed on them; it moves to me only when I tap My location.
+    @State private var overview: [MapSpot] = []
+    @State private var overviewDone = false
+    @State private var userMoved = false
     @State private var loadingMap = false
     @State private var staleArea = false
     @State private var lastLoadedCenter: LatLng?
@@ -118,6 +122,11 @@ struct HomeScreen: View {
         .task(id: "\(trimmedKeyword)|\(areaReload)") {
             await loadKeywordMatches()
         }
+        .task(id: session.cloud) { await loadOverview() }
+        .onChange(of: session.hereKnown) { _, known in
+            // Without an overview (demo, offline, an older server) the map centres on me, as it did before.
+            if known, overviewDone, overview.isEmpty, !userMoved { cmds.moveTo(session.mePos, zoom: 15) }
+        }
     }
 
     private var home: some View {
@@ -127,6 +136,7 @@ struct HomeScreen: View {
                 circle: homeAccuracyRing,
                 commands: cmds,
                 onUserMove: {
+                    userMoved = true
                     if let b = cmds.bounds(), let last = lastLoadedCenter {
                         let c = LatLng((b.s + b.n) / 2, (b.w + b.e) / 2)
                         if Geo.distanceKm(c, last) > 0.45 { staleArea = true }
@@ -135,7 +145,8 @@ struct HomeScreen: View {
                     }
                 },
                 recentre: !session.hereKnown,
-                onPinTap: { id in handlePinTap(id) }
+                onPinTap: { id in handlePinTap(id) },
+                followMe: false
             )
             .ignoresSafeArea()
 
@@ -619,7 +630,8 @@ struct HomeScreen: View {
                     label = String(h.title.prefix(14))
                 }
                 let showBadge = isSel || shouldShowSpacedBadge(pt, badged: &badged, mePt: mePt, maxBadges: 8, minGapKm: 0.14, minFromMeKm: 0)
-                out.append(MapPin(id: "h-\(h.id)", at: pt, title: h.title, tint: tint, badge: showBadge ? label : nil, selected: isSel))
+                out.append(MapPin(id: "h-\(h.id)", at: pt, title: h.title, tint: tint, badge: showBadge ? label : nil, selected: isSel,
+                                  avatar: true, photo: Backend.shared.listingPhoto(h.photoUrl)))
             }
             if isVehicleKeyword {
                 let wanted = inferredVehicleKind(trimmedKeyword)
@@ -644,7 +656,18 @@ struct HomeScreen: View {
             let tint = h.online ? (isSvc ? homeServiceColor : homeShopColor) : BucksColor.outline
             let isSel = selectedHit?.id == h.id
             let showBadge = isSel || (h.online && shouldShowSpacedBadge(pt, badged: &badged, mePt: mePt, maxBadges: 3, minGapKm: 0.45))
-            out.append(MapPin(id: "h-\(h.id)", at: pt, title: h.title, tint: tint, badge: showBadge ? String(h.title.prefix(14)) : nil, selected: isSel))
+            out.append(MapPin(id: "h-\(h.id)", at: pt, title: h.title, tint: tint, badge: showBadge ? String(h.title.prefix(14)) : nil, selected: isSel,
+                              avatar: true, photo: Backend.shared.listingPhoto(h.photoUrl)))
+        }
+        // Then every other page on Bucks, so the overview shows them all; only the chosen one gets a label.
+        let shown = Set(out.map(\.id))
+        for o in overview.prefix(300) where !shown.contains("h-\(o.id)") {
+            let online = o.online ?? false
+            let isSvc = o.kind == "SKILL" || o.kind == "SERVICE"
+            let tint = online ? (isSvc ? homeServiceColor : homeShopColor) : BucksColor.outline
+            let isSel = selectedHit?.id == o.id
+            out.append(MapPin(id: "h-\(o.id)", at: o.at, title: o.title, tint: tint, badge: isSel ? String(o.title.prefix(14)) : nil, selected: isSel,
+                              avatar: true, photo: Backend.shared.listingPhoto(o.photoUrl)))
         }
         for (i, r) in onlineRiders.prefix(15).enumerated() {
             guard let at = r.at else { continue }
@@ -657,13 +680,24 @@ struct HomeScreen: View {
     }
 
     private func handlePinTap(_ id: String) {
-        if id.hasPrefix("h-"), let h = (keywordHits + mapHits).first(where: { "h-" + $0.id == id }) {
+        if id.hasPrefix("h-"), let h = (keywordHits + mapHits).first(where: { "h-" + $0.id == id }) ?? overview.first(where: { "h-" + $0.id == id })?.hit {
             selectedHit = h; selectedDriver = nil
-            if let pt = keywordPoints[h.id] ?? mapPoints[h.id] { cmds.moveTo(pt) }
+            if let pt = keywordPoints[h.id] ?? mapPoints[h.id] ?? overview.first(where: { $0.id == h.id })?.at { cmds.moveTo(pt) }
         } else if id.hasPrefix("d-"), let drv = onlineRiders.first(where: { "d-" + $0.id == id }) {
             selectedDriver = drv; selectedHit = nil
             if let at = drv.at { cmds.moveTo(at) }
         }
+    }
+
+    /// The overview: frame every page once as Home opens. Without one the map centres on me as before.
+    private func loadOverview() async {
+        let spots: [MapSpot] = session.cloud ? ((try? await Backend.shared.mapOverview()) ?? []) : []
+        if Task.isCancelled { return }
+        overview = spots
+        overviewDone = true
+        guard !userMoved else { return }
+        let frame = overviewFrame(spots.map(\.at))
+        if frame.isEmpty { cmds.moveTo(session.mePos, zoom: 14.2) } else { cmds.fitPoints(frame, maxZoom: 14) }
     }
 
     private func loadMapListings(near: LatLng) async {

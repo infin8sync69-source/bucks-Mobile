@@ -467,6 +467,10 @@ fun HomeScreen(
     var loadingMap by remember { mutableStateOf(false) }
     var mapHits by remember { mutableStateOf<List<SearchHit>>(emptyList()) }
     var mapPoints by remember { mutableStateOf<Map<String, LatLng>>(emptyMap()) }
+    // Every page on Bucks, wherever it is (map_overview.sql). Home opens framed on them; it moves to me only when I tap My location.
+    var overview by remember { mutableStateOf<List<MapSpot>>(emptyList()) }
+    var overviewDone by remember { mutableStateOf(false) }
+    var userMoved by remember { mutableStateOf(false) }
     var liveVehicles by remember { mutableStateOf<List<RideOption>>(emptyList()) }
     var selectedListing by remember { mutableStateOf<SearchHit?>(null) }
     var selectedVehicle by remember { mutableStateOf<RideOption?>(null) }
@@ -488,15 +492,24 @@ fun HomeScreen(
     val wantedVehicleKind = if (isVehicleKw) inferredVehicleKind(trimmedKw) else null
     val focusMgr = LocalFocusManager.current
 
-    // Keep searchCenter synced once first real GPS fix arrives.
+    // Keep searchCenter synced once first real GPS fix arrives. The camera follows only when there is no overview to show.
     LaunchedEffect(s.me != null) {
         val fix = s.me ?: return@LaunchedEffect
         if (Geo.distanceKm(searchCenter, fix) > 10.0) {
             searchCenter = fix
-            mapCenter = fix
-            cmds.moveTo(fix, 14.5)
             fetchTick++
+            if (overviewDone && overview.isEmpty() && !userMoved) { mapCenter = fix; cmds.moveTo(fix, 14.5) }
         }
+    }
+
+    // The overview: frame every page once as Home opens. Without one (demo, offline, an older server) the map centres on me as before.
+    LaunchedEffect(vm.social.enabled) {
+        val spots = if (vm.social.enabled) runCatching { Backend.mapOverview() }.getOrDefault(emptyList()) else emptyList()
+        overview = spots
+        overviewDone = true
+        if (userMoved) return@LaunchedEffect
+        val frame = overviewFrame(spots.map { it.at })
+        if (frame.isNotEmpty()) cmds.fitPoints(frame, maxZoom = 14.0) else cmds.centre(s.me ?: vm.mePos, 14.2)
     }
 
     // Fetch ambient businesses, services & live online vehicles around searchCenter.
@@ -574,7 +587,7 @@ fun HomeScreen(
     val mePt = s.me ?: vm.mePos
     val meColor = MeColor
     val pins = remember(
-        mePt, mapHits, mapPoints, keywordActive, keywordHits, keywordPoints, isVehicleKw,
+        mePt, mapHits, mapPoints, overview, keywordActive, keywordHits, keywordPoints, isVehicleKw,
         wantedVehicleKind, keywordVehicles, drivers, liveVehicles, selectedListing, selectedVehicle, meColor
     ) {
         buildList {
@@ -594,7 +607,7 @@ fun HomeScreen(
                         "${h.matchedItem!!.take(10)} · ₹${h.matchedPrice}"
                     } else h.title.take(14)
                     val badge = if (isSel || shouldShowSpacedBadge(pt, badged, mePt, maxBadges = 8, minGapKm = 0.14, minFromMeKm = 0.0)) richLabel else null
-                    add(MapPin(0f, 0f, h.title, color, big = false, at = pt, id = "l:${h.id}", badge = badge, selected = isSel))
+                    add(MapPin(0f, 0f, h.title, color, big = false, at = pt, id = "l:${h.id}", badge = badge, selected = isSel, avatar = true, photoUrl = listingPhotoUrl(h.photoUrl)))
                 }
                 if (isVehicleKw) {
                     val matchedDrivers = drivers.filter { it.online && (wantedVehicleKind == null || it.vehicle == wantedVehicleKind) }
@@ -620,7 +633,18 @@ fun HomeScreen(
                     }
                     val showHighlight = isSel || (h.online && shouldShowSpacedBadge(pt, badged, mePt, maxBadges = 3, minGapKm = 0.45))
                     val badge = if (showHighlight) h.title.take(14) else null
-                    add(MapPin(0f, 0f, h.title, color, big = false, at = pt, id = "l:${h.id}", badge = badge, selected = isSel))
+                    add(MapPin(0f, 0f, h.title, color, big = false, at = pt, id = "l:${h.id}", badge = badge, selected = isSel, avatar = true, photoUrl = listingPhotoUrl(h.photoUrl)))
+                }
+                // Then every other page on Bucks, so the overview shows them all; only the chosen one gets a label.
+                val shown = mapHits.sortedByDescending { it.online }.take(25).filter { mapPoints[it.id] != null }.mapTo(HashSet()) { it.id }
+                overview.filter { it.id !in shown }.take(300).forEach { o ->
+                    val isSel = selectedListing?.id == o.id
+                    val color = when {
+                        o.online && o.kind == "SKILL" -> serviceIndigo
+                        o.online -> onlineGreen
+                        else -> offlineSlate
+                    }
+                    add(MapPin(0f, 0f, o.title, color, big = false, at = o.at, id = "l:${o.id}", badge = if (isSel) o.title.take(14) else null, selected = isSel, avatar = true, photoUrl = listingPhotoUrl(o.photoUrl)))
                 }
                 drivers.filter { it.online }.take(15).forEachIndexed { idx, d ->
                     val opt = liveVehicles.getOrNull(idx)
@@ -647,11 +671,13 @@ fun HomeScreen(
         BucksMap(
             modifier = Modifier.fillMaxSize(),
             pins = pins,
-            zoom = 14.2,
+            // Starts zoomed out; the overview (or my position, without one) is framed as soon as it is known.
+            zoom = 5.5,
             circle = accuracyCircle,
             commands = cmds,
-            recentre = s.me == null,
+            followMe = false,
             onCenter = { mapCenter = it },
+            onUserMove = { userMoved = true },
             onMyLocation = ::locate,
             locating = locating,
             controlsAlignment = Alignment.TopEnd,
@@ -663,7 +689,7 @@ fun HomeScreen(
                     id.startsWith("l:") -> {
                         val lid = id.removePrefix("l:")
                         selectedVehicle = null
-                        selectedListing = keywordHits.firstOrNull { it.id == lid } ?: mapHits.firstOrNull { it.id == lid }
+                        selectedListing = keywordHits.firstOrNull { it.id == lid } ?: mapHits.firstOrNull { it.id == lid } ?: overview.firstOrNull { it.id == lid }?.hit()
                     }
                     id.startsWith("v:") -> {
                         val pick = id.removePrefix("v:")
@@ -724,7 +750,7 @@ fun HomeScreen(
                 }
             }
 
-            if (pannedFar || loadingMap) {
+            if ((pannedFar && userMoved) || loadingMap) {
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                     Surface(
                         shape = CircleShape,
