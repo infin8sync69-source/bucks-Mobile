@@ -134,9 +134,11 @@ struct ChatScreen: View {
             if chat.uploading { ProgressView().progressViewStyle(.linear).tint(BucksColor.primary) }
             if let r = replyTo { replyBanner(r) }
             if editing != nil { editBanner }
+            NudityChatHost(chatKind: kind)   // chat media ban notice and the Report nudity confirmation (nudity_flags.sql)
             composer
         }
         .bucksBackground().bucksHideNavigationBar()
+        .environment(\.nudityChatKind, kind)
         .task(id: "\(id)#\(reload)") {
             // SwiftUI can reuse this screen's state when one chat opens straight after another: start each chat clean.
             if reload == 0 || msgs.isEmpty { msgs = [] }
@@ -202,6 +204,7 @@ struct ChatScreen: View {
             if m.card == nil && hasText(m) && !E2ee.shared.isEnvelope(messageId: m.id) { Button("Edit") { replyTo = nil; editing = m; text = m.body; composing = true } }
             Button("Delete for everyone", role: .destructive) { delete(m) }
         } else {
+            if NudityUi.canReport(m, chatKind: kind, me: meId) { Button("Report nudity", role: .destructive) { NudityFlags.shared.asking = m } }
             Button("Report message", role: .destructive) { report(m) }
         }
         Button("Close", role: .cancel) {}
@@ -423,10 +426,10 @@ struct ChatScreen: View {
             } else {
                 HStack(alignment: .bottom, spacing: 6) {
                     Menu {
-                        Button { pickPhoto = true } label: { Label("Photo or video", systemImage: "photo") }
-                        Button { takePhoto = true } label: { Label("Take photo", systemImage: "camera") }
-                        Button { recordVideo = true } label: { Label("Record video", systemImage: "video") }
-                        Button { pickFile = true } label: { Label("Document or PDF", systemImage: "doc") }
+                        Button { pickPhoto = true } label: { Label("Photo or video", systemImage: "photo") }.disabled(NudityFlags.shared.blocked(kind))
+                        Button { takePhoto = true } label: { Label("Take photo", systemImage: "camera") }.disabled(NudityFlags.shared.blocked(kind))
+                        Button { recordVideo = true } label: { Label("Record video", systemImage: "video") }.disabled(NudityFlags.shared.blocked(kind))
+                        Button { pickFile = true } label: { Label("Document or PDF", systemImage: "doc") }.disabled(NudityFlags.shared.blocked(kind))
                         if Features.shared.isOn(.chatPlans) && PlanRules.canPlan(kind) { Button { planSheet = true } label: { Label("Plan", systemImage: "calendar") } }
                     } label: {
                         Image(systemName: "plus.circle.fill").font(.system(size: 28)).foregroundStyle(BucksColor.primary.opacity(chat.uploading || editing != nil ? 0.4 : 1))
@@ -696,17 +699,17 @@ private struct MessageBubble: View {
 
     @ViewBuilder private func attachmentView(_ a: ChatAttachment, _ fg: Color) -> some View {
         if a.isE2ee {
-            E2eeAttachmentView(a: a, fg: fg)
+            NudityShield(m: m, mine: mine) { E2eeAttachmentView(a: a, fg: fg) }   // the blur and Report nudity cover encrypted files too
         } else if a.isImage {
-            SignedImage(bucket: "chat", path: a.path).frame(width: 240, height: 240)
+            NudityShield(m: m, mine: mine) { SignedImage(bucket: "chat", path: a.path).frame(width: 240, height: 240)
                 .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous)).contentShape(Rectangle())
-                .onTapGesture { onOpen(a) }.accessibilityLabel("Photo").accessibilityAddTraits(.isButton)
+                .onTapGesture { onOpen(a) }.accessibilityLabel("Photo").accessibilityAddTraits(.isButton) }
         } else if a.isAudio {
             VoiceNoteBubble(a: a, fg: fg, accent: mine ? BucksColor.onPrimary : BucksColor.primary)
         } else if a.isPDF {
             PdfCard(a: a, fg: fg) { onOpen(a) }
         } else {
-            Button { onOpen(a) } label: {
+            NudityShield(m: m, mine: mine) { Button { onOpen(a) } label: {
                 HStack(spacing: 10) {
                     Image(systemName: a.isVideo ? "play.circle.fill" : "doc.text").font(.system(size: 24)).foregroundStyle(fg)
                     VStack(alignment: .leading, spacing: 0) {
@@ -715,7 +718,7 @@ private struct MessageBubble: View {
                     }
                 }
                 .padding(12).background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(fg.opacity(0.10)))
-            }.buttonStyle(.plain)
+            }.buttonStyle(.plain) }
         }
     }
 }

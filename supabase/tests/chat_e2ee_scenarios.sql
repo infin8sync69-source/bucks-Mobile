@@ -164,6 +164,33 @@ select pg_temp.expect_fail($$select e2ee_attach_report_text((select id from repo
 select pg_temp.as_user('ea');
 select pg_temp.expect_fail($$select e2ee_attach_report_text((select id from reports order by created_at desc limit 1), 'not mine')$$, 'report not found');
 
+-- ---------- a chat media ban (nudity_flags.sql) also stops encrypted files ----------
+reset role;
+insert into settings (key, value) values ('nudity_flags_on', 1) on conflict (key) do update set value = 1;
+set role authenticated;
+select pg_temp.as_user('ea');
+insert into storage.objects (bucket_id, name, owner) values ('chat-e2ee', pg_temp.conv('ea', 'eb')::text || '/before-ban.bin', 'ea');
+select pg_temp.check('an encrypted upload works with no ban', exists (select 1 from storage.objects where name like '%/before-ban.bin'));
+reset role;
+insert into chat_media_bans (profile_id, ends_at, days) values (pg_temp.pid('ea'), now() + interval '7 days', 7);
+set role authenticated;
+select pg_temp.as_user('ea');
+select 'a banned person can''t upload an encrypted file -> ' || pg_temp.expect_fail(format('insert into storage.objects (bucket_id, name, owner) values (''chat-e2ee'', %L, ''ea'')',
+  pg_temp.conv('ea', 'eb')::text || '/banned.bin'), 'row-level security');
+select pg_temp.as_user('eb');
+insert into storage.objects (bucket_id, name, owner) values ('chat-e2ee', pg_temp.conv('ea', 'eb')::text || '/other-side.bin', 'eb');
+select pg_temp.check('the other person can still upload', exists (select 1 from storage.objects where name like '%/other-side.bin'));
+reset role;
+update settings set value = 0 where key = 'nudity_flags_on';
+set role authenticated;
+select pg_temp.as_user('ea');
+insert into storage.objects (bucket_id, name, owner) values ('chat-e2ee', pg_temp.conv('ea', 'eb')::text || '/switch-off.bin', 'ea');
+select pg_temp.check('with nudity_flags_on at 0 the ban is not enforced', exists (select 1 from storage.objects where name like '%/switch-off.bin'));
+reset role;
+delete from chat_media_bans where profile_id = pg_temp.pid('ea');
+set role authenticated;
+select pg_temp.as_user('ea');
+
 -- ---------- the key directory's LISTING rule still holds ----------
 select pg_temp.check('e2ee_active is false for a chat that never started a group', not e2ee_active(pg_temp.conv('ea', 'ec')));
 

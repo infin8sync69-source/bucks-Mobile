@@ -173,7 +173,9 @@ class Social(private val scope: CoroutineScope, private val repo: BucksRepositor
     suspend fun messages(conv: String): List<MessageRow> { val rows = Backend.messages(conv); namesFor(rows.map { it.senderId }); return rows }
     fun send(conv: String, body: String) = go { val p = me ?: return@go; Backend.send(conv, p.id, body); com.bucks.app.data.Analytics.log(com.bucks.app.data.Analytics.MESSAGE_SENT) }
     /** A file, with an optional caption as the same message's text. */
-    fun sendFile(conv: String, f: Picked, caption: String = "") = go { val p = me ?: return@go; busy = true
+    fun sendFile(conv: String, f: Picked, caption: String = "") = go { val p = me ?: return@go
+        if (com.bucks.app.data.NudityFlags.refuses(inbox.firstOrNull { it.conversationId == conv }?.kind, f.mime, f.name)) { toast(mediaBanText()); return@go }
+        busy = true
         try { if (com.bucks.app.data.e2ee.E2ee.sendFile(conv, p.id, f, caption)) return@go   // encrypted chat: the file goes encrypted (data/e2ee)
             val path = "$conv/${f.objectName()}"; Backend.upload("chat", path, f.bytes); Backend.send(conv, p.id, caption, FileRef(path, f.name, f.mime, f.bytes.size.toLong())) } finally { busy = false } }
 
@@ -190,12 +192,14 @@ class Social(private val scope: CoroutineScope, private val repo: BucksRepositor
             val bytes = if (a != null && key("path").isNotBlank()) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 com.bucks.app.data.openTimed(Backend.signedUrl("chat", key("path"))).use { it.readBytes() } } else null
             for (conv in convs) {
+                if (bytes != null && com.bucks.app.data.NudityFlags.refuses(inbox.firstOrNull { it.conversationId == conv }?.kind, key("mime"), key("name"))) { toast(mediaBanText()); continue }
                 val file = bytes?.let { b -> val f = Picked(b, key("name").ifBlank { "file" }, key("mime").ifBlank { "application/octet-stream" })
                     val path = "$conv/${f.objectName()}"; Backend.upload("chat", path, b); FileRef(path, f.name, f.mime, b.size.toLong()) }
                 Backend.send(conv, p.id, m.body, file); sent++
             }
         } catch (e: Exception) { toast(friendly(e)) } finally { busy = false; refreshInbox(); onDone(sent) }
     }
+    private fun mediaBanText() = Str.get(R.string.nf_banned, com.bucks.app.data.NudityFlags.banUntil?.let { com.bucks.app.data.NudityRules.dateText(it) }.orEmpty())
     fun markRead(conv: String) = go { Backend.markRead(conv); inbox = inbox.map { if (it.conversationId == conv) it.copy(unread = 0) else it } }
     suspend fun seenUpTo(conv: String) = Backend.seenUpTo(conv)
     /** Both ticks. Until the database has chat_receipts (schema.sql "Receipts"), "seen" alone, as before. */

@@ -136,6 +136,12 @@ non-exempt-looking encryption code (MLS); `ITSAppUsesNonExemptEncryption` stays 
 exemption applies and the annual self-classification is filed.
 
 ## 7. Before `chat_e2ee_on` goes to 1: human security review
+- **Nudity reports on encrypted photos don't count yet.** `report_nudity` (nudity_flags.sql) counts a report only when the server can
+  see that the message carried a photo or video, and an encrypted message hides that. So the report reaches the staff queue with the
+  reporter's copy, but it never counts toward a ban. Decide how the server learns "this message had media" before switching on. For
+  example, record the sender's `chat-e2ee` upload in that chat (metadata the server already sees) and count reports against it.
+  A ban itself already holds in encrypted chats: a banned person can't upload into `chat-e2ee` (`bucks_chat_e2ee_media_ban`), which
+  also blocks encrypted voice notes.
 - crypto/src/lib.rs: configuration (suite, padding, past epochs, ratchet tolerances), key package checks, Welcome/commit authorisation
   (`allowedProfiles`), sender check, state format.
 - Last-resort key packages reused from the directory (no one-time key packages in E1) and the one-phone-per-account rule.

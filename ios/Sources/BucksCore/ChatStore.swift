@@ -118,6 +118,7 @@ public final class ChatStore {
     /// A file, with an optional caption as the same message's text.
     public func sendFile(_ conv: String, _ f: Picked, caption: String = "") async -> MessageRow? {
         guard let p = me else { return nil }
+        if NudityFlags.shared.refuses(inbox.first { $0.conversationId == conv }?.kind, mime: f.mime, name: f.name) { session.toast(NudityRules.bannedText(NudityFlags.shared.banUntil)); return nil }
         uploading = true; defer { uploading = false }
         do {
             if E2ee.shared.isEncrypted(conv) {
@@ -145,6 +146,7 @@ public final class ChatStore {
                 file = try await URLSession.shared.data(from: url).0
             }
             for conv in convs {
+                if file != nil, NudityFlags.shared.refuses(inbox.first { $0.conversationId == conv }?.kind, mime: a?["mime"]?.string, name: a?["name"]?.string) { session.toast(NudityRules.bannedText(NudityFlags.shared.banUntil)); continue }
                 var ref: FileRef?
                 if let data = file {
                     let f = Picked(data: data, name: a?["name"]?.string ?? "file", mime: a?["mime"]?.string ?? "application/octet-stream")

@@ -248,6 +248,18 @@ alter table public.messages drop constraint if exists messages_body_len;
 alter table public.messages add constraint messages_body_len check (length(body) <= 4000 or (body like 'mls1:%' and length(body) <= 16000)) not valid;
 
 -- ---------- encrypted attachments ----------
+-- A chat media ban (nudity_flags.sql) covers encrypted files too. The server can't see what an encrypted message carries, so the ban is
+-- enforced where the file arrives: a banned person can't upload into chat-e2ee at all (every object there is an encrypted file, voice
+-- notes included). plpgsql so this file still applies on a database without nudity_flags.sql; then nobody is banned.
+create or replace function public.e2ee_upload_banned() returns boolean
+language plpgsql stable security definer set search_path = public, extensions as $$
+begin
+  if to_regprocedure('public.chat_media_ban_until(uuid)') is null then return false; end if;
+  return public.chat_media_ban_until(public.me()) is not null;
+end $$;
+revoke all on function public.e2ee_upload_banned() from public;
+grant execute on function public.e2ee_upload_banned() to authenticated;
+
 do $$ begin
   if to_regclass('storage.objects') is not null and to_regclass('storage.buckets') is not null then
     insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
@@ -256,6 +268,9 @@ do $$ begin
     drop policy if exists bucks_chat_e2ee_read on storage.objects;
     drop policy if exists bucks_chat_e2ee_insert on storage.objects;
     drop policy if exists bucks_chat_e2ee_delete on storage.objects;
+    drop policy if exists bucks_chat_e2ee_media_ban on storage.objects;
+    create policy bucks_chat_e2ee_media_ban on storage.objects as restrictive for insert to authenticated
+      with check (bucket_id <> 'chat-e2ee' or not public.e2ee_upload_banned());
     create policy bucks_chat_e2ee_read on storage.objects for select to authenticated
       using (bucket_id = 'chat-e2ee' and public.is_member(public.try_uuid((storage.foldername(name))[1])));
     create policy bucks_chat_e2ee_insert on storage.objects for insert to authenticated
