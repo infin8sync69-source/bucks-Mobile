@@ -186,7 +186,7 @@ alter table public.profiles add constraint profiles_status_check check (status i
 -- names of their storage files are queued in storage_cleanup (hardening_platform.sql); and so does everything that pointed at the person and would only have gone
 -- with a real delete of the profile row (which never happens, the row is anonymised): contact links in both directions, settings, blocks, close
 -- friends, moment views, mutes and access, device tokens, job applications, invites, vehicles and seats, notifications, the places they stood
--- when recommending, staff standing; and the personal free text of their listings (business names stay, buyers' order history names them).
+-- when recommending, staff standing, call encryption keys; and the personal free text of their listings (business names stay, buyers' order history names them).
 -- Not touched: trips, orders and reviews (the other party's records).
 create or replace function public.delete_my_account() returns void
 language plpgsql security definer set search_path = public, extensions as $$
@@ -245,6 +245,9 @@ begin
   if to_regclass('public.post_saves') is not null then delete from post_saves where profile_id = my; end if;
   if to_regclass('public.chat_plans') is not null then
     delete from chat_plan_replies where profile_id = my; delete from chat_plans where created_by = my;
+  end if;
+  if to_regclass('public.call_media_keys') is not null then
+    delete from call_media_keys k where k.offered_by = my or exists (select 1 from calls c where c.id = k.call_id and my in (c.caller_id, c.callee_id));
   end if;
   delete from reports where reporter_id = my;
   delete from guardian_consents where profile_id = my;
