@@ -150,6 +150,11 @@ fun ExploreScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Unit
         runCatching { social.namesFor(got.map { it.authorId }) }
     }
     LaunchedEffect(social.me?.id) { if (social.me != null) places = runCatching { ExploreBackend.places() }.getOrDefault(emptyList()) }
+    // People you may know (QA BUG-086): a row inside All for adults with fewer than 5 syncs (ExplorePeople); a failed read leaves it out.
+    LaunchedEffect(social.me?.id) { if (social.me != null) social.refreshSuggestionsQuietly() }
+    val (pymk, notNow) = rememberExplorePeople(vm)
+    LaunchedEffect(pymk.map { it.id }) { if (pymk.isNotEmpty()) runCatching { social.namesFor(pymk.map { it.id }) } }
+    val showPeople = kind == "ALL" && q.isBlank() && pymk.isNotEmpty()
     // Cold start (spec v1.1 §6b): with no recommendation from my syncs, "Popular near you" shows pages near me ranked by the server
     // (suggest_listings: ↑ − ↓, then distance), labelled as not coming from syncs. explore()'s other posts are public posts, newest first.
     var popular by remember { mutableStateOf<List<ListingSuggestion>>(emptyList()) }
@@ -309,7 +314,7 @@ fun ExploreScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Unit
                         trailing = { if (p.recommenders > 0) VoteMark(p.recommenders, 0) },
                         onClick = { scope.launch { vm.toast(opening); if (!FileOpener.open(ctx, social, "posts", m.path, name + (if (ext.isNotBlank()) ".${ext.lowercase()}" else ""), m.mime)) vm.toast(cantOpen) } })
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant) } } }
-            else -> if (list.isEmpty() && shownPlaces.isEmpty() && popular.isEmpty()) empty(stringResource(R.string.r1_explore_empty_body))
+            else -> if (list.isEmpty() && shownPlaces.isEmpty() && popular.isEmpty() && !showPeople) empty(stringResource(R.string.r1_explore_empty_body))
                 else LazyColumn(contentPadding = PaddingValues(top = 8.dp, bottom = listBottom)) {
                     // Shops, pros and products my people recommend: a row of cards above the posts.
                     if (shownPlaces.isNotEmpty()) {
@@ -318,6 +323,7 @@ fun ExploreScreen(vm: BucksViewModel, onMenu: () -> Unit, onMessages: () -> Unit
                             items(shownPlaces, key = { it.kind + it.id }) { r -> PlaceCard(vm, r) { r.listingId?.let(onListing) } } } }
                         item(key = "places-gap") { Spacer(Modifier.height(10.dp)) }
                     }
+                    if (showPeople) item(key = "people-may-know") { ExplorePeopleRow(vm, pymk, notNow) }
                     val fromSyncs = list.filter { it.recommenders > 0 }; val others = list.filter { it.recommenders <= 0 }
                     if (kind == "NEARBY") item(key = "nearby-note") { Muted(stringResource(R.string.gl_nearby_note), Modifier.padding(horizontal = Gutter, vertical = 4.dp)) }
                     if (kind == "ALL" && fromSyncs.isEmpty() && popular.isNotEmpty() && q.isBlank()) {

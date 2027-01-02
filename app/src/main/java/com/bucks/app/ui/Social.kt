@@ -142,6 +142,8 @@ class Social(private val scope: CoroutineScope, private val repo: BucksRepositor
         closeFriends = Backend.closeFriends().toSet()
     }
     fun refreshSuggestions() = go { suggestions = Backend.suggestPeople(here) }
+    /** For optional rows (Explore's People you may know): a failed read just leaves the row out, no toast. */
+    fun refreshSuggestionsQuietly() = scope.launch { runCatching { Backend.suggestPeople(here) }.onSuccess { suggestions = it } }
     /** Sync by Bucks ID, typed or scanned. */
     fun syncWithCode(code: String) = go { val p = Backend.profileByCode(code) ?: run { toast(Str.get(R.string.g5_id_not_found, code.uppercase())); return@go }; if (p.id == me?.id) { toast(Str.get(R.string.g5_id_own)); return@go }
         // An ID card lapses a year after issue; the owner renews it in one tap from Menu > Bucks Pro.

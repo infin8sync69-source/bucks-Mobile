@@ -62,6 +62,8 @@ public final class AppSession: DispatchHost {
     public private(set) var needsBirthDate = false
     /// Under 18 with no guardian consent yet: the guardian step comes before anything else (Safety.pendingStep on Android).
     public private(set) var needsGuardian = false
+    /// My age band from the server (CHILD, TEEN, ADULT or UNKNOWN); nil until read. Explore shows "People you may know" to adults only.
+    public private(set) var ageBand: String?
     /// The Terms version I still have to accept (new on iOS, or changed since I accepted): TermsScreen comes before anything else.
     public private(set) var termsNeeded: String?
     /// Set on this phone once a date of birth below the sign-up age was entered; the app stays closed to it (as on Android).
@@ -193,7 +195,7 @@ public final class AppSession: DispatchHost {
                 phase = (p.name.isEmpty && (user?.name.isEmpty ?? true)) ? .needsProfile : .ready
                 dispatch.startDriversFeed(); dispatch.resume(); social.signedIn(); registerPushIfSignedIn()
                 // A failed read asks again at the next launch rather than locking someone out on a bad connection.
-                if let s = try? await Backend.shared.mySafety() { needsBirthDate = !s.birthDateSet; needsGuardian = s.guardianConsent == false }
+                if let s = try? await Backend.shared.mySafety() { needsBirthDate = !s.birthDateSet; needsGuardian = s.guardianConsent == false; ageBand = s.ageBand }
                 if let t = try? await Backend.shared.termsStatus(), t.needed { termsNeeded = t.current }
                 Task { await refreshProStatus() }
                 return
@@ -247,7 +249,7 @@ public final class AppSession: DispatchHost {
     }
 
     public func setBirthDate(_ isoDate: String) async -> String? {
-        do { let band = try await Backend.shared.setBirthDate(isoDate); needsBirthDate = false; needsGuardian = band == "TEEN" || band == "CHILD"; return nil }
+        do { let band = try await Backend.shared.setBirthDate(isoDate); needsBirthDate = false; ageBand = band; needsGuardian = band == "TEEN" || band == "CHILD"; return nil }
         catch {
             if errorCode(error) == "BK_NOT_ELIGIBLE" || friendlyError(error).lowercased().contains("not eligible") {
                 defaults.set(true, forKey: "ageBlocked"); ageBlocked = true
@@ -302,7 +304,7 @@ public final class AppSession: DispatchHost {
     private func clearLocalState() {
         // Cart, orders, search results, listings, jobs, chats and the feed belong to the person who signed out, not the next account on this phone.
         commerce.signedOut(); discover.signedOut(); listings.signedOut(); services.signedOut(); jobs.signedOut(); social.signedOut(); chat.signedOut(); feed.clear()
-        me = nil; user = nil; names = [:]; photos = [:]; fareConfig = [:]; reviewAnchor = nil; proStatus = nil; needsBirthDate = false; needsGuardian = false; termsNeeded = nil; shareTarget = nil; reportTarget = nil; tempPhone = ""; otpStatus = ""; rideDest = nil; ridePickup = nil; pending = nil; earningsToday = 0
+        me = nil; user = nil; names = [:]; photos = [:]; fareConfig = [:]; reviewAnchor = nil; proStatus = nil; needsBirthDate = false; needsGuardian = false; ageBand = nil; termsNeeded = nil; shareTarget = nil; reportTarget = nil; tempPhone = ""; otpStatus = ""; rideDest = nil; ridePickup = nil; pending = nil; earningsToday = 0
         defaults.removeObject(forKey: "storedUser")
         Task { await MediaCache.clear() }   // signed links and kept pictures (private chat and post media) go with the account
     }
