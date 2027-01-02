@@ -9,6 +9,22 @@ public enum ServiceGate {
         return state.state == "LOCKED" || state.state == "SOON"
     }
 
+    /// What Home's "Book ride" does: book the ride service `key` ("AUTO" or "TAXI"), or, when `closed`, show that service's lock sheet.
+    public struct Ride: Equatable {
+        public let key: String
+        public let closed: Bool
+        public init(key: String, closed: Bool) { self.key = key; self.closed = closed }
+    }
+
+    /// Home's "Book ride" (QA BUG-079 follow-up). It is locked only when neither Auto nor Cab is open here. When only the kind the
+    /// rider last picked (`current`: "AUTO", "TAXI", or anything else for a bike) is closed, it books the other one. Same rule as Android.
+    public static func ride(current: String, autoClosed: Bool, cabClosed: Bool) -> Ride {
+        if autoClosed && cabClosed { return Ride(key: current == "TAXI" ? "TAXI" : "AUTO", closed: true) }
+        if current == "AUTO" && autoClosed { return Ride(key: "TAXI", closed: false) }
+        if current == "TAXI" && cabClosed { return Ride(key: "AUTO", closed: false) }
+        return Ride(key: current, closed: false)
+    }
+
     /// The lock sheet's explanation. With one provider enough (the pilot) "opens once 1 … are live" read badly. Same copy as Android.
     public static func lockedBody(noun: String, minSupply: Int, radius: String) -> String {
         minSupply == 1

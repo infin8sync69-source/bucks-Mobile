@@ -73,6 +73,14 @@ struct HomeScreen: View {
     @State private var assistantSeed = ""
     /// The nudge card, until Not now or one of its buttons this launch.
     @State private var nudgeOpen = true
+    /// QA BUG-079 follow-up: "Book ride" follows which ride services are open here, like the Auto and Cab tiles on Services. With
+    /// neither open it shows a padlock and opens the lock sheet (Notify me, List it); with only one open it books that one. Same as Android.
+    @State private var rideLock: ServiceDef?
+    private func rideClosed(_ key: String) -> Bool { session.cloud && ServiceGate.closed(session.services.state(key), loaded: session.services.loaded) }
+    private var rideGate: ServiceGate.Ride {
+        ServiceGate.ride(current: session.rideKind == .cab ? "TAXI" : "AUTO", autoClosed: rideClosed("AUTO"), cabClosed: rideClosed("TAXI"))
+    }
+    private var rideSpotKey: String { session.hereKnown ? "\(Int(session.here.lat * 200)),\(Int(session.here.lng * 200))" : "none" }
 
     private var d: Dispatch { session.dispatch }
 
@@ -225,6 +233,12 @@ struct HomeScreen: View {
         .onAppear { d.mapShown(); d.startDriversFeed() }
         .onDisappear { d.mapHidden() }
         .sheet(isPresented: $showOnline) { OnlineSheet(onEarnings: { router.push(.vehicleStats) }) }
+        .task(id: "services-\(rideSpotKey)") { if session.cloud && session.hereKnown { session.services.refresh() } }
+        .sheet(item: $rideLock) { def in
+            ServiceLockSheet(def: def, onDismiss: { rideLock = nil },
+                             onList: { rideLock = nil; router.push(.vehicles) },
+                             onRecommend: { rideLock = nil; router.push(.recommendScan) })
+        }
         .sheet(isPresented: $showActivity) { ActivitySheet(items: activityItems(session)) { item in showActivity = false; router.push(item.route) } }
         .sheet(isPresented: $showAssistant) {
             HomeAssistantSheet(
@@ -386,18 +400,21 @@ struct HomeScreen: View {
                 Spacer(minLength: 0)
                 if !session.providerOnline && session.canGoOnline { goOnlinePill }
                 else {
+                    let gate = rideGate
                     Button {
-                        session.startRide(); router.push(.destination)
+                        if gate.closed { rideLock = serviceDef(gate.key) }
+                        else { startRide(session, router, kind: gate.key == "TAXI" ? .cab : .auto) }
                     } label: {
                         HStack(spacing: 4) {
-                            Image(systemName: "car.fill").font(.system(size: 12))
+                            Image(systemName: gate.closed ? "lock.fill" : "car.fill").font(.system(size: 12))
                             Text("Book ride").bucks(.labelMedium).fontWeight(.bold)
                         }
-                        .foregroundStyle(BucksColor.onSurface)
+                        .foregroundStyle(gate.closed ? BucksColor.glassMuted : BucksColor.onSurface)
                         .padding(.horizontal, 12).frame(minHeight: 36)
                         .background(Capsule().fill(BucksColor.glassWash))
                         .frame(minHeight: 44).contentShape(Rectangle())
                     }.buttonStyle(.plain)
+                    .accessibilityLabel(gate.closed ? "Book ride, not open near you yet" : "Book ride")
                 }
             }.padding(.horizontal, 6)
 
