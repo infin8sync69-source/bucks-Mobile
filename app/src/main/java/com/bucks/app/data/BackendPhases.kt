@@ -35,7 +35,7 @@ object Features {
     const val BOOKINGS = "app_bookings"          // Phase 2: book with offers (people, goods, rent, equipment)
     const val FLEET = "app_fleet"                // Phase 2: vehicle uses, areas, prices, jobs, fleet dashboard
     const val COUNTRIES = "app_countries"        // Global: countries, currencies, address formats
-    val ALL = listOf(FEED_V2, EXPLORE_V2, SEARCH_V2, SOCIAL_PREFS, PAGE_SYNC, PERSON_TRUST, BOOKINGS, FLEET, COUNTRIES) + SocialWave.ALL + ScamShield.SWITCH + NudityRules.SWITCH
+    val ALL = listOf(FEED_V2, EXPLORE_V2, SEARCH_V2, SOCIAL_PREFS, PAGE_SYNC, PERSON_TRUST, BOOKINGS, FLEET, COUNTRIES) + SocialWave.ALL + ScamShield.SWITCH + Translate.SWITCHES + NudityRules.SWITCH
 
     var on by mutableStateOf<Set<String>>(emptySet()); private set
     fun has(key: String) = key in on

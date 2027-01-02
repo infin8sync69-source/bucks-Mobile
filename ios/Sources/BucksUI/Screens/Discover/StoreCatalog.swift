@@ -261,7 +261,8 @@ struct StoreProducts: View {
 
     /// Recommend / not-recommend counts for every product in one call; the cards show the share that recommend.
     private func loadRatings(_ listingId: String) async {
-        let rows = (try? await Backend.shared.productRatings(listingId)) ?? []
+        // A failed read keeps the counts already shown rather than blanking every card.
+        guard let rows = try? await Backend.shared.productRatings(listingId) else { return }
         ratings = Dictionary(rows.map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
     }
 
@@ -548,6 +549,9 @@ private struct ProductFeedback: View {
     @State private var busy = false
     @State private var comments: [ProductComment]?
     @State private var more = false
+    /// A failed page says so with Try again (kept comments stay), never "no comments yet".
+    @State private var loadFailed = false
+    @State private var failedBefore: String?
 
     var body: some View {
         let mine = rating?.mine
@@ -600,8 +604,9 @@ private struct ProductFeedback: View {
     }
 
     @ViewBuilder private var commentList: some View {
+        if loadFailed { LoadFailedBar(kept: !(comments ?? []).isEmpty) { Task { await load(before: failedBefore) } }.padding(.top, 12) }
         if let list = comments {
-            if list.isEmpty { Muted("No comments yet.").padding(.top, 12) }
+            if list.isEmpty { if !loadFailed { Muted("No comments yet.").padding(.top, 12) } }
             else {
                 VStack(alignment: .leading, spacing: 14) {
                     ForEach(Array(list.enumerated()), id: \.offset) { _, c in
@@ -623,7 +628,7 @@ private struct ProductFeedback: View {
                 }.padding(.top, 12)
                 if more, let last = list.last { GhostButton("Show more comments") { Task { await load(before: last.updatedAt) } }.padding(.top, 12) }
             }
-        } else {
+        } else if !loadFailed {
             VStack(spacing: 14) {
                 ForEach(0..<2, id: \.self) { _ in HStack(alignment: .top, spacing: 10) { SkeletonBox(radius: 18).frame(width: 36, height: 36); SkeletonLines(lines: 2) } }
             }.padding(.top, 14)
@@ -631,7 +636,9 @@ private struct ProductFeedback: View {
     }
 
     private func load(before: String? = nil) async {
-        let page = (try? await Backend.shared.productComments(listingId: listing.id, key: product.key, before: before)) ?? []
+        let page: [ProductComment]
+        do { page = try await Backend.shared.productComments(listingId: listing.id, key: product.key, before: before); loadFailed = false }
+        catch is CancellationError { return } catch { loadFailed = true; failedBefore = before; return }
         comments = before == nil ? page : (comments ?? []) + page
         more = page.count >= 20
     }

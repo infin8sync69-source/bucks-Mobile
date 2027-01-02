@@ -3,10 +3,12 @@ package com.bucks.app.ui.screens
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -37,6 +39,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.bucks.app.R
 import com.bucks.app.data.Features
 import com.bucks.app.data.ProfileRow
@@ -50,7 +53,7 @@ import com.bucks.app.ui.theme.status
 
 /**
  * You Pro Hub (opened from Home's top-left profile icon, mirroring iOS `YouHubView`):
- * Bucks Pro ID card with QR and "Public profile" switch, 3 quick tiles (My listings, Orders, Payment QR),
+ * Bucks Pro card (QR, licence ID to copy, validity bar and "Renew licence"), 3 quick tiles (My listings, Orders, Payment QR),
  * onboarding card before becoming a Pro, grouped shortcuts for vehicles, skills, business, jobs, invites,
  * Fleet/Vehicle jobs, Activity, Settings, Help, and Log out.
  */
@@ -111,17 +114,17 @@ fun YouHubScreen(
         ) {
             me?.let { row ->
                 YouProLicenceCard(
+                    vm = vm,
                     me = row,
                     name = name,
                     area = area,
                     primaryLicence = upfrontLicence ?: primaryLicence,
                     extraLicenceCount = (licences.size - 1).coerceAtLeast(0),
-                    onCard = { onOpen(Routes.BUCKS_ID) },
                     onShowQr = {
                         qrSheetScanTab = false
                         showQrSheet = true
                     },
-                    onPublicProfile = onPublicProfile,
+                    onRenew = { onOpen(Routes.PRO_ONBOARD) },
                 )
             }
 
@@ -212,8 +215,6 @@ fun YouHubScreen(
                 // Posts saved from the share drawer (social wave 1), once Save is switched on.
                 if (com.bucks.app.data.SocialWave.saves) HubMenuRow(stringResource(R.string.sw_saved_title), icon = Icons.Rounded.Bookmark) { onOpen(Routes.SAVED) }
                 Divider()
-                HubMenuRow(stringResource(R.string.you_row_licence), badge = primaryLicence?.planLabel, badgeGood = true) { onOpen(Routes.BUCKS_ID) }
-                Divider()
                 HubMenuRow(stringResource(R.string.you_row_invites), count = vm.myListings.pendingCount) { onOpen(Routes.INVITES) }
                 Divider()
                 HubMenuRow("Refer & invite", icon = Icons.Rounded.PersonAddAlt1) { onOpen(Routes.REFERRALS) }
@@ -258,29 +259,38 @@ fun YouHubScreen(
     }
 }
 
+/** Bucks Pro card colours: near-black with silver text and a champagne accent, the same in light and dark mode (iOS `ProCardInk`). */
+private object ProCardInk {
+    val top = Color(0xFF1A1A1D)
+    val bottom = Color(0xFF0A0A0B)
+    val hairline = Color.White.copy(alpha = 0.14f)
+    val text = Color(0xFFF5F5F7)
+    val silver = Color(0xFFB8B8BE)
+    val champagne = Color(0xFFD9C7A3)
+    val track = Color.White.copy(alpha = 0.12f)
+    val low = Color(0xFFE2A9A3)
+}
+
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun YouProLicenceCard(
+    vm: BucksViewModel,
     me: ProfileRow,
     name: String,
     area: String,
     primaryLicence: com.bucks.app.data.LicenceRow?,
     extraLicenceCount: Int,
-    onCard: () -> Unit,
     onShowQr: () -> Unit,
-    onPublicProfile: () -> Unit,
+    onRenew: () -> Unit,
 ) {
-    val qr = remember(me.shortCode) { qrBitmap(BucksQr.forBucksId(me.shortCode), 280) }
+    val ctx = LocalContext.current
+    val qr = remember(me.shortCode) { qrBitmap(BucksQr.forBucksId(me.shortCode), 400) }
     val proStatus = com.bucks.app.data.ProState.status
     val proAccess = com.bucks.app.data.ProState.access
-    val limit = proAccess.freeOrdersLimit.coerceAtLeast(1)
-    val remaining = proAccess.ordersRemaining.coerceAtLeast(0)
-    val remainingFraction = (remaining.toFloat() / limit.toFloat()).coerceIn(0f, 1f)
-    val statusText = when {
-        proAccess.paidActive -> "Active · ${proStatus?.planLabel ?: "Bucks Pro"}"
-        proAccess.subscriptionRequired -> "0 left · Renewal notice"
-        primaryLicence != null -> "${primaryLicence.planLabel} · ${primaryLicence.state.lowercase().replaceFirstChar { it.uppercase() }}"
-        else -> "$remaining left · Active"
-    }
+    val validity = com.bucks.app.data.proValidity(proAccess, proStatus)
+    val statusText = com.bucks.app.data.proStatusPill(proAccess, primaryLicence?.planLabel, primaryLicence?.state)
+    val copiedMsg = stringResource(R.string.g8_bucks_id_copied)
+    val copyLabel = stringResource(R.string.g8_copy_id)
     val sub = buildString {
         if (primaryLicence != null) {
             append(primaryLicence.subject.ifBlank { primaryLicence.planLabel })
@@ -288,105 +298,110 @@ private fun YouProLicenceCard(
             append(prettyLicenceCode(primaryLicence.code))
             if (extraLicenceCount > 0) append(" +$extraLicenceCount")
         } else {
-            append(if (proAccess.paidActive) "Bucks Pro Licence" else "Starter Licence")
-            if (area.isNotBlank()) append(" · $area")
+            append(area)
         }
     }
-    val validityValue = if (proAccess.paidActive) {
-        "Till ${licenceDay(proStatus?.validTill)}"
-    } else {
-        "$remaining / $limit orders"
+    val copyId = {
+        (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Bucks ID", me.shortCode))
+        vm.toast(copiedMsg)
     }
+    val shape = RoundedCornerShape(24.dp)
 
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
-            .background(Brush.linearGradient(listOf(Color(0xFF811FF0), Color(0xFF5B12C8), Color(0xFF4A0AA6))))
-            .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(24.dp))
-            .clickable(role = Role.Button, onClick = onCard).padding(18.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        Modifier.fillMaxWidth().clip(shape)
+            .background(Brush.linearGradient(listOf(ProCardInk.top, ProCardInk.bottom)))
+            .border(1.dp, ProCardInk.hairline, shape)
+            .padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Icon(Icons.Rounded.WorkspacePremium, null, Modifier.size(18.dp), tint = Color(0xFFFDE047))
+            Icon(Icons.Rounded.WorkspacePremium, null, Modifier.size(16.dp), tint = ProCardInk.champagne)
             Text(
-                "BUCKS LICENCE",
-                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                color = Color.White.copy(alpha = 0.88f),
+                "BUCKS PRO",
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = 2.sp),
+                color = ProCardInk.silver,
                 modifier = Modifier.weight(1f)
             )
-            Box(Modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.18f)).padding(horizontal = 10.dp, vertical = 4.dp)) {
-                Text(statusText, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = Color.White, maxLines = 1)
+            val renew = proAccess.subscriptionRequired && !proAccess.paidActive
+            Box(
+                Modifier.clip(CircleShape)
+                    .border(1.dp, if (renew) ProCardInk.champagne.copy(alpha = 0.6f) else ProCardInk.hairline, CircleShape)
+                    .padding(horizontal = 10.dp, vertical = 4.dp)
+            ) {
+                Text(
+                    statusText,
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = if (renew) ProCardInk.champagne else ProCardInk.text,
+                    maxLines = 1
+                )
             }
         }
 
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             Avatar(initials(name).ifBlank { "?" }, size = 48, photoUrl = me.photoUrl)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(name, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(sub, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.82f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(name, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = ProCardInk.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (sub.isNotBlank()) {
+                    Text(sub, style = MaterialTheme.typography.bodySmall, color = ProCardInk.silver, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
             }
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-                modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClick = onShowQr)
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.clip(RoundedCornerShape(16.dp)).clickable(role = Role.Button, onClickLabel = "Show Sync QR code", onClick = onShowQr)
             ) {
-                Box(Modifier.size(68.dp).clip(RoundedCornerShape(12.dp)).background(Color.White).padding(5.dp)) {
+                Box(Modifier.size(92.dp).clip(RoundedCornerShape(16.dp)).background(Color.White).padding(8.dp)) {
                     Image(qr.asImageBitmap(), "Sync QR code", Modifier.fillMaxSize(), filterQuality = FilterQuality.None)
                 }
-                Text("Sync QR", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold), color = Color.White.copy(alpha = 0.9f))
+                Text("Sync QR", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold), color = ProCardInk.silver)
             }
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-            Column {
-                Text("LICENCE ID", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.68f))
-                Text(pretty(me.shortCode), style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace), color = Color.White)
-            }
-            Column(Modifier.weight(1f)) {
-                Text("VALIDITY", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.68f))
-                Text(validityValue, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold), color = Color.White)
-            }
-        }
-
-        if (!proAccess.paidActive) {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                LinearProgressIndicator(
-                    progress = { remainingFraction },
-                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape),
-                    color = if (remaining > 0) Color(0xFF86EFAC) else Color(0xFFFCA5A5),
-                    trackColor = Color.White.copy(alpha = 0.22f)
-                )
+        Column(
+            Modifier.clip(RoundedCornerShape(10.dp))
+                .combinedClickable(role = Role.Button, onClickLabel = copyLabel, onLongClickLabel = copyLabel, onLongClick = copyId, onClick = copyId),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text("LICENCE ID", style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.5.sp), color = ProCardInk.silver)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    if (proAccess.subscriptionRequired) "100 successful orders used · Tap to view renewal options"
-                    else "Auto-deducts 1 on each successful order (${proAccess.ordersUsed} completed)",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.White.copy(alpha = 0.78f)
+                    pretty(me.shortCode),
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace, letterSpacing = 3.sp),
+                    color = ProCardInk.text,
+                    maxLines = 1
                 )
+                Icon(Icons.Rounded.ContentCopy, null, Modifier.size(14.dp), tint = ProCardInk.silver)
             }
         }
 
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Surface(
-                shape = CircleShape,
-                color = Color.White.copy(alpha = 0.18f),
-                modifier = Modifier.clip(CircleShape).clickable(role = Role.Button, onClick = onShowQr)
-            ) {
-                Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Icon(Icons.Rounded.QrCodeScanner, null, Modifier.size(16.dp), tint = Color.White)
-                    Text("Scan / QR", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold), color = Color.White)
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("VALIDITY", style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.5.sp), color = ProCardInk.silver, modifier = Modifier.weight(1f))
+                Text(validity.value, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold), color = ProCardInk.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Box(Modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(ProCardInk.track)) {
+                if (validity.fraction > 0f) {
+                    Box(
+                        Modifier.fillMaxWidth(validity.fraction).fillMaxHeight().clip(CircleShape)
+                            .background(if (validity.fraction > 0.1f) ProCardInk.champagne else ProCardInk.low)
+                    )
                 }
             }
-            Spacer(Modifier.weight(1f))
-            Surface(shape = CircleShape, color = Color.White, modifier = Modifier.clip(CircleShape).clickable(role = Role.Button, onClick = onPublicProfile)) {
+        }
+
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            Surface(shape = CircleShape, color = ProCardInk.text, modifier = Modifier.clip(CircleShape).clickable(role = Role.Button, onClick = onRenew)) {
                 Text(
-                    stringResource(R.string.you_public_profile),
+                    stringResource(R.string.you_renew_licence),
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                    color = Color(0xFF4A0AA6),
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                    color = ProCardInk.bottom,
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 9.dp)
                 )
             }
         }
     }
 }
+
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

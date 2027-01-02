@@ -191,6 +191,7 @@ struct ChatScreen: View {
     @ViewBuilder private func messageActions(_ m: MessageRow) -> some View {
         Button("Reply") { startReply(m) }
         if canForward(m) { Button("Forward") { forwarding = m } }
+        if let t = translateAction(m.id, m.body) { Button(t.label) { t.run() } } // Translate (wave 2)
         if hasText(m) { Button("Copy text") { copy(m.body) } }
         if m.senderId == meId {
             Button("Message info") { infoFor = m }
@@ -289,6 +290,7 @@ struct ChatScreen: View {
                                                   plans: plans, onPlanFocus: { jump(to: m.id, proxy) })
                                         .id(m.id).padding(.top, first ? 6 : 2)
                                     ScamShieldBanner(m: m, indent: kind != "DIRECT")   // Scam Shield (Brief 4): incoming only, behind scam_shield_on
+                                    TranslateNote(id: m.id, text: m.body, eligible: m.card == nil && m.deletedAt == nil, mine: mine, indent: kind != "DIRECT") // Translate (wave 2)
                                 }
                             }
                         }
@@ -622,7 +624,7 @@ private struct MessageBubble: View {
         let attachment = m.deletedAt == nil ? ChatAttachment(m.attachment) : nil
         let shape = bubbleShape(mine: mine, first: first, last: last)
         // With a card, only the note shows: the last line (title and link) is for older builds.
-        let shownBody = card.map { CardText.note(m.body, ref: $0) } ?? m.body.trimmingCharacters(in: .whitespacesAndNewlines)
+        let shownBody = card.map { CardText.note(m.body, ref: $0) } ?? TranslateCenter.shared.shown(m.id, m.body).trimmingCharacters(in: .whitespacesAndNewlines) // Translate (wave 2)
         HStack(alignment: .bottom, spacing: 0) {
             if mine { Spacer(minLength: 40) }
             if !mine && group {

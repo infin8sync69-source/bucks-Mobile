@@ -117,8 +117,10 @@ private fun CloudPersonalProfile(vm: BucksViewModel, onEditProfile: () -> Unit, 
         when (tab) {
             ProfileTab.FEED -> {
                 val pp = posts; val rows = pp?.rows
+                if (pp?.failed == true) LoadFailedBar(kept = !rows.isNullOrEmpty(), Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 6.dp)) { scope.launch { pp.load() } }
                 when {
-                    pp == null || rows == null -> com.bucks.app.ui.screens.manage.CenteredLoading()
+                    pp == null -> com.bucks.app.ui.screens.manage.CenteredLoading()
+                    rows == null -> if (!pp.failed) com.bucks.app.ui.screens.manage.CenteredLoading()
                     rows.isEmpty() -> Muted(stringResource(R.string.g5_posts_empty), Modifier.padding(Gutter))
                     else -> rows.forEach { p -> CloudPostCard(vm, p, onVote = { v -> scope.launch { pp.vote(p, v) } }, onComments = { comments = p.id },
                         onDelete = { social.deletePost(p.id); pp.rows = rows.filterNot { it.id == p.id } }) }
