@@ -110,10 +110,7 @@ class Discover(private val scope: CoroutineScope, private val social: Social, pr
 
     private fun go(block: suspend () -> Unit) = scope.launch { try { block() } catch (e: CancellationException) { throw e } catch (e: Exception) { toast(friendly(e)) } }
     /** Our own database errors come back wrapped; show just the sentence we wrote. */
-    private fun friendly(e: Exception): String {
-        val m = e.message ?: return Str.get(R.string.g2_error_generic)
-        return Regex("\"message\"\\s*:\\s*\"([^\"]+)\"").find(m)?.groupValues?.get(1) ?: m.substringAfter("message: ", m).substringBefore("\n").take(140)
-    }
+    private fun friendly(e: Exception): String = com.bucks.app.data.friendlyError(e, Str.get(R.string.g2_error_generic))
 
     // ---------- search ----------
     /**

@@ -5,7 +5,7 @@ import Testing
 @Suite struct PushRouteTests {
     @Test func safeRouteKeepsOnlyRoutesTheAppCanOpen() {
         for r in ["home", "feed", "sync", "messages", "invites", "my/orders", "my/applications", "my/listings", "my/vehicles", "jobs-near", "bucks-id"] { #expect(Push.safeRoute(r) == r) }
-        for r in ["chat/abc", "cloud-order/9", "orders-for/L1", "delivery/t1", "moments/u1", "l/L1", "listing/L1", "job/j1", "jobs-of/L1", "members/L1", "studio/L1", "listing-docs/L1", "post/p1", "page_sync/L1", "booking/b1", "plan/p1"] { #expect(Push.safeRoute(r) == r) }
+        for r in ["chat/abc", "cloud-order/9", "orders-for/L1", "delivery/t1", "moments/u1", "l/L1", "listing/L1", "job/j1", "jobs-of/L1", "members/L1", "studio/L1", "listing-docs/L1", "post/p1", "page_sync/L1", "booking/b1", "plan/p1", "person/u1"] { #expect(Push.safeRoute(r) == r) }
     }
     @Test func safeRouteRefusesAnythingElse() {
         #expect(Push.safeRoute(nil) == nil); #expect(Push.safeRoute("") == nil); #expect(Push.safeRoute("   ") == nil)
@@ -81,5 +81,31 @@ extension DispatchTests {
         await Push.shared.register("fcm-B")
         #expect(FakeServer.calls.count == before)
         Push.shared.provider = nil
+    }
+}
+
+/// Tapping an alert opens the exact person or moment when the row says which. Same cases as Android's AlertRouteTest.
+@Suite struct AlertRouteTests {
+    let id = "0190a3f2-1c2d-7e3f-8a9b-0c1d2e3f4a5b"
+    @Test func aSyncAlertOpensThePerson() { #expect(Push.tapRoute(open: "person/\(id)", route: "sync") == "person/\(id)") }
+    @Test func aReactionOpensTheAuthorsMoments() { #expect(Push.tapRoute(open: "moments/\(id)", route: "feed") == "moments/\(id)") }
+    @Test func anOlderRowFallsBackToItsRoute() {
+        #expect(Push.tapRoute(open: nil, route: "sync") == "sync")
+        #expect(Push.tapRoute(open: "", route: "post/\(id)") == "post/\(id)")
+    }
+    @Test func anUnknownOpenRouteFallsBackToo() {
+        #expect(Push.tapRoute(open: "somewhere/else", route: "sync") == "sync")
+        #expect(Push.tapRoute(open: "person/", route: "feed") == "feed")
+    }
+    @Test func nothingKnownOpensNothing() {
+        #expect(Push.tapRoute(open: nil, route: nil) == nil)
+        #expect(Push.tapRoute(open: "https://evil.example", route: "javascript:x") == nil)
+    }
+    @Test func aNotificationRowReadsItsOpenRoute() throws {
+        let json = #"{"id":"n1","kind":"SYNC_REQUEST","title":"Asha wants to sync with you","route":"sync","open_route":"person/p1","created_at":"2027-01-02T00:00:00Z"}"#
+        let row = try Backend.decoder.decode(NotificationRow.self, from: Data(json.utf8))
+        #expect(row.openRoute == "person/p1"); #expect(row.route == "sync")
+        let old = try Backend.decoder.decode(NotificationRow.self, from: Data(#"{"id":"n2","kind":"SYNC_REQUEST","title":"x","route":"sync"}"#.utf8))
+        #expect(old.openRoute == nil)
     }
 }

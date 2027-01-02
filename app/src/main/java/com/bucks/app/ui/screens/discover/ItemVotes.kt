@@ -44,8 +44,7 @@ class ItemVotes internal constructor(private val listingId: String, private val 
                 if (mine == v) { if (comment.isNotBlank()) error(Str.get(R.string.gl_item_vote_has_comment)); Backend.clearProductRating(listingId, key) }
                 else Backend.rateProduct(listingId, key, v, comment)
             }.onFailure { e ->
-                vm.toast(Regex("\"message\"\\s*:\\s*\"([^\"]+)\"").find(e.message ?: "")?.groupValues?.get(1)
-                    ?: e.message?.takeIf { e is IllegalStateException } ?: Str.get(R.string.gl_item_vote_failed))
+                vm.toast(e.message?.takeIf { e is IllegalStateException } ?: com.bucks.app.data.friendlyError(e, Str.get(R.string.gl_item_vote_failed)))
             }
             ratings = runCatching { Backend.productRatings(listingId) }.getOrDefault(ratings.values.toList()).associateBy { it.key }
             busy = null

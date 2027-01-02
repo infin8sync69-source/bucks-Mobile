@@ -134,8 +134,10 @@ public final class FeedStore {
     }
 
     /// Uploads the attachments to the posts bucket (plus a JPEG poster frame for each video), then writes the post.
-    public func post(body: String, media: [Picked], visibility: String, area: String, listingId: String? = nil, isAsk: Bool = false) async {
-        guard let me else { return }
+    /// True once the post is up; a failed post is reported and answers false, so the composer can keep the words.
+    @discardableResult
+    public func post(body: String, media: [Picked], visibility: String, area: String, listingId: String? = nil, isAsk: Bool = false) async -> Bool {
+        guard let me else { return false }
         busy = true; defer { busy = false }
         do {
             var paths: [(path: String, mime: String)] = []
@@ -154,8 +156,9 @@ public final class FeedStore {
             }
             try await Backend.shared.post(me: me, body: body, media: paths, visibility: visibility, at: here, area: area, listingId: listingId, posters: posters, isAsk: isAsk)
             session.toast("Posted.")
-        } catch { report(error); return }
+        } catch { report(error); return false }
         await refreshFeed()
+        return true
     }
 
     /// Extracts a JPEG poster frame (~1 s into the clip) on device so Explore & Feed show instant video thumbnails.

@@ -26,6 +26,8 @@ create policy notifications_read on public.notifications for select to authentic
 drop policy if exists notifications_delete on public.notifications;
 create policy notifications_delete on public.notifications for delete to authenticated using (profile_id = (select public.me()));
 revoke insert, update on public.notifications from authenticated, anon;
+-- Where a newer app goes when the row is tapped (a person, a moment), when that is more precise than route. Old apps keep route.
+alter table public.notifications add column if not exists open_route text;
 
 -- One notification for one person; never for yourself.
 create or replace function public.push_note(p uuid, k text, t text, b text, r text) returns void
@@ -33,6 +35,14 @@ language plpgsql security definer set search_path = public, extensions as $$
 begin
   if p is null or p = public.me() then return; end if;
   insert into notifications (profile_id, kind, title, body, route) values (p, k, left(t, 120), left(coalesce(b, ''), 240), r);
+end $$;
+
+-- The same, with open_route: the exact thing to open (person/<id>, moments/<id>) for apps that know it; route stays for the rest.
+create or replace function public.push_note_to(p uuid, k text, t text, b text, r text, o text) returns void
+language plpgsql security definer set search_path = public, extensions as $$
+begin
+  if p is null or p = public.me() then return; end if;
+  insert into notifications (profile_id, kind, title, body, route, open_route) values (p, k, left(t, 120), left(coalesce(b, ''), 240), r, o);
 end $$;
 
 -- The same note for everyone who runs a listing (owner and admins), except the person who caused it.
@@ -51,9 +61,9 @@ $$;
 create or replace function public.note_sync() returns trigger language plpgsql security definer set search_path = public, extensions as $$
 begin
   if tg_op = 'INSERT' and new.status = 'PENDING' then
-    perform push_note(new.addressee_id, 'SYNC_REQUEST', pname(new.requester_id) || ' wants to sync with you', 'Accept to message each other and see each other''s posts.', 'sync');
+    perform push_note_to(new.addressee_id, 'SYNC_REQUEST', pname(new.requester_id) || ' wants to sync with you', 'Accept to message each other and see each other''s posts.', 'sync', 'person/' || new.requester_id);
   elsif tg_op = 'UPDATE' and new.status = 'ACCEPTED' and old.status = 'PENDING' then
-    perform push_note(new.requester_id, 'SYNC_ACCEPTED', pname(new.addressee_id) || ' accepted your sync request', 'You can message each other now.', 'sync');
+    perform push_note_to(new.requester_id, 'SYNC_ACCEPTED', pname(new.addressee_id) || ' accepted your sync request', 'You can message each other now.', 'sync', 'person/' || new.addressee_id);
   end if;
   return null;
 end $$;
@@ -128,7 +138,7 @@ do $$ begin
 end $$;
 
 -- ---------- grants ----------
-revoke execute on function public.push_note(uuid, text, text, text, text), public.push_note_team(uuid, text, text, text, text), public.pname(uuid),
+revoke execute on function public.push_note(uuid, text, text, text, text), public.push_note_to(uuid, text, text, text, text, text), public.push_note_team(uuid, text, text, text, text), public.pname(uuid),
   public.note_sync(), public.note_invite(), public.note_recommendation(), public.note_document(), public.note_review()
   from authenticated, anon, public;
 revoke execute on function public.mark_notifications_read(uuid[]) from anon, public;

@@ -145,7 +145,7 @@ fun PostToMomentScreen(vm: BucksViewModel, postId: String, onClose: () -> Unit) 
         social.namesFor(listOf(p.authorId)); post = p
         photo = firstPhotoPath(p)?.let { path -> withContext(Dispatchers.IO) { runCatching {
             val url = Backend.signedUrl("posts", path)
-            java.net.URL(url).openStream().use { s -> BitmapFactory.decodeStream(s, null, BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }) }
+            com.bucks.app.data.openTimed(url).use { s -> BitmapFactory.decodeStream(s, null, BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }) }
         }.getOrNull() } }
         full = photo != null
     }

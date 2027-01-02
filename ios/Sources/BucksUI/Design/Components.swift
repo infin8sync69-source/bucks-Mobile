@@ -330,6 +330,22 @@ public struct LoadError: View {
     }
 }
 
+/// A slim "couldn't load" line above a list, with Try again (Android's LoadFailedBar). `kept`: the rows below are from before.
+public struct LoadFailedBar: View {
+    let kept: Bool; let retry: () -> Void
+    public init(kept: Bool, retry: @escaping () -> Void) { self.kept = kept; self.retry = retry }
+    public var body: some View {
+        HStack(spacing: 8) {
+            Text(kept ? "Couldn't refresh. You may be offline. What you saw before is below." : "Couldn't load. You may be offline. Check your connection and try again.")
+                .bucks(.bodyMedium).frame(maxWidth: .infinity, alignment: .leading)
+            Button("Try again", action: retry).font(.bucks(.labelLarge)).frame(minHeight: 44)
+        }
+        .padding(.leading, 14).padding(.trailing, 8).padding(.vertical, 4)
+        .background(RoundedRectangle(cornerRadius: 12).fill(BucksColor.bad.opacity(0.14)))
+        .accessibilityElement(children: .combine)
+    }
+}
+
 // MARK: - Avatars, badges, pills, chips
 
 public struct Avatar: View {

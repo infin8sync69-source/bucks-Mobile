@@ -40,21 +40,54 @@ public func errorCode(_ e: Error) -> String? {
     return String(d[r])
 }
 
-/// Our own database errors come back wrapped; show just the sentence we wrote. Connection problems get one plain sentence instead of an exception name.
-public func friendlyError(_ e: Error) -> String {
-    if case BackendError.notSignedIn = e { return "You're signed out. Sign in again." }
-    if isTransportError(e) { return "Couldn't reach Bucks. Check your connection and try again." }
-    if case BackendError.http(_, let body) = e {
-        if let m = try? JSONDecoder().decode(PostgrestMessage.self, from: Data(body.utf8)).message, !m.isEmpty { return capitalised(m) }
-        let t = body.split(separator: "\n").first.map(String.init)?.prefix(140) ?? ""
-        return t.isEmpty ? "Something went wrong. Try again." : capitalised(String(t))
-    }
-    return "Something went wrong. Try again."
+/// Database wording that was never meant for people (a constraint, a policy, a missing function), by what it means to them. Same as Errors.kt.
+public enum RawDbText: Sendable { case duplicate, notAllowed, unavailable, tooLong, `internal` }
+
+/// What kind of raw database text `msg` is, or nil when it is a sentence we wrote ourselves (`raise exception '...'`).
+public func rawDbText(_ msg: String) -> RawDbText? {
+    let m = msg.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    if m.isEmpty { return nil }
+    if m.contains("duplicate key") { return .duplicate }
+    if m.contains("row-level security") || m.contains("permission denied for") || m.contains("insufficient_privilege") { return .notAllowed }
+    if m.contains("could not find the") || m.contains("schema cache") || m.range(of: "^(function|relation|column) .* does not exist", options: .regularExpression) != nil { return .unavailable }
+    if m.contains("value too long for type") { return .tooLong }
+    let internalHints = ["violates check constraint", "violates foreign key", "violates not-null", "null value in column", "invalid input syntax", "out of range", "jwt", "syntax error"]
+    if m.hasPrefix("{") || m.hasPrefix("<") || m.hasPrefix("pgrst") || internalHints.contains(where: { m.contains($0) }) { return .internal }
+    return nil
 }
 
-private func capitalised(_ s: String) -> String {
+/// The plain sentence for raw database text. Same copy as Android's strings_errors.xml.
+public func plainSentence(_ kind: RawDbText) -> String? {
+    switch kind {
+    case .duplicate: "That's already saved."
+    case .notAllowed: "You can't do that here."
+    case .unavailable: "This isn't available right now. Try again later."
+    case .tooLong: "That's too long. Shorten it and try again."
+    case .internal: nil
+    }
+}
+
+/// The sentence the server sent with its refusal (PostgREST's "message", else the first line of the body), or nil.
+public func serverSentence(_ e: Error) -> String? {
+    guard case BackendError.http(_, let body) = e else { return nil }
+    if let m = try? JSONDecoder().decode(PostgrestMessage.self, from: Data(body.utf8)).message, !m.isEmpty { return m }
+    let t = String(body.split(separator: "\n").first.map(String.init)?.prefix(140) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    return t.isEmpty ? nil : t
+}
+
+/// Our own database errors come back wrapped; show just the sentence we wrote. Connection problems get one plain sentence instead of
+/// an exception name, and raw database text (a constraint, a policy, a JSON body) gets a plain sentence too.
+public func friendlyError(_ e: Error, fallback: String = "Something went wrong. Try again.") -> String {
+    if case BackendError.notSignedIn = e { return "You're signed out. Sign in again." }
+    if isTransportError(e) { return "Couldn't reach Bucks. Check your connection and try again." }
+    guard let text = serverSentence(e) else { return fallback }
+    if let kind = rawDbText(text) { return plainSentence(kind) ?? fallback }
+    return capitalised(text, fallback: fallback)
+}
+
+private func capitalised(_ s: String, fallback: String) -> String {
     let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard let f = t.first else { return "Something went wrong. Try again." }
+    guard let f = t.first else { return fallback }
     return f.uppercased() + t.dropFirst()
 }
 

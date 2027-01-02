@@ -142,7 +142,7 @@ private fun ComposeFeedbackSheet(vm: BucksViewModel, onDismiss: () -> Unit, onPo
                 scope.launch {
                     runCatching { BackendFeedback.post(title.trim(), body.trim(), category) }
                         .onSuccess { Analytics.log(Analytics.FEEDBACK, "category" to category); vm.toast(Str.get(R.string.g4_fb_posted)); onPosted() }
-                        .onFailure { e -> vm.toast(Regex("\"message\"\\s*:\\s*\"([^\"]+)\"").find(e.message.orEmpty())?.groupValues?.get(1) ?: Str.get(R.string.g4_fb_post_failed)) }
+                        .onFailure { e -> vm.toast(com.bucks.app.data.friendlyError(e, Str.get(R.string.g4_fb_post_failed))) }
                     busy = false
                 }
             }

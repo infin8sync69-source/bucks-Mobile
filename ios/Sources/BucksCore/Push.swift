@@ -117,7 +117,9 @@ public final class Push {
         return routePrefixes.contains { r.hasPrefix($0) && r.count > $0.count } ? r : nil
     }
     public nonisolated static let exactRoutes: Set<String> = ["home", "feed", "sync", "messages", "invites", "my/orders", "my/applications", "my/listings", "my/vehicles", "jobs-near", "bucks-id"]
-    public nonisolated static let routePrefixes = ["call/", "room/", "chat/", "cloud-order/", "orders-for/", "delivery/", "moments/", "l/", "listing/", "job/", "jobs-of/", "members/", "studio/", "listing-docs/", "post/", "page_sync/", "booking/", "plan/"]
+    public nonisolated static let routePrefixes = ["call/", "room/", "chat/", "cloud-order/", "orders-for/", "delivery/", "moments/", "l/", "listing/", "job/", "jobs-of/", "members/", "studio/", "listing-docs/", "post/", "page_sync/", "booking/", "plan/", "person/"]
+    /// Where a tapped alert goes: the exact person or moment (`open`) when this app knows that route, else the general `route`. Same as Push.kt.
+    public nonisolated static func tapRoute(open: String?, route: String?) -> String? { safeRoute(open) ?? safeRoute(route) }
 }
 
 /// A tapped notification's route, waiting for the person to be signed in. The app delegate fills it; the shell opens it once and clears it.

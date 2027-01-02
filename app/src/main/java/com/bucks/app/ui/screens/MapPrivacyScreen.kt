@@ -27,7 +27,7 @@ fun MapPrivacyScreen(vm: BucksViewModel, onBack: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     val adult = vm.safety.band == "ADULT"
     fun load() = scope.launch { runCatching { allowed = MapBackend.consent(); posts = MapBackend.myPosts() }.onFailure { vm.toast(Str.get(R.string.g5_map_load_failed)) } }
-    fun friendly(e: Throwable) = e.message?.let { m -> Regex("\"message\"\\s*:\\s*\"([^\"]+)\"").find(m)?.groupValues?.get(1) } ?: Str.get(R.string.g5_something_wrong)
+    fun friendly(e: Throwable) = com.bucks.app.data.friendlyError(e, Str.get(R.string.g5_something_wrong))
     LaunchedEffect(Unit) { if (vm.safety.state == null) vm.safety.refresh(); load() }
     ContentColumn(Modifier.fillMaxHeight()) { BucksTopBar(stringResource(R.string.g5_map_title), onBack = onBack)
         Column(Modifier.verticalScroll(rememberScrollState()).padding(Gutter)) {

@@ -34,7 +34,8 @@ struct ChatAttachment: Hashable {
 enum NotificationRouteOpener {
     @MainActor static func open(_ raw: String, router: Router) {
         guard let r = Push.safeRoute(raw) else { return }
-        if r == "home" || r == "feed" { router.popToRoot(); return }
+        // "home" and "feed" are tabs: switch to the one named (popping to the current root left a "feed" alert on Home).
+        if let tab = PushRouting.tab(forPush: r) { router.select(tab); return }
         if r == "messages" { return }
         if let dest = PushRouting.route(forPush: r) { router.push(dest) }
     }

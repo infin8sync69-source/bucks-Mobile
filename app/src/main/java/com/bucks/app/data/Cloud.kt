@@ -73,16 +73,19 @@ object Cloud {
     private fun signIn(credential: PhoneAuthCredential, onSignedIn: () -> Unit, onError: (String) -> Unit) {
         auth.signInWithCredential(credential).addOnSuccessListener { onSignedIn() }.addOnFailureListener { onError(errorText(it)) }
     }
-    // The Firebase error code goes on the end so a tester can report it (e.g. ERROR_APP_NOT_AUTHORIZED means a missing SHA fingerprint).
+    // A wrong code, no signal and an expired code each get their own plain sentence. Only an unexpected failure carries the Firebase
+    // error code on the end, so a tester can report it (e.g. ERROR_APP_NOT_AUTHORIZED means a missing SHA fingerprint).
     private fun errorText(e: Exception): String {
         Log.w("BucksAuth", "phone sign-in failed", e)
-        val code = (e as? FirebaseAuthException)?.errorCode ?: e.message?.take(80)
-        val text = when (e) {
-            is FirebaseAuthInvalidCredentialsException -> Str.get(R.string.g1_auth_invalid)
-            is FirebaseTooManyRequestsException -> Str.get(R.string.g1_auth_too_many)
-            else -> Str.get(R.string.g1_auth_failed)
+        val code = (e as? FirebaseAuthException)?.errorCode
+        return when {
+            e is com.google.firebase.FirebaseNetworkException -> Str.get(R.string.g6_err_offline)
+            code == "ERROR_INVALID_VERIFICATION_CODE" -> Str.get(R.string.g8_otp_wrong)
+            code == "ERROR_SESSION_EXPIRED" || code == "ERROR_CODE_EXPIRED" -> Str.get(R.string.g1_auth_resend_needed)
+            e is FirebaseAuthInvalidCredentialsException -> Str.get(R.string.g1_auth_invalid)
+            e is FirebaseTooManyRequestsException -> Str.get(R.string.g1_auth_too_many)
+            else -> (code ?: e.message?.take(80)).let { c -> if (c.isNullOrBlank()) Str.get(R.string.g1_auth_failed) else "${Str.get(R.string.g1_auth_failed)} ($c)" }
         }
-        return if (code.isNullOrBlank()) text else "$text ($code)"
     }
     fun signOut() { if (enabled) auth.signOut() }
 

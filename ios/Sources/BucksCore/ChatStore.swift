@@ -9,6 +9,8 @@ public final class ChatStore {
     public init(session: AppSession) { self.session = session }
 
     public private(set) var inbox: [InboxRow] = []
+    /// The last inbox load failed: the list says so with a retry instead of "no conversations yet".
+    public private(set) var inboxFailed = false
     /// Notifications (Messages screen, second tab): what needs my attention besides chat.
     public private(set) var notes: [NotificationRow] = []
     /// True while a photo or file is uploading.
@@ -55,7 +57,7 @@ public final class ChatStore {
 
     public func refreshInbox() { go { await self.refreshInboxNow() } }
     func refreshInboxNow() async {
-        do { inbox = try await Backend.shared.inbox() } catch is CancellationError { return } catch { session.toast(friendlyError(error)); return }
+        do { inbox = try await Backend.shared.inbox(); inboxFailed = false } catch is CancellationError { return } catch { inboxFailed = true; session.toast(friendlyError(error)); return }
         await session.social.namesFor(inbox.compactMap(\.otherId))
         if let n = try? await Backend.shared.notifications() { notes = n }
         // The inbox is on this phone now: every sender's message counts as delivered (their second tick).
@@ -69,7 +71,17 @@ public final class ChatStore {
         notes = notes.map { var n = $0; if n.readAt == nil { n.readAt = "now" }; return n }
         go { try await Backend.shared.markNotificationsRead() }
     }
-    public func deleteNote(_ id: String) { notes.removeAll { $0.id == id }; go { try await Backend.shared.deleteNotification(id) } }
+    /// Gone from the list at once; a delete the server refused puts the alert back where it was.
+    public func deleteNote(_ id: String) {
+        guard let at = notes.firstIndex(where: { $0.id == id }) else { return }
+        let removed = notes.remove(at: at)
+        go { [weak self] in
+            do { try await Backend.shared.deleteNotification(id) } catch {
+                if let self, !(error is CancellationError), !self.notes.contains(where: { $0.id == id }) { self.notes.insert(removed, at: min(at, self.notes.count)) }
+                throw error
+            }
+        }
+    }
 
     // MARK: chat
 
@@ -146,8 +158,12 @@ public final class ChatStore {
         await session.social.namesFor(rows.map(\.profileId))
         return rows
     }
-    public func editMessage(_ id: String, body: String) { go { try await Backend.shared.editMessage(id, body: body) } }
-    public func deleteMessage(_ id: String) { go { try await Backend.shared.deleteMessage(id) } }
+    /// The chat shows an edit or delete at once; `onFailed` puts the message back when the server refused it (the error is toasted too).
+    public func editMessage(_ id: String, body: String, onFailed: @escaping @MainActor () -> Void = {}) { go { try await Self.orUndo(onFailed) { try await Backend.shared.editMessage(id, body: body) } } }
+    public func deleteMessage(_ id: String, onFailed: @escaping @MainActor () -> Void = {}) { go { try await Self.orUndo(onFailed) { try await Backend.shared.deleteMessage(id) } } }
+    private static func orUndo(_ undo: @MainActor () -> Void, _ block: () async throws -> Void) async throws {
+        do { try await block() } catch is CancellationError { throw CancellationError() } catch { undo(); throw error }
+    }
     public func mute(_ conv: String, on: Bool) {
         go {
             guard let p = self.me else { return }

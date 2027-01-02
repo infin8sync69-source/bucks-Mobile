@@ -71,11 +71,7 @@ class Safety(private val scope: CoroutineScope, private val toast: (String) -> U
         catch (e: Exception) { toast(friendly(e)) }
     }
 
-    private fun friendly(e: Throwable): String {
-        val m = e.message ?: return Str.get(R.string.g6_err_generic)
-        return Regex("\"message\"\\s*:\\s*\"([^\"]+)\"").find(m)?.groupValues?.get(1)?.replaceFirstChar { it.uppercase() }
-            ?: Str.get(R.string.g6_err_offline)
-    }
+    private fun friendly(e: Throwable): String = com.bucks.app.data.friendlyError(e)
 
     companion object { const val STEP_BIRTH = "birth"; const val STEP_GUARDIAN = "guardian" }
 }

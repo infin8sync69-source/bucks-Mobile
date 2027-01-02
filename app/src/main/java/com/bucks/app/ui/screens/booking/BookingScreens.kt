@@ -52,7 +52,7 @@ import kotlinx.serialization.json.jsonPrimitive
  * Instant rides and deliveries (request_ride, the driver ring, platform fares) are unchanged and stay where they are.
  */
 
-private fun errText(e: Throwable): String = Regex("\"message\"\\s*:\\s*\"([^\"]+)\"").find(e.message ?: "")?.groupValues?.get(1) ?: Str.get(R.string.g5_something_wrong)
+private fun errText(e: Throwable): String = com.bucks.app.data.friendlyError(e, Str.get(R.string.g5_something_wrong))
 
 /** The vehicle kinds that fit a use, in the order the customer sees them. */
 private fun kindsFor(use: String): List<String> = when (use) {

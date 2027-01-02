@@ -89,8 +89,7 @@ class Services(private val scope: CoroutineScope, private val social: Social, pr
     var reviewLoaded by mutableStateOf(false); private set
 
     private fun go(block: suspend () -> Unit) = scope.launch { try { block() } catch (e: CancellationException) { throw e } catch (e: Exception) { toast(friendly(e)) } }
-    private fun friendly(e: Exception): String = e.message?.lineSequence()?.firstOrNull()?.substringAfter("ERROR: ")?.takeIf { it.isNotBlank() && it.length < 160 }
-        ?.replaceFirstChar { it.uppercase() } ?: Str.get(R.string.g6_err_offline)
+    private fun friendly(e: Exception): String = com.bucks.app.data.friendlyError(e)
 
     fun state(key: String): ServiceState? = rows.firstOrNull { it.key == key }
 

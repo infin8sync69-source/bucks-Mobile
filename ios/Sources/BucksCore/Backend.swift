@@ -35,9 +35,12 @@ public final class Backend: @unchecked Sendable {
     private var identity: IdentityProvider?
     private let roleClaim = RoleClaim()
     private var session: URLSession = Backend.makeSession()
-    static func makeSession(protocolClasses: [AnyClass]? = nil) -> URLSession {
+    /// Uploads (chat files up to 25 MB, moments up to 30 MB, post videos) get 10 minutes in all: 60 seconds failed them on slow mobile data.
+    /// A stalled connection still fails after the per-request idle limit.
+    private var uploadSession: URLSession = Backend.makeSession(resource: 600, idle: 60)
+    static func makeSession(protocolClasses: [AnyClass]? = nil, resource: TimeInterval = 60, idle: TimeInterval = 20) -> URLSession {
         let c = URLSessionConfiguration.default
-        c.timeoutIntervalForRequest = 20; c.timeoutIntervalForResource = 60; c.waitsForConnectivity = false
+        c.timeoutIntervalForRequest = idle; c.timeoutIntervalForResource = resource; c.waitsForConnectivity = false
         if let protocolClasses { c.protocolClasses = protocolClasses }
         return URLSession(configuration: c)
     }
@@ -45,7 +48,9 @@ public final class Backend: @unchecked Sendable {
     /// Call once at launch. Until then (or without Firebase) `enabled` is false.
     public func configure(_ config: BackendConfig, identity: IdentityProvider?) { self.config = config; self.identity = identity }
     /// Tests: route every request through the given URLProtocol classes instead of the network.
-    public func useProtocolClasses(_ classes: [AnyClass]) { session = Backend.makeSession(protocolClasses: classes); RealtimeHub.live = false }
+    public func useProtocolClasses(_ classes: [AnyClass]) {
+        session = Backend.makeSession(protocolClasses: classes); uploadSession = Backend.makeSession(protocolClasses: classes, resource: 600, idle: 60); RealtimeHub.live = false
+    }
     public var enabled: Bool { (config?.isComplete ?? false) && identity != nil }
     public var uid: String? { identity?.uid }
 
@@ -190,10 +195,12 @@ public final class Backend: @unchecked Sendable {
         req.setValue("Bearer " + ((await accessToken()) ?? c.anonKey), forHTTPHeaderField: "Authorization")
         req.setValue(contentType, forHTTPHeaderField: "Content-Type"); req.setValue("false", forHTTPHeaderField: "x-upsert")
         do {
-            let (body, resp) = try await session.data(for: req)
+            let (body, resp) = try await uploadSession.data(for: req)
             guard let http = resp as? HTTPURLResponse else { throw BackendError.transport("no response") }
             guard (200...299).contains(http.statusCode) else { throw BackendError.http(status: http.statusCode, body: String(decoding: body, as: UTF8.self)) }
-        } catch let e as BackendError { throw e } catch is CancellationError { throw CancellationError() } catch { throw BackendError.transport(error.localizedDescription) }
+        } catch let e as BackendError { throw e } catch is CancellationError { throw CancellationError() }
+        catch let e as URLError where e.code == .cancelled { throw CancellationError() }   // a cancelled upload is not a lost connection
+        catch { throw BackendError.transport(error.localizedDescription) }
     }
     /// A link to a private file, good for an hour; one already made is reused while it has time left (MediaCache.swift).
     public func signedURL(bucket: String, path: String) async throws -> URL {

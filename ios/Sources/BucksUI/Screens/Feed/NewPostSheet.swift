@@ -124,12 +124,15 @@ struct NewPostForm: View {
                 let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
                 let area = session.user?.area.split(separator: ",").first.map(String.init) ?? ""
                 let media = photos, vis = visibility, lid = asListingId, ask = isAsk && asListingId == nil
-                if initialText == nil {
-                    UserDefaults.standard.removeObject(forKey: "bucks.postDraft.body")
-                    UserDefaults.standard.removeObject(forKey: "bucks.postDraft.vis")
+                // Closes only once the post is up: a failed post keeps the words and photos here to try again.
+                Task {
+                    guard await session.feed.post(body: body, media: media, visibility: vis, area: area, listingId: lid, isAsk: ask) else { return }
+                    if initialText == nil {
+                        UserDefaults.standard.removeObject(forKey: "bucks.postDraft.body")
+                        UserDefaults.standard.removeObject(forKey: "bucks.postDraft.vis")
+                    }
+                    onDone()
                 }
-                Task { await session.feed.post(body: body, media: media, visibility: vis, area: area, listingId: lid, isAsk: ask) }
-                onDone()
             }.padding(.top, 14)
         }
         .onAppear { if let initialText { text = initialText }; if asAsk && Features.shared.isOn(.socialAsks) { isAsk = true } }

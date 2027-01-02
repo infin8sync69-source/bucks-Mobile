@@ -54,11 +54,19 @@ enum DeviceAuth {
         var err: NSError?
         return LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: &err)
     }
-    /// nil when the person passed; otherwise the system's reason it did not.
+    /// nil when the person passed; "" when they chose to cancel (nothing to say); otherwise a plain reason it did not.
     static func authenticate(reason: String) async -> String? {
         let ctx = LAContext()
         do { _ = try await ctx.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason); return nil }
-        catch { return error.localizedDescription }
+        catch let e as LAError {
+            switch e.code {
+            case .userCancel, .appCancel, .systemCancel, .userFallback: return ""
+            case .biometryLockout: return "Face ID is locked. Unlock your phone with its passcode, then try again."
+            case .passcodeNotSet: return "Set a screen lock (PIN, pattern or fingerprint) in Settings to confirm this."
+            default: return "Couldn't check it's you. Try again."
+            }
+        }
+        catch { return "Couldn't check it's you. Try again." }
     }
 }
 
@@ -192,7 +200,7 @@ public struct ConfirmationSheet: View {
             let failure = await DeviceAuth.authenticate(reason: "Confirm ₹\(pending.amount) · \(pending.title)")
             checking = false
             if let failure {
-                session.toast("Not confirmed: \(failure)")
+                if !failure.isEmpty { session.toast("Not confirmed. \(failure)") }
             } else {
                 session.confirmPendingAction(pending)
                 onConfirmed?()

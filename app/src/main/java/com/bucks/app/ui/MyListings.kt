@@ -79,14 +79,9 @@ class MyListings(private val scope: CoroutineScope, private val social: Social, 
     fun ownsVehicle(vehicleId: String) = vehicle(vehicleId)?.ownerId == me?.id
     fun driverProfile(): ListingRow? = listings.firstOrNull { it.kind == "DRIVER" && it.ownerId == me?.id }
 
-    private fun go(block: suspend () -> Unit) = scope.launch { try { block() } catch (e: Exception) { toast(friendly(e)) } }
+    private fun go(block: suspend () -> Unit) = scope.launch { try { block() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { toast(friendly(e)) } }
     /** Our own database errors come back wrapped; show just the sentence we wrote. */
-    private fun friendly(e: Exception): String {
-        val m = e.message ?: return Str.get(R.string.g4_ml_generic_error)
-        // The JSON body escapes quotes (Postgres puts table names in quotes), so the match must step over \" and unescape it.
-        val quoted = Regex("\"message\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"").find(m)?.groupValues?.get(1)?.replace("\\\"", "\"")?.replace("\\\\", "\\")
-        return quoted?.takeIf { it.isNotBlank() } ?: m.substringAfter("message: ", m).substringBefore("\n").take(140)
-    }
+    private fun friendly(e: Exception): String = com.bucks.app.data.friendlyError(e, Str.get(R.string.g4_ml_generic_error))
 
     /** Sign-out and account deletion: the next account on this phone starts with nothing of mine. */
     fun signedOut() {

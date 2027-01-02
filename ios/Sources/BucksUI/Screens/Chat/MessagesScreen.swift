@@ -81,7 +81,10 @@ struct MessagesScreen: View {
     private var conversations: some View {
         ScrollView {
             LazyVStack(spacing: 0) {
-                if chat.inbox.isEmpty {
+                if chat.inboxFailed {
+                    LoadFailedBar(kept: !chat.inbox.isEmpty) { chat.refreshInbox() }
+                        .padding(.horizontal, Gutter).padding(.vertical, 6)
+                } else if chat.inbox.isEmpty {
                     Muted("No conversations yet. Sync with someone, then message them from their profile, or start a group with people you've synced with.")
                         .padding(.horizontal, Gutter).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -155,7 +158,7 @@ private struct NotificationsList: View {
                             }.buttonStyle(.plain).accessibilityLabel("Remove")
                         }
                         .padding(.horizontal, Gutter).padding(.vertical, 12).contentShape(Rectangle())
-                        .onTapGesture { session.chat.markNoteRead(n.id); if let r = n.route { NotificationRouteOpener.open(r, router: router) } }
+                        .onTapGesture { session.chat.markNoteRead(n.id); if let r = Push.tapRoute(open: n.openRoute, route: n.route) { NotificationRouteOpener.open(r, router: router) } }
                         BucksDivider()
                     }
                 }

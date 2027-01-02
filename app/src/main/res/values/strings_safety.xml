@@ -6,6 +6,8 @@
     <string name="sf_sos_sent">Bucks staff have been alerted. Call 112 if you\'re in danger.</string>
     <string name="sf_sos_sending">Alerting Bucks staff…</string>
     <string name="sf_sos_failed">Couldn\'t reach Bucks. Call 112, and text someone you trust.</string>
+    <string name="sf_check_answer_failed">Couldn\'t send your answer. Check your connection and try again.</string>
+    <string name="sf_safe_failed">Couldn\'t tell Bucks you\'re safe, so staff may still call you. Try again.</string>
     <string name="sf_call_112">Call 112</string>
     <string name="sf_text_contacts">Text my trusted contacts (%1$d)</string>
     <string name="sf_text_someone">Text someone</string>

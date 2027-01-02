@@ -708,7 +708,7 @@ private fun BuyerVoteCard(vm: BucksViewModel, orderId: String) {
             PrimaryButton(stringResource(R.string.g5_post_feedback), Modifier.padding(top = 10.dp), enabled = !busy && (vote == 1 || reason != null)) {
                 busy = true; scope.launch {
                     runCatching { com.bucks.app.data.Phase1b.rateBuyer(orderId, vote, comment.trim(), if (vote == -1) reason else null) }
-                        .onSuccess { done = true }.onFailure { e -> vm.toast(Regex("\"message\"\\s*:\\s*\"([^\"]+)\"").find(e.message ?: "")?.groupValues?.get(1) ?: com.bucks.app.data.Str.get(R.string.g5_something_wrong)) }
+                        .onSuccess { done = true }.onFailure { e -> vm.toast(com.bucks.app.data.friendlyError(e, com.bucks.app.data.Str.get(R.string.g5_something_wrong))) }
                     busy = false }
             }
         }

@@ -64,7 +64,7 @@ class BucksMessagingService : FirebaseMessagingService() {
                     .apply { setReferenceCounted(false); acquire(6_000L) }
             }
         }
-        Push.show(this, type = type, title = title, body = body, route = Push.safeRoute(d["route"]), quiet = d["quiet"] == "true")
+        Push.show(this, type = type, title = title, body = body, route = Push.tapRoute(d["open"], d["route"]), quiet = d["quiet"] == "true")
         // A chat message reached this phone: the sender's second tick. FCM runs this on its own background thread and waits for it,
         // so a short blocking call is fine; the app need not be open.
         if (type == "messages" && Backend.enabled) runCatching { kotlinx.coroutines.runBlocking { kotlinx.coroutines.withTimeout(8_000) { Backend.markChatsDelivered() } } }
@@ -232,9 +232,12 @@ object Push {
     fun safeRoute(route: String?): String? {
         val r = route?.trim()?.takeIf { it.isNotBlank() && it.length <= 200 && !it.contains('\n') } ?: return null
         val exact = setOf("home", "feed", "sync", "messages", "invites", "my/orders", "my/applications", "my/listings", "my/vehicles", "jobs-near", "bucks-id")
-        val prefixes = listOf("call/", "room/", "chat/", "cloud-order/", "orders-for/", "delivery/", "moments/", "l/", "listing/", "job/", "jobs-of/", "members/", "studio/", "listing-docs/", "doc-requests/", "post/", "page_sync/", "booking/", "plan/")
+        val prefixes = listOf("call/", "room/", "chat/", "cloud-order/", "orders-for/", "delivery/", "moments/", "l/", "listing/", "job/", "jobs-of/", "members/", "studio/", "listing-docs/", "doc-requests/", "post/", "page_sync/", "booking/", "plan/", "person/")
         return if (r in exact || prefixes.any { r.startsWith(it) && r.length > it.length }) r else null
     }
+
+    /** Where a tapped alert goes: the exact person or moment ([open]) when this app knows that route, else the general [route]. */
+    fun tapRoute(open: String?, route: String?): String? = safeRoute(open) ?: safeRoute(route)
 
     /** One tick per push received (its type), for the open app to refresh its badges and lists straight away (ui/Social.kt). */
     val arrivals = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 8, onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST)

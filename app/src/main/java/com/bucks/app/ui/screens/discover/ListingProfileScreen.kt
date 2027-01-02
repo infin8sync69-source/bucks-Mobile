@@ -272,7 +272,7 @@ private fun ProfilePlaceholder(vm: BucksViewModel, id: String, onBack: () -> Uni
 }
 
 
-private fun friendly(e: Throwable) = Regex("\"message\"\\s*:\\s*\"([^\"]+)\"").find(e.message ?: "")?.groupValues?.get(1) ?: Str.get(R.string.g3_lp_send_failed)
+private fun friendly(e: Throwable) = com.bucks.app.data.friendlyError(e, Str.get(R.string.g3_lp_send_failed))
 
 /** Recommend / not recommend button; filled when it is my current vote. */
 @Composable
