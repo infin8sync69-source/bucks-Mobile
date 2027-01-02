@@ -51,7 +51,12 @@ import kotlinx.coroutines.launch
 /** A person's posts with local voting (the feed's vote only knows posts that are in the feed). */
 internal class PostsOf(private val vm: BucksViewModel, private val author: String) {
     var rows by mutableStateOf<List<FeedRow>?>(null)
-    suspend fun load() { rows = runCatching { BackendSafety.postsBy(author) }.getOrDefault(emptyList()) }
+    /** The last load failed: the screen says so with Try again, and keeps the posts it had (never "no posts yet"). */
+    var failed by mutableStateOf(false)
+    suspend fun load() {
+        try { rows = BackendSafety.postsBy(author); failed = false }
+        catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { failed = true }
+    }
     suspend fun vote(p: FeedRow, v: Int) {
         val me = vm.social.me?.id ?: return
         val prev = p.myVote ?: 0; val next = if (prev == v) 0 else v
@@ -90,7 +95,8 @@ fun MeScreen(vm: BucksViewModel, onEditProfile: () -> Unit, onSettings: () -> Un
         when (tab) {
             0 -> {
                 val rows = posts?.rows
-                if (rows == null) item { Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() } }
+                if (posts?.failed == true) item { LoadFailedBar(kept = !rows.isNullOrEmpty(), Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 6.dp)) { scope.launch { posts.load() } } }
+                if (rows == null) { if (posts?.failed != true) item { Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() } } }
                 else if (rows.isEmpty()) item {
                     Column(Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Muted(stringResource(R.string.g4_profile_no_posts_mine))
@@ -117,7 +123,12 @@ fun PersonScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onOpenChat:
     var comments by remember { mutableStateOf<String?>(null) }; var menu by remember { mutableStateOf(false) }; var confirmBlock by remember { mutableStateOf(false) }
     var requested by remember { mutableStateOf(false) }
     var hasPro by remember(id) { mutableStateOf(false) }
-    LaunchedEffect(id) { person = runCatching { Backend.profiles(listOf(id)).firstOrNull() }.getOrNull(); missing = person == null; posts.load(); social.refreshSyncs()
+    // A failed read is "couldn't load" with Try again, never "this profile isn't available".
+    var personFailed by remember(id) { mutableStateOf(false) }; var retry by remember(id) { mutableIntStateOf(0) }
+    LaunchedEffect(id, retry) {
+        try { person = Backend.profiles(listOf(id)).firstOrNull(); missing = person == null; personFailed = false }
+        catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { personFailed = person == null }
+        posts.load(); social.refreshSyncs()
         hasPro = runCatching { com.bucks.app.data.ProBackend.visible(id) }.getOrDefault(false) }
     val synced = social.synced.any { it.id == id }; val incoming = social.incoming.any { it.id == id }; val close = id in social.closeFriends
     val p = person; val ctx = LocalContext.current
@@ -143,7 +154,8 @@ fun PersonScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onOpenChat:
                             }
                         }
                     })
-                if (missing) Muted(stringResource(R.string.g4_profile_unavailable), Modifier.padding(Gutter))
+                if (personFailed) LoadFailedBar(kept = false, Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 6.dp)) { retry++ }
+                else if (missing) Muted(stringResource(R.string.g4_profile_unavailable), Modifier.padding(Gutter))
                 else UniversalProfileHeader(p?.name.orEmpty(), listOfNotNull(p?.area?.ifBlank { null }, p?.shortCode?.let { stringResource(R.string.g4_profile_bucks_id, it) }).joinToString(" · "), p?.bio,
                     stats = listOfNotNull(com.bucks.app.ui.screens.rememberPersonTrustStat(id), posts.rows?.let { ProfileStat("${it.size}", stringResource(R.string.gl_stat_posts)) { tab = ProfileTab.FEED } }),
                     actions = {
@@ -165,7 +177,8 @@ fun PersonScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onOpenChat:
                 ProfileTab.RECS -> item { Muted(stringResource(R.string.gl_recs_person_note), Modifier.padding(horizontal = Gutter).padding(top = 12.dp)); com.bucks.app.ui.screens.MyRecommendationsTab(vm, { vm.open(it) }, personId = id) }
                 else -> {
                     val shown = rows
-                    if (shown == null) item { Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() } }
+                    if (posts.failed) item { LoadFailedBar(kept = !shown.isNullOrEmpty(), Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 6.dp)) { scope.launch { posts.load() } } }
+                    if (shown == null) { if (!posts.failed) item { Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() } } }
                     else if (shown.isEmpty()) item { Muted(stringResource(R.string.g4_profile_nothing), Modifier.padding(Gutter)) }
                     else items(shown, key = { it.id }) { r -> SocialPostCard(vm, r, onVote = { v -> scope.launch { posts.vote(r, v) } }, onComments = { comments = r.id }, onDelete = { social.deletePost(r.id); posts.rows = shown.filterNot { it.id == r.id } }) }
                 }

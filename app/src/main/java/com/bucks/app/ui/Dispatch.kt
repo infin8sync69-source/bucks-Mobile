@@ -285,7 +285,15 @@ class Dispatch(private val scope: CoroutineScope, private val social: Social, pr
         try {
             val me = social.me ?: waitForMe() ?: run { toast(Str.get(R.string.g5_still_signing_in)); onResult(false); return@launch }
             if (!on) { stopDriverLoops(); markOnline(false); Presence.meId = null
-                offJob = vehicle?.let { v -> AppLife.scope.launch { withTimeoutOrNull(4_000) { runCatching { Backend.setPresence(me.id, v.id, v.kind, false, hereOrNull) } } } }
+                // A lost write would leave me on the riders' map for up to 5 minutes: try three times, then say so (unless I signed out meanwhile).
+                offJob = vehicle?.let { v -> val at = hereOrNull; AppLife.scope.launch {
+                    val sent = withTimeoutOrNull(10_000) {
+                        var ok = false
+                        for (i in 0 until 3) { if (runCatching { Backend.setPresence(me.id, v.id, v.kind, false, at) }.isSuccess) { ok = true; break }; delay(1_500) }
+                        ok
+                    } == true
+                    if (!sent && social.me != null) scope.launch { toast(Str.get(R.string.dp_offline_failed)) }
+                } }
                 onResult(true); return@launch }
             val mine = Backend.myVehicles(); vehicles = mine; val norm = plate?.uppercase()?.replace(" ", "")
             // Only a checked (ACTIVE) vehicle may go online; the presence policy refuses the others, so say why instead of failing.
@@ -300,7 +308,19 @@ class Dispatch(private val scope: CoroutineScope, private val social: Social, pr
     private fun startDriverLoops(me: String, v: VehicleRow) {
         stopDriverLoops()
         // Keeps me visible to riders while standing still (presence unseen for 5 minutes drops off the map).
-        heartbeatJob = scope.launch { while (isActive) { delay(60_000); runCatching { Backend.setPresence(me, v.id, v.kind, true, hereOrNull) } } }
+        // A run of failed beats is said once, before presence expires, and its end is said too (PresenceBeat).
+        heartbeatJob = scope.launch {
+            val beat = PresenceBeat()
+            while (isActive) {
+                delay(60_000)
+                val ok = try { Backend.setPresence(me, v.id, v.kind, true, hereOrNull); true } catch (e: CancellationException) { throw e } catch (e: Exception) { false }
+                when (beat.result(ok)) {
+                    PresenceBeat.Event.LOST -> toast(Str.get(R.string.dp_presence_lost))
+                    PresenceBeat.Event.BACK -> toast(Str.get(R.string.dp_presence_back))
+                    null -> {}
+                }
+            }
+        }
         ringJob = scope.launch {
             val (channel, flow) = Backend.liveOpenTasks()
             val nudge = launch { runCatching { flow.collect { nudges.trySend(Unit) } } }

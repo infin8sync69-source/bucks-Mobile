@@ -341,7 +341,22 @@ public final class Dispatch {
             guard let me = signedIn else { toast("Still signing in. Try again in a moment."); return false }
             if !on {
                 stopDriverLoops(); online = false; Presence.shared.meId = nil
-                if let v = vehicle { let at = hereOrNil; offTask = Task.detached { _ = await withTimeoutOrNil(4) { try? await Backend.shared.setPresence(me: me.id, vehicleId: v.id, kind: v.kind, online: false, at: at) } } }
+                // A lost write would leave me on the riders' map for up to 5 minutes: try three times, then say so (unless I signed out meanwhile).
+                if let v = vehicle {
+                    let at = hereOrNil
+                    let write = Task.detached { () async -> Bool in
+                        await withTimeoutOrNil(10) { () async -> Bool in
+                            for _ in 0..<3 {
+                                if (try? await Backend.shared.setPresence(me: me.id, vehicleId: v.id, kind: v.kind, online: false, at: at)) != nil { return true }
+                                try? await Task.sleep(nanoseconds: 1_500_000_000)
+                            }
+                            return false
+                        } ?? false
+                    }
+                    offTask = Task { [weak self] in
+                        if await !write.value, let self, self.host?.me != nil { self.toast(Dispatch.offlineFailed) }
+                    }
+                }
                 return true
             }
             let mine = try await backend.myVehicles(); vehicles = mine
@@ -362,12 +377,20 @@ public final class Dispatch {
     private func startDriverLoops(me: String, _ v: VehicleRow) {
         stopDriverLoops()
         // Keeps me visible to riders while standing still (presence unseen for 5 minutes drops off the map).
+        // A run of failed beats is said once, before presence expires, and its end is said too (PresenceBeat).
         heartbeatTask = Task { [weak self] in
+            var beat = PresenceBeat()
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 60_000_000_000)
                 // Going offline cancels this task and wakes the sleep early: it must not publish "online" once more behind the offline write.
                 guard let self, !Task.isCancelled else { return }
-                _ = try? await self.backend.setPresence(me: me, vehicleId: v.id, kind: v.kind, online: true, at: self.hereOrNil)
+                let ok = (try? await self.backend.setPresence(me: me, vehicleId: v.id, kind: v.kind, online: true, at: self.hereOrNil)) != nil
+                if Task.isCancelled { return }
+                switch beat.result(ok) {
+                case .lost: self.toast(Dispatch.presenceLost)
+                case .back: self.toast(Dispatch.presenceBack)
+                case nil: break
+                }
             }
         }
         ringTask = Task { [weak self] in
@@ -384,6 +407,10 @@ public final class Dispatch {
             }
         }
     }
+    // Same copy as Android res/values/strings_errors.xml (dp_*).
+    static let presenceLost = "You're online but riders can't see you on the map. Check your connection."
+    static let presenceBack = "Riders can see you on the map again."
+    static let offlineFailed = "You're offline, but Bucks couldn't be told. Riders may see you on the map for up to 5 minutes."
     private func stopDriverLoops() {
         heartbeatTask?.cancel(); ringTask?.cancel(); heartbeatTask = nil; ringTask = nil; countdownTask?.cancel()
         if let r = driverRide, r.status == .ringing { setDriverRide(nil) }

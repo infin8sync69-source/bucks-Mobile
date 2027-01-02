@@ -32,7 +32,8 @@ class ItemVotes internal constructor(private val listingId: String, private val 
     var ratings by mutableStateOf<Map<String, RatingSummary>>(emptyMap()); private set
     var busy by mutableStateOf<String?>(null); private set
 
-    fun load() { scope.launch { ratings = runCatching { Backend.productRatings(listingId) }.getOrDefault(emptyList()).associateBy { it.key } } }
+    // A failed read keeps the counts already shown rather than blanking every card.
+    fun load() { scope.launch { runCatching { Backend.productRatings(listingId) }.onSuccess { rows -> ratings = rows.associateBy { it.key } } } }
 
     fun vote(key: String, v: Int) {
         if (busy != null) return
