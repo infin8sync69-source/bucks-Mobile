@@ -109,6 +109,7 @@ files=(
   migrations/social_wave.sql
   migrations/post_recommenders.sql
   migrations/map_overview.sql
+  migrations/call_media_keys.sql
   migrations/nudity_flags.sql
 )
 
