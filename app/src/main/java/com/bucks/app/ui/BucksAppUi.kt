@@ -346,10 +346,12 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, startAutoAnswer: 
             if (vm.social.me != null) {
                 com.bucks.app.data.ProState.refresh()
                 com.bucks.app.data.Features.refresh()
+                vm.social.me?.id?.let { com.bucks.app.data.e2ee.E2ee.onSignedIn(it) }   // encrypted chats: this phone's identity (data/e2ee)
                 if (com.bucks.app.data.Features.has(com.bucks.app.data.Features.COUNTRIES)) com.bucks.app.data.Global.refresh()
             } else {
                 com.bucks.app.data.ProState.signedOut()
                 com.bucks.app.data.Features.signedOut()
+                com.bucks.app.data.e2ee.E2ee.signedOut()
                 com.bucks.app.data.Global.signedOut()
             }
         }

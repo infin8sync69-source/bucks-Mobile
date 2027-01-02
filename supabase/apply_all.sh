@@ -111,6 +111,7 @@ files=(
   migrations/map_overview.sql
   migrations/call_media_keys.sql
   migrations/nudity_flags.sql
+  migrations/chat_e2ee.sql
 )
 
 case "${1:-}" in

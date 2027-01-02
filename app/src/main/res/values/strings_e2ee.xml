@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Encrypted direct chats (docs/E2EE_ARCHITECTURE.md §3.4). English only for now; the same copy as the iOS app. -->
+<resources>
+    <string name="e2ee_header">End-to-end encrypted</string>
+    <string name="e2ee_fallback_update">Encrypted message, update Bucks to read it</string>
+    <string name="e2ee_fallback_cant_read">Encrypted message this phone can\'t read</string>
+    <string name="e2ee_preview">Encrypted message</string>
+    <string name="e2ee_setting_up">Setting up encryption. Try again in a moment.</string>
+    <string name="e2ee_send_update">This chat is end-to-end encrypted. Update Bucks to send messages here.</string>
+    <string name="e2ee_too_long">This message is too long to send encrypted. Split it into shorter messages.</string>
+    <string name="e2ee_safety_title">Safety number</string>
+    <string name="e2ee_safety_compare">Compare this number with %s\'s phone, in person or by scanning their code. If they match, nobody else can read this chat.</string>
+    <string name="e2ee_safety_history">Messages are stored only on this phone. If you lose it or reinstall Bucks, your encrypted chat history can\'t be recovered.</string>
+    <string name="e2ee_safety_scan">Scan their code</string>
+    <string name="e2ee_safety_match">Numbers match</string>
+    <string name="e2ee_safety_mismatch">Numbers don\'t match. %s may have a new phone, or someone may be in the middle.</string>
+    <string name="e2ee_safety_not_code">That isn\'t a Bucks safety number code.</string>
+    <string name="e2ee_safety_waiting">Setting up encryption. Try again in a moment.</string>
+    <string name="e2ee_safety_qr_cd">Your safety number as a QR code</string>
+    <string name="e2ee_file_failed">This file couldn\'t be opened.</string>
+</resources>

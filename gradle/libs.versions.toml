@@ -68,6 +68,9 @@ livekit-android = { group = "io.livekit", name = "livekit-android", version = "2
 mlkit-translate = { group = "com.google.mlkit", name = "translate", version = "17.0.3" }
 mlkit-language-id = { group = "com.google.mlkit", name = "language-id", version = "17.0.6" }
 razorpay-checkout = { group = "com.razorpay", name = "checkout", version = "1.6.41" }
+# Encrypted chats: the UniFFI Kotlin bindings of crypto/ (app/src/main/uniffi) load libbucks_crypto.so through JNA. The @aar carries
+# libjnidispatch.so for every ABI.
+jna = { group = "net.java.dev.jna", name = "jna", version = "5.19.1" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

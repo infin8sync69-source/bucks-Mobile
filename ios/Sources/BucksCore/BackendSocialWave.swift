@@ -85,7 +85,9 @@ public extension Backend {
     }
     /// Sends a card into a chat: `body` is the fallback text from CardText.body.
     func sendCard(_ conversationId: String, me: String, ref: CardRef, body: String) async throws -> MessageRow {
-        try await insert("messages", ["conversation_id": conversationId, "sender_id": me, "body": body, "card": ref.json])
+        // An encrypted chat: the {kind, id} goes inside the ciphertext (E2ee.swift).
+        if let m = try await E2ee.shared.sendCardIfEncrypted(conversationId, me: me, ref: ref, note: CardText.note(body, ref: ref)) { return m }
+        return try await insert("messages", ["conversation_id": conversationId, "sender_id": me, "body": body, "card": ref.json])
     }
     /// Saves or unsaves a post; true when it is saved now.
     func savePost(_ postId: String, on: Bool) async throws -> Bool {

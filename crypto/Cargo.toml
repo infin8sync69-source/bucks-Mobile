@@ -1,0 +1,42 @@
+[package]
+name = "bucks_crypto"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "MIT"
+description = "Bucks end-to-end encrypted chats: a narrow UniFFI wrapper around OpenMLS (RFC 9420). No custom ciphers."
+
+[lib]
+# cdylib: the Android .so (loaded through JNA by the UniFFI Kotlin bindings). staticlib: the iOS/macOS xcframework.
+crate-type = ["lib", "cdylib", "staticlib"]
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi-bindgen.rs"
+required-features = ["cli"]
+
+[features]
+cli = ["uniffi/cli"]
+
+# Exact versions: the crypto must not change under us. Cargo.lock is committed too.
+[dependencies]
+openmls = "=0.10.0"
+openmls_rust_crypto = "=0.7.0"
+openmls_basic_credential = "=0.7.0"
+openmls_traits = "=0.7.0"
+uniffi = "=0.33.0"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = "symbols"
+panic = "unwind"
+
+# Only for scripts/crypto/bindings.sh: the same code, unstripped, so uniffi-bindgen can read the UniFFI metadata from the library
+# (strip = "symbols" removes it from a Linux .so; a macOS .dylib keeps it). The shipped libraries are still built with `release`.
+[profile.bindings]
+inherits = "release"
+strip = "none"
+lto = false
+codegen-units = 16

@@ -1,0 +1,9 @@
+[bindings.kotlin]
+package_name = "com.bucks.crypto"
+cdylib_name = "bucks_crypto"
+
+[bindings.swift]
+module_name = "BucksCrypto"
+ffi_module_name = "BucksCryptoFFI"
+ffi_module_filename = "BucksCryptoFFI"
+generate_module_map = true

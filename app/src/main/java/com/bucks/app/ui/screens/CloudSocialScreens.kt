@@ -757,7 +757,7 @@ fun CloudMessagesScreen(vm: BucksViewModel, onBack: (() -> Unit)?, onOpen: (Stri
             // A listing chat names the customer for the people who run the listing (the server fills other_* only for them); customers see the listing.
             val customerRow = c.kind == "LISTING" && c.otherName != null
             val name = c.otherName ?: c.title ?: stringResource(if (c.kind == "GROUP") R.string.g2_group else R.string.g2_chat)
-            ListRow(name, listOfNotNull(if (customerRow) c.title?.let { stringResource(R.string.g2_about, it) } else null, c.lastBody?.take(60), ago(c.lastAt)).joinToString("  ·  "),
+            ListRow(name, listOfNotNull(if (customerRow) c.title?.let { stringResource(R.string.g2_about, it) } else null, c.lastBody?.let { b -> if (com.bucks.app.data.e2ee.E2eeText.isHidden(b)) stringResource(R.string.e2ee_preview) else b.take(60) }, ago(c.lastAt)).joinToString("  ·  "),
                 leading = { Box { if (c.kind == "GROUP") Avatar(icon = Icons.Rounded.Group) else if (c.kind == "DIRECT") Box(Modifier.opensProfile(c.otherId, name)) { Avatar(initials(name), photoUrl = c.otherId?.let { social.photoOf(it) }) } else Avatar(initials(name), photoUrl = c.otherId?.let { social.photoOf(it) }); if (c.kind == "LISTING") Icon(Icons.Rounded.Storefront, null, Modifier.align(Alignment.BottomEnd).size(16.dp), tint = MaterialTheme.colorScheme.primary) } },
                 trailing = { Row(verticalAlignment = Alignment.CenterVertically) { if (c.muted) Icon(Icons.Rounded.NotificationsOff, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant); CountBadge(c.unread, Modifier.padding(start = 6.dp)); IconButton({ menuFor = c }) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.g2_more)) } } },
                 onClick = { onOpen(c.conversationId) })
@@ -908,8 +908,9 @@ fun CloudChatScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onOpenLi
 
     LaunchedEffect(id, reload) {
         conv = runCatching { social.conversation(id) }.getOrNull() ?: conv
+        com.bucks.app.data.e2ee.E2ee.open(id)   // encrypted chats: join or start the group first (data/e2ee)
         val got = runCatching { social.messages(id) }
-        got.onSuccess { msgs = it }; loadFailed = got.isFailure; loaded = true
+        got.onSuccess { msgs = com.bucks.app.data.e2ee.E2ee.display(id, it) }; loadFailed = got.isFailure; loaded = true
         social.markRead(id); receipts = social.receipts(id)
     }
     LaunchedEffect(id, kind) { if (kind != "DIRECT") members = runCatching { social.members(id) }.getOrDefault(emptyList()) }
@@ -917,7 +918,7 @@ fun CloudChatScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onOpenLi
     LaunchedEffect(id) { while (true) { delay(4_000); social.receipts(id)?.let { receipts = it } } }
     DisposableEffect(id) {
         val (channel, flow) = Backend.liveMessages(id)
-        val job = scope.launch { runCatching { flow.collect { m -> if (msgs.none { it.id == m.id }) { social.namesFor(listOf(m.senderId)); msgs = msgs + m; if (m.senderId != meId) social.markRead(id) } } } }
+        val job = scope.launch { runCatching { flow.collect { m -> if (msgs.none { it.id == m.id }) { social.namesFor(listOf(m.senderId)); msgs = msgs + com.bucks.app.data.e2ee.E2ee.display(id, listOf(m)); if (m.senderId != meId) social.markRead(id) } } } }
         onDispose { job.cancel(); Backend.releaseChannel(channel) }
     }
     // Opening: start at "New messages" when there are some, else at the bottom. Afterwards follow new messages only when already at the bottom (or I sent one).
@@ -1014,6 +1015,7 @@ fun CloudChatScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onOpenLi
                     IconButton({ showMembers = true }) { Icon(Icons.Rounded.Group, stringResource(R.string.g2_cd_members)) }
                 })
         }
+        if (kind == "DIRECT") com.bucks.app.ui.e2ee.E2eeChatLine(id, inboxRow?.otherId, title)   // lock line, opens the safety number
         Box(Modifier.weight(1f)) {
             if (loaded && loadFailed && msgs.isEmpty()) LoadFailedBar(kept = false, Modifier.fillMaxWidth().padding(Gutter).align(Alignment.Center)) { reload++ }
             else if (loaded && msgs.isEmpty()) Muted(stringResource(when (kind) { "GROUP" -> R.string.g2_chat_empty_group; "LISTING" -> R.string.g2_chat_empty_listing; else -> R.string.g2_chat_empty }), Modifier.padding(Gutter).align(Alignment.Center), align = TextAlign.Center)
@@ -1090,6 +1092,7 @@ fun CloudChatScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onOpenLi
                                     ReplyQuote(vm, orig?.let { senderLabel(it) } ?: "", orig?.let { messageSummary(it) } ?: stringResource(R.string.chat_original_gone), orig?.let { replyThumb(it) }, fg, accent, onClick = orig?.let { { jumpTo(it.id) } }) }
                                 if (m.deletedAt == null) m.attachment?.let { a -> val path = a.s("path"); val mime = a.s("mime"); val name = a.s("name")
                                     when {
+                                        com.bucks.app.ui.e2ee.isEncryptedAttachment(a) -> com.bucks.app.ui.social.NudityShield(vm, m, kind) { com.bucks.app.ui.e2ee.E2eeAttachment(vm, a, fg) }   // the ban blur and Report nudity cover encrypted files too
                                         mime.startsWith("image/") -> com.bucks.app.ui.social.NudityShield(vm, m, kind) { SignedImage(vm, "chat", path, Modifier.size(240.dp).clip(RoundedCornerShape(16.dp)).clickable { viewing = Triple(path, mime, name) }) }
                                         mime.startsWith("audio/") -> VoiceNoteBubble(vm, path, name, fg, accent)
                                         isPdf(a) -> PdfCard(vm, "chat", path, name, humanSize(a.s("size").toLongOrNull() ?: 0), fg) { reading = path to name }
@@ -1205,7 +1208,7 @@ fun CloudChatScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onOpenLi
                         } }
                     // The server posts the plan's message; load the chat again so it shows even if realtime is slow.
                     if (planSheet) com.bucks.app.ui.social.PlanSheet(vm, id, onDismiss = { planSheet = false },
-                        onCreated = { scope.launch { runCatching { social.messages(id) }.getOrNull()?.let { rows -> msgs = rows } } })
+                        onCreated = { scope.launch { runCatching { social.messages(id) }.getOrNull()?.let { rows -> msgs = com.bucks.app.data.e2ee.E2ee.display(id, rows) } } })
                     TextField(text, { text = it }, placeholder = { Text(stringResource(R.string.g2_message)) }, modifier = Modifier.weight(1f).focusRequester(composerFocus), shape = RoundedCornerShape(24.dp), maxLines = 5,
                         colors = TextFieldDefaults.colors(focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent, disabledIndicatorColor = Color.Transparent,
                             focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest, unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest))
@@ -1246,11 +1249,12 @@ fun CloudChatScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onOpenLi
                 ListItem(headlineContent = { Text(label, color = if (danger) MaterialTheme.colorScheme.error else Color.Unspecified) }, leadingContent = { Icon(icon, null, tint = if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant) },
                     modifier = Modifier.clickable { actionsFor = null; onClick() })
             action(Icons.Rounded.Reply, stringResource(R.string.chat_reply)) { startReply(m) }
-            if (m.attachment?.s("type") != "call" && (m.body.isNotBlank() || m.attachment != null)) action(Icons.Rounded.Forward, stringResource(R.string.chat_forward)) { forwarding = m }
+            val sealed = com.bucks.app.data.e2ee.E2ee.isEncrypted(m.id)   // an encrypted message can't be forwarded or edited (E1)
+            if (!sealed && m.attachment?.s("type") != "call" && (m.body.isNotBlank() || m.attachment != null)) action(Icons.Rounded.Forward, stringResource(R.string.chat_forward)) { forwarding = m }
             com.bucks.app.ui.social.translateAction(m.id, m.body)?.let { (label, run) -> action(Icons.Rounded.Translate, stringResource(label), onClick = run) } // Translate (wave 2)
             if (m.body.isNotBlank()) action(Icons.Rounded.ContentCopy, stringResource(R.string.chat_copy)) { clipboard.setText(androidx.compose.ui.text.AnnotatedString(m.body)); vm.toast(Str.get(R.string.chat_copied)) }
             if (mine) action(Icons.Rounded.Info, stringResource(R.string.chat_info)) { infoFor = m }
-            if (mine && m.body.isNotBlank() && m.card == null) action(Icons.Rounded.Edit, stringResource(R.string.g2_edit)) { replyTo = null; editing = m; text = m.body }
+            if (mine && !sealed && m.body.isNotBlank() && m.card == null) action(Icons.Rounded.Edit, stringResource(R.string.g2_edit)) { replyTo = null; editing = m; text = m.body }
             if (mine) action(Icons.Rounded.Delete, stringResource(R.string.g2_delete_for_everyone), danger = true) { social.deleteMessage(m.id) { msgs = msgs.map { if (it.id == m.id) m else it } }; msgs = msgs.map { if (it.id == m.id) it.copy(body = "", attachment = null, deletedAt = "now") else it } }
             if (com.bucks.app.ui.social.NudityUi.canReport(vm, m, kind)) action(Icons.Rounded.VisibilityOff, stringResource(R.string.nf_report), danger = true) { com.bucks.app.ui.social.NudityUi.ask(m) }
             if (!mine && reportMsg != null) action(Icons.Rounded.Flag, stringResource(R.string.g2_report), danger = true) { reportMsg(com.bucks.app.ui.social.ReportTarget("MESSAGE", m.id, m.senderId, social.nameOf(m.senderId))) }

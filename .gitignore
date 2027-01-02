@@ -19,3 +19,5 @@ ml/intent/dataset.jsonl
 ml/intent/review.csv
 ml/intent/__pycache__/
 supabase/.temp/
+# Encrypted chats: native builds of crypto/ (scripts/crypto/build-*.sh), built in CI, never committed.
+ios/Frameworks/

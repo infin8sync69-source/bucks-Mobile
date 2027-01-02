@@ -1,0 +1,47 @@
+# Pull-request check for crypto/, the Rust core of encrypted chats (OpenMLS, docs/E2EE_ARCHITECTURE.md): the unit tests (two members
+# exchange messages, a member is added and removed, a wrong key fails, ...) and that the bindings committed for the apps
+# (app/src/main/uniffi, ios/Sources/BucksCrypto) match the Rust code. The app builds themselves run in android-ci.yml and ios-ci.yml.
+name: Crypto CI
+
+on:
+  pull_request:
+    paths:
+      - 'crypto/**'
+      - 'scripts/crypto/**'
+      - 'app/src/main/uniffi/**'
+      - 'ios/Sources/BucksCrypto/**'
+      - '.github/actions/crypto/**'
+      - '.github/workflows/crypto-ci.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: crypto-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - name: Rust
+        working-directory: crypto
+        run: |
+          rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)" --profile minimal
+          rustc --version
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            crypto/target/
+          key: crypto-test-${{ runner.os }}-${{ hashFiles('crypto/Cargo.lock', 'crypto/Cargo.toml', 'crypto/rust-toolchain.toml', 'crypto/src/**') }}
+          restore-keys: crypto-test-${{ runner.os }}-
+      - name: Unit tests
+        working-directory: crypto
+        run: cargo test --locked
+      - name: Committed bindings match the Rust code
+        run: scripts/crypto/bindings.sh --check

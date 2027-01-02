@@ -37,3 +37,10 @@
 -keepclasseswithmembers class * {
     public void onPayment*(...);
 }
+
+# Encrypted chats: JNA looks up Structure fields, callbacks and the native library by name, and the UniFFI bindings (com.bucks.crypto)
+# are called back from Rust through JNA. JNA refers to desktop AWT classes Android doesn't have; they are never reached.
+-keep class com.sun.jna.** { *; }
+-keep class * implements com.sun.jna.** { *; }
+-keep class com.bucks.crypto.** { *; }
+-dontwarn java.awt.**

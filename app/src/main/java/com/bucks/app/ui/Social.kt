@@ -74,7 +74,7 @@ class Social(private val scope: CoroutineScope, private val repo: BucksRepositor
 
     private fun go(block: suspend () -> Unit) = scope.launch { try { block() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { toast(friendly(e)) } }
     /** Our own database errors come back wrapped; show just the sentence we wrote. */
-    private fun friendly(e: Exception): String = com.bucks.app.data.friendlyError(e, Str.get(R.string.g5_something_wrong))
+    private fun friendly(e: Exception): String = com.bucks.app.ui.e2ee.e2eeSendError(e) ?: com.bucks.app.data.friendlyError(e, Str.get(R.string.g5_something_wrong))
 
     fun signedIn(name: String, phone: String) = go {
         // Right after the first sign-in the Supabase role claim may still be on its way: try again before giving up.
@@ -178,7 +178,8 @@ class Social(private val scope: CoroutineScope, private val repo: BucksRepositor
     fun sendFile(conv: String, f: Picked, caption: String = "") = go { val p = me ?: return@go
         if (com.bucks.app.data.NudityFlags.refuses(inbox.firstOrNull { it.conversationId == conv }?.kind, f.mime, f.name)) { toast(mediaBanText()); return@go }
         busy = true
-        try { val path = "$conv/${f.objectName()}"; Backend.upload("chat", path, f.bytes); Backend.send(conv, p.id, caption, FileRef(path, f.name, f.mime, f.bytes.size.toLong())) } finally { busy = false } }
+        try { if (com.bucks.app.data.e2ee.E2ee.sendFile(conv, p.id, f, caption)) return@go   // encrypted chat: the file goes encrypted (data/e2ee)
+            val path = "$conv/${f.objectName()}"; Backend.upload("chat", path, f.bytes); Backend.send(conv, p.id, caption, FileRef(path, f.name, f.mime, f.bytes.size.toLong())) } finally { busy = false } }
 
     /**
      * Forwards a message to other chats, from this phone: its text as it reads here, and its file downloaded once and
@@ -209,7 +210,7 @@ class Social(private val scope: CoroutineScope, private val repo: BucksRepositor
     suspend fun messageReceipts(id: String): List<com.bucks.app.data.MessageReceipt>? = runCatching { Backend.messageReceipts(id).also { r -> namesFor(r.map { it.profileId }) } }.getOrNull()
     /** Sends with a reply; the stored row (so the chat shows it at once), or null after a failure (already toasted). */
     suspend fun sendNow(conv: String, body: String, replyTo: String?): MessageRow? { val p = me ?: return null
-        return try { Backend.send(conv, p.id, body, replyTo = replyTo).also { com.bucks.app.data.Analytics.log(com.bucks.app.data.Analytics.MESSAGE_SENT) } }
+        return try { (com.bucks.app.data.e2ee.E2ee.sendText(conv, p.id, body, replyTo) ?: Backend.send(conv, p.id, body, replyTo = replyTo)).also { com.bucks.app.data.Analytics.log(com.bucks.app.data.Analytics.MESSAGE_SENT) } }
             catch (e: Exception) { toast(friendly(e)); null } }
     /** The chat shows an edit or delete at once; [onFailed] puts the message back when the server refused it (the error is shown too). */
     fun editMessage(id: String, body: String, onFailed: () -> Unit = {}) = go { orUndo(onFailed) { Backend.editMessage(id, body) } }

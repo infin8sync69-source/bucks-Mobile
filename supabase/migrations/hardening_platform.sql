@@ -364,7 +364,7 @@ begin
     ('profile_private', 'profile_private_upi_ok',     $e$upi_uri is null or (upi_uri ~ '^upi://pay\?' and length(upi_uri) <= 500)$e$),
     ('listings',        'listings_title_len',         'length(title) <= 100'),
     ('listings',        'listings_description_len',   'length(description) <= 2000'),
-    ('messages',        'messages_body_len',          'length(body) <= 4000'),
+    ('messages',        'messages_body_len',          $e$length(body) <= 4000 or (body like 'mls1:%' and length(body) <= 16000)$e$),   -- an encrypted envelope (chat_e2ee.sql)
     ('messages',        'messages_attachment_ok',     'public.attachment_ok(attachment)'),
     ('posts',           'posts_body_len',             'length(body) <= 5000'),
     ('posts',           'posts_media_ok',             'public.post_media_ok(media)'),

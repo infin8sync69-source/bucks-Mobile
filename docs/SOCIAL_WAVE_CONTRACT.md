@@ -17,6 +17,7 @@ What `supabase/migrations/social_wave.sql` gives the Android and iOS apps for Br
 | `translate_en`, `translate_hi`, `translate_kn`, `translate_ta`, `translate_te`, `translate_mr`, `translate_gu`, `translate_bn`, `translate_ur` | one language each, as the source or the target of a translation; both sides of a pair must be on. iOS reads only `translate_en` and `translate_hi` (Hindi first). There is no Malayalam switch: ML Kit has no Malayalam model | that language is never offered. Turn one on only after a native speaker has checked 30 real messages translated from and into it |
 | `call_e2ee_on` | frame encryption of 1:1 voice and video calls (`call_media_keys.sql`, docs/E2EE_ARCHITECTURE.md §4.1) | `offer_call_key` returns `stored: false` and calls connect unencrypted as before. There is no row on live yet: insert one with value 1 to turn it on |
 | `nudity_flags_on` | nudity reports and chat media bans (`nudity_flags.sql`, below): the blur, Report nudity, the ban notice, and the server counting reports and enforcing bans. A missing row is off | no blur, no Report nudity; `report_nudity` refused with `BK_FEATURE_OFF`; nothing counted or enforced |
+| `chat_e2ee_on` | end-to-end encrypted direct chats (chat_e2ee.sql, docs/E2EE_ARCHITECTURE.md): phones register keys and new direct chats between two new-build users are encrypted | no registration and no new encrypted chats; phones send readable text even in a chat encrypted earlier (kill switch). There is no row on live until chat_e2ee.sql is applied; it adds one with 0. Stays 0 until the security review |
 | `ask_min_sync_up` | Syncs' ↑ needed before a page is suggested for an ask (never under 2) | — |
 
 An app hides a feature while its switch is 0. Refusals for a switch that is off always carry `BK_FEATURE_OFF`.
@@ -121,6 +122,15 @@ Tests: `supabase/tests/nudity_flags_scenarios.sql`. Behind `nudity_flags_on`. Ra
   - An answer is reported as a `COMMENT`.
   - An ask is reported as a `POST`.
 - `delete_my_account` removes saves, plan replies and the person's plans. Their messages' cards are cleared along with the messages.
+
+## Known limit: cards and end-to-end encryption
+
+`card_guard` reads the message body (it wants the fallback link) and the `card` column, so it can't check an encrypted message. In an
+encrypted chat (chat_e2ee.sql) the phone puts `{kind, id}` inside the ciphertext and leaves `card` null; `bk_e2ee_guard` runs before
+`card_guard` and refuses a `card` column on an envelope, so `card_guard` returns at its first line. The phone resolves the card with
+`resolve_cards` as for any other message, so price, stock and visibility stay current. What the server no longer does for these cards:
+check that the sender can see what they share, and rate-limit card sends (`rate_card_per_hour`). `resolve_cards` still answers
+`UNAVAILABLE` to a recipient who can't see it.
 
 ## Known limit: Plans and end-to-end encryption
 
