@@ -36,7 +36,13 @@ adb emu geo fix 77.5938 12.9250   # Jayanagar, Bengaluru
 # Not `monkey`: on newer emulator images it aborts ("SYS_KEYS has no physical keys") without opening anything.
 act=$(adb shell cmd package resolve-activity --brief -c android.intent.category.LAUNCHER $PKG | tail -1 | tr -d '\r')
 adb shell am start -W -n "$act" >/dev/null; sleep 8
-[ -n "$(adb shell pidof $PKG | tr -d '\r')" ] || { echo "::error::the app did not start"; exit 1; }
+# Slow CI emulators can take a while to bring the process up: give it up to 30 more seconds before calling it a failure.
+for _ in $(seq 1 15); do [ -n "$(adb shell pidof $PKG | tr -d '\r')" ] && break; sleep 2; done
+if [ -z "$(adb shell pidof $PKG | tr -d '\r')" ]; then
+  echo "::error::the app did not start"; shot not_started
+  adb logcat -d -b crash 2>/dev/null | tail -60; adb logcat -d -s AndroidRuntime:E ActivityManager:W 2>/dev/null | grep -iE "$PKG|FATAL|Exception|Caused by" | tail -40
+  exit 1
+fi
 tap "Wait" >/dev/null 2>&1 || true; missed=""
 # First run (FirstRun.kt): the intro cards come before the phone screen.
 tap_if "Skip"
