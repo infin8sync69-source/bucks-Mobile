@@ -6,8 +6,9 @@ import androidx.compose.runtime.setValue
 
 /**
  * First-run guidance (pilot feedback 1, 2, 3, 8, 26 and 30): intro cards before sign-in, a Home tour, a nudge to open a page or add a
- * vehicle, and the launch prompts (update, location, notifications). At most one of them per launch, in this order:
- * update, location, notifications, tour, nudge. The rules are pure functions here; the screens ask [LaunchPrompt] before showing.
+ * vehicle, and the launch prompts (update, location, notifications). At most one launch prompt per launch, in this order: update,
+ * location, notifications. Then Home has its turn: the tour on the first Home visit (after the launch prompt has closed), or else the
+ * nudge when no launch prompt showed. The rules are pure functions here; the screens ask [LaunchPrompt] before showing.
  * iOS: BucksCore/FirstRun.swift.
  */
 object FirstRun {
@@ -33,17 +34,20 @@ object FirstRun {
         else -> Prompt.NONE
     }
 
-    /** On Home, when no launch prompt took this launch: the tour first, then the nudge. */
-    fun homePick(tourSeen: Boolean, nudgeDue: Boolean): Prompt = when {
+    /** Home's turn, once [launch] is decided: the tour on the first Home visit whatever the launch prompt was; the nudge only when none showed. */
+    fun homePick(launch: Prompt, tourSeen: Boolean, nudgeDue: Boolean): Prompt = when {
         !tourSeen -> Prompt.TOUR
-        nudgeDue -> Prompt.NUDGE
+        launch == Prompt.NONE && nudgeDue -> Prompt.NUDGE
         else -> Prompt.NONE
     }
 }
 
-/** This launch's one prompt: null until decided. The screens show theirs only when it is this. */
+/** This launch's prompts: null until decided. The screens show theirs only when it is this. */
 object LaunchPrompt {
+    /** The launch prompt: update, location, notifications or none. */
     var current by mutableStateOf<FirstRun.Prompt?>(null)
+    /** Home's turn: the tour or the nudge. */
+    var home by mutableStateOf<FirstRun.Prompt?>(null)
     /** Help → "Show the app tour": the tour shows on Home now, whatever this launch already showed. */
     var tourRequested by mutableStateOf(false)
 }

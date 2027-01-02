@@ -791,8 +791,8 @@ fun HomeScreen(
                 .padding(horizontal = Gutter).padding(bottom = tabBarPadding),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // The nudge (pilot feedback 26): only when it is this launch's one prompt (FirstRun.kt).
-            if (nudgeOpen && LaunchPrompt.current == FirstRun.Prompt.NUDGE) {
+            // The nudge (pilot feedback 26): only when it is Home's turn this launch (FirstRun.kt).
+            if (nudgeOpen && LaunchPrompt.home == FirstRun.Prompt.NUDGE) {
                 Surface(shape = MaterialTheme.shapes.large, shadowElevation = 6.dp, color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(start = 16.dp, end = 8.dp, top = 14.dp, bottom = 6.dp)) {
                         Text(stringResource(R.string.fr_nudge_body), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(end = 8.dp))

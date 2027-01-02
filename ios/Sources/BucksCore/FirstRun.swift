@@ -2,8 +2,9 @@ import Foundation
 import Observation
 
 /// First-run guidance (pilot feedback 1, 2, 3, 8, 26 and 30): intro cards before sign-in, a Home tour, a nudge to open a page or add a
-/// vehicle, and the launch prompts (update, location, notifications). At most one of them per launch, in this order:
-/// update, location, notifications, tour, nudge. The rules are pure functions here; the screens ask `LaunchPrompt` before showing.
+/// vehicle, and the launch prompts (update, location, notifications). At most one launch prompt per launch, in this order: update,
+/// location, notifications. Then Home has its turn: the tour on the first Home visit (after the launch prompt has closed), or else the
+/// nudge when no launch prompt showed. The rules are pure functions here; the screens ask `LaunchPrompt` before showing.
 /// Android: data/FirstRun.kt.
 public enum FirstRun {
     public enum Prompt: Sendable, Equatable { case update, location, notifications, tour, nudge, none }
@@ -31,10 +32,10 @@ public enum FirstRun {
         return .none
     }
 
-    /// On Home, when no launch prompt took this launch: the tour first, then the nudge.
-    public static func homePick(tourSeen: Bool, nudgeDue: Bool) -> Prompt {
+    /// Home's turn, once `launch` is decided: the tour on the first Home visit whatever the launch prompt was; the nudge only when none showed.
+    public static func homePick(launch: Prompt, tourSeen: Bool, nudgeDue: Bool) -> Prompt {
         if !tourSeen { return .tour }
-        if nudgeDue { return .nudge }
+        if launch == .none && nudgeDue { return .nudge }
         return .none
     }
 
@@ -87,11 +88,14 @@ public enum FirstRunStore {
     }
 }
 
-/// This launch's one prompt: nil until decided. The screens show theirs only when it is this.
+/// This launch's prompts: nil until decided. The screens show theirs only when it is this.
 @MainActor @Observable
 public final class LaunchPrompt {
     public static let shared = LaunchPrompt()
+    /// The launch prompt: update, location, notifications or none.
     public var current: FirstRun.Prompt?
+    /// Home's turn: the tour or the nudge.
+    public var home: FirstRun.Prompt?
     /// Help → "Show the app tour": the tour shows on Home now, whatever this launch already showed.
     public var tourRequested = false
 }

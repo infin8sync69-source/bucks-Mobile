@@ -110,9 +110,11 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, startAutoAnswer: 
         val ctx = LocalContext.current
         fun fetchLocation() { if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED && ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) return; runCatching { LocationServices.getFusedLocationProviderClient(ctx).getCurrentLocation(Priority.PRIORITY_BALANCED_POWER_ACCURACY, null).addOnSuccessListener { l -> if (l != null) Here.fixOf(l).let { vm.onLocation(it.at, it.mocked) } } } }
         fun hasLocation() = Here.hasPermission(ctx)
-        val notifPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+        // A system permission prompt is open (location or notifications): the Home tour waits for it to close.
+        var systemAsking by remember { mutableStateOf(false) }
+        val notifPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { systemAsking = false }
         // Asked twice and still refused, Android stops showing the prompt: the only way left is the app's own settings page.
-        val locPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { g -> if (g.values.any { it }) fetchLocation() else { vm.onLocationDenied()
+        val locPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { g -> systemAsking = false; if (g.values.any { it }) fetchLocation() else { vm.onLocationDenied()
             val a = ctx.findActivity(); if (a != null && !androidx.core.app.ActivityCompat.shouldShowRequestPermissionRationale(a, Manifest.permission.ACCESS_FINE_LOCATION)) { toast(com.bucks.app.data.Str.get(R.string.g3_loc_blocked)); runCatching { ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", ctx.packageName, null))) } } } }
         // Play policy: explain what location is used for before the system prompt appears.
         var locDisclosure by rememberSaveable { mutableStateOf(false) }
@@ -141,7 +143,7 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, startAutoAnswer: 
         if (locDisclosure) AlertDialog(onDismissRequest = { locDisclosure = false; vm.onLocationDenied() },
             title = { Text(stringResource(R.string.g3_loc_disclosure_title)) },
             text = { Text(stringResource(R.string.g3_loc_disclosure_body)) },
-            confirmButton = { TextButton({ locDisclosure = false; locPermission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)) }) { Text(stringResource(R.string.g3_continue)) } },
+            confirmButton = { TextButton({ locDisclosure = false; systemAsking = true; locPermission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)) }) { Text(stringResource(R.string.g3_continue)) } },
             dismissButton = { TextButton({ locDisclosure = false; vm.onLocationDenied() }) { Text(stringResource(R.string.g3_not_now)) } })
         // Updated Terms: everyone signed in accepts the current version before carrying on (the server says which one; Legal.TERMS_VERSION is what onboarding records).
         vm.social.termsNeeded?.let { v ->
@@ -261,10 +263,10 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, startAutoAnswer: 
             updateSettled = true
         }
         // This launch's one prompt (FirstRun.kt): once the update check has answered, the first of update, location, notifications that is
-        // due. Nothing due leaves Home free for its tour or the nudge. A reason to ask for notifications that turns up later (I just asked
-        // someone to sync) still may, when nothing else has shown yet.
+        // due. Nothing due leaves Home free for the nudge. A reason to ask for notifications that turns up later (I just asked someone to
+        // sync) still may, when nothing else has shown yet.
         fun notifDue() = alertsDue && Build.VERSION.SDK_INT >= 33 && !Prefs.notifAskedOnLaunch && ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        fun askNotifications() { Prefs.notifAskedOnLaunch = true; notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS) }
+        fun askNotifications() { Prefs.notifAskedOnLaunch = true; systemAsking = true; notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS) }
         LaunchedEffect(s.user != null, showIntro, updateSettled) {
             if (s.user == null || showIntro || !updateSettled || com.bucks.app.data.LaunchPrompt.current != null) return@LaunchedEffect
             val now = System.currentTimeMillis()
@@ -278,7 +280,7 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, startAutoAnswer: 
             }
         }
         LaunchedEffect(alertsDue) {
-            if (com.bucks.app.data.LaunchPrompt.current == com.bucks.app.data.FirstRun.Prompt.NONE && notifDue()) {
+            if (com.bucks.app.data.LaunchPrompt.current == com.bucks.app.data.FirstRun.Prompt.NONE && com.bucks.app.data.LaunchPrompt.home == null && notifDue()) {
                 com.bucks.app.data.LaunchPrompt.current = com.bucks.app.data.FirstRun.Prompt.NOTIFICATIONS; askNotifications()
             }
         }
@@ -723,25 +725,29 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, startAutoAnswer: 
         // Test builds: a newer build on GitHub shows a one-tap update once the intro is out of the way.
         LaunchedEffect(showIntro) { if (!showIntro) vm.updates.check(ctx, manual = false) }
         if (!showIntro) UpdatePrompt(vm.updates)
-        // Home's turn (FirstRun.kt): when no launch prompt took this launch, the tour first, else the nudge (decided once my pages and
-        // vehicles are known). Help → "Show the app tour" brings the tour back at any time.
+        // Home's turn (FirstRun.kt): the tour on the first Home visit, once this launch's prompt is out of the way (its dialog and any
+        // system prompt closed); otherwise the nudge, only when no launch prompt took this launch (decided once my pages and vehicles are
+        // known). Help → "Show the app tour" brings the tour back at any time.
         val onHome = current == Routes.HOME && s.user != null
-        LaunchedEffect(onHome, showIntro, com.bucks.app.data.LaunchPrompt.current, vm.myListings.loaded) {
-            if (!onHome || showIntro || com.bucks.app.data.LaunchPrompt.current != com.bucks.app.data.FirstRun.Prompt.NONE) return@LaunchedEffect
+        LaunchedEffect(onHome, showIntro, com.bucks.app.data.LaunchPrompt.current, com.bucks.app.data.LaunchPrompt.home, vm.myListings.loaded,
+            locDisclosure, systemAsking, vm.updates.showPrompt) {
+            val launch = com.bucks.app.data.LaunchPrompt.current
+            if (!onHome || showIntro || launch == null || com.bucks.app.data.LaunchPrompt.home != null) return@LaunchedEffect
+            if (locDisclosure || systemAsking || vm.updates.showPrompt) return@LaunchedEffect
             val now = System.currentTimeMillis()
             val has = vm.myListings.listings.isNotEmpty() || vm.myListings.vehicles.isNotEmpty()
             val nudge = vm.social.enabled && vm.myListings.loaded &&
                 com.bucks.app.data.FirstRun.nudgeDue(Prefs.launches, Prefs.nudgeShownAt, Prefs.nudgeDismissals, now, has)
-            val pick = com.bucks.app.data.FirstRun.homePick(Prefs.tourSeen, nudge)
+            val pick = com.bucks.app.data.FirstRun.homePick(launch, Prefs.tourSeen, nudge)
             if (pick == com.bucks.app.data.FirstRun.Prompt.NONE) return@LaunchedEffect
             kotlinx.coroutines.delay(900)   // Home lays out first, so the tour finds what it points at
-            if (com.bucks.app.data.LaunchPrompt.current != com.bucks.app.data.FirstRun.Prompt.NONE) return@LaunchedEffect
-            com.bucks.app.data.LaunchPrompt.current = pick
+            if (com.bucks.app.data.LaunchPrompt.home != null) return@LaunchedEffect
+            com.bucks.app.data.LaunchPrompt.home = pick
             if (pick == com.bucks.app.data.FirstRun.Prompt.NUDGE) Prefs.nudgeShownAt = now
         }
-        // The launch stays the tour's once it has closed, so nothing else follows it this time.
+        // Home's turn stays the tour's once it has closed, so nothing else follows it this launch.
         var tourClosed by remember { mutableStateOf(false) }
-        if (onHome && !showIntro && ((com.bucks.app.data.LaunchPrompt.current == com.bucks.app.data.FirstRun.Prompt.TOUR && !tourClosed) || com.bucks.app.data.LaunchPrompt.tourRequested))
+        if (onHome && !showIntro && ((com.bucks.app.data.LaunchPrompt.home == com.bucks.app.data.FirstRun.Prompt.TOUR && !tourClosed) || com.bucks.app.data.LaunchPrompt.tourRequested))
             com.bucks.app.ui.components.HomeTour { Prefs.tourSeen = true; com.bucks.app.data.LaunchPrompt.tourRequested = false; tourClosed = true }
         reporting?.let { t -> com.bucks.app.ui.social.ReportSheet(vm, t) { reporting = null } }
         sharing?.let { t -> com.bucks.app.ui.social.ShareDrawer(vm, t, onDismiss = { sharing = null }, onAddToMoment = { id -> runCatching { nav.navigate(Routes.momentFromPost(id)) } }) }

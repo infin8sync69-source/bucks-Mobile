@@ -33,10 +33,15 @@ struct FirstRunTests {
         #expect(FirstRun.launchPick(update: false, location: false, notifications: false) == FirstRun.Prompt.none)
     }
 
-    @Test func homeShowsTheTourBeforeTheNudge() {
-        #expect(FirstRun.homePick(tourSeen: false, nudgeDue: true) == .tour)
-        #expect(FirstRun.homePick(tourSeen: true, nudgeDue: true) == .nudge)
-        #expect(FirstRun.homePick(tourSeen: true, nudgeDue: false) == FirstRun.Prompt.none)
+    @Test func homeShowsTheTourOnTheFirstVisitWhateverTheLaunchPrompt() {
+        #expect(FirstRun.homePick(launch: .location, tourSeen: false, nudgeDue: false) == .tour)
+        #expect(FirstRun.homePick(launch: FirstRun.Prompt.none, tourSeen: false, nudgeDue: true) == .tour)
+    }
+
+    @Test func theNudgeWaitsForALaunchWithNoOtherPrompt() {
+        #expect(FirstRun.homePick(launch: FirstRun.Prompt.none, tourSeen: true, nudgeDue: true) == .nudge)
+        #expect(FirstRun.homePick(launch: .notifications, tourSeen: true, nudgeDue: true) == FirstRun.Prompt.none)
+        #expect(FirstRun.homePick(launch: FirstRun.Prompt.none, tourSeen: true, nudgeDue: false) == FirstRun.Prompt.none)
     }
 
     @Test func storeLookupOnlyReportsANewerVersion() {

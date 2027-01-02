@@ -198,8 +198,8 @@ struct HomeScreen: View {
 
             VStack(spacing: 0) {
                 Spacer(minLength: 64)
-                // The nudge (pilot feedback 26): only when it is this launch's one prompt (BucksCore/FirstRun.swift).
-                if nudgeOpen && LaunchPrompt.shared.current == .nudge { nudgeCard.padding(.horizontal, BucksSpace.s).padding(.bottom, BucksSpace.s) }
+                // The nudge (pilot feedback 26): only when it is Home's turn this launch (BucksCore/FirstRun.swift).
+                if nudgeOpen && LaunchPrompt.shared.home == .nudge { nudgeCard.padding(.horizontal, BucksSpace.s).padding(.bottom, BucksSpace.s) }
                 let activity = activityItems(session)
                 if !activity.isEmpty || session.providerOnline {
                     HStack(alignment: .bottom, spacing: 0) {

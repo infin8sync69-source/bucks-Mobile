@@ -129,6 +129,8 @@ struct MainStack: View {
     /// A newer version on the App Store (store builds only; TestFlight and Xcode builds have their own updates).
     @State private var storeUpdate: String?
     @State private var tourClosed = false
+    /// A system permission prompt is open (location or notifications): the Home tour waits for it to close.
+    @State private var systemAsking = false
     private var prompt: LaunchPrompt { LaunchPrompt.shared }
 
     private struct RideKey: Equatable { var id: String?; var status: RideStatus? }
@@ -185,7 +187,7 @@ struct MainStack: View {
             )
             // The Home tour: this launch's prompt the first time, or asked for again from Help.
             if router.tab == .home && router.path.isEmpty && !onTrip && !showIntro
-                && ((prompt.current == .tour && !tourClosed) || prompt.tourRequested) {
+                && ((prompt.home == .tour && !tourClosed) || prompt.tourRequested) {
                 HomeTour {
                     FirstRunStore.tourSeen = true; prompt.tourRequested = false; tourClosed = true
                 }
@@ -238,7 +240,7 @@ struct MainStack: View {
         }
         .task { if let r = session.dispatch.ride, let route = Route.ride(for: r.status) { router.showRide(route) } }
         // One prompt per launch (pilot feedback 8), after the intro, once the update checks have answered (at most a few seconds):
-        // update, then location (again at most every 3 days), then notifications (asked once). Home then takes the tour or the nudge.
+        // update, then location (again at most every 3 days), then notifications (asked once). Then Home has its turn (below).
         .task(id: showIntro) {
             guard !showIntro, prompt.current == nil else { return }
             if RootView.previewSkipPrompts { prompt.current = FirstRun.Prompt.none; return }
@@ -258,27 +260,30 @@ struct MainStack: View {
             prompt.current = pick
             switch pick {
             case .location: FirstRunStore.locationAskedAt = Date().timeIntervalSince1970; locDisclosure = true
-            case .notifications: FirstRunStore.notifAskedOnLaunch = true; _ = await RingAlert.requestPermission()
+            case .notifications:
+                FirstRunStore.notifAskedOnLaunch = true
+                systemAsking = true; _ = await RingAlert.requestPermission(); systemAsking = false
             default: break
             }
         }
-        // On Home, when no launch prompt took this launch: the tour the first time, else the nudge when it is due.
-        .task(id: "\(prompt.current == FirstRun.Prompt.none)-\(session.listings.loaded)-\(router.tab == .home && router.path.isEmpty)") {
-            guard prompt.current == FirstRun.Prompt.none, router.tab == .home, router.path.isEmpty else { return }
+        // Home's turn: the tour on the first Home visit, once this launch's prompt is out of the way (its alert and any system prompt
+        // closed); otherwise the nudge, only when no launch prompt took this launch. Help → "Show the app tour" brings the tour back.
+        .task(id: "\(String(describing: prompt.current))-\(String(describing: prompt.home))-\(session.listings.loaded)-\(router.tab == .home && router.path.isEmpty)-\(locDisclosure)-\(systemAsking)") {
+            guard let launch = prompt.current, prompt.home == nil, router.tab == .home, router.path.isEmpty, !locDisclosure, !systemAsking else { return }
             let has = !session.listings.listings.isEmpty || !session.listings.vehicles.isEmpty
             let nudge = session.cloud && session.listings.loaded && FirstRun.nudgeDue(launches: FirstRunStore.launches, lastShown: FirstRunStore.nudgeShownAt,
                 dismissals: FirstRunStore.nudgeDismissals, now: Date().timeIntervalSince1970, hasPageOrVehicle: has)
-            let pick = FirstRun.homePick(tourSeen: FirstRunStore.tourSeen, nudgeDue: nudge)
+            let pick = FirstRun.homePick(launch: launch, tourSeen: FirstRunStore.tourSeen, nudgeDue: nudge)
             guard pick != FirstRun.Prompt.none else { return }
             try? await Task.sleep(nanoseconds: 900_000_000)
-            guard !Task.isCancelled, prompt.current == FirstRun.Prompt.none else { return }
+            guard !Task.isCancelled, prompt.home == nil else { return }
             if pick == .nudge { FirstRunStore.nudgeShownAt = Date().timeIntervalSince1970 }
-            prompt.current = pick
+            prompt.home = pick
         }
         // Play policy (and App Review): explain what location is used for before the system prompt appears.
         .alert("Use your location", isPresented: $locDisclosure) {
             Button(session.location.denied ? "Open settings" : "Continue") {
-                if session.location.denied { openAppSettings() } else { session.location.requestPermission() }
+                if session.location.denied { openAppSettings() } else { askLocation() }
             }
             Button("Not now", role: .cancel) {}
         } message: {
@@ -343,6 +348,17 @@ struct MainStack: View {
             let first = await g.next() ?? nil
             g.cancelAll()
             return first
+        }
+    }
+
+    /// The system location prompt; the Home tour waits until it is answered (at most a minute).
+    private func askLocation() {
+        guard session.location.notDetermined else { return }
+        systemAsking = true
+        session.location.requestPermission()
+        Task {
+            for _ in 0..<120 where session.location.notDetermined { try? await Task.sleep(nanoseconds: 500_000_000) }
+            systemAsking = false
         }
     }
 

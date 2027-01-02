@@ -36,9 +36,14 @@ class FirstRunTest {
         assertEquals(Prompt.NONE, FirstRun.launchPick(update = false, location = false, notifications = false))
     }
 
-    @Test fun homeShowsTheTourBeforeTheNudge() {
-        assertEquals(Prompt.TOUR, FirstRun.homePick(tourSeen = false, nudgeDue = true))
-        assertEquals(Prompt.NUDGE, FirstRun.homePick(tourSeen = true, nudgeDue = true))
-        assertEquals(Prompt.NONE, FirstRun.homePick(tourSeen = true, nudgeDue = false))
+    @Test fun homeShowsTheTourOnTheFirstVisitWhateverTheLaunchPrompt() {
+        assertEquals(Prompt.TOUR, FirstRun.homePick(Prompt.LOCATION, tourSeen = false, nudgeDue = false))
+        assertEquals(Prompt.TOUR, FirstRun.homePick(Prompt.NONE, tourSeen = false, nudgeDue = true))
+    }
+
+    @Test fun theNudgeWaitsForALaunchWithNoOtherPrompt() {
+        assertEquals(Prompt.NUDGE, FirstRun.homePick(Prompt.NONE, tourSeen = true, nudgeDue = true))
+        assertEquals(Prompt.NONE, FirstRun.homePick(Prompt.NOTIFICATIONS, tourSeen = true, nudgeDue = true))
+        assertEquals(Prompt.NONE, FirstRun.homePick(Prompt.NONE, tourSeen = true, nudgeDue = false))
     }
 }
