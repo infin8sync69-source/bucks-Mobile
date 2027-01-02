@@ -38,7 +38,7 @@ func manageHumanDate(_ iso: String) -> String {
 /// The service's label ("Listed under Food"); nil for an unknown key.
 func manageServiceLabel(_ key: String?) -> String? {
     switch key {
-    case "TAXI": "Taxi"; case "AUTO": "Auto"; case "PARCEL": "Parcel"; case "FOOD": "Food"; case "GROCERY": "Grocery"; case "VEGETABLES": "Vegetables"
+    case "TAXI": "Cab"; case "AUTO": "Auto"; case "PARCEL": "Parcel"; case "FOOD": "Food"; case "GROCERY": "Grocery"; case "VEGETABLES": "Vegetables"
     case "MEAT": "Meat"; case "SHOPPING": "Shopping"; case "GIGS": "Gigs"; case "JOBS": "Jobs"; case "PROPERTIES": "Properties"
     default: nil
     }

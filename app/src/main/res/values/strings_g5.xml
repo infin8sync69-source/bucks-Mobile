@@ -162,7 +162,7 @@
     <string name="g5_acct_tab_settings">Settings</string>
     <string name="g5_acct_title">Account</string>
     <string name="g5_acct_rides">Rides</string>
-    <string name="g5_acct_no_rides">No rides yet. To get a ride, tap Taxi in Services.</string>
+    <string name="g5_acct_no_rides">No rides yet. To get a ride, tap Cab or Auto in Services.</string>
     <string name="g5_acct_ride_line_driver">%1$s · %2$s · %3$s</string>
     <string name="g5_acct_amount_status">%1$s · %2$s</string>
     <string name="g5_acct_orders">Orders</string>

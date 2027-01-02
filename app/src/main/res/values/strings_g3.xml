@@ -188,6 +188,8 @@
     <string name="g3_service_soon_title">%1$s is coming soon</string>
     <string name="g3_service_locked_title">%1$s isn\'t open near you yet</string>
     <string name="g3_service_locked_body">Not enough %1$s near you have joined Bucks and been recommended by locals yet. It opens once %2$s within %3$s of you are live.</string>
+    <!-- The lock sheet when one provider is enough (pilot): "opens once 1 … are live" read badly (QA BUG-079 follow-up). Same copy on iOS. -->
+    <string name="g3_service_locked_body_one">No %1$s near you have joined Bucks and been recommended by locals yet. It opens as soon as one within %2$s of you is live.</string>
     <string name="g3_service_progress">%1$s of %2$s so far</string>
     <string name="g3_service_building">Bucks is still building %1$s. Tell us you want it and we\'ll let you know when it opens.</string>
     <string name="g3_service_online_only">It opens in the online version of Bucks.</string>
