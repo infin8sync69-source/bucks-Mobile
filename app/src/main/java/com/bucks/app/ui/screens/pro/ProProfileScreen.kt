@@ -254,7 +254,7 @@ private fun Header(name: String, photo: String?, area: String, p: ProProfileRow,
         val (pct, tip) = ProText.completeness(p, d, photo != null)
         Column(Modifier.padding(top = 14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) { Text(stringResource(R.string.g7_pp_complete, pct), style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f)); TextButton(onEditIntro) { Text(stringResource(R.string.g7_pp_edit_intro)) } }
-            LinearProgressIndicator(progress = { pct / 100f }, modifier = Modifier.fillMaxWidth())
+            LinearProgressIndicator(progress = { pct / 100f }, modifier = Modifier.fillMaxWidth(), gapSize = 0.dp, drawStopIndicator = {})
             tip?.let { Muted(it, Modifier.padding(top = 6.dp)) }
         }
     } else Row(Modifier.padding(top = 12.dp)) { SmallButton(stringResource(R.string.g7_pp_message), tonal = true, onClick = onMessage) }
@@ -278,7 +278,7 @@ private fun CompactHeader(area: String, p: ProProfileRow, mine: Boolean, d: ProB
                 IconButton(onVisibility) { Icon(Icons.Rounded.Visibility, stringResource(R.string.g7_cd_pp_who_sees)) }
                 TextButton(onEditIntro) { Text(stringResource(R.string.g7_pp_edit_intro)) }
             }
-            LinearProgressIndicator(progress = { pct / 100f }, modifier = Modifier.fillMaxWidth())
+            LinearProgressIndicator(progress = { pct / 100f }, modifier = Modifier.fillMaxWidth(), gapSize = 0.dp, drawStopIndicator = {})
             tip?.let { Muted(it, Modifier.padding(top = 6.dp)) }
         }
     }

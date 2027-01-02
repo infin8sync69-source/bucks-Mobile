@@ -68,7 +68,7 @@ fun MyListingsScreen(vm: BucksViewModel, onBack: () -> Unit, onEdit: (kind: Stri
                         Text(if (reached) "100 successful orders reached" else "${pro.ordersRemaining} / $limit orders left", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
                         Muted(if (reached) "₹199/mo Pro" else "${pro.ordersUsed} used")
                     }
-                    LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp), color = tint)
+                    LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp), color = tint, gapSize = 0.dp, drawStopIndicator = {})
                     if (warn || reached) Muted(if (reached) "Your Pro milestone notice is active. Check Bucks ID anytime." else "Auto-deducts per completed order. ₹199/mo Pro applies after $limit.", Modifier.padding(top = 6.dp))
                 }
             }

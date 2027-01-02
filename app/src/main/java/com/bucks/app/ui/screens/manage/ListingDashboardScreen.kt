@@ -193,7 +193,7 @@ private fun OverviewTab(vm: BucksViewModel, l: ListingRow, manage: Boolean, owne
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(R.string.g7_dash_go_live), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f)); Muted(stringResource(R.string.g7_dash_steps_done, done, steps.size))
                 }
-                LinearProgressIndicator(progress = { done.toFloat() / steps.size }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp).height(6.dp).clip(CircleShape))
+                LinearProgressIndicator(progress = { done.toFloat() / steps.size }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp).height(6.dp).clip(CircleShape), gapSize = 0.dp, drawStopIndicator = {})
                 Muted(pluralStringResource(R.plurals.g7_dash_go_live_note, NEEDED, NEEDED), Modifier.padding(bottom = 4.dp))
                 steps.forEach { s -> GoLiveRow(s) { goTo(s.target) } }
             }

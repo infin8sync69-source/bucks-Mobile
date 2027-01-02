@@ -114,7 +114,7 @@ fun UpdatePrompt(u: Updates) {
             val notes = r.notes.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.take(6).joinToString("\n")
             if (notes.isNotBlank()) Text(notes, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 10.dp))
             if (p != null) {
-                LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth().padding(top = 16.dp))
+                LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth().padding(top = 16.dp), gapSize = 0.dp, drawStopIndicator = {})
                 Text("Downloading ${(p * 100).toInt()}%", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 6.dp))
             }
         } },

@@ -185,7 +185,7 @@ private fun ListingStreamCard(m: MyListings, l: ListingRow, onClick: () -> Unit)
                 if (l.status == "LIVE" && m.canManage(l.id)) ListingSwitch(l.online) { m.setOnline(l.id, it) }
             }
             Row(Modifier.padding(top = 8.dp)) { ListingStatusPill(l, recs) }
-            if (l.status == "PENDING") LinearProgressIndicator(progress = { (recs.toFloat() / NEEDED).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().padding(top = 10.dp).height(4.dp).clip(CircleShape))
+            if (l.status == "PENDING") LinearProgressIndicator(progress = { (recs.toFloat() / NEEDED).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().padding(top = 10.dp).height(4.dp).clip(CircleShape), gapSize = 0.dp, drawStopIndicator = {})
         }
     }
 }

@@ -55,7 +55,7 @@ fun RecommendShowScreen(vm: BucksViewModel, listingId: String, onBack: () -> Uni
                 }
                 Text(stringResource(R.string.g7_rec_n_of, n, NEEDED), style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold), modifier = Modifier.padding(top = 16.dp))
                 Muted(if (n == 0) stringResource(R.string.g7_rec_none) else pluralStringResource(R.plurals.g7_rec_people_have, n))
-                LinearProgressIndicator(progress = { (n.toFloat() / NEEDED).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().padding(top = 10.dp).height(8.dp).clip(CircleShape))
+                LinearProgressIndicator(progress = { (n.toFloat() / NEEDED).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().padding(top = 10.dp).height(8.dp).clip(CircleShape), gapSize = 0.dp, drawStopIndicator = {})
                 Muted(stringResource(R.string.g7_rec_code_changes), Modifier.padding(top = 10.dp), TextAlign.Center)
                 Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     SmallButton(stringResource(R.string.g7_rec_share_help), Modifier.weight(1f)) {

@@ -261,7 +261,7 @@ private fun VehicleForm(vm: BucksViewModel, existing: VehicleRow?, initialKind: 
                     Row(Modifier.padding(top = 4.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                         SectionTitle(stringResource(R.string.g5_veh_documents), Modifier.weight(1f)); if (requiredDone == requiredAll) PillGood(stringResource(R.string.g5_veh_all_required)) else PillWarn(stringResource(R.string.g5_veh_n_of_m_required, requiredDone, requiredAll))
                     }
-                    LinearProgressIndicator(progress = { requiredDone.toFloat() / requiredAll }, modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp).height(4.dp).clip(MaterialTheme.shapes.small))
+                    LinearProgressIndicator(progress = { requiredDone.toFloat() / requiredAll }, modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp).height(4.dp).clip(MaterialTheme.shapes.small), gapSize = 0.dp, drawStopIndicator = {})
                     Muted(stringResource(R.string.g5_veh_docs_note), Modifier.padding(bottom = 8.dp))
                     kinds.forEach { dk -> val k = dk.key; val label = dk.label
                         val have = kept.firstOrNull { it.kind == k }; val new = added[k]

@@ -49,4 +49,32 @@ print('\n'.join(bad))
 PY
 )"
 if [ -n "$fill_bad" ]; then echo "✗ Unanchored SwiftUI fill image (wrap in Color.clear.overlay { ... }.clipped())"; echo "$fill_bad"; fail=1; else echo "✓ Every SwiftUI fill image in active UI is anchored inside Color.clear.overlay"; fi
+# A determinate Android progress bar draws Material's end dot unless told not to; an empty bar with a dot at its end reads as
+# almost full. Every LinearProgressIndicator with a progress value passes drawStopIndicator = {} (and gapSize = 0.dp), like iOS's plain bars.
+dot_bad="$(python3 - <<'PY'
+import os
+bad = []
+for dirpath, _, files in os.walk('app/src/main/java'):
+    for fn in files:
+        if not fn.endswith('.kt'): continue
+        p = os.path.join(dirpath, fn)
+        src = open(p, encoding='utf-8').read()
+        start = 0
+        while True:
+            k = src.find('LinearProgressIndicator(', start)
+            if k < 0: break
+            i = k + len('LinearProgressIndicator('); depth = 1; j = i
+            while depth and j < len(src):
+                c = src[j]
+                if c in '([{': depth += 1
+                elif c in ')]}': depth -= 1
+                j += 1
+            args = src[i:j - 1].lstrip()
+            if (args.startswith('{') or args.startswith('progress')) and 'drawStopIndicator' not in args:
+                bad.append(f'{p}:{src.count(chr(10), 0, k) + 1}')
+            start = j
+print('\n'.join(bad))
+PY
+)"
+if [ -n "$dot_bad" ]; then echo "✗ Android progress bar with Material's end dot (pass gapSize = 0.dp, drawStopIndicator = {})"; echo "$dot_bad"; fail=1; else echo "✓ No Android progress bar draws Material's end dot"; fi
 exit $fail

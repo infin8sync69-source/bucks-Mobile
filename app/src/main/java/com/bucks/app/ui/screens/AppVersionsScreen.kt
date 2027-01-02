@@ -83,7 +83,7 @@ private fun VersionRow(r: AppUpdate.Release, current: Int, newest: Boolean, bran
                 else -> Muted("Older")
             }
         }
-        if (installing && progress != null) LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth().padding(top = 10.dp))
+        if (installing && progress != null) LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth().padding(top = 10.dp), gapSize = 0.dp, drawStopIndicator = {})
         val notes = r.notes.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.take(3).joinToString("\n")
         if (notes.isNotBlank()) Text(notes, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 4, modifier = Modifier.padding(top = 8.dp))
     }

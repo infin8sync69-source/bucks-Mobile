@@ -674,7 +674,7 @@ fun InRideScreen(vm: BucksViewModel, showToast: (String) -> Unit) {
         Sheet {
             Text(stringResource(R.string.g4_ride_on_way_to, r.dest.name), style = MaterialTheme.typography.titleLarge)
             Muted(stringResource(R.string.g4_ride_km_left, "%.1f".format((1 - r.progress) * r.dest.km), d.name, d.plate))
-            LinearProgressIndicator(progress = { r.progress }, modifier = Modifier.fillMaxWidth().padding(vertical = 14.dp).height(6.dp).clip(CircleShape), trackColor = MaterialTheme.colorScheme.surfaceContainerHigh)
+            LinearProgressIndicator(progress = { r.progress }, modifier = Modifier.fillMaxWidth().padding(vertical = 14.dp).height(6.dp).clip(CircleShape), trackColor = MaterialTheme.colorScheme.surfaceContainerHigh, gapSize = 0.dp, drawStopIndicator = {})
             RideCheckCard(r.id, vm.cloud) { car }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                 SosAction(r.id, vm.cloud) { car }

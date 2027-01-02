@@ -229,7 +229,7 @@ internal fun CatalogueCsvSheet(
             if (progress != null) {
                 Spacer(Modifier.height(14.dp))
                 val fraction = (progress.done.toFloat() / progress.total.coerceAtLeast(1)).coerceIn(0f, 1f)
-                LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
+                LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth(), gapSize = 0.dp, drawStopIndicator = {})
                 val statusText = when (progress.phase) {
                     CsvImportProgress.Phase.UPLOADING_MEDIA ->
                         stringResource(R.string.g8_csv_import_progress_img, progress.done, progress.total)
