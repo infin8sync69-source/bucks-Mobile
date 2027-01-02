@@ -277,6 +277,8 @@ struct BookingScreen: View {
     @Environment(AppSession.self) private var session
     @Environment(Router.self) private var router
     @State private var booking: Booking?
+    /// A failed read keeps the booking on screen and says so with Try again, never an endless skeleton.
+    @State private var failed = false
     @State private var phone: String?
     @State private var rated = false
     @State private var confirmCancel = false
@@ -284,6 +286,7 @@ struct BookingScreen: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: BucksSpace.m) {
+                if failed { LoadFailedBar(kept: booking != nil) { Task { await load() } } }
                 if let b = booking {
                     Text(b.statusLabel).glass(.section).foregroundStyle(BucksColor.onSurface).accessibilityAddTraits(.isHeader)
                     Muted([BookingUse(rawValue: b.use)?.label, b.pickupLabel.isEmpty ? nil : b.pickupLabel, b.dropLabel.isEmpty ? nil : "→ \(b.dropLabel)"].compactMap { $0 }.joined(separator: " · "))
@@ -310,7 +313,7 @@ struct BookingScreen: View {
                         Button("Cancel this booking", role: .destructive) { confirmCancel = true }.buttonStyle(.plain)
                             .font(.bucks(.labelLarge)).foregroundStyle(BucksColor.bad).frame(minHeight: 44)
                     }
-                } else {
+                } else if !failed {
                     ForEach(0..<2, id: \.self) { _ in SkeletonBox(radius: 20).frame(height: 80) }
                 }
             }
@@ -326,7 +329,8 @@ struct BookingScreen: View {
     }
 
     private func load() async {
-        booking = (try? await Backend.shared.myBookings())?.first { $0.id == id } ?? booking
+        do { booking = try await Backend.shared.myBookings().first { $0.id == id } ?? booking; failed = false }
+        catch is CancellationError { return } catch { failed = true }
         if let b = booking, ["BOOKED", "IN_PROGRESS"].contains(b.status) { phone = (try? await Backend.shared.contactForBooking(id)) ?? nil }
     }
 
@@ -343,9 +347,11 @@ struct BookingScreen: View {
 struct MyBookingsScreen: View {
     @Environment(Router.self) private var router
     @State private var rows: [Booking]?
+    @State private var failed = false
     var body: some View {
         ScrollView {
             VStack(spacing: 0) {
+                if failed { LoadFailedBar(kept: false) { Task { await load() } } }
                 if let rows {
                     if rows.isEmpty { StateView(icon: "shippingbox", title: "No bookings yet", message: "Send something or hire a vehicle from Services.") }
                     ForEach(rows) { b in
@@ -353,12 +359,18 @@ struct MyBookingsScreen: View {
                                 subtitle: [b.statusLabel, (b.finalPrice ?? b.price).map { Money.format($0, currency: b.currency) }].compactMap { $0 }.joined(separator: " · "),
                                 onTap: { router.push(.booking(b.id)) }, leading: { RowIcon(b.use == "PEOPLE" ? "car" : "shippingbox") })
                     }
-                } else { BucksLoader().frame(maxWidth: .infinity).padding(.top, 40) }
+                } else if !failed { BucksLoader().frame(maxWidth: .infinity).padding(.top, 40) }
             }
             .padding(.horizontal, Gutter)
         }
         .safeAreaInset(edge: .top, spacing: 0) { GlassHeader("My bookings", onBack: { router.pop() }).background(BucksColor.background.opacity(0.92).ignoresSafeArea(edges: .top)) }
         .bucksBackground().bucksHideNavigationBar()
-        .task { rows = (try? await Backend.shared.myBookings()) ?? [] }
+        .task { await load() }
+    }
+
+    /// A failed read is "couldn't load" with Try again, never "no bookings yet".
+    private func load() async {
+        do { rows = try await Backend.shared.myBookings(); failed = false }
+        catch is CancellationError {} catch { failed = true }
     }
 }

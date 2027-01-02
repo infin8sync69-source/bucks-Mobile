@@ -9,6 +9,8 @@ struct VehicleJobsScreen: View {
     @Environment(AppSession.self) private var session
     @Environment(Router.self) private var router
     @State private var rows: [VehicleBooking]?
+    /// A failed refresh keeps the jobs on screen, with Try again above them; never "no jobs yet".
+    @State private var failed = false
     @State private var completing: VehicleBooking?
     @State private var waitMin = ""
     @State private var tolls = ""
@@ -17,10 +19,11 @@ struct VehicleJobsScreen: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
+                if failed { LoadFailedBar(kept: !(rows ?? []).isEmpty) { Task { await load() } } }
                 if let rows {
-                    if rows.isEmpty { StateView(icon: "tray", title: "No jobs yet", message: "When a customer picks one of your vehicles, the job shows here for you to accept.") }
+                    if rows.isEmpty && !failed { StateView(icon: "tray", title: "No jobs yet", message: "When a customer picks one of your vehicles, the job shows here for you to accept.") }
                     ForEach(rows) { j in card(j) }
-                } else { BucksLoader().frame(maxWidth: .infinity).padding(.top, 40) }
+                } else if !failed { BucksLoader().frame(maxWidth: .infinity).padding(.top, 40) }
             }
             .padding(.horizontal, Gutter).padding(.bottom, 24)
         }
@@ -85,7 +88,10 @@ struct VehicleJobsScreen: View {
         Task { do { try await call(); await load() } catch { session.toast(friendlyError(error)) } }
     }
 
-    private func load() async { rows = (try? await Backend.shared.vehicleBookings()) ?? rows ?? [] }
+    private func load() async {
+        do { rows = try await Backend.shared.vehicleBookings(); failed = false }
+        catch is CancellationError {} catch { failed = true }
+    }
 
     private func callCustomer(_ j: VehicleBooking) {
         Task {
@@ -111,10 +117,13 @@ struct VehicleRatesScreen: View {
     @State private var radiusKm = "15"
     @State private var scope = "CITY"
     @State private var currency = "INR"
+    /// A failed read says so with Try again, never "no price yet" for prices that may exist.
+    @State private var loadFailed = false
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: BucksSpace.m) {
+                if loadFailed { LoadFailedBar(kept: !areas.isEmpty || !rates.isEmpty) { Task { await load() } } }
                 GlassSectionLabel("Used for")
                 FilterChips(BookingUse.allCases.map(\.label), selected: Set(uses.compactMap { BookingUse(rawValue: $0)?.label })) { label in
                     guard let u = BookingUse.allCases.first(where: { $0.label == label }) else { return }
@@ -166,8 +175,10 @@ struct VehicleRatesScreen: View {
     }
 
     private func load() async {
-        areas = (try? await Backend.shared.vehicleAreas(vehicleId)) ?? areas
-        rates = (try? await Backend.shared.vehicleRates(vehicleId)) ?? rates
+        var bad = false
+        do { areas = try await Backend.shared.vehicleAreas(vehicleId) } catch is CancellationError { return } catch { bad = true }
+        do { rates = try await Backend.shared.vehicleRates(vehicleId) } catch is CancellationError { return } catch { bad = true }
+        loadFailed = bad
         if let c = (try? await Backend.shared.countriesList())?.first?.currency, !c.isEmpty { currency = c }
         if uses.isEmpty, let v = try? await Backend.shared.fleetVehicles().first(where: { $0.id == vehicleId }) { uses = Set(v.uses) }
     }
@@ -264,19 +275,22 @@ struct FleetScreen: View {
     @State private var jobs: [FleetJob] = []
     @State private var payouts: [FleetPayout] = []
     @State private var tab = "vehicles"
+    /// A failed read says so with Try again, never "no drivers" / "no jobs yet".
+    @State private var failed = false
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: BucksSpace.m) {
                 SegmentedControl([(value: "vehicles", label: "Vehicles"), (value: "drivers", label: "Drivers"), (value: "jobs", label: "Jobs"), (value: "money", label: "Collected")], selection: $tab)
+                if failed { LoadFailedBar(kept: vehicles != nil) { Task { await load() } } }
                 switch tab {
                 case "drivers":
-                    if drivers.isEmpty { StateView(icon: "person.2", title: "No drivers yet", message: "Invite drivers from a vehicle's page.") }
+                    if drivers.isEmpty && !failed { StateView(icon: "person.2", title: "No drivers yet", message: "Invite drivers from a vehicle's page.") }
                     ForEach(drivers) { dr in
                         ListRow(dr.name.isEmpty ? "Driver" : dr.name, subtitle: "\(dr.plate) · \(dr.jobs30d) jobs · \(Money.totals(dr.earned30d))\(dr.online ? " · online" : "")", leading: { RowInitials(dr.name) })
                     }
                 case "jobs":
-                    if jobs.isEmpty { StateView(icon: "doc.plaintext", title: "No jobs yet", message: "Completed and active rides and bookings show here.") }
+                    if jobs.isEmpty && !failed { StateView(icon: "doc.plaintext", title: "No jobs yet", message: "Completed and active rides and bookings show here.") }
                     ForEach(jobs) { j in
                         let sub = [j.driverName, j.km.map { String(format: "%.0f km", $0) }, String(j.at.prefix(10))].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
                         ListRow("\(j.plate) · \(j.status)", subtitle: sub, leading: { RowIcon(j.source == "BOOKING" ? "calendar" : "car") }) {
@@ -285,19 +299,19 @@ struct FleetScreen: View {
                     }
                 case "money":
                     Muted("What each vehicle and driver collected this month, per currency. Customers pay owners directly; Bucks holds nothing.")
-                    if payouts.isEmpty { StateView(icon: "doc.text", title: "Nothing yet this month", message: "Completed rides, deliveries and bookings add up here.") }
+                    if payouts.isEmpty && !failed { StateView(icon: "doc.text", title: "Nothing yet this month", message: "Completed rides, deliveries and bookings add up here.") }
                     ForEach(payouts) { p in
                         ListRow("\(p.plate) · \(p.driverName.isEmpty ? "Owner" : p.driverName)", subtitle: "\(p.jobs) jobs · \(Money.format(p.gross, currency: p.currency))", leading: { RowIcon("indianrupeesign") })
                     }
                 default:
                     if let vehicles {
-                        if vehicles.isEmpty { StateView(icon: "truck.box", title: "No vehicles yet", message: "Add a vehicle to get offers and jobs.", primary: (title: "Add a vehicle", action: { router.push(.vehicleEdit(nil)) })) }
+                        if vehicles.isEmpty && !failed { StateView(icon: "truck.box", title: "No vehicles yet", message: "Add a vehicle to get offers and jobs.", primary: (title: "Add a vehicle", action: { router.push(.vehicleEdit(nil)) })) }
                         ForEach(vehicles) { v in
                             ListRow("\(vehicleKindLabel(v.kind)) · \(v.plate)",
                                     subtitle: [v.status == "ACTIVE" ? (v.online ? "Online" : "Active") : "Waiting for checks", "\(v.areas) areas · \(v.rates) prices", "\(v.jobs30d) jobs · \(Money.totals(v.earned30d))"].joined(separator: " · "),
                                     onTap: { router.push(.vehicleRates(v.id)) }, leading: { RowIcon(vehicleSymbol(v.kind)) })
                         }
-                    } else { BucksLoader().frame(maxWidth: .infinity).padding(.top, 40) }
+                    } else if !failed { BucksLoader().frame(maxWidth: .infinity).padding(.top, 40) }
                 }
             }
             .padding(.horizontal, Gutter).padding(.bottom, 24)
@@ -308,11 +322,15 @@ struct FleetScreen: View {
             }.background(BucksColor.background.opacity(0.92).ignoresSafeArea(edges: .top))
         }
         .bucksBackground().bucksHideNavigationBar()
-        .task {
-            vehicles = (try? await Backend.shared.fleetVehicles()) ?? []
-            drivers = (try? await Backend.shared.fleetDrivers()) ?? []
-            jobs = (try? await Backend.shared.fleetJobs()) ?? []
-            payouts = (try? await Backend.shared.fleetPayouts()) ?? []
-        }
+        .task { await load() }
+    }
+
+    private func load() async {
+        var bad = false
+        do { vehicles = try await Backend.shared.fleetVehicles() } catch is CancellationError { return } catch { bad = true }
+        do { drivers = try await Backend.shared.fleetDrivers() } catch is CancellationError { return } catch { bad = true }
+        do { jobs = try await Backend.shared.fleetJobs() } catch is CancellationError { return } catch { bad = true }
+        do { payouts = try await Backend.shared.fleetPayouts() } catch is CancellationError { return } catch { bad = true }
+        failed = bad
     }
 }

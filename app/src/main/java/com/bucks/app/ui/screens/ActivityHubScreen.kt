@@ -67,16 +67,20 @@ fun ActivityHubScreen(
     var refreshTick by remember { mutableIntStateOf(0) }
     var deliveryTasks by remember { mutableStateOf<List<TaskGeoRow>>(emptyList()) }
     var bookings by remember { mutableStateOf<List<Booking>>(emptyList()) }
+    // A failed read keeps what was shown and says "couldn't load" with Try again, never "nothing yet".
+    var deliveriesFailed by remember { mutableStateOf(false) }
 
     LaunchedEffect(meId, refreshTick) {
         while (true) {
             if (vm.social.enabled && meId != null) {
-                commerce.refreshMyOrders(quiet = true)
+                val orders = commerce.refreshMyOrders(quiet = true)
                 if (vm.myListings.listings.isEmpty()) vm.myListings.refresh()
-                deliveryTasks = runCatching { Backend.myDeliveryTasks(meId, 30) }.getOrDefault(emptyList())
+                var failed = false
+                try { deliveryTasks = Backend.myDeliveryTasks(meId, 30) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { failed = true }
                 if (bookingsEnabled) {
-                    bookings = runCatching { Phase2.myBookings() }.getOrDefault(emptyList())
+                    try { bookings = Phase2.myBookings() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { failed = true }
                 }
+                deliveriesFailed = failed; orders.join()
             }
             delay(15_000)
         }
@@ -88,6 +92,7 @@ fun ActivityHubScreen(
     val liveOrders = commerce.myOrders.filter { orderLive(it.status) }
     val pastOrders = commerce.myOrders.filterNot { orderLive(it.status) }
     val ordersBadge = if (vm.social.enabled) liveOrders.size + myBusinessActivity.sumOf { it.ordersWaiting } else s.orders.count { !it.status.name.contains("DELIVER", true) }
+    val ordersFailed = vm.social.enabled && commerce.myOrdersFailed
     val deliveriesCount = (if (s.driverRide != null) 1 else 0) + deliveryTasks.size + bookings.size + if (!vm.social.enabled) s.rides.size else 0
 
     @Composable
@@ -109,6 +114,12 @@ fun ActivityHubScreen(
                         Chip(text = label, selected = filter == f) { filter = f }
                     }
                 }
+            }
+
+            val failedHere = when (filter) { ActivityFilter.ALL -> ordersFailed || deliveriesFailed; ActivityFilter.ORDERS -> ordersFailed; ActivityFilter.DELIVERIES -> deliveriesFailed }
+            if (failedHere) item {
+                val kept = when (filter) { ActivityFilter.ORDERS -> commerce.myOrders.isNotEmpty(); ActivityFilter.DELIVERIES -> deliveryTasks.isNotEmpty() || bookings.isNotEmpty(); ActivityFilter.ALL -> commerce.myOrders.isNotEmpty() || deliveryTasks.isNotEmpty() || bookings.isNotEmpty() }
+                LoadFailedBar(kept = kept, Modifier.fillMaxWidth()) { refreshTick++ }
             }
 
             when (filter) {
@@ -183,7 +194,7 @@ fun ActivityHubScreen(
                         }
                     }
 
-                    if (openItems.isEmpty() && myShops.isEmpty() && !hasOrders && !hasDeliveries) {
+                    if (!failedHere && openItems.isEmpty() && myShops.isEmpty() && !hasOrders && !hasDeliveries) {
                         item {
                             BucksCard {
                                 InfoRow(
@@ -228,8 +239,8 @@ fun ActivityHubScreen(
 
                     if (vm.social.enabled) {
                         when {
-                            !commerce.myOrdersLoaded -> item { CenteredLoading() }
-                            commerce.myOrders.isEmpty() -> item {
+                            !commerce.myOrdersLoaded -> { if (!ordersFailed) item { CenteredLoading() } }
+                            commerce.myOrders.isEmpty() -> if (!ordersFailed) item {
                                 BucksCard {
                                     Column(Modifier.fillMaxWidth().padding(vertical = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                                         Avatar(icon = Icons.Rounded.ShoppingBag, size = 64)
@@ -288,7 +299,7 @@ fun ActivityHubScreen(
                             }
                         }
                     }
-                    if (s.driverRide == null && deliveryTasks.isEmpty() && bookings.isEmpty() && (vm.social.enabled || s.rides.isEmpty())) {
+                    if (!deliveriesFailed && s.driverRide == null && deliveryTasks.isEmpty() && bookings.isEmpty() && (vm.social.enabled || s.rides.isEmpty())) {
                         item {
                             BucksCard {
                                 InfoRow(

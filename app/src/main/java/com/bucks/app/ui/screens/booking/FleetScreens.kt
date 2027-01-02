@@ -38,7 +38,7 @@ fun VehicleJobsScreen(vm: BucksViewModel, onBack: () -> Unit) {
     val scope = rememberCoroutineScope(); val ctx = LocalContext.current
     var rows by remember { mutableStateOf<List<VehicleJob>?>(null) }; var failed by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf<String?>(null) }; var tick by remember { mutableIntStateOf(0) }
-    LaunchedEffect(tick) { rows = runCatching { Phase2.vehicleBookings() }.onFailure { failed = true }.getOrNull() }
+    LaunchedEffect(tick) { try { rows = Phase2.vehicleBookings(); failed = false } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { failed = true } }
     LaunchedEffect(Unit) { vm.myListings.refresh() }
     LaunchedEffect(vm.myListings.vehicles) { if (vm.myListings.vehicles.isNotEmpty()) vm.myListings.loadAllVehicleMembers() }
     fun act(id: String, f: suspend () -> Unit) { if (busy != null) return; busy = id; scope.launch { runCatching { f() }.onFailure { vm.toast(errText(it)) }; busy = null; tick++ } }
@@ -47,10 +47,11 @@ fun VehicleJobsScreen(vm: BucksViewModel, onBack: () -> Unit) {
         GlassBackHeader(stringResource(R.string.gl_fl_jobs), onBack)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = Gutter), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             val list = rows
+            // A failed refresh keeps the jobs on screen, with Try again above them.
+            if (failed) LoadFailedBar(kept = !list.isNullOrEmpty(), Modifier.fillMaxWidth()) { tick++ }
             when {
-                failed -> Muted(stringResource(R.string.gl_bk_load_failed))
-                list == null -> com.bucks.app.ui.screens.manage.CenteredLoading()
-                list.isEmpty() -> Muted(stringResource(R.string.gl_fl_no_jobs))
+                list == null -> if (!failed) com.bucks.app.ui.screens.manage.CenteredLoading()
+                list.isEmpty() -> if (!failed) Muted(stringResource(R.string.gl_fl_no_jobs))
                 else -> list.forEach { j ->
                     var driver by remember(j.id) { mutableStateOf(me) }
                     var wait by remember(j.id) { mutableStateOf("") }; var tolls by remember(j.id) { mutableStateOf("") }
@@ -104,7 +105,7 @@ fun VehicleOffersScreen(vm: BucksViewModel, vehicleId: String, onBack: () -> Uni
     var loadedProfile by rememberSaveable(vehicleId) { mutableStateOf(false) }
     var areas by remember { mutableStateOf<List<VehicleArea>?>(null) }; var rates by remember { mutableStateOf<List<VehicleRate>?>(null) }
     var busy by remember { mutableStateOf(false) }; var tick by remember { mutableIntStateOf(0) }
-    var editRate by remember { mutableStateOf<VehicleRate?>(null) }; var addArea by remember { mutableStateOf(false) }
+    var editRate by remember { mutableStateOf<VehicleRate?>(null) }; var addArea by remember { mutableStateOf(false) }; var loadFailed by remember { mutableStateOf(false) }
     LaunchedEffect(vehicleId, tick) {
         if (!loadedProfile) {
             runCatching { Phase2.fleetVehicles().firstOrNull { it.id == vehicleId } }.onSuccess { fv ->
@@ -112,13 +113,18 @@ fun VehicleOffersScreen(vm: BucksViewModel, vehicleId: String, onBack: () -> Uni
                 loadedProfile = true
             }
         }
-        areas = runCatching { Phase2.areas(vehicleId) }.getOrDefault(emptyList()); rates = runCatching { Phase2.rates(vehicleId) }.getOrDefault(emptyList())
+        // A failed read keeps what was shown and says so with Try again, never "no areas" / "no rates yet".
+        var bad = !loadedProfile
+        try { areas = Phase2.areas(vehicleId) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { bad = true }
+        try { rates = Phase2.rates(vehicleId) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { bad = true }
+        loadFailed = bad
     }
     fun act(f: suspend () -> Unit) { if (busy) return; busy = true; scope.launch { runCatching { f() }.onFailure { vm.toast(errText(it)) }; busy = false; tick++ } }
     val currency = Global.countries?.firstOrNull()?.currency ?: "INR"
     Column(Modifier.fillMaxSize()) {
         GlassBackHeader(stringResource(R.string.gl_fl_offers_title, v?.plate ?: ""), onBack)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = Gutter), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (loadFailed) LoadFailedBar(kept = areas != null || rates != null, Modifier.fillMaxWidth()) { tick++ }
             if (v != null && v.status != "ACTIVE") Notice(stringResource(R.string.gl_fl_not_active))
             SectionTitle(stringResource(R.string.gl_fl_what))
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) { Phase2.USES.forEach { u -> Chip(useLabel(u), selected = u in uses) { uses = if (u in uses) uses - u else uses + u } } }
@@ -201,27 +207,32 @@ fun FleetScreen(vm: BucksViewModel, onBack: () -> Unit, onVehicle: (String) -> U
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var vehicles by remember { mutableStateOf<List<FleetVehicle>?>(null) }; var drivers by remember { mutableStateOf<List<FleetDriver>?>(null) }
     var jobs by remember { mutableStateOf<List<FleetJob>?>(null) }; var payouts by remember { mutableStateOf<List<FleetPayout>?>(null) }; var failed by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        vehicles = runCatching { Phase2.fleetVehicles() }.onFailure { failed = true }.getOrNull()
-        drivers = runCatching { Phase2.fleetDrivers() }.getOrNull(); jobs = runCatching { Phase2.fleetJobs() }.getOrNull(); payouts = runCatching { Phase2.fleetPayouts() }.getOrNull()
+    var retry by remember { mutableIntStateOf(0) }
+    LaunchedEffect(retry) {
+        var bad = false
+        try { vehicles = Phase2.fleetVehicles() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { bad = true }
+        try { drivers = Phase2.fleetDrivers() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { bad = true }
+        try { jobs = Phase2.fleetJobs() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { bad = true }
+        try { payouts = Phase2.fleetPayouts() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { bad = true }
+        failed = bad
     }
     Column(Modifier.fillMaxSize()) {
         GlassBackHeader(stringResource(R.string.gl_fl_fleet), onBack)
         SegmentedControl(listOf(stringResource(R.string.gl_fl_t_vehicles), stringResource(R.string.gl_fl_t_drivers), stringResource(R.string.gl_fl_t_jobs), stringResource(R.string.gl_fl_t_payouts)), tab, { tab = it }, Modifier.padding(horizontal = Gutter))
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(top = 8.dp)) {
-            if (failed) { Muted(stringResource(R.string.gl_bk_load_failed), Modifier.padding(Gutter)); return@Column }
+            if (failed) LoadFailedBar(kept = vehicles != null, Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 6.dp)) { retry++ }
             when (tab) {
                 0 -> vehicles?.forEach { v -> ListRow("${kindLabel(v.kind)} · ${v.plate}", listOfNotNull(v.status, if (v.online) stringResource(R.string.gl_fl_online) else null,
                     stringResource(R.string.gl_fl_jobs_30d, v.jobs30d), perCurrency(v.earned30d).ifBlank { null }, stringResource(R.string.gl_fl_setup, v.areas, v.rates)).joinToString(" · "),
-                    leading = { Icon(Icons.Rounded.LocalShipping, null) }, onClick = { onVehicle(v.id) }) } ?: com.bucks.app.ui.screens.manage.CenteredLoading()
+                    leading = { Icon(Icons.Rounded.LocalShipping, null) }, onClick = { onVehicle(v.id) }) } ?: run { if (!failed) com.bucks.app.ui.screens.manage.CenteredLoading() }
                 1 -> drivers?.forEach { d -> ListRow(d.name, listOfNotNull(d.plate, d.role, if (d.online) stringResource(R.string.gl_fl_online) else null, stringResource(R.string.gl_fl_jobs_30d, d.jobs30d), perCurrency(d.earned30d).ifBlank { null }).joinToString(" · "),
-                    leading = { Avatar(initials(d.name.ifBlank { "?" }), size = 40) }) } ?: com.bucks.app.ui.screens.manage.CenteredLoading()
+                    leading = { Avatar(initials(d.name.ifBlank { "?" }), size = 40) }) } ?: run { if (!failed) com.bucks.app.ui.screens.manage.CenteredLoading() }
                 2 -> jobs?.forEach { j -> ListRow("${j.plate} · ${j.status}", listOfNotNull(j.driverName, j.km?.let { "${"%.0f".format(it)} km" }, j.at.take(10)).joinToString(" · "),
                     leading = { Icon(if (j.source == "BOOKING") Icons.Rounded.EventAvailable else Icons.Rounded.DirectionsCar, null) },
-                    trailing = { j.amount?.let { Text(Money.formatIn(j.currency, it), style = MaterialTheme.typography.titleSmall) } }) } ?: com.bucks.app.ui.screens.manage.CenteredLoading()
+                    trailing = { j.amount?.let { Text(Money.formatIn(j.currency, it), style = MaterialTheme.typography.titleSmall) } }) } ?: run { if (!failed) com.bucks.app.ui.screens.manage.CenteredLoading() }
                 else -> { Muted(stringResource(R.string.gl_fl_payouts_note), Modifier.padding(horizontal = Gutter, vertical = 6.dp))
                     payouts?.forEach { p -> ListRow("${p.plate} · ${p.driverName ?: "—"}", stringResource(R.string.gl_fl_jobs_count, p.jobs), leading = { Icon(Icons.Rounded.Payments, null) },
-                        trailing = { Text(Money.formatIn(p.currency, p.gross), style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold)) }) } ?: com.bucks.app.ui.screens.manage.CenteredLoading() }
+                        trailing = { Text(Money.formatIn(p.currency, p.gross), style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold)) }) } ?: run { if (!failed) com.bucks.app.ui.screens.manage.CenteredLoading() } }
             }
         }
     }

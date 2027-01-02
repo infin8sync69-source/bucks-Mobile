@@ -106,6 +106,8 @@ class Discover(private val scope: CoroutineScope, private val social: Social, pr
     var syncing by mutableStateOf<Set<String>>(emptySet()); private set
     private var searchJob: Job? = null
     private var searchSeq = 0
+    /** The last search failed: the screen says so with Try again instead of "nothing found" or the previous query's results. */
+    var searchFailed by mutableStateOf(false); private set
     private var syncsLoaded = false
 
     private fun go(block: suspend () -> Unit) = scope.launch { try { block() } catch (e: CancellationException) { throw e } catch (e: Exception) { toast(friendly(e)) } }
@@ -122,9 +124,9 @@ class Discover(private val scope: CoroutineScope, private val social: Social, pr
         val n = ++searchSeq
         searchJob = scope.launch {
             searching = true
-            try { results = Backend.search(query.trim(), area?.second ?: social.here, radiusKm * 1000, kind.kinds, service?.let { listOf(it) } ?: kind.services); searched = true }
+            try { results = Backend.search(query.trim(), area?.second ?: social.here, radiusKm * 1000, kind.kinds, service?.let { listOf(it) } ?: kind.services); searched = true; searchFailed = false }
             catch (e: CancellationException) { throw e }
-            catch (e: Exception) { toast(friendly(e)) }
+            catch (e: Exception) { if (n == searchSeq) { results = emptyList(); searchFailed = true } }
             finally { if (n == searchSeq) searching = false }
         }
     }
@@ -179,10 +181,12 @@ class Discover(private val scope: CoroutineScope, private val social: Social, pr
             // A store's Products tab needs names, prices and one photo each, not every description: the slim catalogue is about a quarter of the size.
             // Pages that don't sell products (services, programs, events) show descriptions in their rows, so they take the full rows.
             val sellsProducts = PageTypes.of(l)?.sellsProducts ?: true
-            val items = (if (l.kind == "BUSINESS" && sellsProducts) runCatching { Backend.catalogItems(id) }.getOrNull() else null) ?: runCatching { Backend.items(id) }.getOrDefault(emptyList())
-            val reviews = runCatching { Backend.reviews(id) }.getOrDefault(emptyList())
-            val posts = if (l.kind == "SKILL" || l.kind == "BUSINESS") runCatching { Backend.listingPosts(id) }.getOrDefault(emptyList()) else emptyList()
-            val members = runCatching { Backend.members(id) }.getOrDefault(emptyList())
+            // The catalogue, reviews, posts and team are the page itself: a failed read fails the load ("Couldn't load" with Try again,
+            // or the page already on screen kept), never an empty catalogue or "no reviews yet".
+            val items = (if (l.kind == "BUSINESS" && sellsProducts) runCatching { Backend.catalogItems(id) }.getOrNull() else null) ?: Backend.items(id)
+            val reviews = Backend.reviews(id)
+            val posts = if (l.kind == "SKILL" || l.kind == "BUSINESS") Backend.listingPosts(id) else emptyList()
+            val members = Backend.members(id)
             val myRole = members.firstOrNull { it.profileId == me }?.role
             // One call once the discover migration is applied; the plain tables otherwise.
             val counts = runCatching { Backend.listingCounts(id) }.getOrNull() ?: ListingCounts(
@@ -205,7 +209,7 @@ class Discover(private val scope: CoroutineScope, private val social: Social, pr
     /** Sign-out and account deletion: results, profiles (which carry "mine" and "synced") and my listing syncs belong to this person only. */
     fun signedOut() {
         searchJob?.cancel(); searchJob = null; searchSeq++
-        query = ""; service = null; results = emptyList(); searching = false; searched = false
+        query = ""; service = null; results = emptyList(); searching = false; searched = false; searchFailed = false
         profiles.clear(); loading = emptySet(); missing = emptySet(); failed = emptySet()
         mySyncs = emptySet(); syncing = emptySet(); syncsLoaded = false; pendingPages = emptySet()
     }

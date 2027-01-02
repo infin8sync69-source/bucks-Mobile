@@ -75,13 +75,14 @@ import Testing
 
     // MARK: the profile
 
-    @Test func openLoadsTheWholeProfileAndDegradesPartByPart() async throws {
+    @Test func openLoadsTheWholeProfile() async throws {
         let (s, _) = session()
         boot { path, query, _ in
             switch path {
             case "/rest/v1/listings": return (200, [self.listingJSON()])
             case "/rest/v1/items": return (200, [["id": "i1", "listing_id": "L1", "kind": "PRODUCT", "name": "Sugar", "price": 48, "sort": 1]])
-            case "/rest/v1/reviews": return (500, ["message": "boom"])                        // a failing part is empty, not fatal
+            case "/rest/v1/reviews": return (200, [])
+            case "/rest/v1/posts": return (200, [])
             case "/rest/v1/listing_members": return (200, [["listing_id": "L1", "profile_id": "me", "role": "OWNER"]])
             case "/rest/v1/rpc/listing_counts": return (200, [["recommendations": 9, "syncs": 3, "members": 1, "open_jobs": 2]])
             case "/rest/v1/listing_points": return (200, [["id": "L1", "lat": 12.93, "lng": 77.58]])
@@ -104,6 +105,26 @@ import Testing
         #expect(call("/rest/v1/items").first?.query.contains("listing_id=eq.L1") == true)
         #expect(call("/rest/v1/rpc/search_listings").contains { $0.body["radius_m"] as? Int == 5_000 && $0.body["kinds"] as? [String] == ["BUSINESS"] })
         #expect(d.loading.isEmpty)
+    }
+
+    /// The catalogue, reviews, posts and team are the page: one that fails fails the load ("Couldn't load", Try again), never an empty part.
+    @Test func aFailedPartOfThePageFailsTheLoad() async throws {
+        let (s, _) = session()
+        boot { path, query, _ in
+            switch path {
+            case "/rest/v1/listings": return (200, [self.listingJSON()])
+            case "/rest/v1/items": return (200, [["id": "i1", "listing_id": "L1", "kind": "PRODUCT", "name": "Sugar", "price": 48, "sort": 1]])
+            case "/rest/v1/reviews": return (500, ["message": "boom"])
+            case "/rest/v1/listing_members": return (200, [])
+            case "/rest/v1/listing_syncs": return (200, [])
+            default: return (404, ["message": "no stub \(path) \(query)"])
+            }
+        }
+        let d = s.discover
+        d.open("L1")
+        #expect(await wait { d.failed.contains("L1") })
+        #expect(d.profiles["L1"] == nil)
+        #expect(!d.missing.contains("L1"))
     }
 
     @Test func aStoreOpensOnTheSlimCatalogueAndLoadsItsPosts() async throws {

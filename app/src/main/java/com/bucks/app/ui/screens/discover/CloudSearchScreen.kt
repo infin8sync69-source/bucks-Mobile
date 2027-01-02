@@ -224,6 +224,7 @@ fun CloudSearchScreen(vm: BucksViewModel, onBack: () -> Unit, onOpenListing: (St
                     Muted("Compare prices across shops — each shop checks out separately.")
                 }
             }
+            if (d.searchFailed && !d.searching) item { LoadFailedBar(kept = false, Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 4.dp)) { d.search() } }
             items(displayResults, key = { it.id }) { h ->
                 Box(Modifier.padding(start = Gutter, end = Gutter, bottom = 12.dp)) {
                     ListingCard(
@@ -233,7 +234,7 @@ fun CloudSearchScreen(vm: BucksViewModel, onBack: () -> Unit, onOpenListing: (St
                     ) { onOpenListing(h.id) }
                 }
             }
-            if (d.searched && !d.searching && d.results.isEmpty() && people.isEmpty() && !peopleFailed) item {
+            if (d.searched && !d.searching && !d.searchFailed && d.results.isEmpty() && people.isEmpty() && !peopleFailed) item {
                 EmptyResults(
                     vm = vm,
                     area = gapArea,
