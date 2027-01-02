@@ -432,6 +432,9 @@ fun HomeScreen(
     val name = me?.name?.ifBlank { null } ?: s.user?.name.orEmpty()
     val unread = vm.unreadCount(chats)
     val locFixer = rememberLocationFixer(vm)
+    var hasLocPermission by remember { mutableStateOf(Here.hasPermission(ctx)) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { hasLocPermission = Here.hasPermission(ctx) }
+    var nudgeOpen by rememberSaveable { mutableStateOf(true) }
     val hostActivity = ctx.findActivity()
     BackHandler(enabled = hostActivity != null && (s.vehicleOnline || s.driverRide != null)) { hostActivity?.moveTaskToBack(true) }
 
@@ -724,7 +727,7 @@ fun HomeScreen(
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 val hasLivePro = vm.myListings.pendingCount > 0 || vm.myListings.activity.any { it.ordersWaiting > 0 } || s.vehicleOnline || s.driverRide != null
-                ProHubButton(liveDot = hasLivePro, photoUrl = vm.social.me?.photoUrl, name = vm.social.me?.name?.ifBlank { null } ?: s.user?.name.orEmpty(), onClick = onYouHub)
+                ProHubButton(liveDot = hasLivePro, photoUrl = vm.social.me?.photoUrl, name = vm.social.me?.name?.ifBlank { null } ?: s.user?.name.orEmpty(), onClick = onYouHub, modifier = Modifier.tourTarget(TourTargets.HUB))
                 Surface(
                     shape = CircleShape,
                     shadowElevation = 4.dp,
@@ -750,6 +753,17 @@ fun HomeScreen(
                 }
             }
 
+            // Location off: one slim line to turn it on (pilot feedback 30). Gone as soon as the permission is there.
+            if (!hasLocPermission) {
+                Surface(shape = CircleShape, shadowElevation = 4.dp, color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth()) {
+                    Row(Modifier.padding(start = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.LocationOff, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.fr_location_banner), style = MaterialTheme.typography.bodySmall, maxLines = 2,
+                            modifier = Modifier.weight(1f).padding(horizontal = 8.dp))
+                        TextButton({ locFixer.turnOn() }) { Text(stringResource(R.string.fr_turn_on)) }
+                    }
+                }
+            }
             if ((pannedFar && userMoved) || loadingMap) {
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                     Surface(
@@ -777,6 +791,19 @@ fun HomeScreen(
                 .padding(horizontal = Gutter).padding(bottom = tabBarPadding),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            // The nudge (pilot feedback 26): only when it is this launch's one prompt (FirstRun.kt).
+            if (nudgeOpen && LaunchPrompt.current == FirstRun.Prompt.NUDGE) {
+                Surface(shape = MaterialTheme.shapes.large, shadowElevation = 6.dp, color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(start = 16.dp, end = 8.dp, top = 14.dp, bottom = 6.dp)) {
+                        Text(stringResource(R.string.fr_nudge_body), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(end = 8.dp))
+                        Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                            TextButton({ nudgeOpen = false; Prefs.nudgeDismissals = Prefs.nudgeDismissals + 1 }) { Text(stringResource(R.string.fr_not_now)) }
+                            TextButton({ nudgeOpen = false; vm.open(com.bucks.app.ui.nav.Routes.VEHICLE_FORM) }) { Text(stringResource(R.string.fr_nudge_vehicle)) }
+                            TextButton({ nudgeOpen = false; vm.open(com.bucks.app.ui.nav.Routes.MY_LISTINGS) }) { Text(stringResource(R.string.fr_nudge_page)) }
+                        }
+                    }
+                }
+            }
             if (activity.isNotEmpty() || (cartItems > 0 && cart != null)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (activity.isNotEmpty()) {
@@ -1038,7 +1065,7 @@ fun HomeScreen(
 
                     // Inset hairline search capsule inside the frosted dock card.
                     Box(
-                        Modifier.fillMaxWidth().heightIn(min = 50.dp)
+                        Modifier.tourTarget(TourTargets.SEARCH).fillMaxWidth().heightIn(min = 50.dp)
                             .clip(CircleShape)
                             .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.45f))
                             .border(

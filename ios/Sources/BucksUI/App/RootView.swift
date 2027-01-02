@@ -13,6 +13,7 @@ public struct RootView: View {
         _session = State(initialValue: session); _router = State(initialValue: router ?? Router())
         // Cold start for someone already signed in: the wordmark intro, once per launch.
         IntroState.pending = IntroState.pending && session.auth?.uid != nil && PushInbox.shared.pending == nil
+        FirstRunStore.countLaunch()
     }
     /// Preview harness only: how far into the signed-out flow to start (0 splash, 1 phone number, 2 code).
     nonisolated(unsafe) public static var previewAuthStep = 0
@@ -89,19 +90,21 @@ struct LaunchingView: View {
 /// Signed out: splash → phone number → code. The splash is the welcome for a first sign-in; anyone who has signed in on this phone
 /// before (after a logout, say) starts at the phone number, and can still go back to it.
 struct AuthFlow: View {
-    enum Step: Hashable { case login, otp }
+    enum Step: Hashable { case intro, login, otp }
     static let welcomedKey = "authWelcomed"
     static var welcomed: Bool {
         get { UserDefaults.standard.bool(forKey: welcomedKey) }
         set { UserDefaults.standard.set(newValue, forKey: welcomedKey) }
     }
     @State private var path: [Step] = RootView.previewAuthStep > 0 ? [[], [.login], [.login, .otp]][min(RootView.previewAuthStep, 2)]
-        : (AuthFlow.welcomed ? [.login] : [])
+        : (AuthFlow.welcomed ? [FirstRunStore.introCardsSeen ? .login : .intro] : [])
     var body: some View {
         NavigationStack(path: $path) {
-            SplashScreen { AuthFlow.welcomed = true; path.append(.login) }
+            SplashScreen { AuthFlow.welcomed = true; path.append(FirstRunStore.introCardsSeen ? .login : .intro) }
                 .navigationDestination(for: Step.self) { step in
                     switch step {
+                    // What Bucks is, once, before the phone number; the cards then give way to it (Back goes to the welcome screen).
+                    case .intro: IntroCardsScreen { path = [.login] }
                     // Once: a second tap on "Send code" would push a second code screen, which requests a second code.
                     case .login: LoginScreen { if path.last != .otp { path.append(.otp) } }
                     case .otp: OtpScreen()
@@ -123,6 +126,10 @@ struct MainStack: View {
     @State private var updateNeeded: String?
     @State private var keyboardOpen = false
     @State private var updateDismissed = false
+    /// A newer version on the App Store (store builds only; TestFlight and Xcode builds have their own updates).
+    @State private var storeUpdate: String?
+    @State private var tourClosed = false
+    private var prompt: LaunchPrompt { LaunchPrompt.shared }
 
     private struct RideKey: Equatable { var id: String?; var status: RideStatus? }
 
@@ -154,7 +161,7 @@ struct MainStack: View {
             // iOS version, so each screen that shows the bar reserves the space itself (`tabBarSpace`), and maps run on under the bar.
             VStack(spacing: 0) {
                 if tripElsewhere { tripBar }
-                if let ver = updateNeeded, !updateDismissed { softUpdateBanner(ver) }
+                if let ver = updateNeeded ?? storeUpdate, !updateDismissed, prompt.current == .update { softUpdateBanner(ver) }
                 NavigationStack(path: $router.path) {
                     tabRoot.tabBarSpace(!onTrip).navigationDestination(for: Route.self) { destination($0) }
                 }
@@ -176,6 +183,14 @@ struct MainStack: View {
                 rideRinging: session.dispatch.driverRide?.status == .ringing,
                 onOpenListing: { router.push(.vendorOrders($0)) }
             )
+            // The Home tour: this launch's prompt the first time, or asked for again from Help.
+            if router.tab == .home && router.path.isEmpty && !onTrip && !showIntro
+                && ((prompt.current == .tour && !tourClosed) || prompt.tourRequested) {
+                HomeTour {
+                    FirstRunStore.tourSeen = true; prompt.tourRequested = false; tourClosed = true
+                }
+                .transition(.opacity)
+            }
             if showIntro { BrandIntro { showIntro = false; IntroState.pending = false }.transition(.opacity) }
         }
         #if os(iOS)
@@ -222,18 +237,49 @@ struct MainStack: View {
             notifHelp = await RingAlert.problem()
         }
         .task { if let r = session.dispatch.ride, let route = Route.ride(for: r.status) { router.showRide(route) } }
-        .task(id: session.me?.id) {
-            guard session.cloud, session.me != nil else { return }
-            updateNeeded = await VersionGate.checkUpdateNeeded()
-        }
-        // Play policy (and App Review): explain what location is used for before the system prompt appears. Prompts wait for the intro.
+        // One prompt per launch (pilot feedback 8), after the intro, once the update checks have answered (at most a few seconds):
+        // update, then location (again at most every 3 days), then notifications (asked once). Home then takes the tour or the nudge.
         .task(id: showIntro) {
-            guard !showIntro, !RootView.previewSkipPrompts else { return }
-            if session.location.notDetermined { locDisclosure = true }
-            _ = await RingAlert.requestPermission()
+            guard !showIntro, prompt.current == nil else { return }
+            if RootView.previewSkipPrompts { prompt.current = FirstRun.Prompt.none; return }
+            let cloud = session.cloud
+            let current = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.0.0"
+            let testBuild = FirstRun.isTestBuild, bundleId = Bundle.main.bundleIdentifier ?? ""
+            async let gate = within(4) { cloud ? await VersionGate.checkUpdateNeeded() : nil }
+            async let store = within(6) { testBuild ? nil : await FirstRun.storeVersion(bundleId: bundleId, current: current) }
+            let (g, st) = await (gate, store)
+            updateNeeded = g; storeUpdate = st
+            let notDetermined = await RingAlert.notDetermined()
+            let notif = FirstRunStore.launches >= 2 && !FirstRunStore.notifAskedOnLaunch && notDetermined
+            let pick = FirstRun.launchPick(
+                update: g != nil || st != nil,
+                location: !session.locationGranted && FirstRun.locationDue(lastAsked: FirstRunStore.locationAskedAt, now: Date().timeIntervalSince1970),
+                notifications: notif)
+            prompt.current = pick
+            switch pick {
+            case .location: FirstRunStore.locationAskedAt = Date().timeIntervalSince1970; locDisclosure = true
+            case .notifications: FirstRunStore.notifAskedOnLaunch = true; _ = await RingAlert.requestPermission()
+            default: break
+            }
         }
+        // On Home, when no launch prompt took this launch: the tour the first time, else the nudge when it is due.
+        .task(id: "\(prompt.current == FirstRun.Prompt.none)-\(session.listings.loaded)-\(router.tab == .home && router.path.isEmpty)") {
+            guard prompt.current == FirstRun.Prompt.none, router.tab == .home, router.path.isEmpty else { return }
+            let has = !session.listings.listings.isEmpty || !session.listings.vehicles.isEmpty
+            let nudge = session.cloud && session.listings.loaded && FirstRun.nudgeDue(launches: FirstRunStore.launches, lastShown: FirstRunStore.nudgeShownAt,
+                dismissals: FirstRunStore.nudgeDismissals, now: Date().timeIntervalSince1970, hasPageOrVehicle: has)
+            let pick = FirstRun.homePick(tourSeen: FirstRunStore.tourSeen, nudgeDue: nudge)
+            guard pick != FirstRun.Prompt.none else { return }
+            try? await Task.sleep(nanoseconds: 900_000_000)
+            guard !Task.isCancelled, prompt.current == FirstRun.Prompt.none else { return }
+            if pick == .nudge { FirstRunStore.nudgeShownAt = Date().timeIntervalSince1970 }
+            prompt.current = pick
+        }
+        // Play policy (and App Review): explain what location is used for before the system prompt appears.
         .alert("Use your location", isPresented: $locDisclosure) {
-            Button("Continue") { session.location.requestPermission() }
+            Button(session.location.denied ? "Open settings" : "Continue") {
+                if session.location.denied { openAppSettings() } else { session.location.requestPermission() }
+            }
             Button("Not now", role: .cancel) {}
         } message: {
             Text("Bucks uses your location to find drivers, shops and services near you and to set your pick-up point. If you go online as a driver, Bucks keeps sharing your location while you're online, even when the app is closed, so nearby customers can ring you. It stops when you go offline.")
@@ -287,6 +333,23 @@ struct MainStack: View {
         .padding(.horizontal, 14).padding(.vertical, 8)
         .background(BucksColor.primaryContainer)
         .padding(.horizontal, 12).padding(.vertical, 4)
+    }
+
+    /// The answer of `work`, or nil when it takes longer than `seconds`.
+    private func within<T: Sendable>(_ seconds: Double, _ work: @escaping @Sendable () async -> T?) async -> T? {
+        await withTaskGroup(of: T?.self) { g in
+            g.addTask { await work() }
+            g.addTask { try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000)); return nil }
+            let first = await g.next() ?? nil
+            g.cancelAll()
+            return first
+        }
+    }
+
+    private func openAppSettings() {
+        #if os(iOS)
+        if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) }
+        #endif
     }
 
     private func openSettings() {

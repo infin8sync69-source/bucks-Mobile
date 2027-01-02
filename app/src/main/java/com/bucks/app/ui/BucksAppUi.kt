@@ -33,6 +33,7 @@ import com.bucks.app.ui.screens.dispatch.PaymentQrScreen
 import com.bucks.app.ui.screens.jobs.*
 import com.bucks.app.ui.screens.manage.*
 import com.bucks.app.ui.theme.BucksTheme
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import android.Manifest
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -82,7 +83,7 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, startAutoAnswer: 
     val sysDark = isSystemInDarkTheme()
     val dark = when (Prefs.theme) { Prefs.Theme.LIGHT -> false; Prefs.Theme.DARK -> true; else -> sysDark }
     BucksTheme(dark = dark, textScale = Prefs.textSize.scale, accent = Prefs.accent) {
-        val startDest = remember { when { vm.isLoggedIn -> Routes.HOME; !Prefs.languageChosen && com.bucks.app.data.AppLanguages.all.size > 1 -> Routes.LANGUAGE; else -> Routes.LOGIN } }
+        val startDest = remember { when { vm.isLoggedIn -> Routes.HOME; !Prefs.languageChosen && com.bucks.app.data.AppLanguages.all.size > 1 -> Routes.LANGUAGE; !Prefs.introCardsSeen -> Routes.INTRO; else -> Routes.LOGIN } }
         val nav = rememberNavController(); val snack = remember { SnackbarHostState() }; val scope = rememberCoroutineScope()
         val s by vm.state.collectAsState()
         // Report (posts, comments, Moments, messages, people) and open someone's profile, from any screen that offers it.
@@ -115,7 +116,8 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, startAutoAnswer: 
             val a = ctx.findActivity(); if (a != null && !androidx.core.app.ActivityCompat.shouldShowRequestPermissionRationale(a, Manifest.permission.ACCESS_FINE_LOCATION)) { toast(com.bucks.app.data.Str.get(R.string.g3_loc_blocked)); runCatching { ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", ctx.packageName, null))) } } } }
         // Play policy: explain what location is used for before the system prompt appears.
         var locDisclosure by rememberSaveable { mutableStateOf(false) }
-        LaunchedEffect(s.user != null, showIntro) { if (s.user != null && !showIntro) { if (hasLocation()) fetchLocation() else locDisclosure = true } }
+        // The explainer itself is one of the launch prompts (FirstRun.kt): it comes back at most every 3 days, never on top of another prompt.
+        LaunchedEffect(s.user != null, showIntro) { if (s.user != null && !showIntro && hasLocation()) fetchLocation() }
         // Going online as a driver: make sure requests can reach a phone that is locked or in another app (notifications allowed, no battery restriction).
         var reachSheet by remember { mutableStateOf(false) }
         fun notifOk() = Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
@@ -173,7 +175,6 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, startAutoAnswer: 
         // Notifications: not on the first visit (people should see the app first); from the second launch on, once.
         // Sooner when there is a reason to: I just asked someone to sync, or something is already waiting for me (a sync request, an invite).
         val alertsDue = Prefs.launches >= 2 || vm.social.wantsAlerts || vm.social.notesUnread > 0 || vm.social.incoming.isNotEmpty()
-        LaunchedEffect(s.user != null, showIntro, alertsDue, locDisclosure) { if (!showIntro && !locDisclosure && s.user != null && alertsDue && Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS) }
         LaunchedEffect(Unit) { vm.nav.collect { route -> when {
             route == Routes.HOME || route == Routes.FEED || route == Routes.ACTIVITY -> nav.navigate(route) { popUpTo(Routes.HOME) { inclusive = route == Routes.HOME } }
             route in RIDE_STAGES -> nav.navigate(route) { popUpTo(Routes.HOME); launchSingleTop = true }
@@ -244,9 +245,41 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, startAutoAnswer: 
         // Glass is always enabled across all installs (no remote legacy UI fallback).
         var updateNeeded by remember { mutableStateOf<String?>(null) }
         var updateDismissed by remember { mutableStateOf(false) }
+        // A newer version on the Play Store (Play installs only); test builds have their own one-tap updater (UpdatePrompt).
+        var storeUpdate by remember { mutableStateOf(false) }
+        var updateSettled by remember { mutableStateOf(false) }
         LaunchedEffect(vm.social.me?.id) {
             if (com.bucks.app.data.Backend.enabled && vm.social.me != null) {
                 updateNeeded = com.bucks.app.data.VersionGate.checkUpdateNeeded()
+            }
+        }
+        LaunchedEffect(showIntro) {
+            if (showIntro) return@LaunchedEffect
+            storeUpdate = com.bucks.app.data.StoreUpdate.available(ctx)
+            kotlinx.coroutines.delay(300)
+            kotlinx.coroutines.withTimeoutOrNull(3_000) { androidx.compose.runtime.snapshotFlow { vm.updates.checking }.first { checking -> !checking } }
+            updateSettled = true
+        }
+        // This launch's one prompt (FirstRun.kt): once the update check has answered, the first of update, location, notifications that is
+        // due. Nothing due leaves Home free for its tour or the nudge. A reason to ask for notifications that turns up later (I just asked
+        // someone to sync) still may, when nothing else has shown yet.
+        fun notifDue() = alertsDue && Build.VERSION.SDK_INT >= 33 && !Prefs.notifAskedOnLaunch && ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        fun askNotifications() { Prefs.notifAskedOnLaunch = true; notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS) }
+        LaunchedEffect(s.user != null, showIntro, updateSettled) {
+            if (s.user == null || showIntro || !updateSettled || com.bucks.app.data.LaunchPrompt.current != null) return@LaunchedEffect
+            val now = System.currentTimeMillis()
+            val pick = com.bucks.app.data.FirstRun.launchPick(update = updateNeeded != null || storeUpdate || vm.updates.showPrompt,
+                location = !hasLocation() && com.bucks.app.data.FirstRun.locationDue(Prefs.locationAskedAt, now), notifications = notifDue())
+            com.bucks.app.data.LaunchPrompt.current = pick
+            when (pick) {
+                com.bucks.app.data.FirstRun.Prompt.LOCATION -> { Prefs.locationAskedAt = now; locDisclosure = true }
+                com.bucks.app.data.FirstRun.Prompt.NOTIFICATIONS -> askNotifications()
+                else -> {}
+            }
+        }
+        LaunchedEffect(alertsDue) {
+            if (com.bucks.app.data.LaunchPrompt.current == com.bucks.app.data.FirstRun.Prompt.NONE && notifDue()) {
+                com.bucks.app.data.LaunchPrompt.current = com.bucks.app.data.FirstRun.Prompt.NOTIFICATIONS; askNotifications()
             }
         }
         // Global foreground flag (shared by incoming call & pending order ring pollers).
@@ -325,14 +358,14 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, startAutoAnswer: 
         LaunchedEffect(current) { com.bucks.app.data.Analytics.screen(current.substringBefore('/').substringBefore('?')) }
         // Accounts made before onboarding asked for a date of birth: the birthday screen once, then on as usual.
         LaunchedEffect(safety.state?.birthDateSet, current) {
-            if (safety.state?.birthDateSet == false && s.user != null && current !in listOf(Routes.NAME, Routes.ABOUT, Routes.LANGUAGE, Routes.LOGIN, Routes.OTP, Routes.SPLASH))
+            if (safety.state?.birthDateSet == false && s.user != null && current !in listOf(Routes.NAME, Routes.ABOUT, Routes.LANGUAGE, Routes.LOGIN, Routes.OTP, Routes.SPLASH, Routes.INTRO))
                 nav.navigate(Routes.NAME) { popUpTo(0); launchSingleTop = true } }
         // Under 18 with no guardian consent yet: the guardian step, wherever they are (the server refuses their posts, messages and orders until then).
         LaunchedEffect(safety.pendingStep, current) {
-            if (safety.pendingStep == Safety.STEP_GUARDIAN && s.user != null && current !in listOf(Routes.GUARDIAN, Routes.NAME, Routes.ABOUT, Routes.LANGUAGE, Routes.LOGIN, Routes.OTP, Routes.SPLASH))
+            if (safety.pendingStep == Safety.STEP_GUARDIAN && s.user != null && current !in listOf(Routes.GUARDIAN, Routes.NAME, Routes.ABOUT, Routes.LANGUAGE, Routes.LOGIN, Routes.OTP, Routes.SPLASH, Routes.INTRO))
                 nav.navigate(Routes.GUARDIAN) { popUpTo(0); launchSingleTop = true } }
         val currentTab = when { current.startsWith("feed") -> BottomTab.FEED; current.startsWith("services") || current == Routes.SEARCH || current.startsWith("provider/") || current.startsWith("l/") -> BottomTab.SERVICES; current.startsWith("recommended") -> BottomTab.RECOMMENDED; current.startsWith("account") -> BottomTab.ACCOUNT; else -> BottomTab.HOME }
-        val loggedIn = s.user != null && current !in listOf(Routes.SPLASH, Routes.LANGUAGE, Routes.LOGIN, Routes.OTP, Routes.NAME, Routes.ABOUT, Routes.GUARDIAN, Routes.SIGNUP_EMAIL, Routes.PROFILE) || (s.user != null && current == Routes.PROFILE)
+        val loggedIn = s.user != null && current !in listOf(Routes.SPLASH, Routes.INTRO, Routes.LANGUAGE, Routes.LOGIN, Routes.OTP, Routes.NAME, Routes.ABOUT, Routes.GUARDIAN, Routes.SIGNUP_EMAIL, Routes.PROFILE) || (s.user != null && current == Routes.PROFILE)
         // A driver trip in progress is full-screen, like the design (no bottom navigation).
         val onTrip = s.driverRide != null && s.driverRide?.status != com.bucks.app.data.DriverRideStatus.RINGING && current == Routes.HOME
         val showBottomBar = !onTrip && width == Width.COMPACT && (current in listOf(Routes.HOME, Routes.FEED, Routes.SERVICES, Routes.RECOMMENDED, Routes.SEARCH) || current.startsWith("provider/") || current.startsWith("account"))
@@ -381,11 +414,12 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, startAutoAnswer: 
                                 Text(stringResource(R.string.g3_trip_in_progress), Modifier.weight(1f), color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.titleSmall)
                                 Text(stringResource(R.string.g3_return), color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.labelLarge) }
                         val ver = updateNeeded
-                        if (loggedIn && ver != null && !updateDismissed)
+                        if (loggedIn && (ver != null || storeUpdate) && !updateDismissed && com.bucks.app.data.LaunchPrompt.current == com.bucks.app.data.FirstRun.Prompt.UPDATE)
                             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.primaryContainer).padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Icon(Icons.Rounded.SystemUpdate, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
-                                Text("Update available ($ver) for the latest fixes.", Modifier.weight(1f).padding(start = 10.dp), color = MaterialTheme.colorScheme.onPrimaryContainer, style = MaterialTheme.typography.bodySmall)
-                                IconButton({ updateDismissed = true }, Modifier.size(36.dp)) { Icon(Icons.Rounded.Close, "Dismiss update notice", Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer) }
+                                Text(if (ver != null) stringResource(R.string.fr_update_banner_version, ver) else stringResource(R.string.fr_update_banner), Modifier.weight(1f).padding(start = 10.dp), color = MaterialTheme.colorScheme.onPrimaryContainer, style = MaterialTheme.typography.bodySmall)
+                                TextButton({ com.bucks.app.data.StoreUpdate.open(ctx) }) { Text(stringResource(R.string.fr_update), color = MaterialTheme.colorScheme.onPrimaryContainer) }
+                                IconButton({ updateDismissed = true }, Modifier.size(36.dp)) { Icon(Icons.Rounded.Close, stringResource(R.string.fr_dismiss_update), Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer) }
                             }
                         // Every screen ends above the keyboard (nested imePadding() calls consume the inset so nothing double-pads).
                         Box(Modifier.weight(1f).fillMaxWidth().imePadding()) {
@@ -393,8 +427,10 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, startAutoAnswer: 
                             enterTransition = { fadeIn(tween(220)) + slideInVertically(tween(260, easing = FastOutSlowInEasing)) { it / 20 } }, exitTransition = { fadeOut(tween(140)) },
                             popEnterTransition = { fadeIn(tween(200)) }, popExitTransition = { fadeOut(tween(160)) + slideOutVertically(tween(220, easing = FastOutSlowInEasing)) { it / 20 } }) {
                             // Onboarding v2: Language → Phone → Code → Name → Home (ui/onboarding/OnboardingScreens.kt).
-                            val toPhone: () -> Unit = { if (nav.previousBackStackEntry != null) nav.popBackStack() else nav.navigate(Routes.LOGIN) { popUpTo(0) } }
+                            // The intro cards come once, between Language and Phone (FirstRun.kt).
+                            val toPhone: () -> Unit = { if (nav.previousBackStackEntry != null) nav.popBackStack() else nav.navigate(if (Prefs.introCardsSeen) Routes.LOGIN else Routes.INTRO) { popUpTo(0) } }
                             composable(Routes.SPLASH) { com.bucks.app.ui.onboarding.LanguageScreen(onContinue = toPhone) }
+                            composable(Routes.INTRO) { com.bucks.app.ui.onboarding.IntroCardsScreen(onDone = { nav.navigate(Routes.LOGIN) { popUpTo(0) } }) }
                             composable(Routes.LANGUAGE) { com.bucks.app.ui.onboarding.LanguageScreen(onContinue = toPhone, inSettings = s.user != null) }
                             composable(Routes.LOGIN) { com.bucks.app.ui.onboarding.PhoneScreen(vm, onSent = { nav.navigate(Routes.OTP) }, onLanguage = { nav.navigate(Routes.LANGUAGE) },
                                 onUseEmail = if (vm.cloud) null else ({ nav.navigate(Routes.SIGNUP_EMAIL) })) }
@@ -687,6 +723,26 @@ fun BucksAppUi(vm: BucksViewModel, startRoute: String? = null, startAutoAnswer: 
         // Test builds: a newer build on GitHub shows a one-tap update once the intro is out of the way.
         LaunchedEffect(showIntro) { if (!showIntro) vm.updates.check(ctx, manual = false) }
         if (!showIntro) UpdatePrompt(vm.updates)
+        // Home's turn (FirstRun.kt): when no launch prompt took this launch, the tour first, else the nudge (decided once my pages and
+        // vehicles are known). Help → "Show the app tour" brings the tour back at any time.
+        val onHome = current == Routes.HOME && s.user != null
+        LaunchedEffect(onHome, showIntro, com.bucks.app.data.LaunchPrompt.current, vm.myListings.loaded) {
+            if (!onHome || showIntro || com.bucks.app.data.LaunchPrompt.current != com.bucks.app.data.FirstRun.Prompt.NONE) return@LaunchedEffect
+            val now = System.currentTimeMillis()
+            val has = vm.myListings.listings.isNotEmpty() || vm.myListings.vehicles.isNotEmpty()
+            val nudge = vm.social.enabled && vm.myListings.loaded &&
+                com.bucks.app.data.FirstRun.nudgeDue(Prefs.launches, Prefs.nudgeShownAt, Prefs.nudgeDismissals, now, has)
+            val pick = com.bucks.app.data.FirstRun.homePick(Prefs.tourSeen, nudge)
+            if (pick == com.bucks.app.data.FirstRun.Prompt.NONE) return@LaunchedEffect
+            kotlinx.coroutines.delay(900)   // Home lays out first, so the tour finds what it points at
+            if (com.bucks.app.data.LaunchPrompt.current != com.bucks.app.data.FirstRun.Prompt.NONE) return@LaunchedEffect
+            com.bucks.app.data.LaunchPrompt.current = pick
+            if (pick == com.bucks.app.data.FirstRun.Prompt.NUDGE) Prefs.nudgeShownAt = now
+        }
+        // The launch stays the tour's once it has closed, so nothing else follows it this time.
+        var tourClosed by remember { mutableStateOf(false) }
+        if (onHome && !showIntro && ((com.bucks.app.data.LaunchPrompt.current == com.bucks.app.data.FirstRun.Prompt.TOUR && !tourClosed) || com.bucks.app.data.LaunchPrompt.tourRequested))
+            com.bucks.app.ui.components.HomeTour { Prefs.tourSeen = true; com.bucks.app.data.LaunchPrompt.tourRequested = false; tourClosed = true }
         reporting?.let { t -> com.bucks.app.ui.social.ReportSheet(vm, t) { reporting = null } }
         sharing?.let { t -> com.bucks.app.ui.social.ShareDrawer(vm, t, onDismiss = { sharing = null }, onAddToMoment = { id -> runCatching { nav.navigate(Routes.momentFromPost(id)) } }) }
         }

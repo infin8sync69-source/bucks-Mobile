@@ -34,6 +34,7 @@ struct BucksBottomBar: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(t.label).accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+                    .modifier(TourTabMark(on: t == .services))
                 }
             }
             .padding(6)
@@ -43,6 +44,12 @@ struct BucksBottomBar: View {
         .padding(.horizontal, BucksSpace.edge).padding(.bottom, 4)
         .accessibilityElement(children: .contain).accessibilityLabel("Main")
     }
+}
+
+/// The Services tab is a Home tour step.
+private struct TourTabMark: ViewModifier {
+    let on: Bool
+    func body(content: Content) -> some View { if on { content.tourTarget(.services) } else { content } }
 }
 
 extension View {

@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Intro cards before sign-in (FirstRun.kt) -->
+    <string name="fr_intro_1_title">Everything near you, in one app</string>
+    <string name="fr_intro_1_body">Shops, professionals, rides and deliveries nearby.</string>
+    <string name="fr_intro_2_title">See what people you trust recommend</string>
+    <string name="fr_intro_2_body">Sync with friends and pages. What they recommend ↑ rises to the top.</string>
+    <string name="fr_intro_3_title">Earn with Bucks</string>
+    <string name="fr_intro_3_body">Open a business page or add your vehicle. It\'s free.</string>
+    <string name="fr_skip">Skip</string>
+    <string name="fr_next">Next</string>
+    <string name="fr_get_started">Get started</string>
+    <string name="fr_intro_page">Card %1$d of %2$d</string>
+    <!-- Home tour -->
+    <string name="fr_tour_search">Search for anything: a shop, a plumber, a ride.</string>
+    <string name="fr_tour_pin">Tap a pin to see the business.</string>
+    <string name="fr_tour_services">Book rides, deliveries and professionals.</string>
+    <string name="fr_tour_hub">Your profile, pages and vehicles.</string>
+    <string name="fr_tour_step">%1$d of %2$d</string>
+    <string name="fr_done">Done</string>
+    <string name="fr_show_tour">Show the app tour</string>
+    <string name="fr_show_tour_sub">A quick look at Home, search and Services</string>
+    <!-- Nudge -->
+    <string name="fr_nudge_body">Run a shop or drive? Open your business page or add your vehicle. It\'s free.</string>
+    <string name="fr_nudge_page">Open a page</string>
+    <string name="fr_nudge_vehicle">Add a vehicle</string>
+    <string name="fr_not_now">Not now</string>
+    <!-- Location and update -->
+    <string name="fr_location_banner">Turn on location to see what\'s near you</string>
+    <string name="fr_turn_on">Turn on</string>
+    <string name="fr_update_banner">An update is available with the latest fixes.</string>
+    <string name="fr_update_banner_version">Update available (%1$s) for the latest fixes.</string>
+    <string name="fr_update">Update</string>
+    <string name="fr_dismiss_update">Dismiss update notice</string>
+</resources>

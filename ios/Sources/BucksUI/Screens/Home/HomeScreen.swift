@@ -71,6 +71,8 @@ struct HomeScreen: View {
     @State private var showAssistant = false
     @State private var assistantListening = false
     @State private var assistantSeed = ""
+    /// The nudge card, until Not now or one of its buttons this launch.
+    @State private var nudgeOpen = true
 
     private var d: Dispatch { session.dispatch }
 
@@ -153,6 +155,8 @@ struct HomeScreen: View {
             VStack(spacing: BucksSpace.s) {
                 topCapsules
                     .background(GeometryReader { g in Color.clear.preference(key: HomeTopChromeHeightKey.self, value: g.size.height) })
+                // While location is off (pilot feedback 30): what it is for, and one tap to turn it on.
+                if !session.locationGranted { locationBanner }
                 if staleArea || loadingMap {
                     Button {
                         if let b = cmds.bounds() {
@@ -194,6 +198,8 @@ struct HomeScreen: View {
 
             VStack(spacing: 0) {
                 Spacer(minLength: 64)
+                // The nudge (pilot feedback 26): only when it is this launch's one prompt (BucksCore/FirstRun.swift).
+                if nudgeOpen && LaunchPrompt.shared.current == .nudge { nudgeCard.padding(.horizontal, BucksSpace.s).padding(.bottom, BucksSpace.s) }
                 let activity = activityItems(session)
                 if !activity.isEmpty || session.providerOnline {
                     HStack(alignment: .bottom, spacing: 0) {
@@ -242,6 +248,52 @@ struct HomeScreen: View {
         }
     }
 
+    // MARK: first-run
+
+    private var locationBanner: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "location.slash.fill").font(.system(size: 13)).foregroundStyle(BucksColor.onSurfaceVariant)
+            Text("Turn on location to see what's near you").bucks(.bodySmall).foregroundStyle(BucksColor.onSurface).lineLimit(2)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button("Turn on") {
+                // Asked once by iOS; after that only Settings can turn it on.
+                if session.location.notDetermined { session.location.requestPermission() }
+                else {
+                    #if canImport(UIKit)
+                    driverOpenURL(UIApplication.openSettingsURLString)
+                    #endif
+                }
+            }
+            .buttonStyle(.plain).font(.bucks(.labelLarge)).fontWeight(.bold).foregroundStyle(BucksColor.primary)
+            .padding(.horizontal, 8).frame(minHeight: 44).contentShape(Rectangle())
+        }
+        .padding(.leading, 14).padding(.trailing, 4)
+        .bucksGlass(.regular, in: Capsule(style: .continuous))
+        .padding(.horizontal, BucksSpace.edge)
+    }
+
+    private var nudgeCard: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Run a shop or drive? Open your business page or add your vehicle. It's free.").bucks(.bodyMedium).foregroundStyle(BucksColor.onSurface)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 0) {
+                Spacer(minLength: 0)
+                nudgeButton("Not now", muted: true) { nudgeOpen = false; FirstRunStore.nudgeDismissals += 1 }
+                nudgeButton("Add a vehicle") { nudgeOpen = false; router.push(.vehicleEdit(nil)) }
+                nudgeButton("Open a page") { nudgeOpen = false; router.push(.myListings) }
+            }
+        }
+        .padding(.leading, 16).padding(.trailing, 6).padding(.top, 14).padding(.bottom, 4)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(BucksColor.surface).shadow(color: .black.opacity(0.14), radius: 6, y: 2))
+    }
+
+    private func nudgeButton(_ title: String, muted: Bool = false, action: @escaping () -> Void) -> some View {
+        Button(title, action: action).buttonStyle(.plain).font(.bucks(.labelLarge)).fontWeight(muted ? .semibold : .bold)
+            .foregroundStyle(muted ? BucksColor.onSurfaceVariant : BucksColor.primary)
+            .padding(.horizontal, 10).frame(minHeight: 44).contentShape(Rectangle())
+    }
+
     // MARK: top bar
 
     private var topCapsules: some View {
@@ -249,6 +301,7 @@ struct HomeScreen: View {
             HStack(spacing: BucksSpace.s) {
                 let hasLivePro = session.listings.pendingCount > 0 || session.listings.activity.contains { $0.ordersWaiting > 0 } || session.providerOnline || session.dispatch.driverRide != nil
                 ProHubButton(dot: hasLivePro, photoUrl: session.me?.photoUrl, name: session.me?.name ?? session.user?.name ?? "") { if router.path.last != .proHub { router.push(.proHub) } }
+                    .tourTarget(.hub)
 
                 if let loc = session.hereLabel ?? session.me?.area, !loc.isEmpty {
                     let badge = session.herePincode.map { "\(loc) · \($0)" } ?? loc
@@ -327,7 +380,7 @@ struct HomeScreen: View {
                     }
                 }
             }
-            searchBar
+            searchBar.tourTarget(.search)
             HStack(spacing: BucksSpace.s) {
                 Text(liveSummaryText).bucks(.labelMedium).foregroundStyle(BucksColor.glassMuted).lineLimit(1)
                 Spacer(minLength: 0)
@@ -349,7 +402,6 @@ struct HomeScreen: View {
             }.padding(.horizontal, 6)
 
             if let r = d.ride { ActiveRideCard(ride: r) { if let route = Route.ride(for: r.status) { router.showRide(route) } } }
-            if !session.locationGranted && session.location.denied { HomeLocationNotice() }
         }
         .padding(.horizontal, 14).padding(.vertical, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -817,17 +869,6 @@ private struct ActiveRideCard: View {
                     SmallButton("Return", action: onReturn).fixedSize()
                 }
             }
-        }
-    }
-}
-
-private struct HomeLocationNotice: View {
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Notice("Bucks can't see where you are: location permission is off. Your driver needs your exact pick-up point.")
-            #if canImport(UIKit)
-            SmallButton("Turn on location") { driverOpenURL(UIApplication.openSettingsURLString) }
-            #endif
         }
     }
 }

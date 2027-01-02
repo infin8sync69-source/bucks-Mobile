@@ -26,7 +26,12 @@ struct HelpScreen: View {
                 BucksTopBar(title: "Help and support", onBack: { router.pop() })
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
-                        heading("Common questions")
+                        // Pilot feedback 3: the Home tour again, whenever someone wants it.
+                        AccountSettingRow(icon: "safari.fill", label: "Show the app tour", detail: "A quick look at Home, search and Services") {
+                            LaunchPrompt.shared.tourRequested = true
+                            router.select(.home); router.popToRoot()
+                        }
+                        heading("Common questions").padding(.top, 16)
                         ForEach(Self.faq, id: \.question) { FaqItem(question: $0.question, answer: $0.answer) }
 
                         heading("Contact us").padding(.top, 24)

@@ -110,6 +110,7 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.androidx.material3.window)
     implementation(libs.coil.compose)
+    implementation(libs.play.app.update)
     implementation(libs.androidx.biometric)
     implementation(libs.androidx.fragment.ktx)
     implementation(libs.play.services.location)
