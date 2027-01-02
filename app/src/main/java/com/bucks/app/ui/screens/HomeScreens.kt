@@ -435,6 +435,18 @@ fun HomeScreen(
     var hasLocPermission by remember { mutableStateOf(Here.hasPermission(ctx)) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { hasLocPermission = Here.hasPermission(ctx) }
     var nudgeOpen by rememberSaveable { mutableStateOf(true) }
+    // QA BUG-079 follow-up: "Book ride" follows which ride services are open here, like the Auto and Cab tiles on Services. With
+    // neither open it shows a padlock and opens the lock sheet (Notify me, List it); with only one open it books that one.
+    var rideLock by remember { mutableStateOf<String?>(null) }
+    val rideLocKey = s.me?.let { (it.lat * 200).toInt() to (it.lng * 200).toInt() }
+    LaunchedEffect(rideLocKey) { if (s.me != null && vm.social.enabled) vm.services.refresh() }
+    fun rideClosed(key: String) = vm.social.enabled && ServiceGate.closed(vm.services.state(key), vm.services.loaded)
+    val rideGate = ServiceGate.ride(if (s.rideKind == VehicleKind.CAB) "TAXI" else "AUTO", autoClosed = rideClosed("AUTO"), cabClosed = rideClosed("TAXI"))
+    rideLock?.let { key -> serviceDef(key)?.let { def ->
+        ServiceLockSheet(vm, def, vm.services.state(key), onDismiss = { rideLock = null },
+            onList = { rideLock = null; vm.open(com.bucks.app.ui.nav.Routes.MY_VEHICLES) },
+            onRecommend = { rideLock = null; vm.open(com.bucks.app.ui.nav.Routes.RECOMMEND_SCAN) })
+    } }
     val hostActivity = ctx.findActivity()
     BackHandler(enabled = hostActivity != null && (s.vehicleOnline || s.driverRide != null)) { hostActivity?.moveTaskToBack(true) }
 
@@ -1190,14 +1202,21 @@ fun HomeScreen(
                                 )
                             }
                         } else {
+                            val rideFg = if (rideGate.closed) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface
+                            val rideCd = stringResource(R.string.svc_not_here_cd, "Book ride")
                             Row(
                                 Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.7f))
-                                    .clickable { onRide() }.padding(horizontal = 12.dp, vertical = 6.dp),
+                                    .clickable {
+                                        if (rideGate.closed) rideLock = rideGate.key
+                                        else { vm.setRideKind(if (rideGate.key == "TAXI") VehicleKind.CAB else VehicleKind.AUTO); onRide() }
+                                    }
+                                    .semantics { if (rideGate.closed) contentDescription = rideCd }
+                                    .padding(horizontal = 12.dp, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
-                                Icon(Icons.Rounded.DirectionsCar, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurface)
-                                Text("Book ride", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.onSurface)
+                                Icon(if (rideGate.closed) Icons.Rounded.Lock else Icons.Rounded.DirectionsCar, null, Modifier.size(14.dp), tint = rideFg)
+                                Text("Book ride", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = rideFg)
                             }
                         }
                     }
