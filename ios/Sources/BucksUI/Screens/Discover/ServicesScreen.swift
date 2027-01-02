@@ -27,6 +27,11 @@ struct ServicesScreen: View {
     }
     private var catKey: String { "\(bizCat)-\(spotKey)" }
 
+    /// QA BUG-079: which services are open where I am (services_near). A closed one shows dimmed with a padlock and opens the lock
+    /// sheet (Notify me, List it) instead of a search with nothing in it or a ride nobody can take. Same as Android.
+    private func closed(_ key: String) -> Bool { session.cloud && ServiceGate.closed(session.services.state(key), loaded: session.services.loaded) }
+    private func showLock(_ key: String) { if let def = serviceDef(key) { parcelSoon = false; sheetFor = def } }
+
     private var locality: String? {
         let raw = session.hereLabel ?? session.me?.area
         let part = raw?.split(separator: ",").first.map { String($0).trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -71,6 +76,7 @@ struct ServicesScreen: View {
             if let next, bizServiceKeys.contains(next) { bizCat = next }
         }
         .task(id: spotKey) { await loadAllBusinesses() }
+        .task(id: "services-\(spotKey)") { if session.cloud && session.hereKnown { session.services.refresh() } }
         .task(id: catKey) { await loadCategoryBusinesses() }
         .sheet(item: $sheetFor, onDismiss: { parcelSoon = false }) { def in
             ServiceLockSheet(
@@ -109,20 +115,23 @@ struct ServicesScreen: View {
                     VehicleQuickTile(
                         icon: "car.side.fill",
                         title: "Auto",
-                        sub: autoCount > 0 ? "\(autoCount) online · ₹\(VehicleKind.auto.farePerKm)/km+" : "Book · ₹\(VehicleKind.auto.farePerKm)/km+"
-                    ) { startRide(session, router, kind: .auto) }
+                        sub: autoCount > 0 ? "\(autoCount) online · ₹\(VehicleKind.auto.farePerKm)/km+" : "Book · ₹\(VehicleKind.auto.farePerKm)/km+",
+                        locked: closed("AUTO")
+                    ) { if closed("AUTO") { showLock("AUTO") } else { startRide(session, router, kind: .auto) } }
 
                     VehicleQuickTile(
                         icon: "car.fill",
                         title: "Cab",
-                        sub: cabCount > 0 ? "\(cabCount) online · ₹\(VehicleKind.cab.farePerKm)/km+" : "Book · ₹\(VehicleKind.cab.farePerKm)/km+"
-                    ) { startRide(session, router, kind: .cab) }
+                        sub: cabCount > 0 ? "\(cabCount) online · ₹\(VehicleKind.cab.farePerKm)/km+" : "Book · ₹\(VehicleKind.cab.farePerKm)/km+",
+                        locked: closed("TAXI")
+                    ) { if closed("TAXI") { showLock("TAXI") } else { startRide(session, router, kind: .cab) } }
 
                     VehicleQuickTile(
                         icon: "shippingbox.fill",
                         title: "Send parcel",
-                        sub: bikeCount > 0 ? "\(bikeCount) bikes · Pickup & drop" : "Bike pickup & drop"
-                    ) { sendParcel() }
+                        sub: bikeCount > 0 ? "\(bikeCount) bikes · Pickup & drop" : "Bike pickup & drop",
+                        locked: closed("PARCEL")
+                    ) { if closed("PARCEL") { showLock("PARCEL") } else { sendParcel() } }
 
                     if bookingsOn {
                         VehicleQuickTile(
@@ -174,8 +183,13 @@ struct ServicesScreen: View {
                     ForEach(bizServiceKeys, id: \.self) { key in
                         if let def = serviceDef(key) {
                             let n = counts[key] ?? 0
-                            BucksChip(n > 0 ? "\(def.label) (\(n))" : def.label, selected: bizCat == key, systemImage: def.icon) {
-                                bizCat = key
+                            if closed(key) {
+                                BucksChip(def.label, systemImage: "lock.fill") { showLock(key) }
+                                    .accessibilityLabel("\(def.label), not open near you yet")
+                            } else {
+                                BucksChip(n > 0 ? "\(def.label) (\(n))" : def.label, selected: bizCat == key, systemImage: def.icon) {
+                                    bizCat = key
+                                }
                             }
                         }
                     }
@@ -242,30 +256,12 @@ struct ServicesScreen: View {
             SectionTitle(dense ? "Skills, Jobs & Spaces" : "More local listings")
             BucksCard(padding: 0) {
                 VStack(spacing: 0) {
-                    ListRow(
-                        "Hire any skill",
-                        subtitle: "Plumber, electrician, tutor, repair & local pros",
-                        onTap: { open("GIGS") },
-                        leading: { RowIcon("wrench.and.screwdriver") },
-                        trailing: { Image(systemName: "chevron.right").foregroundStyle(BucksColor.onSurfaceVariant) }
-                    )
+                    directoryRow("Hire any skill", subtitle: "Plumber, electrician, tutor, repair & local pros", icon: "wrench.and.screwdriver", key: "GIGS") { open("GIGS") }
                     if dense || showMoreDirs {
                         Divider().padding(.leading, 56)
-                        ListRow(
-                            "Jobs near you",
-                            subtitle: "Open roles at local businesses · apply in a tap",
-                            onTap: { router.push(.jobsNear) },
-                            leading: { RowIcon("briefcase") },
-                            trailing: { Image(systemName: "chevron.right").foregroundStyle(BucksColor.onSurfaceVariant) }
-                        )
+                        directoryRow("Jobs near you", subtitle: "Open roles at local businesses · apply in a tap", icon: "briefcase", key: "JOBS") { router.push(.jobsNear) }
                         Divider().padding(.leading, 56)
-                        ListRow(
-                            "Rent, lease or buy a space",
-                            subtitle: "Homes, shops, offices and land",
-                            onTap: { router.push(.spaces(deal: "RENT", type: nil)) },
-                            leading: { RowIcon("building.2") },
-                            trailing: { Image(systemName: "chevron.right").foregroundStyle(BucksColor.onSurfaceVariant) }
-                        )
+                        directoryRow("Rent, lease or buy a space", subtitle: "Homes, shops, offices and land", icon: "building.2", key: "PROPERTIES") { router.push(.spaces(deal: "RENT", type: nil)) }
                     } else {
                         Divider().padding(.leading, 56)
                         Button { withAnimation(.easeOut(duration: 0.2)) { showMoreDirs = true } } label: {
@@ -279,6 +275,19 @@ struct ServicesScreen: View {
                 }
             }
         }
+    }
+
+    /// A row of the directory; a closed service reads "Not here yet" with a padlock and opens the lock sheet.
+    private func directoryRow(_ title: String, subtitle: String, icon: String, key: String, open: @escaping () -> Void) -> some View {
+        let locked = closed(key)
+        return ListRow(
+            title,
+            subtitle: locked ? "Not here yet" : subtitle,
+            onTap: { if locked { showLock(key) } else { open() } },
+            leading: { RowIcon(icon).opacity(locked ? 0.5 : 1) },
+            trailing: { Image(systemName: locked ? "lock.fill" : "chevron.right").foregroundStyle(BucksColor.onSurfaceVariant) }
+        )
+        .accessibilityLabel(locked ? "\(title), not open near you yet" : title)
     }
 
     // MARK: - Actions & Loading
@@ -342,6 +351,7 @@ private struct VehicleQuickTile: View {
     var artworkKind: String? = nil
     let title: String
     let sub: String
+    var locked = false
     let action: () -> Void
     var body: some View {
         Button(action: action) {
@@ -354,8 +364,15 @@ private struct VehicleQuickTile: View {
                         Image(systemName: icon).font(.system(size: 18, weight: .semibold)).foregroundStyle(BucksColor.onSecondaryContainer)
                     }.frame(width: 36, height: 36)
                 }
-                Text(title).bucks(.titleSmall).foregroundStyle(BucksColor.onSurface).lineLimit(1)
-                Text(sub).bucks(.labelSmall).foregroundStyle(BucksColor.onSurfaceVariant).lineLimit(2).multilineTextAlignment(.leading)
+                Text(title).bucks(.titleSmall).foregroundStyle(locked ? BucksColor.onSurfaceVariant : BucksColor.onSurface).lineLimit(1)
+                if locked {
+                    HStack(spacing: 4) {
+                        Image(systemName: "lock.fill").font(.system(size: 10, weight: .semibold))
+                        Text("Not here yet").bucks(.labelSmall).lineLimit(1)
+                    }.foregroundStyle(BucksColor.onSurfaceVariant)
+                } else {
+                    Text(sub).bucks(.labelSmall).foregroundStyle(BucksColor.onSurfaceVariant).lineLimit(2).multilineTextAlignment(.leading)
+                }
             }
             .padding(12)
             .frame(width: 136, alignment: .leading)
@@ -363,6 +380,7 @@ private struct VehicleQuickTile: View {
             .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(BucksColor.outlineVariant, lineWidth: 1))
             .contentShape(Rectangle())
         }.buttonStyle(.plain)
+        .accessibilityLabel(locked ? "\(title), not open near you yet" : title)
     }
 }
 
