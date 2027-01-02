@@ -30,6 +30,8 @@ class Social(private val scope: CoroutineScope, private val repo: BucksRepositor
         termsNeeded = null
     }
     var inbox by mutableStateOf<List<InboxRow>>(emptyList()); private set
+    /** The last inbox load failed: the list says so with a retry instead of "no conversations yet". */
+    var inboxFailed by mutableStateOf(false); private set
     /** Notifications (Messages screen, second tab): what needs my attention besides chat. */
     var notes by mutableStateOf<List<NotificationRow>>(emptyList()); private set
     val notesUnread get() = notes.count { it.readAt == null }
@@ -70,12 +72,9 @@ class Social(private val scope: CoroutineScope, private val repo: BucksRepositor
     /** True once a real fix has set [here]; until then it is only the map's default centre and must not be sent as my position. */
     var hereKnown = false
 
-    private fun go(block: suspend () -> Unit) = scope.launch { try { block() } catch (e: Exception) { toast(friendly(e)) } }
+    private fun go(block: suspend () -> Unit) = scope.launch { try { block() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { toast(friendly(e)) } }
     /** Our own database errors come back wrapped; show just the sentence we wrote. */
-    private fun friendly(e: Exception): String {
-        val m = e.message ?: return Str.get(R.string.g5_something_wrong)
-        return Regex("\"message\"\\s*:\\s*\"([^\"]+)\"").find(m)?.groupValues?.get(1) ?: m.substringAfter("message: ", m).substringBefore("\n").take(140)
-    }
+    private fun friendly(e: Exception): String = com.bucks.app.data.friendlyError(e, Str.get(R.string.g5_something_wrong))
 
     fun signedIn(name: String, phone: String) = go {
         // Right after the first sign-in the Supabase role claim may still be on its way: try again before giving up.
@@ -160,7 +159,8 @@ class Social(private val scope: CoroutineScope, private val repo: BucksRepositor
 
     // ---------- inbox and chat ----------
     fun refreshInbox() = go {
-        val rows = Backend.inbox()
+        val rows = try { Backend.inbox() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { inboxFailed = true; throw e }
+        inboxFailed = false
         inbox = rows
         namesFor(rows.mapNotNull { it.otherId })
         notes = runCatching { Backend.notifications() }.getOrDefault(notes)
@@ -187,7 +187,7 @@ class Social(private val scope: CoroutineScope, private val repo: BucksRepositor
             val a = m.attachment
             fun key(k: String) = (a?.get(k) as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull.orEmpty()
             val bytes = if (a != null && key("path").isNotBlank()) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                java.net.URL(Backend.signedUrl("chat", key("path"))).openStream().use { it.readBytes() } } else null
+                com.bucks.app.data.openTimed(Backend.signedUrl("chat", key("path"))).use { it.readBytes() } } else null
             for (conv in convs) {
                 val file = bytes?.let { b -> val f = Picked(b, key("name").ifBlank { "file" }, key("mime").ifBlank { "application/octet-stream" })
                     val path = "$conv/${f.objectName()}"; Backend.upload("chat", path, b); FileRef(path, f.name, f.mime, b.size.toLong()) }
@@ -205,8 +205,12 @@ class Social(private val scope: CoroutineScope, private val repo: BucksRepositor
     suspend fun sendNow(conv: String, body: String, replyTo: String?): MessageRow? { val p = me ?: return null
         return try { Backend.send(conv, p.id, body, replyTo = replyTo).also { com.bucks.app.data.Analytics.log(com.bucks.app.data.Analytics.MESSAGE_SENT) } }
             catch (e: Exception) { toast(friendly(e)); null } }
-    fun editMessage(id: String, body: String) = go { Backend.editMessage(id, body) }
-    fun deleteMessage(id: String) = go { Backend.deleteMessage(id) }
+    /** The chat shows an edit or delete at once; [onFailed] puts the message back when the server refused it (the error is shown too). */
+    fun editMessage(id: String, body: String, onFailed: () -> Unit = {}) = go { orUndo(onFailed) { Backend.editMessage(id, body) } }
+    fun deleteMessage(id: String, onFailed: () -> Unit = {}) = go { orUndo(onFailed) { Backend.deleteMessage(id) } }
+    private suspend fun orUndo(undo: () -> Unit, block: suspend () -> Unit) {
+        try { block() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { undo(); throw e }
+    }
     fun mute(conv: String, on: Boolean) = go { val p = me ?: return@go; Backend.mute(conv, p.id, if (on) "2999-01-01T00:00:00Z" else null); refreshInbox() }
     suspend fun fileUrl(bucket: String, path: String) = Backend.signedUrl(bucket, path)
 
@@ -235,13 +239,14 @@ class Social(private val scope: CoroutineScope, private val repo: BucksRepositor
         val got = runCatching { Backend.feedSynced(here, me?.id) }.getOrElse { feedFailed = true; return@go }
         feed = got; feedFailed = false; feedEnd = feed.size < 30; refreshTray(); runCatching { namesFor(feed.map { it.authorId }) } }
     fun loadMoreFeed() = go { val last = feed.lastOrNull() ?: return@go; val more = Backend.feedSynced(here, me?.id, last.createdAt); feed = feed + more; feedEnd = more.size < 30; runCatching { namesFor(more.map { it.authorId }) } }
-    fun post(body: String, media: List<Picked>, visibility: String, area: String, listingId: String? = null, isAsk: Boolean = false) = go { val p = me ?: return@go; busy = true
+    /** [onDone] runs only once the post is up, so a failed post leaves the composer (and its words) open. */
+    fun post(body: String, media: List<Picked>, visibility: String, area: String, listingId: String? = null, isAsk: Boolean = false, onDone: () -> Unit = {}) = go { val p = me ?: return@go; busy = true
         try { val paths = media.map { f -> "${p.id}/${f.objectName()}".also { Backend.upload("posts", it, f.bytes) } to f.mime }
               // A still frame beside each video, so lists of videos have a picture to show without downloading the video. Best effort.
               val posters = HashMap<String, String>()
               media.forEachIndexed { i, f -> if (f.isVideo) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { Upload.videoPoster(f.bytes) }?.let { jpg ->
                   val to = paths[i].first.substringBeforeLast('.') + "-poster.jpg"; if (runCatching { Backend.upload("posts", to, jpg) }.isSuccess) posters[paths[i].first] = to } }
-              Backend.post(p.id, body, paths, visibility, here, area, listingId = listingId, posters = posters, isAsk = isAsk); com.bucks.app.data.Analytics.log(com.bucks.app.data.Analytics.POST_CREATED, "visibility" to visibility, "media" to paths.size); toast(Str.get(R.string.g5_posted)); refreshFeed() } finally { busy = false } }
+              Backend.post(p.id, body, paths, visibility, here, area, listingId = listingId, posters = posters, isAsk = isAsk); com.bucks.app.data.Analytics.log(com.bucks.app.data.Analytics.POST_CREATED, "visibility" to visibility, "media" to paths.size); toast(Str.get(R.string.g5_posted)); onDone(); refreshFeed() } finally { busy = false } }
     fun deletePost(id: String) = go { Backend.deletePost(id); feed = feed.filterNot { it.id == id } }
     /** QA BUG-041: my post's words can be changed after posting. */
     fun editPost(id: String, body: String, then: () -> Unit = {}) = go { Backend.editPost(id, body); feed = feed.map { if (it.id == id) it.copy(body = body) else it }; toast(Str.get(R.string.gl_post_edited)); then() }
@@ -258,11 +263,11 @@ class Social(private val scope: CoroutineScope, private val repo: BucksRepositor
     // ---------- moments ----------
     fun refreshTray() = go { tray = Backend.momentsTray(here); runCatching { namesFor(tray.map { it.authorId }) } }
     /** Photos (re-encoded by Upload.read) or MP4 videos up to [MAX_VIDEO_BYTES], the bucket's limit. */
-    fun postMoment(f: Picked, caption: String, audience: String) = go { val p = me ?: return@go
+    fun postMoment(f: Picked, caption: String, audience: String, onDone: () -> Unit = {}) = go { val p = me ?: return@go
         if (f.isVideo && f.bytes.size > MAX_VIDEO_BYTES) { toast(Str.get(R.string.g5_video_too_big)); return@go }
         if (f.isVideo && f.mime != "video/mp4") { toast(Str.get(R.string.g5_video_mp4_only)); return@go }
         busy = true
-        try { val path = "${p.id}/${f.objectName()}"; Backend.upload("moments", path, f.bytes); Backend.postMoment(p.id, path, if (f.isVideo) "VIDEO" else "IMAGE", caption, audience, here); com.bucks.app.data.Analytics.log(com.bucks.app.data.Analytics.MOMENT_CREATED, "video" to f.isVideo); toast(Str.get(R.string.g5_moment_up)); refreshTray() } finally { busy = false } }
+        try { val path = "${p.id}/${f.objectName()}"; Backend.upload("moments", path, f.bytes); Backend.postMoment(p.id, path, if (f.isVideo) "VIDEO" else "IMAGE", caption, audience, here); com.bucks.app.data.Analytics.log(com.bucks.app.data.Analytics.MOMENT_CREATED, "video" to f.isVideo); toast(Str.get(R.string.g5_moment_up)); onDone(); refreshTray() } finally { busy = false } }
     /** Opening (not just listing) grants access to nearby moments from people I'm not synced with, so their media can be signed. */
     suspend fun momentsOf(author: String): List<Pair<MomentRow, String>> = Backend.openMoments(author, here).map { it to Backend.signedUrl("moments", it.mediaPath) }
     fun viewMoment(id: String, reaction: String? = null) = go { Backend.viewMoment(id, reaction); if (reaction != null) toast(Str.get(R.string.g5_reaction_sent, reaction)) }

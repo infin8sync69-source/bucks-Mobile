@@ -87,8 +87,8 @@ struct NewMomentScreen: View {
             PrimaryButton(busy ? "Uploading…" : "Share for 24 hours", enabled: picked != nil && !busy) {
                 guard let p = picked else { return }
                 let c = caption.trimmingCharacters(in: .whitespacesAndNewlines), a = audience
-                Task { await session.feed.postMoment(p, caption: c, audience: a) }
-                router.pop()
+                // Leaves only once the moment is up: a failed upload keeps the picture and caption here to try again.
+                Task { if await session.feed.postMoment(p, caption: c, audience: a) { router.pop() } }
             }.padding(.top, 12)
         }.padding(16)
     }

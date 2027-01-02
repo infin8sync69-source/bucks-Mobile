@@ -44,6 +44,9 @@ struct ChatScreen: View {
 
     @State private var msgs: [MessageRow] = []
     @State private var loaded = false
+    /// A failed first load says so with a retry, instead of "No messages yet" (the 4-second poll fills it in too).
+    @State private var loadFailed = false
+    @State private var reload = 0
     @State private var text = ""
     @State private var receipts: ChatReceipts?
     @State private var editing: MessageRow?
@@ -130,12 +133,13 @@ struct ChatScreen: View {
             composer
         }
         .bucksBackground().bucksHideNavigationBar()
-        .task(id: id) {
+        .task(id: "\(id)#\(reload)") {
             // SwiftUI can reuse this screen's state when one chat opens straight after another: start each chat clean.
-            msgs = []; loaded = false; positioned = false; receipts = nil; replyTo = nil; flash = nil; editing = nil; text = ""; unseenBelow = 0; atBottom = true; conv = nil; members = []
+            if reload == 0 || msgs.isEmpty { msgs = [] }
+            loaded = false; positioned = false; receipts = nil; replyTo = nil; flash = nil; editing = nil; text = ""; unseenBelow = 0; atBottom = true; conv = nil; members = []
             unreadAtOpen = inboxRow?.unread ?? 0
             conv = await chat.conversation(id)
-            if let rows = try? await chat.messages(id) { msgs = rows }
+            do { msgs = try await chat.messages(id); loadFailed = false } catch is CancellationError { return } catch { loadFailed = true }
             loaded = true
             chat.markRead(id)
             receipts = await chat.receipts(id)
@@ -252,7 +256,9 @@ struct ChatScreen: View {
             ZStack(alignment: .bottomTrailing) {
                 ScrollView {
                     LazyVStack(spacing: 0) {
-                        if loaded && msgs.isEmpty {
+                        if loaded && loadFailed && msgs.isEmpty {
+                            LoadError("Couldn't load these messages. Check your connection.") { reload += 1 }
+                        } else if loaded && msgs.isEmpty {
                             Muted(kind == "GROUP" ? "No messages yet. Say hello to the group." : kind == "LISTING" ? "No messages yet. Ask about prices, timings or availability." : "No messages yet. Say hello.")
                                 .multilineTextAlignment(.center).padding(Gutter).frame(maxWidth: .infinity)
                         }
@@ -480,7 +486,8 @@ struct ChatScreen: View {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty, !sending else { return }
         if let e = editing {
-            chat.editMessage(e.id, body: t)
+            let before = msgs.first { $0.id == e.id }
+            chat.editMessage(e.id, body: t) { if let before { msgs = msgs.map { $0.id == before.id ? before : $0 } } }
             msgs = msgs.map { var m = $0; if m.id == e.id { m.body = t; m.editedAt = "now" }; return m }
             editing = nil; text = ""
             return
@@ -493,7 +500,7 @@ struct ChatScreen: View {
         }
     }
     private func delete(_ m: MessageRow) {
-        chat.deleteMessage(m.id)
+        chat.deleteMessage(m.id) { msgs = msgs.map { $0.id == m.id ? m : $0 } }
         msgs = msgs.map { var x = $0; if x.id == m.id { x.body = ""; x.attachment = nil; x.deletedAt = "now" }; return x }
     }
     /// Photos and videos from the gallery or camera; a file that can't be read (or is over 25 MB) says so instead of doing nothing.

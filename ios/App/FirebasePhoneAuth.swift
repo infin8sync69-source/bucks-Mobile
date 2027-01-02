@@ -52,7 +52,8 @@ final class FirebasePhoneAuth: PhoneSignIn, @unchecked Sendable {
     }
 }
 
-/// Firebase errors in the words Cloud.kt uses; the Firebase error code goes on the end so a tester can report it.
+/// Firebase errors in the words Cloud.kt uses. A wrong code, no signal and an expired code each get their own plain sentence; only an
+/// unexpected failure carries the Firebase error code on the end, so a tester can report it.
 struct AuthFailure: LocalizedError {
     let text: String
     static func message(_ t: String) -> AuthFailure { AuthFailure(text: t) }
@@ -60,13 +61,14 @@ struct AuthFailure: LocalizedError {
     init(_ error: Error) {
         let ns = error as NSError
         let code = AuthErrorCode(rawValue: ns.code)
-        let base: String
         switch code {
-        case .invalidVerificationCode, .invalidPhoneNumber, .missingPhoneNumber, .invalidVerificationID, .missingVerificationCode: base = "That code or number isn't valid. Check it and try again."
-        case .tooManyRequests, .quotaExceeded: base = "Too many attempts from this phone. Try again later."
-        default: base = "Couldn't verify right now."
+        case .networkError: text = "Couldn't reach Bucks. Check your connection and try again."
+        case .invalidVerificationCode: text = "Wrong code. Try again."
+        case .sessionExpired: text = "Tap Resend code to get a new code."
+        case .invalidPhoneNumber, .missingPhoneNumber, .invalidVerificationID, .missingVerificationCode: text = "That code or number isn't valid. Check it and try again."
+        case .tooManyRequests, .quotaExceeded: text = "Too many attempts from this phone. Try again later."
+        default: text = "Couldn't verify. Try again. (\(code.map { "\($0)" } ?? "error \(ns.code)"))"
         }
-        text = "\(base) (\(code.map { "\($0)" } ?? "error \(ns.code)"))"
     }
     var errorDescription: String? { text }
 }

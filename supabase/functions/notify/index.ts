@@ -23,6 +23,8 @@ interface Note {
   to: string; key: NotifyKey; type: Kind; title: string; body: string;
   /** Screen the tap opens (Push.safeRoute in the app). Empty: the tap only brings the app forward. */
   route: string;
+  /** The exact thing to open (person/<id>, moments/<id>) for apps that know it; older apps use route. */
+  open?: string;
   /** Time-critical (a rider at the door): delivered loud even during quiet hours. */
   urgent?: boolean;
   /** Same tag replaces the previous one on the phone (FCM collapse key). */
@@ -318,13 +320,13 @@ async function forTaskStatus(t: Row, old: Row | null): Promise<Note[]> {
 async function forSyncRequest(s: Row): Promise<Note[]> {
   if (s.status !== "PENDING") return [];
   const who = nameOf(await names([s.requester_id]), s.requester_id);
-  return [{ to: s.addressee_id, key: "sync_requests", type: "social", title: `${who} wants to sync`, body: "Open Sync to accept, or just ignore it.", route: "sync", tag: `sync-${s.requester_id}` }];
+  return [{ to: s.addressee_id, key: "sync_requests", type: "social", title: `${who} wants to sync`, body: "Open Sync to accept, or just ignore it.", route: "sync", open: `person/${s.requester_id}`, tag: `sync-${s.requester_id}` }];
 }
 
 async function forSyncAccepted(s: Row, old: Row | null): Promise<Note[]> {
   if (s.status !== "ACCEPTED" || old?.status === "ACCEPTED") return [];
   const who = nameOf(await names([s.addressee_id]), s.addressee_id);
-  return [{ to: s.requester_id, key: "sync_requests", type: "social", title: `${who} synced with you`, body: "You can now message each other and see each other's posts and Moments.", route: "sync", tag: `sync-${s.addressee_id}` }];
+  return [{ to: s.requester_id, key: "sync_requests", type: "social", title: `${who} synced with you`, body: "You can now message each other and see each other's posts and Moments.", route: "sync", open: `person/${s.addressee_id}`, tag: `sync-${s.addressee_id}` }];
 }
 
 async function forMoment(m: Row): Promise<Note[]> {
@@ -381,7 +383,7 @@ async function forReaction(v: Row, old: Row | null): Promise<Note[]> {
   const m = await one<{ author_id: string }>("moments", `id=eq.${v.moment_id}&select=author_id`);
   if (!m || m.author_id === v.viewer_id) return [];
   const who = nameOf(await names([v.viewer_id]), v.viewer_id);
-  return [{ to: m.author_id, key: "moments", type: "social", title: `${who} reacted ${reaction} to your moment`, body: "Your moment is up for 24 hours.", route: "feed", tag: `reaction-${v.moment_id}-${v.viewer_id}` }];
+  return [{ to: m.author_id, key: "moments", type: "social", title: `${who} reacted ${reaction} to your moment`, body: "Your moment is up for 24 hours.", route: "feed", open: `moments/${m.author_id}`, tag: `reaction-${v.moment_id}-${v.viewer_id}` }];
 }
 
 const NOTE_META: Record<string, { key: NotifyKey; type: Kind; urgent?: boolean }> = {
@@ -409,7 +411,7 @@ function forNotification(n: Row): Note[] {
   const route = String(n.route ?? "");
   return [{
     to: String(n.profile_id), key: meta.key, type: meta.type, urgent: meta.urgent,
-    title: String(n.title), body: String(n.body ?? ""), route,
+    title: String(n.title), body: String(n.body ?? ""), route, open: n.open_route ? String(n.open_route) : undefined,
     tag: (route ? `note-${route}` : `note-${n.id ?? Date.now()}`).slice(0, 60),
   }];
 }
@@ -511,7 +513,7 @@ async function sendOne(sa: ServiceAccount, bearer: string, token: string, platfo
     token,
     ...(platform === "ios" ? { apns: apnsFor(n, quiet) } : {}),
     android: { priority: quiet ? "normal" : "high", direct_boot_ok: !quiet && ["call", "ride", "order_ring"].includes(n.type), ttl: n.type === "call_cancel" ? "30s" : n.type === "call" ? "45s" : n.type === "ride" ? "120s" : n.type === "order_ring" ? "300s" : n.type === "tasks" ? "900s" : "86400s", ...(n.tag ? { collapse_key: n.tag } : {}) },
-    data: { type: n.type, title: n.title, body: n.body, route: n.route, quiet: quiet ? "true" : "false" },
+    data: { type: n.type, title: n.title, body: n.body, route: n.route, ...(n.open ? { open: n.open } : {}), quiet: quiet ? "true" : "false" },
   };
   const r = await fetch(`https://fcm.googleapis.com/v1/projects/${sa.project_id}/messages:send`, {
     method: "POST", headers: { Authorization: `Bearer ${bearer}`, "Content-Type": "application/json" }, body: JSON.stringify({ message }),

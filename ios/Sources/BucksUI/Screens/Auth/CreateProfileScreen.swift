@@ -109,9 +109,10 @@ struct CreateProfileScreen: View {
         // A new account sees the sync suggestions once, after the remaining sign-up steps (RootView, handoff §6b).
         if !editing { UserDefaults.standard.set(true, forKey: SyncSuggestionsScreen.pendingKey) }
         Task {
-            await session.createProfile(name: n, area: area, bio: b, gender: gender, interests: interests, home: home)
+            let saved = await session.createProfile(name: n, area: area, bio: b, gender: gender, interests: interests, home: home)
             saving = false
-            if editing { router.pop() }
+            // A failed save stays open with the edits, so they can be sent again (the error is shown as a toast).
+            if editing && saved { router.pop() }
         }
     }
 

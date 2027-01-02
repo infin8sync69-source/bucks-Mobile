@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Plain sentences for raw database refusals (data/Errors.kt friendlyError). Same copy as iOS BucksCore/Errors.swift. -->
+<resources>
+    <string name="err_duplicate">That\'s already saved.</string>
+    <string name="err_not_allowed">You can\'t do that here.</string>
+    <string name="err_unavailable">This isn\'t available right now. Try again later.</string>
+    <string name="err_too_long">That\'s too long. Shorten it and try again.</string>
+</resources>

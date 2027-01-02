@@ -164,14 +164,14 @@ public final class AppSession: DispatchHost {
             case .codeSent: otpStatus = "Code sent. Enter it below."; toast("Code sent to +91 \(tempPhone)")
             case .signedIn: otpStatus = "Signed in"; await phoneVerified()
             }
-        } catch { otpStatus = "Couldn't send the code: \(error.localizedDescription)"; toast(error.localizedDescription) }
+        } catch { otpStatus = "Couldn't send the code. \(error.localizedDescription)" }
     }
     /// Returns whether the code was accepted.
     public func verifyOtp(_ code: String) async -> Bool {
         guard let auth else { toast("Sign-in isn't set up in this build."); return false }
         otpStatus = "Checking the code…"
         do { try await auth.verify(code: code); otpStatus = "Signed in"; await phoneVerified(); return true }
-        catch { otpStatus = "Code not accepted: \(error.localizedDescription)"; toast(error.localizedDescription); return false }
+        catch { otpStatus = error.localizedDescription; return false }
     }
     private func phoneVerified() async {
         var u = user ?? StoredUser(); u.phone = tempPhone.isEmpty ? u.phone : tempPhone; save(u)
@@ -205,7 +205,10 @@ public final class AppSession: DispatchHost {
         }
     }
     /// After the three-step profile setup (or an edit). `home` null leaves the saved home point alone; it is never guessed from the map's default centre.
-    public func createProfile(name: String, area: String, bio: String, gender: String = "", interests: [String] = [], home: LatLng? = nil) async {
+    /// Answers true once the server has it. An edit that fails puts the phone's copy back, so the screen never shows words the server didn't get.
+    @discardableResult
+    public func createProfile(name: String, area: String, bio: String, gender: String = "", interests: [String] = [], home: LatLng? = nil) async -> Bool {
+        let before = user, editing = me != nil
         var u = user ?? StoredUser(phone: tempPhone); u.name = name; u.area = area; u.bio = bio; u.gender = gender; u.interests = interests; save(u)
         do {
             let p: ProfileRow
@@ -218,7 +221,12 @@ public final class AppSession: DispatchHost {
             }
             toast("Welcome to Bucks, \(name.components(separatedBy: " ")[0])")
             phase = .ready
-        } catch { toast(friendlyError(error)) }
+            return true
+        } catch {
+            if editing, let before { save(before) }
+            toast(friendlyError(error))
+            return false
+        }
     }
     /// Stores this phone's push token against my profile (no-op without Firebase Messaging or when signed out). Runs once the profile is loaded, which covers launch and a fresh sign-in.
     public func registerPushIfSignedIn() { Push.shared.registerIfSignedIn() }

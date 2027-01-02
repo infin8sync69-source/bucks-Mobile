@@ -405,7 +405,7 @@ private fun ProductFeedback(vm: BucksViewModel, listing: ListingRow, pr: Product
         val page = runCatching { Backend.productComments(listing.id, pr.key, before) }.getOrDefault(emptyList())
         comments = if (before == null) page else comments.orEmpty() + page; more = page.size >= 20 } }
     LaunchedEffect(pr.key) { load() }
-    fun friendly(e: Throwable) = Regex("\"message\"\\s*:\\s*\"([^\"]+)\"").find(e.message ?: "")?.groupValues?.get(1) ?: Str.get(R.string.g5_send_failed)
+    fun friendly(e: Throwable) = com.bucks.app.data.friendlyError(e, Str.get(R.string.g5_send_failed))
     val mine = rating?.mine
     val postedMsg = stringResource(R.string.g5_feedback_posted); val removedMsg = stringResource(R.string.g5_rating_removed)
     HorizontalDivider(Modifier.padding(top = 20.dp), color = MaterialTheme.colorScheme.outlineVariant)

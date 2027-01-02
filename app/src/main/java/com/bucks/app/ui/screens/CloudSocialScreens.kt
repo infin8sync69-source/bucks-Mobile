@@ -595,9 +595,11 @@ fun NewPostSheet(vm: BucksViewModel, initialText: String? = null, asAsk: Boolean
         editingPhoto?.let { i -> photos.getOrNull(i)?.let { p -> MediaPreview(p, withCaption = false, onDone = { out, _ -> photos = photos.mapIndexed { j, q -> if (j == i) out else q }; editingPhoto = null }, onCancel = { editingPhoto = null }) } }
         PrimaryButton(if (social.busy) stringResource(R.string.g2_posting) else stringResource(if (isAsk && asListingId == null) R.string.ask_post_action else R.string.g2_post_action), Modifier.padding(top = 14.dp), enabled = !social.busy && (text.isNotBlank() || photos.isNotEmpty())) {
             val cleanBody = text.trim()
-            social.post(cleanBody, photos, visibility, s.user?.area?.substringBefore(',') ?: "", listingId = asListingId, isAsk = isAsk && asListingId == null)
-            if (initialText == null) drafts.edit().clear().apply()
-            onDismiss()
+            // Closes only once the post is up: a failed post keeps the words and photos here to try again.
+            social.post(cleanBody, photos, visibility, s.user?.area?.substringBefore(',') ?: "", listingId = asListingId, isAsk = isAsk && asListingId == null) {
+                if (initialText == null) drafts.edit().clear().apply()
+                onDismiss()
+            }
         }
     } }
 }
@@ -717,7 +719,7 @@ fun NewMomentScreen(vm: BucksViewModel, onClose: () -> Unit) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { listOf("SYNCED" to stringResource(R.string.g2_synced), "LOCAL" to stringResource(R.string.g2_audience_nearby), "CLOSE" to stringResource(R.string.g2_close_friends)).forEach { (k, l) -> Chip(l, selected = audience == k) { audience = k } } }
             OutlinedTextField(caption, { caption = it.take(200) }, placeholder = { Text(stringResource(R.string.g2_add_caption), color = Color.White.copy(alpha = .6f)) }, modifier = Modifier.fillMaxWidth().padding(top = 10.dp), shape = MaterialTheme.shapes.medium, singleLine = true,
                 colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White, focusedBorderColor = Color.White, unfocusedBorderColor = Color.White.copy(alpha = .5f), cursorColor = Color.White))
-            PrimaryButton(if (social.busy) stringResource(R.string.g2_uploading) else stringResource(R.string.g2_share_24h), Modifier.padding(top = 12.dp), enabled = picked != null && !social.busy) { picked?.let { social.postMoment(it, caption.trim(), audience); onClose() } }
+            PrimaryButton(if (social.busy) stringResource(R.string.g2_uploading) else stringResource(R.string.g2_share_24h), Modifier.padding(top = 12.dp), enabled = picked != null && !social.busy) { picked?.let { social.postMoment(it, caption.trim(), audience) { onClose() } } }
         }
     }
 }
@@ -746,7 +748,8 @@ fun CloudMessagesScreen(vm: BucksViewModel, onBack: (() -> Unit)?, onOpen: (Stri
         SegmentedControl(listOf(stringResource(R.string.g2_messages) + (if (chatUnread > 0) " · $chatUnread" else ""), stringResource(R.string.gl_inbox_alerts) + (if (social.notesUnread > 0) " · ${social.notesUnread}" else "")),
             tab, { tab = it }, Modifier.padding(horizontal = Gutter, vertical = 8.dp))
         if (tab == 1) NotificationsList(vm, onRoute) else {
-        if (social.inbox.isEmpty()) Muted(stringResource(R.string.g2_inbox_empty), Modifier.padding(horizontal = Gutter, vertical = 8.dp))
+        if (social.inboxFailed) LoadFailedBar(kept = social.inbox.isNotEmpty(), Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 6.dp)) { social.refreshInbox() }
+        else if (social.inbox.isEmpty()) Muted(stringResource(R.string.g2_inbox_empty), Modifier.padding(horizontal = Gutter, vertical = 8.dp))
         LazyColumn {
           // Starting a group is a labelled row at the top, not only an icon in the bar (pilot feedback: it wasn't found).
           item(key = "new-group") { ListRow(stringResource(R.string.g2_new_group), stringResource(R.string.messages_new_group_sub), leading = { Avatar(icon = Icons.Rounded.GroupAdd) }, onClick = onNewGroup); Divider() }
@@ -879,6 +882,8 @@ fun CloudChatScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onOpenLi
     var reading by remember { mutableStateOf<Pair<String, String>?>(null) }             // PDF open in the reader: path, name
     var conv by remember { mutableStateOf<ConversationRow?>(null) }; var members by remember { mutableStateOf<List<ConversationMemberRow>>(emptyList()) }; var showMembers by remember { mutableStateOf(false) }
     var loaded by remember { mutableStateOf(false) }; var sending by remember { mutableStateOf(false) }
+    // A failed first load says so with a retry, instead of "No messages yet" (realtime and the next open fill it in too).
+    var loadFailed by remember { mutableStateOf(false) }; var reload by remember { mutableIntStateOf(0) }
     val listState = rememberLazyListState(); val meId = social.me?.id
     // Shared posts, pages, products and jobs in this chat, resolved together (social wave 1).
     val cards = com.bucks.app.ui.social.rememberCardCache()
@@ -901,8 +906,10 @@ fun CloudChatScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onOpenLi
     val youLabel = stringResource(R.string.chat_you)
     fun senderLabel(m: MessageRow) = if (m.senderId == meId) youLabel else social.nameOf(m.senderId)
 
-    LaunchedEffect(id) {
-        conv = runCatching { social.conversation(id) }.getOrNull(); msgs = runCatching { social.messages(id) }.getOrDefault(emptyList()); loaded = true
+    LaunchedEffect(id, reload) {
+        conv = runCatching { social.conversation(id) }.getOrNull() ?: conv
+        val got = runCatching { social.messages(id) }
+        got.onSuccess { msgs = it }; loadFailed = got.isFailure; loaded = true
         social.markRead(id); receipts = social.receipts(id)
     }
     LaunchedEffect(id, kind) { if (kind != "DIRECT") members = runCatching { social.members(id) }.getOrDefault(emptyList()) }
@@ -942,7 +949,8 @@ fun CloudChatScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onOpenLi
     var attachMenu by remember { mutableStateOf(false) }
     val listingId = conv?.listingId
     fun submit() { val t = text.trim(); if (t.isEmpty() || sending) return
-        editing?.let { e -> social.editMessage(e.id, t); msgs = msgs.map { if (it.id == e.id) it.copy(body = t, editedAt = "now") else it }; editing = null; text = ""; return }
+        editing?.let { e -> val before = msgs.firstOrNull { it.id == e.id }
+            social.editMessage(e.id, t) { before?.let { b -> msgs = msgs.map { if (it.id == b.id) b else it } } }; msgs = msgs.map { if (it.id == e.id) it.copy(body = t, editedAt = "now") else it }; editing = null; text = ""; return }
         val reply = replyTo?.id; sending = true
         scope.launch { val m = social.sendNow(id, t, reply); sending = false
             if (m != null) { if (msgs.none { it.id == m.id }) msgs = msgs + m; text = ""; replyTo = null } }
@@ -1006,7 +1014,8 @@ fun CloudChatScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onOpenLi
                 })
         }
         Box(Modifier.weight(1f)) {
-            if (loaded && msgs.isEmpty()) Muted(stringResource(when (kind) { "GROUP" -> R.string.g2_chat_empty_group; "LISTING" -> R.string.g2_chat_empty_listing; else -> R.string.g2_chat_empty }), Modifier.padding(Gutter).align(Alignment.Center), align = TextAlign.Center)
+            if (loaded && loadFailed && msgs.isEmpty()) LoadFailedBar(kept = false, Modifier.fillMaxWidth().padding(Gutter).align(Alignment.Center)) { reload++ }
+            else if (loaded && msgs.isEmpty()) Muted(stringResource(when (kind) { "GROUP" -> R.string.g2_chat_empty_group; "LISTING" -> R.string.g2_chat_empty_listing; else -> R.string.g2_chat_empty }), Modifier.padding(Gutter).align(Alignment.Center), align = TextAlign.Center)
             LazyColumn(Modifier.fillMaxSize().padding(horizontal = 12.dp), state = listState, contentPadding = PaddingValues(vertical = 8.dp)) {
                 items(entries, key = { it.key }) { e -> when (e) {
                     is ChatEntry.Day -> DaySeparator(e.day)
@@ -1238,7 +1247,7 @@ fun CloudChatScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onOpenLi
             if (m.body.isNotBlank()) action(Icons.Rounded.ContentCopy, stringResource(R.string.chat_copy)) { clipboard.setText(androidx.compose.ui.text.AnnotatedString(m.body)); vm.toast(Str.get(R.string.chat_copied)) }
             if (mine) action(Icons.Rounded.Info, stringResource(R.string.chat_info)) { infoFor = m }
             if (mine && m.body.isNotBlank() && m.card == null) action(Icons.Rounded.Edit, stringResource(R.string.g2_edit)) { replyTo = null; editing = m; text = m.body }
-            if (mine) action(Icons.Rounded.Delete, stringResource(R.string.g2_delete_for_everyone), danger = true) { social.deleteMessage(m.id); msgs = msgs.map { if (it.id == m.id) it.copy(body = "", attachment = null, deletedAt = "now") else it } }
+            if (mine) action(Icons.Rounded.Delete, stringResource(R.string.g2_delete_for_everyone), danger = true) { social.deleteMessage(m.id) { msgs = msgs.map { if (it.id == m.id) m else it } }; msgs = msgs.map { if (it.id == m.id) it.copy(body = "", attachment = null, deletedAt = "now") else it } }
             if (!mine && reportMsg != null) action(Icons.Rounded.Flag, stringResource(R.string.g2_report), danger = true) { reportMsg(com.bucks.app.ui.social.ReportTarget("MESSAGE", m.id, m.senderId, social.nameOf(m.senderId))) }
         } }
     }
@@ -1414,7 +1423,7 @@ private fun NotificationsList(vm: BucksViewModel, onRoute: (String) -> Unit) {
             } } } }
         items(notes, key = { it.id }) { n ->
         val unread = n.readAt == null
-        Row(Modifier.fillMaxWidth().clickable { social.markNoteRead(n.id); n.route?.let(onRoute) }.padding(horizontal = Gutter, vertical = 12.dp), verticalAlignment = Alignment.Top) {
+        Row(Modifier.fillMaxWidth().clickable { social.markNoteRead(n.id); com.bucks.app.data.Push.tapRoute(n.openRoute, n.route)?.let(onRoute) }.padding(horizontal = Gutter, vertical = 12.dp), verticalAlignment = Alignment.Top) {
             Box(Modifier.size(40.dp).clip(CircleShape).background(if (unread) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
                 Icon(noteIcon(n.kind), null, Modifier.size(20.dp), tint = if (unread) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant) }
             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {

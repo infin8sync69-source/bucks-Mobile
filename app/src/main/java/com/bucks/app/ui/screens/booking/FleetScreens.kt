@@ -30,7 +30,7 @@ import kotlinx.coroutines.launch
  * vehicle gets offers or jobs; only adults drive.
  */
 
-private fun errText(e: Throwable): String = Regex("\"message\"\\s*:\\s*\"([^\"]+)\"").find(e.message ?: "")?.groupValues?.get(1) ?: Str.get(R.string.g5_something_wrong)
+private fun errText(e: Throwable): String = com.bucks.app.data.friendlyError(e, Str.get(R.string.g5_something_wrong))
 
 /** Bookings for my vehicles, waiting ones first: accept with a driver or decline, start, complete. */
 @Composable

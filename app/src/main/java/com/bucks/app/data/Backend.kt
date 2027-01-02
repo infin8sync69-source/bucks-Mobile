@@ -425,7 +425,9 @@ object Backend {
     @SerialName("matched_price") val matchedPrice: Int? = null)
 /** One line of the Notifications tab (studio: notifications.sql). [route] is where a tap goes, checked by Push.safeRoute. */
 @Serializable data class NotificationRow(val id: String, val kind: String, val title: String, val body: String = "", val route: String? = null,
-    @SerialName("created_at") val createdAt: String = "", @SerialName("read_at") val readAt: String? = null)
+    @SerialName("created_at") val createdAt: String = "", @SerialName("read_at") val readAt: String? = null,
+    /** The exact person or moment to open, when the server knows it (newer rows); [route] is the fallback older apps use. */
+    @SerialName("open_route") val openRoute: String? = null)
 @Serializable data class MemberRow(@SerialName("listing_id") val listingId: String, @SerialName("profile_id") val profileId: String, val role: String)
 @Serializable data class ItemRow(val id: String? = null, @SerialName("listing_id") val listingId: String, val kind: String = "PRODUCT", val name: String, val price: Int, val mrp: Int? = null,
     val unit: String = "", @SerialName("group_name") val group: String = "", @SerialName("photo_url") val photoUrl: String? = null, @SerialName("in_stock") val inStock: Boolean = true, val sort: Int = 0,

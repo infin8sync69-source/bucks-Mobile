@@ -288,6 +288,8 @@ struct ServicesScreen: View {
         loading = true; loadError = nil
         do {
             localAll = try await Backend.shared.search("", at: session.here, radiusM: 10_000, kinds: ["BUSINESS"])
+        } catch is CancellationError {
+            return   // switching category cancels the old load: the new one takes over, with nothing to report
         } catch {
             loadError = friendlyError(error)
         }
@@ -300,6 +302,8 @@ struct ServicesScreen: View {
         localCat = nil; loading = true; loadError = nil
         do {
             localCat = try await Backend.shared.search("", at: session.here, radiusM: 10_000, kinds: ["BUSINESS"], services: [bizCat])
+        } catch is CancellationError {
+            return   // switching category cancels the old load: the new one takes over, with nothing to report
         } catch {
             loadError = friendlyError(error)
         }

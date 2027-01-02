@@ -105,14 +105,16 @@ public struct NotificationRow: Codable, Hashable, Sendable, Identifiable {
     public var route: String?
     public var createdAt: String
     public var readAt: String?
-    public init(id: String, kind: String, title: String, body: String = "", route: String? = nil, createdAt: String = "", readAt: String? = nil) {
-        self.id = id; self.kind = kind; self.title = title; self.body = body; self.route = route; self.createdAt = createdAt; self.readAt = readAt
+    /// The exact person or moment to open, when the server knows it (newer rows); `route` is the fallback older apps use.
+    public var openRoute: String?
+    public init(id: String, kind: String, title: String, body: String = "", route: String? = nil, createdAt: String = "", readAt: String? = nil, openRoute: String? = nil) {
+        self.id = id; self.kind = kind; self.title = title; self.body = body; self.route = route; self.createdAt = createdAt; self.readAt = readAt; self.openRoute = openRoute
     }
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: K.self)
-        id = try c.decode(String.self, forKey: .id); kind = c.str(.kind); title = c.str(.title); body = c.str(.body); route = c.opt(.route); createdAt = c.str(.createdAt); readAt = c.opt(.readAt)
+        id = try c.decode(String.self, forKey: .id); kind = c.str(.kind); title = c.str(.title); body = c.str(.body); route = c.opt(.route); createdAt = c.str(.createdAt); readAt = c.opt(.readAt); openRoute = c.opt(.openRoute)
     }
-    private enum K: String, CodingKey { case id, kind, title, body, route, createdAt, readAt }
+    private enum K: String, CodingKey { case id, kind, title, body, route, createdAt, readAt, openRoute }
 }
 
 public struct MemberRow: Codable, Hashable, Sendable { public var listingId: String; public var profileId: String; public var role: String }

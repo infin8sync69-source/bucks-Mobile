@@ -51,5 +51,7 @@ select pg_temp.check(pg_temp.n('author', 'MOMENT_REACTION') = 0, 'a plain view i
 update moment_views set reaction = '❤️' where viewer_id = pg_temp.pid('fan');
 select pg_temp.check(pg_temp.n('author', 'MOMENT_REACTION') = 1, 'a reaction is');
 select pg_temp.check((select title from notifications where kind = 'MOMENT_REACTION') = 'Bala reacted ❤️ to your moment', 'naming who and what');
+select pg_temp.check((select route from notifications where kind = 'MOMENT_REACTION') = 'feed', 'older apps still open the feed');
+select pg_temp.check((select open_route from notifications where kind = 'MOMENT_REACTION') = 'moments/' || pg_temp.pid('author'), 'newer apps open the author''s moments');
 update moment_views set reaction = '❤️' where viewer_id = pg_temp.pid('fan');
 select pg_temp.check(pg_temp.n('author', 'MOMENT_REACTION') = 1, 'the same reaction twice is not repeated');

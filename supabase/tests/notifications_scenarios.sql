@@ -23,10 +23,12 @@ select pg_temp.as_user('friend');
 select pg_temp.check(pg_temp.n('friend', 'SYNC_REQUEST') = 1, 'the addressee is told about the request');
 select pg_temp.check((select title from notifications where kind = 'SYNC_REQUEST') = 'Ravi (buyer) wants to sync with you', 'it names who asked');
 select pg_temp.check((select route from notifications where kind = 'SYNC_REQUEST') = 'sync', 'and opens Sync');
+select pg_temp.check((select open_route from notifications where kind = 'SYNC_REQUEST') = 'person/' || pg_temp.pid('buyer'), 'newer apps open the person who asked');
 select pg_temp.check(pg_temp.n('buyer', 'SYNC_REQUEST') = 0, 'the requester is not told about their own request');
 update syncs set status = 'ACCEPTED' where addressee_id = me();
 select pg_temp.as_user('buyer');
 select pg_temp.check(pg_temp.n('buyer', 'SYNC_ACCEPTED') = 1, 'the requester is told it was accepted');
+select pg_temp.check((select open_route from notifications where kind = 'SYNC_ACCEPTED') = 'person/' || pg_temp.pid('friend'), 'and newer apps open the person who accepted');
 
 \echo '== 2. Invites: the invitee is told what they were invited to'
 select pg_temp.as_user('owner');

@@ -58,12 +58,8 @@ fun JsonObject.asItemChangeOffer(): ItemChangeOffer? {
 }
 
 /** Clean Supabase error text for snackbars/toasts. */
-fun resilienceErr(e: Throwable, fallback: String = "Could not update right now. Try again."): String {
-    val m = e.message.orEmpty()
-    return Regex("\"message\"\\s*:\\s*\"([^\"]+)\"").find(m)?.groupValues?.get(1)
-        ?: m.lineSequence().firstOrNull()?.take(140)?.takeIf { it.isNotBlank() && !it.startsWith("{") }
-        ?: fallback
-}
+fun resilienceErr(e: Throwable, fallback: String = "Could not update right now. Try again."): String =
+    friendlyError(e, fallback)
 
 @Serializable
 data class AutoDeliveryQuote(

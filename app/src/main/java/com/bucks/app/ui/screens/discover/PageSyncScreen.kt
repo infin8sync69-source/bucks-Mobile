@@ -32,7 +32,7 @@ fun PageSyncScreen(vm: BucksViewModel, listingId: String, onBack: () -> Unit) {
         rows = runCatching { Phase1b.pageSyncRequests(listingId) }.onFailure { failed = true }.getOrNull()
         manual = runCatching { Phase1b.pageSyncApproval(listingId) }.getOrNull()?.let { it == "MANUAL" }
     }
-    fun msg(e: Throwable) = Regex("\"message\"\\s*:\\s*\"([^\"]+)\"").find(e.message ?: "")?.groupValues?.get(1) ?: Str.get(R.string.g5_something_wrong)
+    fun msg(e: Throwable) = com.bucks.app.data.friendlyError(e, Str.get(R.string.g5_something_wrong))
     ContentColumn(Modifier.fillMaxHeight()) {
         BucksTopBar(stringResource(R.string.gl_page_sync_title), onBack = onBack)
         Column(Modifier.verticalScroll(rememberScrollState()).padding(Gutter), verticalArrangement = Arrangement.spacedBy(12.dp)) {

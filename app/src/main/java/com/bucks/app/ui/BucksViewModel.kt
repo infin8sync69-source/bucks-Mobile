@@ -185,7 +185,7 @@ class BucksViewModel(val repo: BucksRepository) : ViewModel() {
     /** Without Firebase (demo build) the code is 1234, and only in debug builds. */
     fun verifyOtp(code: String, onResult: (Boolean) -> Unit) {
         if (cloud) { otpStatus.value = ""
-            Cloud.verifyCode(code, { otpStatus.value = ""; onPhoneVerified(); onResult(true) }, { otpStatus.value = Str.get(R.string.g8_otp_wrong); onResult(false) }); return }
+            Cloud.verifyCode(code, { otpStatus.value = ""; onPhoneVerified(); onResult(true) }, { why -> otpStatus.value = why; onResult(false) }); return }
         if (!BuildConfig.DEMO) { toast("Sign-in isn't set up in this build."); onResult(false); return }
         if (code != "1234") { toast("Wrong code. Try 1234."); onResult(false); return }
         onPhoneVerified(); onResult(true)

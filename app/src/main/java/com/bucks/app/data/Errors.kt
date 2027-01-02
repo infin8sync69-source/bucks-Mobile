@@ -20,10 +20,45 @@ fun isTransportError(e: Throwable) = !isServerRefusal(e) && e !is SerializationE
  */
 fun errorCode(e: Throwable): String? = Regex("\\bBK_[A-Z_]+\\b").find(listOfNotNull((e as? RestException)?.description, e.message).joinToString("\n"))?.value
 
-/** Our own database errors come back wrapped; show just the sentence we wrote. Connection problems get one plain sentence instead of an exception name. */
-fun friendlyError(e: Throwable): String {
+/** Database wording that was never meant for people (a constraint, a policy, a missing function), by what it means to them. */
+enum class RawDbText { DUPLICATE, NOT_ALLOWED, UNAVAILABLE, TOO_LONG, INTERNAL }
+
+/** What kind of raw database text [msg] is, or null when it is a sentence we wrote ourselves (`raise exception '...'`). */
+fun rawDbText(msg: String): RawDbText? {
+    val m = msg.trim().lowercase()
+    return when {
+        m.isEmpty() -> null
+        "duplicate key" in m -> RawDbText.DUPLICATE
+        "row-level security" in m || "permission denied for" in m || "insufficient_privilege" in m -> RawDbText.NOT_ALLOWED
+        "could not find the" in m || "schema cache" in m || (m.contains(Regex("^(function|relation|column) .* does not exist"))) -> RawDbText.UNAVAILABLE
+        "value too long for type" in m -> RawDbText.TOO_LONG
+        m.startsWith("{") || m.startsWith("<") || "violates check constraint" in m || "violates foreign key" in m || "violates not-null" in m ||
+            "null value in column" in m || "invalid input syntax" in m || "out of range" in m || "jwt" in m || "syntax error" in m || m.startsWith("pgrst") -> RawDbText.INTERNAL
+        else -> null
+    }
+}
+
+/** The sentence the server sent with its refusal (PostgREST's "message"), unescaped, or null. */
+fun serverSentence(e: Throwable): String? {
+    val m = e.message ?: return null
+    val quoted = Regex("\"message\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"").find(m)?.groupValues?.get(1)?.replace("\\\"", "\"")?.replace("\\\\", "\\")
+    return (quoted ?: m.substringAfter("message: ", m).substringBefore("\n").take(140)).trim().takeIf { it.isNotBlank() }
+}
+
+/**
+ * Our own database errors come back wrapped; show just the sentence we wrote. Connection problems get one plain sentence instead of
+ * an exception name, and raw database text (a constraint, a policy) gets a plain sentence too. [fallback]: when there is nothing to say.
+ */
+fun friendlyError(e: Throwable, fallback: String = Str.get(R.string.g6_err_generic)): String {
+    if (e is CancellationException || e is SerializationException) return fallback
     if (isTransportError(e)) return Str.get(R.string.g6_err_offline)
-    val m = e.message ?: return Str.get(R.string.g6_err_generic)
-    val text = Regex("\"message\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"").find(m)?.groupValues?.get(1)?.replace("\\\"", "\"")?.replace("\\\\", "\\") ?: m.substringAfter("message: ", m).substringBefore("\n").take(140)
-    return text.trim().replaceFirstChar { it.uppercase() }.ifBlank { Str.get(R.string.g6_err_generic) }
+    val text = serverSentence(e) ?: return fallback
+    return when (rawDbText(text)) {
+        RawDbText.DUPLICATE -> Str.get(R.string.err_duplicate)
+        RawDbText.NOT_ALLOWED -> Str.get(R.string.err_not_allowed)
+        RawDbText.UNAVAILABLE -> Str.get(R.string.err_unavailable)
+        RawDbText.TOO_LONG -> Str.get(R.string.err_too_long)
+        RawDbText.INTERNAL -> fallback
+        null -> text.replaceFirstChar { it.uppercase() }
+    }
 }

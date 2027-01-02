@@ -47,7 +47,7 @@ begin
   who := pname(new.viewer_id);
   -- Changing a reaction over and over must not ring the author each time: one note per person per hour.
   if exists (select 1 from notifications where profile_id = a and kind = 'MOMENT_REACTION' and starts_with(title, who || ' reacted ') and created_at > now() - interval '1 hour') then return null; end if;
-  perform push_note(a, 'MOMENT_REACTION', who || ' reacted ' || new.reaction || ' to your moment', 'Your moment is up for 24 hours.', 'feed');
+  perform push_note_to(a, 'MOMENT_REACTION', who || ' reacted ' || new.reaction || ' to your moment', 'Your moment is up for 24 hours.', 'feed', 'moments/' || a);
   return null;
 end $$;
 drop trigger if exists note_reaction on public.moment_views;

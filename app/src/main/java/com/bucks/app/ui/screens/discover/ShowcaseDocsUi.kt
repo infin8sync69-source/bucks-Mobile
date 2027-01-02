@@ -63,8 +63,7 @@ import kotlin.coroutines.cancellation.CancellationException
  */
 
 /** The sentence we wrote on the server, or a generic one. */
-private fun friendly(e: Throwable) = Regex("\"message\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"").find(e.message ?: "")?.groupValues?.get(1)?.replace("\\\"", "\"")?.takeIf { it.isNotBlank() }
-    ?: Str.get(R.string.g1_err_generic)
+private fun friendly(e: Throwable) = com.bucks.app.data.friendlyError(e, Str.get(R.string.g1_err_generic))
 
 internal fun docKindIcon(kind: String): ImageVector = when (kind) { "LICENCE", "CERTIFICATE" -> Icons.Rounded.Shield; "AFFILIATION" -> Icons.Rounded.Public; else -> Icons.Rounded.Description }
 internal fun docVisibilityLabel(v: String) = when (v) { "PUBLIC" -> Str.get(R.string.g1_doc_vis_public); "PRIVATE" -> Str.get(R.string.g1_doc_vis_team); else -> Str.get(R.string.g1_doc_vis_request) }

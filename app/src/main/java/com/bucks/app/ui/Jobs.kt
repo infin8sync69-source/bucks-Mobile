@@ -46,16 +46,12 @@ class Jobs(private val scope: CoroutineScope, private val social: Social, privat
     /** True while a write is in flight, so buttons can't be tapped twice. */
     var busy by mutableStateOf(false); private set
 
-    private fun go(block: suspend () -> Unit) = scope.launch { try { block() } catch (e: Exception) { toast(friendly(e)) } }
-    /** Our own database errors come back wrapped; show just the sentence we wrote. */
-    private fun friendly(e: Exception): String {
-        val m = e.message ?: return Str.get(R.string.g7_jobs_err_generic)
-        val msg = Regex("\"message\"\\s*:\\s*\"([^\"]+)\"").find(m)?.groupValues?.get(1) ?: m.substringAfter("message: ", m).substringBefore("\n").take(140)
-        return when {
-            msg.contains("duplicate key") -> Str.get(R.string.g7_jobs_err_already_applied)
-            msg.contains("row-level security") -> Str.get(R.string.g7_jobs_err_not_allowed)
-            else -> msg
-        }
+    private fun go(block: suspend () -> Unit) = scope.launch { try { block() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { toast(friendly(e)) } }
+    /** Our own database errors, in plain words (data/Errors.kt), with the two refusals a job application can meet. */
+    private fun friendly(e: Exception): String = when (com.bucks.app.data.serverSentence(e)?.let { com.bucks.app.data.rawDbText(it) }) {
+        com.bucks.app.data.RawDbText.DUPLICATE -> Str.get(R.string.g7_jobs_err_already_applied)
+        com.bucks.app.data.RawDbText.NOT_ALLOWED -> Str.get(R.string.g7_jobs_err_not_allowed)
+        else -> com.bucks.app.data.friendlyError(e, Str.get(R.string.g7_jobs_err_generic))
     }
     private suspend fun write(block: suspend () -> Unit) { busy = true; try { block() } finally { busy = false } }
     private suspend fun isManager(listingId: String): Boolean { val me = social.me?.id ?: return false; return Backend.members(listingId).any { it.profileId == me && it.role in MANAGER_ROLES } }

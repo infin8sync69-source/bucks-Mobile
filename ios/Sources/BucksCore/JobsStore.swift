@@ -54,13 +54,13 @@ public final class JobsStore {
             catch { session.toast(Self.friendly(error)) }
         }
     }
-    /// Our own database errors come back wrapped; show just the sentence we wrote.
+    /// Our own database errors in plain words (Errors.swift), with the two refusals a job application can meet. Same as Jobs.kt.
     nonisolated static func friendly(_ e: Error) -> String {
-        let msg = friendlyError(e)
-        let lower = msg.lowercased()
-        if lower.contains("duplicate key") { return "You already applied to this job." }
-        if lower.contains("row-level security") { return "You're not allowed to do that." }
-        return msg
+        switch serverSentence(e).flatMap(rawDbText) {
+        case .duplicate?: return "You already applied to this job."
+        case .notAllowed?: return "You're not allowed to do that."
+        default: return friendlyError(e)
+        }
     }
     private func write(_ block: () async throws -> Void) async throws {
         busy = true; defer { busy = false }

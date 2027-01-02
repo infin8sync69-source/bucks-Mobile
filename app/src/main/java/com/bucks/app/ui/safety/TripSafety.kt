@@ -69,6 +69,9 @@ fun SosSheet(taskId: String?, cloud: Boolean, here: () -> LatLng?, onDismiss: ()
     val ctx = LocalContext.current; val scope = rememberCoroutineScope()
     var result by remember { mutableStateOf<SosResult?>(null) }
     var failed by remember { mutableStateOf(false) }
+    // "I'm safe" must reach staff: on failure the sheet stays open and says so, instead of closing on an alert that is still open.
+    var cancelling by remember { mutableStateOf(false) }
+    var cancelFailed by remember { mutableStateOf(false) }
     val at = remember { here() }
     LaunchedEffect(Unit) {
         if (!cloud) { failed = true; return@LaunchedEffect }
@@ -90,8 +93,13 @@ fun SosSheet(taskId: String?, cloud: Boolean, here: () -> LatLng?, onDismiss: ()
             if (contacts.isNotEmpty()) PrimaryButton(stringResource(R.string.sf_text_contacts, contacts.size)) { TripSafety.textMany(ctx, contacts.map { it.phone }, message) }
             else { GhostButton(stringResource(R.string.sf_text_someone)) { shareText(ctx, message) }; Muted(stringResource(R.string.sf_add_contacts_hint)) }
             if (result?.shareToken != null) GhostButton(stringResource(R.string.sf_share_live)) { shareText(ctx, message) }
+            if (cancelFailed) Text(stringResource(R.string.sf_safe_failed), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                result?.let { r -> TextButton({ scope.launch { runCatching { BackendSafety.cancelSos(r.sosId) }; onDismiss() } }) { Text(stringResource(R.string.sf_im_safe)) } } ?: Spacer(Modifier)
+                result?.let { r -> TextButton({
+                    cancelling = true; cancelFailed = false
+                    scope.launch { runCatching { BackendSafety.cancelSos(r.sosId) }.onSuccess { onDismiss() }.onFailure { cancelFailed = true }; cancelling = false }
+                }, enabled = !cancelling) { Text(stringResource(R.string.sf_im_safe)) } } ?: Spacer(Modifier)
                 TextButton(onDismiss) { Text(stringResource(R.string.sf_close)) }
             }
         }
@@ -105,6 +113,7 @@ fun RideCheckCard(taskId: String, cloud: Boolean, here: () -> LatLng?) {
     val scope = rememberCoroutineScope()
     var alerts by remember(taskId) { mutableStateOf<List<RideAlert>>(emptyList()) }
     var sos by remember { mutableStateOf(false) }
+    var answerFailed by remember { mutableStateOf(false) }
     LaunchedEffect(taskId) { while (true) { alerts = runCatching { BackendSafety.myRideAlerts(taskId) }.getOrDefault(alerts); delay(30_000) } }
     val a = alerts.firstOrNull() ?: return
     Card(Modifier.fillMaxWidth().padding(vertical = 8.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer, contentColor = MaterialTheme.colorScheme.onErrorContainer)) {
@@ -112,8 +121,10 @@ fun RideCheckCard(taskId: String, cloud: Boolean, here: () -> LatLng?) {
             Text(stringResource(R.string.sf_check_title), style = MaterialTheme.typography.titleMedium)
             Text(when (a.kind) { "STOPPED" -> stringResource(R.string.sf_check_STOPPED); "OFF_ROUTE" -> stringResource(R.string.sf_check_OFF_ROUTE); else -> stringResource(R.string.sf_check_SILENT) }, style = MaterialTheme.typography.bodyMedium)
             Text(stringResource(R.string.sf_check_hint), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
+            if (answerFailed) Text(stringResource(R.string.sf_check_answer_failed), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 4.dp))
             Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button({ scope.launch { runCatching { BackendSafety.answerRideAlert(taskId, true) }; alerts = emptyList() } }, Modifier.weight(1f)) { Text(stringResource(R.string.sf_check_ok)) }
+                // The card stays until the answer is in: clearing it on a failure let it come back 30 seconds later, unanswered.
+                Button({ scope.launch { runCatching { BackendSafety.answerRideAlert(taskId, true) }.onSuccess { answerFailed = false; alerts = emptyList() }.onFailure { answerFailed = true } } }, Modifier.weight(1f)) { Text(stringResource(R.string.sf_check_ok)) }
                 Button({ scope.launch { runCatching { BackendSafety.answerRideAlert(taskId, false) } }; alerts = emptyList(); sos = true }, Modifier.weight(1f),
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError)) { Text(stringResource(R.string.sf_sos)) }
             }
@@ -137,7 +148,7 @@ fun TrustedContactsSection() {
         list.forEach { c ->
             Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) { Text(c.name, style = MaterialTheme.typography.titleSmall); Muted(c.phone) }
-                IconButton({ scope.launch { runCatching { BackendSafety.removeTrustedContact(c.id) }; reload() } }) { Icon(Icons.Rounded.Delete, stringResource(R.string.sf_contacts_remove, c.name)) }
+                IconButton({ scope.launch { runCatching { BackendSafety.removeTrustedContact(c.id) }.onSuccess { error = null }.onFailure { e -> error = com.bucks.app.data.friendlyError(e) }; reload() } }) { Icon(Icons.Rounded.Delete, stringResource(R.string.sf_contacts_remove, c.name)) }
             }
         }
         if (list.size >= 5) Muted(stringResource(R.string.sf_contacts_full), Modifier.padding(top = 8.dp))
@@ -150,7 +161,7 @@ fun TrustedContactsSection() {
                 scope.launch {
                     runCatching { BackendSafety.addTrustedContact(name.trim(), phone) }
                         .onSuccess { name = ""; phone = ""; reload() }
-                        .onFailure { e -> error = Regex("\"message\"\\s*:\\s*\"([^\"]+)\"").find(e.message.orEmpty())?.groupValues?.get(1) ?: e.message }
+                        .onFailure { e -> error = com.bucks.app.data.friendlyError(e) }
                     busy = false
                 }
             }

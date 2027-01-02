@@ -37,8 +37,7 @@ private const val SHOWCASE_MAX_BYTES = 10 * 1024 * 1024
 private val SHOWCASE_MIMES = setOf("application/pdf", "image/jpeg", "image/png", "image/webp")
 
 /** The sentence we wrote on the server (for instance "that name could be mistaken for a Bucks check"), or a generic one. */
-private fun friendly(e: Throwable) = Regex("\"message\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"").find(e.message ?: "")?.groupValues?.get(1)?.replace("\\\"", "\"")?.takeIf { it.isNotBlank() }
-    ?: Str.get(R.string.g8_generic_error)
+private fun friendly(e: Throwable) = com.bucks.app.data.friendlyError(e, Str.get(R.string.g8_generic_error))
 
 /**
  * The documents a business, NGO or institution shows on its profile (showcase_docs.sql). Owner and admins add them, choose who may open

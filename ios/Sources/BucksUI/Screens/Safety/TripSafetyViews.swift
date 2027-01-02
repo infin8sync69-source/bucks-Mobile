@@ -77,6 +77,9 @@ struct SosSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var result: SosResult?
     @State private var failed = false
+    // "I'm safe" must reach staff: on failure the sheet stays open and says so, instead of closing on an alert that is still open.
+    @State private var cancelling = false
+    @State private var cancelFailed = false
 
     private var message: String {
         if let m = result?.message, !m.isEmpty { return m }
@@ -98,8 +101,18 @@ struct SosSheet: View {
                 Muted("Add trusted contacts in Account → Safety, so one tap texts them your trip and location.")
             }
             if result?.shareToken != nil { ShareLink(item: message) { Text("Share live trip link").frame(maxWidth: .infinity, minHeight: 48) }.buttonStyle(.bordered) }
+            if cancelFailed { Text("Couldn't tell Bucks you're safe, so staff may still call you. Try again.").bucks(.bodyMedium).foregroundStyle(BucksColor.bad) }
             HStack {
-                if let r = result { GhostButton("I'm safe now") { Task { try? await Backend.shared.cancelSos(r.sosId); dismiss() } } }
+                if let r = result {
+                    GhostButton("I'm safe now") {
+                        guard !cancelling else { return }
+                        cancelling = true; cancelFailed = false
+                        Task {
+                            do { try await Backend.shared.cancelSos(r.sosId); dismiss() } catch { cancelFailed = true }
+                            cancelling = false
+                        }
+                    }
+                }
                 Spacer()
                 GhostButton("Close") { dismiss() }
             }
@@ -119,6 +132,7 @@ struct RideCheckCard: View {
     @Environment(AppSession.self) private var session
     @State private var alerts: [RideAlert] = []
     @State private var sos = false
+    @State private var answerFailed = false
 
     var body: some View {
         Group {
@@ -127,8 +141,12 @@ struct RideCheckCard: View {
                     Text("Are you OK?").bucks(.titleMedium)
                     Text(a.kind == "STOPPED" ? "Your ride has stopped for a while." : a.kind == "OFF_ROUTE" ? "Your ride looks off its route." : "We lost your driver's location.").bucks(.bodyMedium)
                     Text("If you don't answer within 5 minutes, Bucks staff are alerted.").bucks(.bodySmall)
+                    if answerFailed { Text("Couldn't send your answer. Check your connection and try again.").bucks(.bodySmall).foregroundStyle(BucksColor.bad) }
                     HStack(spacing: 10) {
-                        Button { Task { try? await Backend.shared.answerRideAlert(taskId, ok: true); alerts = [] } } label: { Text("I'm OK").frame(maxWidth: .infinity) }.buttonStyle(.borderedProminent)
+                        Button { Task {
+                            // The card stays until the answer is in: clearing it on a failure let it come back 30 seconds later, unanswered.
+                            do { try await Backend.shared.answerRideAlert(taskId, ok: true); answerFailed = false; alerts = [] } catch { answerFailed = true }
+                        } } label: { Text("I'm OK").frame(maxWidth: .infinity) }.buttonStyle(.borderedProminent)
                         Button { Task { try? await Backend.shared.answerRideAlert(taskId, ok: false) }; alerts = []; sos = true } label: { Text("SOS").frame(maxWidth: .infinity) }
                             .buttonStyle(.borderedProminent).tint(BucksColor.bad)
                     }.padding(.top, 4)
@@ -171,11 +189,17 @@ struct SafetyScreen: View {
                             HStack {
                                 VStack(alignment: .leading) { Text(c.name).bucks(.titleSmall); Muted(c.phone) }
                                 Spacer()
-                                Button { Task { try? await Backend.shared.removeTrustedContact(c.id); await reload() } } label: { Image(systemName: "trash") }
+                                Button { Task {
+                                    do { try await Backend.shared.removeTrustedContact(c.id); error = nil } catch { self.error = friendlyError(error) }
+                                    await reload()
+                                } } label: { Image(systemName: "trash") }
                                     .accessibilityLabel("Remove \(c.name)")
                             }.padding(.top, 10)
                         }
-                        if list.count >= 5 { Muted("You have 5 trusted contacts.").padding(.top, 10) } else {
+                        if list.count >= 5 {
+                            Muted("You have 5 trusted contacts.").padding(.top, 10)
+                            if let error { Text(error).bucks(.bodySmall).foregroundStyle(BucksColor.bad).padding(.top, 4) }
+                        } else {
                             BucksField(Binding(get: { name }, set: { name = String($0.prefix(60)) }), label: "Name", placeholder: "Name").padding(.top, 14)
                             BucksField(Binding(get: { phone }, set: { phone = String($0.filter { $0.isNumber || $0 == "+" }.prefix(13)) }), label: "Mobile number", placeholder: "Mobile number", keyboard: .phone).padding(.top, 8)
                             if let error { Text(error).bucks(.bodySmall).foregroundStyle(BucksColor.bad).padding(.top, 4) }
@@ -196,7 +220,7 @@ struct SafetyScreen: View {
         busy = true; error = nil
         Task {
             do { try await Backend.shared.addTrustedContact(name: name.trimmingCharacters(in: .whitespaces), phone: phone); name = ""; phone = ""; await reload() }
-            catch { self.error = "\(error)".components(separatedBy: "\"message\":\"").dropFirst().first?.components(separatedBy: "\"").first ?? "Couldn't save. Check the number." }
+            catch { self.error = friendlyError(error, fallback: "Couldn't save. Check the number.") }
             busy = false
         }
     }
