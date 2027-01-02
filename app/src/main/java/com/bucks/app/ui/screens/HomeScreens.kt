@@ -1403,7 +1403,9 @@ private fun ServiceLockSheet(vm: BucksViewModel, def: ServiceDef, st: ServiceSta
                 Text(if (st.minSupply == 1) stringResource(R.string.g3_service_locked_body_one, st.supplyNoun, st.radiusKm) else stringResource(R.string.g3_service_locked_body, st.supplyNoun, st.minSupply.toString(), st.radiusKm), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 16.dp))
                 val progress = if (st.minSupply == 0) 1f else (st.supply.toFloat() / st.minSupply).coerceIn(0f, 1f)
                 val shown by animateFloatAsState(progress, tween(Motion.LONG * 2, easing = Motion.Emphasized), label = "unlock")
-                LinearProgressIndicator(progress = { shown }, Modifier.fillMaxWidth().padding(top = 14.dp).height(8.dp).clip(CircleShape))
+                // No end dot and no gap: an empty "0 of 1" bar read as almost full. A plain bar, like iOS.
+                LinearProgressIndicator(progress = { shown }, modifier = Modifier.fillMaxWidth().padding(top = 14.dp).height(8.dp).clip(CircleShape),
+                    gapSize = 0.dp, drawStopIndicator = {})
                 Muted(stringResource(R.string.g3_service_progress, st.supply.toString(), st.minSupply.toString()), Modifier.padding(top = 6.dp))
             } else Text(if (cloud) stringResource(R.string.g3_service_building, def.label.lowercase()) else stringResource(R.string.g3_service_online_only),
                 style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 16.dp))
