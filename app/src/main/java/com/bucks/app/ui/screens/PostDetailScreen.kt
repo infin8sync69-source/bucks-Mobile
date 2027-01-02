@@ -52,7 +52,7 @@ fun PostDetailScreen(vm: BucksViewModel, postId: String, onBack: () -> Unit) {
                     }
                 }
                 com.bucks.app.ui.social.AskBadge(p.id)
-                if (p.body.isNotBlank()) Text(p.body, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 12.dp))
+                if (p.body.isNotBlank()) com.bucks.app.ui.social.TranslatableText(p.id, p.body) { Text(it, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 12.dp)) } // Translate (wave 2)
                 PostMedia(vm, p.media)
                 Muted(pluralStringResource(R.plurals.g2_post_counts, p.comments, p.up, p.comments), Modifier.padding(top = 12.dp))
                 SmallButton(stringResource(R.string.g2_comments), Modifier.padding(top = 10.dp), tonal = true) { comments = true }
