@@ -5,4 +5,11 @@
     <string name="err_not_allowed">You can\'t do that here.</string>
     <string name="err_unavailable">This isn\'t available right now. Try again later.</string>
     <string name="err_too_long">That\'s too long. Shorten it and try again.</string>
+    <!-- Driver presence (ui/Dispatch.kt). Same copy as iOS BucksCore/Dispatch.swift. -->
+    <string name="dp_presence_lost">You\'re online but riders can\'t see you on the map. Check your connection.</string>
+    <string name="dp_presence_back">Riders can see you on the map again.</string>
+    <string name="dp_offline_failed">You\'re offline, but Bucks couldn\'t be told. Riders may see you on the map for up to 5 minutes.</string>
+    <!-- In-call chat (ui/calls/LiveKitCallScreen.kt). -->
+    <string name="call_chat_send_failed">Couldn\'t send. Check your connection and try again.</string>
+    <string name="call_reply_failed">Your reply didn\'t send. Message them from the chat.</string>
 </resources>

@@ -401,8 +401,11 @@ private fun ProductFeedback(vm: BucksViewModel, listing: ListingRow, pr: Product
     val scope = rememberCoroutineScope()
     var draft by remember(pr.key) { mutableStateOf(0) }; var text by remember(pr.key) { mutableStateOf("") }; var busy by remember { mutableStateOf(false) }
     var comments by remember(pr.key) { mutableStateOf<List<ProductComment>?>(null) }; var more by remember(pr.key) { mutableStateOf(false) }
+    var loadFailed by remember(pr.key) { mutableStateOf(false) }; var failedBefore by remember(pr.key) { mutableStateOf<String?>(null) }
     fun load(before: String? = null) { scope.launch {
-        val page = runCatching { Backend.productComments(listing.id, pr.key, before) }.getOrDefault(emptyList())
+        // A failed page says so with Try again (kept comments stay), never "no comments yet".
+        val page = try { Backend.productComments(listing.id, pr.key, before) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { loadFailed = true; failedBefore = before; return@launch }
+        loadFailed = false
         comments = if (before == null) page else comments.orEmpty() + page; more = page.size >= 20 } }
     LaunchedEffect(pr.key) { load() }
     fun friendly(e: Throwable) = com.bucks.app.data.friendlyError(e, Str.get(R.string.g5_send_failed))
@@ -443,8 +446,9 @@ private fun ProductFeedback(vm: BucksViewModel, listing: ListingRow, pr: Product
         }
     }
     val list = comments
+    if (loadFailed) LoadFailedBar(kept = !list.isNullOrEmpty(), Modifier.fillMaxWidth().padding(top = 12.dp)) { load(failedBefore) }
     when {
-        list == null -> Column(Modifier.padding(top = 14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) { repeat(2) { Row { SkeletonBox(Modifier.size(36.dp), CircleShape); SkeletonLines(2, Modifier.padding(start = 10.dp).weight(1f)) } } }
+        list == null -> if (!loadFailed) Column(Modifier.padding(top = 14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) { repeat(2) { Row { SkeletonBox(Modifier.size(36.dp), CircleShape); SkeletonLines(2, Modifier.padding(start = 10.dp).weight(1f)) } } }
         list.isEmpty() -> Muted(stringResource(R.string.g5_no_comments), Modifier.padding(top = 12.dp))
         else -> {
             Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {

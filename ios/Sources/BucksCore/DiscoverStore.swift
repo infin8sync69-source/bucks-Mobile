@@ -58,6 +58,8 @@ public final class DiscoverStore {
     public private(set) var searching = false
     /// True once a search has returned, so the empty state never shows before the first results.
     public private(set) var searched = false
+    /// The last search failed: the screen says so with Try again instead of "nothing found" or the previous query's results.
+    public private(set) var searchFailed = false
     /// Listing id -> everything its profile shows.
     public private(set) var profiles: [String: ListingProfile] = [:]
     /// Ids whose profile is loading right now.
@@ -111,7 +113,7 @@ public final class DiscoverStore {
                 let hits = try await Features.shared.fallback(.searchV2,
                     next: { try await Backend.shared.searchV2(q, at: at, radiusM: radius, kinds: kinds, services: services, openNow: open) },
                     today: { try await Backend.shared.search(q, at: at, radiusM: radius, kinds: kinds, services: services) })
-                guard n == searchSeq else { return }; results = hits; searched = true
+                guard n == searchSeq else { return }; results = hits; searched = true; searchFailed = false
                 lastQuery = nil; searching = false
                 // Only a search that stays on screen for a moment is logged, so every pause while typing isn't a search of its own.
                 let ms = Int(Date().timeIntervalSince(started) * 1000)
@@ -121,7 +123,7 @@ public final class DiscoverStore {
                 }
             }
             catch is CancellationError {}
-            catch { if n == searchSeq { session.toast(friendlyError(error)) } }
+            catch { if n == searchSeq { results = []; searchFailed = true } }
             if n == searchSeq { searching = false }
         }
     }
@@ -148,7 +150,8 @@ public final class DiscoverStore {
 
     /// Loads (or reloads) everything the profile screen needs for `id`. A listing that isn't there goes to `missing`; a fetch that
     /// throws (offline, server error) goes to `failed` so the screen shows "Try again" rather than an endless spinner.
-    /// Only the listing row itself is required; every other part degrades to empty when its own call fails.
+    /// The listing, its catalogue, reviews, posts and team are required: a failed read fails the load ("Couldn't load" with Try again,
+    /// or the page already on screen kept), never an empty catalogue or "no reviews yet". Counts and similar pages degrade quietly.
     public func open(_ id: String) {
         if let q = lastQuery, Date().timeIntervalSince(q.at) < 600, let pos = results.firstIndex(where: { $0.id == id }) {
             SearchLog.open(queryId: q.id, listingId: id, position: pos)
@@ -166,10 +169,10 @@ public final class DiscoverStore {
                 // A store's Products tab needs names, prices and one photo each, not every description: the slim catalogue is about a quarter of the size.
                 let slim = l.kind == "BUSINESS" ? (try? await b.catalogItems(id)) : nil
                 let items: [ItemRow]
-                if let slim { items = slim } else { items = (try? await b.discoverItems(id)) ?? [] }
-                let reviews = (try? await b.reviews(id)) ?? []
-                let posts = (l.kind == "SKILL" || l.kind == "BUSINESS") ? ((try? await b.discoverPosts(id)) ?? []) : []
-                let members = (try? await b.discoverMembers(id)) ?? []
+                if let slim { items = slim } else { items = try await b.discoverItems(id) }
+                let reviews = try await b.reviews(id)
+                let posts = (l.kind == "SKILL" || l.kind == "BUSINESS") ? try await b.discoverPosts(id) : []
+                let members = try await b.discoverMembers(id)
                 let myRole = members.first { $0.profileId == me }?.role
                 // One call once the discover migration is applied; the plain tables otherwise.
                 var counts: ListingCounts
@@ -202,7 +205,7 @@ public final class DiscoverStore {
     /// Sign-out and account deletion: results, profiles (which carry "mine" and "synced") and my listing syncs belong to this person only.
     public func signedOut() {
         searchTask?.cancel(); searchTask = nil; searchSeq += 1
-        query = ""; service = nil; results = []; searching = false; searched = false; pendingQuery = ""
+        query = ""; service = nil; results = []; searching = false; searched = false; searchFailed = false; pendingQuery = ""
         profiles = [:]; loading = []; missing = []; failed = []
         mySyncs = []; syncing = []; pendingSyncs = []; syncsLoaded = false
         top = []; topLoaded = false

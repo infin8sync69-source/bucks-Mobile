@@ -241,6 +241,8 @@ class Commerce(private val scope: CoroutineScope, private val social: Social, pr
     var myOrders by mutableStateOf<List<OrderRow>>(emptyList()); private set
     /** False until the first load finishes, so the empty state is not shown while loading. */
     var myOrdersLoaded by mutableStateOf(false); private set
+    /** The last read of my orders failed: screens say "couldn't load" with Try again, not "no orders yet" (the rows I had stay). */
+    var myOrdersFailed by mutableStateOf(false); private set
     /** Listing id -> title, for order lists. */
     val listingTitles: SnapshotStateMap<String, String> = mutableStateMapOf()
     /** Order id -> the latest full row seen, shared by the order page and the lists. */
@@ -248,7 +250,8 @@ class Commerce(private val scope: CoroutineScope, private val social: Social, pr
 
     /** [quiet] is for background polling: a failed refresh keeps what's on screen instead of toasting every few seconds. */
     fun refreshMyOrders(quiet: Boolean = false) = scope.launch { try { val me = social.me ?: return@launch; val rows = Backend.myOrders(me.id); if (social.me?.id != me.id) return@launch
-        myOrders = rows; myOrdersLoaded = true; titlesFor(rows.map { it.listingId }) } catch (e: Exception) { if (!quiet) toast(friendlyError(e)) } }
+        myOrders = rows; myOrdersLoaded = true; myOrdersFailed = false; titlesFor(rows.map { it.listingId }) }
+        catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { if (social.me != null) myOrdersFailed = true; if (!quiet) toast(friendlyError(e)) } }
     suspend fun titlesFor(ids: Collection<String>) { val missing = ids.distinct().filter { it !in listingTitles }; if (missing.isNotEmpty()) Backend.listingsByIds(missing).forEach { listingTitles[it.id] = it.title } }
     fun titleOf(listingId: String) = listingTitles[listingId] ?: Str.get(R.string.g8_shop)
 
@@ -296,7 +299,7 @@ class Commerce(private val scope: CoroutineScope, private val social: Social, pr
     /** Sign-out and account deletion: nothing of this person's cart, orders or shop inbox stays for the next account on the phone. */
     fun signedOut() {
         stopOrders(); clear(); placing = false; refs.clear(); cartNotes = emptyList()
-        myOrders = emptyList(); myOrdersLoaded = false; listingTitles.clear(); orders.clear(); addresses = emptyList(); addressesLoaded = false
+        myOrders = emptyList(); myOrdersLoaded = false; myOrdersFailed = false; listingTitles.clear(); orders.clear(); addresses = emptyList(); addressesLoaded = false
         vendorOrders = emptyList(); vendorLoaded = false
     }
     fun stopOrders() {

@@ -12,6 +12,9 @@ struct PersonScreen: View {
     @State private var person: ProfileRow?
     @State private var missing = false
     @State private var posts: [FeedRow]?
+    /// A failed read is "couldn't load" with Try again, never "this profile isn't available" or "nothing to show yet".
+    @State private var personFailed = false
+    @State private var postsFailed = false
     @State private var requested = false
     @State private var confirmBlock = false
     @State private var commentsFor: String?
@@ -46,15 +49,16 @@ struct PersonScreen: View {
             extra: {
                 VStack(alignment: .leading, spacing: BucksSpace.s) {
                     if let bio = person?.bio, !bio.isEmpty { Text(bio).glass(.body).foregroundStyle(BucksColor.onSurface).fixedSize(horizontal: false, vertical: true) }
-                    if missing { Muted("This profile isn't available.") }
+                    if personFailed { LoadFailedBar(kept: false) { Task { await load() } } }
+                    else if missing { Muted("This profile isn't available.") }
                     else if !synced { Muted(firstName.map { "Sync with \($0) to see what they share with people they know." } ?? "Sync to see what they share with people they know.") }
                 }
             },
             content: { key in
                 switch key {
                 case "about": ProAboutTab(profileId: id, name: firstName ?? "", area: person?.area ?? "", bio: person?.bio ?? "", code: person?.shortCode, mine: false)
-                case "media": AccountMediaTab(feed: posts, failed: false, emptyText: "Photos and videos \(firstName ?? "they") share in posts you can see collect here.", part: .visual)
-                case "files": AccountMediaTab(feed: posts, failed: false, emptyText: "Documents and files \(firstName ?? "they") share in posts you can see collect here.", part: .files)
+                case "media": AccountMediaTab(feed: posts, failed: postsFailed, emptyText: "Photos and videos \(firstName ?? "they") share in posts you can see collect here.", part: .visual)
+                case "files": AccountMediaTab(feed: posts, failed: postsFailed, emptyText: "Documents and files \(firstName ?? "they") share in posts you can see collect here.", part: .files)
                 case "recommendations": PersonRecommendationsTab(personId: id, firstName: firstName ?? "they")
                 default: feedTab
                 }
@@ -94,8 +98,9 @@ struct PersonScreen: View {
     }
 
     @ViewBuilder private var feedTab: some View {
+        if postsFailed { LoadFailedBar(kept: !(posts ?? []).isEmpty) { Task { await load() } }.padding(.horizontal, Gutter).padding(.vertical, 6) }
         if let posts {
-            if posts.isEmpty { StateView(icon: "square.text.square", title: "Nothing to show yet", message: "Posts \(firstName ?? "they") share with you show here.").padding(Gutter) }
+            if posts.isEmpty && !postsFailed { StateView(icon: "square.text.square", title: "Nothing to show yet", message: "Posts \(firstName ?? "they") share with you show here.").padding(Gutter) }
             ForEach(posts) { p in
                 PostCard(post: p, onVote: { v in Task { await vote(p, v) } }, onComments: { commentsFor = p.id }, onDelete: {
                     Task {
@@ -104,18 +109,19 @@ struct PersonScreen: View {
                     }
                 })
             }
-        } else {
+        } else if !postsFailed {
             ProgressView().frame(maxWidth: .infinity).padding(32)
         }
     }
 
     private func load() async {
         trust = await loadPersonTrust(id)
-        person = try? await Backend.shared.profiles([id]).first
+        do { person = try await Backend.shared.profiles([id]).first; missing = person == nil; personFailed = false }
+        catch is CancellationError { return } catch { personFailed = person == nil }
         if let person { session.names[person.id] = person.name; session.photos[person.id] = person.photoUrl }
-        missing = person == nil
         social.refreshSyncs()
-        posts = (try? await Backend.shared.postsBy(id)) ?? []
+        do { posts = try await Backend.shared.postsBy(id); postsFailed = false }
+        catch is CancellationError { return } catch { postsFailed = true }
         if let bundle = try? await Backend.shared.proBundle(profileId: id, mine: false) {
             hasPro = bundle.profile != nil || !bundle.experience.isEmpty || !bundle.education.isEmpty || !bundle.skills.isEmpty || !bundle.certifications.isEmpty || !bundle.services.isEmpty
         }

@@ -67,6 +67,8 @@ fun VehicleHubScreen(
     var bookings by remember { mutableStateOf<List<VehicleJob>>(emptyList()) }
     var fleetDrivers by remember { mutableStateOf<List<FleetDriver>>(emptyList()) }
     var fleetPayouts by remember { mutableStateOf<List<FleetPayout>>(emptyList()) }
+    // A failed read keeps what was shown and says "couldn't load" with Try again, never "no jobs yet".
+    var jobsFailed by remember { mutableStateOf(false) }; var fleetFailed by remember { mutableStateOf(false) }
     var acceptTarget by remember { mutableStateOf<VehicleJob?>(null) }
     var completeTarget by remember { mutableStateOf<VehicleJob?>(null) }
 
@@ -78,13 +80,15 @@ fun VehicleHubScreen(
         m.refresh()
         m.refreshStats()
         if (vm.social.enabled && meId != null) {
-            deliveryTasks = runCatching { Backend.myDeliveryTasks(meId, 40) }.getOrDefault(emptyList())
+            var jobs = false; var fleet = false
+            try { deliveryTasks = Backend.myDeliveryTasks(meId, 40) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { jobs = true }
             tasksLoaded = true
             if (fleetEnabled) {
-                bookings = runCatching { Phase2.vehicleBookings() }.getOrDefault(emptyList())
-                fleetDrivers = runCatching { Phase2.fleetDrivers() }.getOrDefault(emptyList())
-                fleetPayouts = runCatching { Phase2.fleetPayouts() }.getOrDefault(emptyList())
+                try { bookings = Phase2.vehicleBookings() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { jobs = true }
+                try { fleetDrivers = Phase2.fleetDrivers() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { fleet = true }
+                try { fleetPayouts = Phase2.fleetPayouts() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { fleet = true }
             }
+            jobsFailed = jobs; fleetFailed = fleet
         } else {
             tasksLoaded = true
         }
@@ -211,6 +215,7 @@ fun VehicleHubScreen(
                 }
 
                 VehicleHubTab.JOBS -> {
+                    if (jobsFailed) item { LoadFailedBar(kept = deliveryTasks.isNotEmpty() || bookings.isNotEmpty(), Modifier.fillMaxWidth()) { refreshTick++ } }
                     val dr = s.driverRide
                     if (dr != null) {
                         item {
@@ -247,7 +252,7 @@ fun VehicleHubScreen(
                                     scope.launch {
                                         runCatching { Phase2.respond(job.id, false, null) }
                                             .onSuccess { refreshTick++ }
-                                            .onFailure { vm.toast(it.message ?: Str.get(R.string.g5_something_wrong)) }
+                                            .onFailure { vm.toast(com.bucks.app.data.friendlyError(it, Str.get(R.string.g5_something_wrong))) }
                                     }
                                 },
                                 onAccept = { acceptTarget = job },
@@ -255,7 +260,7 @@ fun VehicleHubScreen(
                                     scope.launch {
                                         runCatching { Phase2.start(job.id) }
                                             .onSuccess { refreshTick++ }
-                                            .onFailure { vm.toast(it.message ?: Str.get(R.string.g5_something_wrong)) }
+                                            .onFailure { vm.toast(com.bucks.app.data.friendlyError(it, Str.get(R.string.g5_something_wrong))) }
                                     }
                                 },
                                 onComplete = { completeTarget = job }
@@ -267,7 +272,7 @@ fun VehicleHubScreen(
                     val hasHistory = deliveryTasks.isNotEmpty() || pastBookings.isNotEmpty() || s.rides.isNotEmpty()
                     if (!tasksLoaded) {
                         item { CenteredLoading() }
-                    } else if (!hasHistory && dr == null && liveBookings.isEmpty()) {
+                    } else if (!jobsFailed && !hasHistory && dr == null && liveBookings.isEmpty()) {
                         item {
                             BucksCard {
                                 InfoRow(
@@ -305,6 +310,7 @@ fun VehicleHubScreen(
                 }
 
                 VehicleHubTab.EARNINGS -> {
+                    if (fleetFailed) item { LoadFailedBar(kept = fleetDrivers.isNotEmpty() || fleetPayouts.isNotEmpty(), Modifier.fillMaxWidth()) { refreshTick++ } }
                     item {
                         BucksCard(tint = true) {
                             Muted(androidx.compose.ui.res.stringResource(R.string.vh_earn_today))
@@ -420,7 +426,7 @@ fun VehicleHubScreen(
                 scope.launch {
                     runCatching { Phase2.respond(job.id, true, driverId) }
                         .onSuccess { refreshTick++ }
-                        .onFailure { vm.toast(it.message ?: Str.get(R.string.g5_something_wrong)) }
+                        .onFailure { vm.toast(com.bucks.app.data.friendlyError(it, Str.get(R.string.g5_something_wrong))) }
                 }
             }
         )
@@ -434,7 +440,7 @@ fun VehicleHubScreen(
                 scope.launch {
                     runCatching { Phase2.complete(job.id, waitMin, tolls) }
                         .onSuccess { refreshTick++ }
-                        .onFailure { vm.toast(it.message ?: Str.get(R.string.g5_something_wrong)) }
+                        .onFailure { vm.toast(com.bucks.app.data.friendlyError(it, Str.get(R.string.g5_something_wrong))) }
                 }
             }
         )
