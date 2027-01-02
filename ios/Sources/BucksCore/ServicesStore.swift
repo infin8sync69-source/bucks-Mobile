@@ -21,7 +21,7 @@ public struct ServiceDef: Hashable, Sendable, Identifiable {
 }
 
 public let serviceCatalog: [ServiceDef] = [
-    ServiceDef(key: "TAXI", label: "Taxi", icon: "car.fill", joinPrompt: "Drive a cab?", joinAction: "Add your cab"),
+    ServiceDef(key: "TAXI", label: "Cab", icon: "car.fill", joinPrompt: "Drive a cab?", joinAction: "Add your cab"),
     ServiceDef(key: "AUTO", label: "Auto", icon: "scooter", joinPrompt: "Drive an auto?", joinAction: "Add your auto"),
     ServiceDef(key: "PARCEL", label: "Parcel", icon: "shippingbox.fill", joinPrompt: "Ride a bike?", joinAction: "Add your bike"),
     ServiceDef(key: "FOOD", label: "Food", icon: "fork.knife", joinPrompt: "Run a restaurant?", joinAction: "List it", categories: ["Restaurant", "Bakery", "Cafe", "Sweets", "Cloud kitchen", "Tiffin"]),

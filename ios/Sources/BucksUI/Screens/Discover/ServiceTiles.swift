@@ -89,7 +89,7 @@ struct ServiceLockSheet: View {
                     Spacer(minLength: 0)
                 }
                 if !soon, let st, st.state == "LOCKED" {
-                    Text("Not enough \(st.supplyNoun) near you have joined Bucks and been recommended by locals yet. It opens once \(st.minSupply) within \(st.radiusKm) of you are live.")
+                    Text(ServiceGate.lockedBody(noun: st.supplyNoun, minSupply: st.minSupply, radius: st.radiusKm))
                         .bucks(.bodyMedium).foregroundStyle(BucksColor.onSurface).padding(.top, 16)
                     GeometryReader { g in
                         ZStack(alignment: .leading) {
