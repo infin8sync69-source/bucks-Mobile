@@ -49,7 +49,7 @@ import com.bucks.app.data.Str
 import com.bucks.app.data.CallRow
 import com.bucks.app.data.InboxRow
 import com.bucks.app.data.MessageRow
-import com.bucks.app.data.answerCall
+import kotlinx.coroutines.flow.first
 import com.bucks.app.data.endCall
 import com.bucks.app.data.fetchCall
 import com.bucks.app.data.fetchCallRoomToken
@@ -141,6 +141,10 @@ fun LiveKitCallScreen(
     val hostView = LocalView.current
 
     val room: Room = remember(call.row.id) { LiveKit.create(ctx.applicationContext) }
+    // Call encryption (CallEncryption.kt): 1:1 calls only, and only when both phones support it.
+    val crypto = remember(call.row.id) { com.bucks.app.data.CallEncryptionSession(call.row.id) }
+    var encrypted by remember(call.row.id) { mutableStateOf(false) }
+    var e2eeTrouble by remember(call.row.id) { mutableStateOf(false) }
 
     fun releaseLocal() {
         if (released) return
@@ -354,6 +358,9 @@ fun LiveKitCallScreen(
                             if (ev.track == remoteVideo) remoteVideo = null
                         }
                         is RoomEvent.Connected -> { connected = true; reconnecting = false }
+                        is RoomEvent.TrackE2EEStateEvent -> {
+                            if (ev.participant != room.localParticipant) CallRoomEncryption.trouble(ev.state)?.let { e2eeTrouble = it }
+                        }
                         is RoomEvent.Reconnecting -> reconnecting = true
                         is RoomEvent.Reconnected -> reconnecting = false
                         is RoomEvent.ConnectionQualityChanged -> {
@@ -370,6 +377,7 @@ fun LiveKitCallScreen(
         }
         runCatching {
             if (retryTick > 0 && !connected) runCatching { room.disconnect() }
+            var mediaKey: String? = null
             val tok = if (call.roomId != null) {
                 if (!answeredOnServer) {
                     Backend.respondCallRoom(call.roomId, "JOINED")
@@ -378,15 +386,18 @@ fun LiveKitCallScreen(
                 }
                 Backend.fetchCallRoomToken(call.roomId)
             } else {
-                if (call.incoming && !answeredOnServer) {
-                    Backend.answerCall(call.row.id)
-                    answeredOnServer = true
+                mediaKey = if (call.incoming) {
+                    crypto.forIncoming(alreadyAnswered = answeredOnServer).also { answeredOnServer = true }
+                } else {
+                    crypto.forOutgoing { snapshotFlow { status }.first { it == "ANSWERED" } }
                 }
                 Backend.fetchCallToken(call.row.id)
             }
             audioMgr.mode = AudioManager.MODE_IN_COMMUNICATION
             audioMgr.isSpeakerphoneOn = speaker
+            CallRoomEncryption.configure(room, mediaKey)
             room.connect(tok.url, tok.token)
+            encrypted = CallRoomEncryption.isEncrypted(room, mediaKey)
             connected = true
             room.localParticipant.setMicrophoneEnabled(true)
             if (isVideo) {
@@ -417,7 +428,7 @@ fun LiveKitCallScreen(
     LaunchedEffect(call.row.id, inTalk, errorMsg) {
         if (inTalk || errorMsg != null) return@LaunchedEffect
         delay(45_000)
-        if (!inTalk && errorMsg == null) finish("MISSED")
+        if (!inTalk && errorMsg == null && status != "ANSWERED") finish("MISSED")
     }
 
     Surface(Modifier.fillMaxSize(), color = Color(0xFF0B0B0F)) {
@@ -527,13 +538,9 @@ fun LiveKitCallScreen(
                             Spacer(Modifier.width(8.dp))
                             Text(if (!permsGranted) "Grant permission" else "Try again")
                         }
-                    } else if (inTalk) {
+                    } else if (inTalk && encrypted) {
                         Spacer(Modifier.height(8.dp))
-                        Text(
-                            "Encrypted via LiveKit · Bucks",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.White.copy(alpha = 0.52f)
-                        )
+                        CallLockLine(encrypted, e2eeTrouble)
                     }
                 }
             } else {
@@ -554,13 +561,17 @@ fun LiveKitCallScreen(
                             color = if (reconnecting) Color(0xFFFBBF24) else Color.White.copy(alpha = 0.8f)
                         )
                     }
+                    if (inTalk) CallLockLine(encrypted, e2eeTrouble)
                 }
             }
 
             // Seamless mid-call "+ Add" button (promotes active 1:1 call to a multi-party room without dropping anyone).
             if (inTalk) {
                 Surface(
-                    onClick = { showAddPeer = true },
+                    onClick = {
+                        if (encrypted) android.widget.Toast.makeText(ctx, ctx.getString(com.bucks.app.R.string.call_enc_no_add), android.widget.Toast.LENGTH_LONG).show()
+                        else showAddPeer = true
+                    },
                     shape = CircleShape,
                     color = Color.White.copy(alpha = 0.16f),
                     modifier = Modifier.align(Alignment.TopStart).statusBarsPadding().padding(top = if (remoteVideo != null) 70.dp else 16.dp, start = 16.dp)

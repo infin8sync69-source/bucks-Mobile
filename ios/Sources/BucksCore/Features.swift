@@ -38,9 +38,16 @@ public final class Features {
         case scamShield = "scam_shield_on"
         /// Brief 3: making plans in chats (Plans.swift). A plan card still shows while it is 0.
         case chatPlans = "chat_plans_on"
+        /// Social wave 2, Translate (Translate.swift; the same rows as Android): the master switch and one per language iOS has.
+        case translate = "translate_on"
+        case translateEn = "translate_en"
+        case translateHi = "translate_hi"
         /// Encrypted direct chats, Phase E1 (chat_e2ee.sql, E2ee.swift; same row as Android). 0 is also the kill switch.
         case chatE2ee = "chat_e2ee_on"
     }
+
+    /// The raw names of the switches that are on (Translate's rules take them as plain strings, like Android's).
+    public var onNames: Set<String> { Set(on.map(\.rawValue)) }
 
     public private(set) var on: Set<Key> = []
     private init() {}

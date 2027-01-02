@@ -54,7 +54,7 @@ struct PostDetailScreen: View {
                 }
                 AskBadge(postId: p.id)
                 if !p.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    Text(p.body).bucks(.bodyLarge).foregroundStyle(BucksColor.onSurface).padding(.top, 12).frame(maxWidth: .infinity, alignment: .leading)
+                    TranslatableText(id: p.id, text: p.body) { Text($0).bucks(.bodyLarge).foregroundStyle(BucksColor.onSurface).padding(.top, 12).frame(maxWidth: .infinity, alignment: .leading) } // Translate (wave 2)
                 }
                 PostMediaView(media: p.media)
                 Muted("\(p.up) recommended · \(p.comments) comment\(p.comments == 1 ? "" : "s")").padding(.top, 12)

@@ -141,6 +141,8 @@ dependencies {
     implementation(libs.litertlm.android)
     implementation(libs.livekit.android)
     implementation(libs.razorpay.checkout)
+    implementation(libs.mlkit.translate)
+    implementation(libs.mlkit.language.id)
     implementation("${libs.jna.get()}@aar")
     debugImplementation(libs.androidx.ui.tooling)
     testImplementation(libs.junit)

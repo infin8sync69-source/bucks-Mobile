@@ -464,7 +464,7 @@ fun CloudPostCard(vm: BucksViewModel, p: FeedRow, onVote: (Int) -> Unit, onComme
                     }
                 } } }
         com.bucks.app.ui.social.AskBadge(p.id) // Ask my Syncs (Brief 2): "Ask · answers · Solved" on an ask
-        if (body.isNotBlank()) Text(body, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 10.dp))
+        if (body.isNotBlank()) com.bucks.app.ui.social.TranslatableText(p.id, body) { Text(it, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 10.dp)) } // Translate (wave 2)
         // The same one-tap vote in the full-screen viewer as on the arrows below the post.
         PostMedia(vm, p.media, vote = com.bucks.app.ui.ViewerVote(p.up, p.down, p.myVote ?: 0, onVote = onVote))
         // Brief 5: the balanced action bar (↑ ↓, comments, Save, Send) and a slim comment row, in ui/social/PostActions.kt.
@@ -486,7 +486,7 @@ fun CloudCommentsSheet(vm: BucksViewModel, postId: String, onDismiss: () -> Unit
         confirmButton = { TextButton({ removing = null; social.deleteComment(postId, c.id) { rows = rows.filterNot { it.id == c.id } } }) { Text(stringResource(R.string.g1_action_delete), color = MaterialTheme.colorScheme.error) } },
         dismissButton = { TextButton({ removing = null }) { Text(stringResource(R.string.g1_action_cancel)) } }) }
     ModalBottomSheet(onDismissRequest = onDismiss, dragHandle = { SheetCloseHandle(onDismiss) }) { Column(Modifier.padding(20.dp).padding(bottom = 24.dp)) { Text(stringResource(R.string.g2_comments), style = MaterialTheme.typography.titleLarge)
-        if (rows.isEmpty()) Muted(stringResource(R.string.g2_comments_empty), Modifier.padding(vertical = 12.dp)) else rows.forEach { c -> Row(Modifier.padding(vertical = 10.dp), verticalAlignment = Alignment.Top) { Box(Modifier.padding(end = 10.dp).opensProfile(c.authorId, social.nameOf(c.authorId), before = onDismiss)) { Avatar(initials(social.nameOf(c.authorId).ifBlank { "?" }), size = 34, photoUrl = social.photoOf(c.authorId)) }; Column(Modifier.weight(1f)) { Row(Modifier.opensProfile(c.authorId, social.nameOf(c.authorId), before = onDismiss)) { Text(social.nameOf(c.authorId), style = MaterialTheme.typography.titleSmall); Muted("  ${ago(c.createdAt)}") }; Text(c.body, style = MaterialTheme.typography.bodyMedium) }
+        if (rows.isEmpty()) Muted(stringResource(R.string.g2_comments_empty), Modifier.padding(vertical = 12.dp)) else rows.forEach { c -> Row(Modifier.padding(vertical = 10.dp), verticalAlignment = Alignment.Top) { Box(Modifier.padding(end = 10.dp).opensProfile(c.authorId, social.nameOf(c.authorId), before = onDismiss)) { Avatar(initials(social.nameOf(c.authorId).ifBlank { "?" }), size = 34, photoUrl = social.photoOf(c.authorId)) }; Column(Modifier.weight(1f)) { Row(Modifier.opensProfile(c.authorId, social.nameOf(c.authorId), before = onDismiss)) { Text(social.nameOf(c.authorId), style = MaterialTheme.typography.titleSmall); Muted("  ${ago(c.createdAt)}") }; com.bucks.app.ui.social.TranslatableText(c.id, c.body) { Text(it, style = MaterialTheme.typography.bodyMedium) } }
             if (myPost || c.authorId == social.me?.id) IconButton({ removing = c }) { Icon(Icons.Rounded.DeleteOutline, stringResource(R.string.gl_comment_delete), tint = MaterialTheme.colorScheme.onSurfaceVariant) } }; Divider() }
         Row(Modifier.padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) { OutlinedTextField(reply, { reply = it }, placeholder = { Text(stringResource(R.string.g2_reply)) }, modifier = Modifier.weight(1f), shape = MaterialTheme.shapes.medium, singleLine = true); Spacer(Modifier.width(8.dp))
             FilledIconButton(onClick = { val t = reply.trim(); if (t.isNotEmpty()) social.comment(postId, t) { reply = ""; tick++ } }, enabled = reply.isNotBlank()) { Icon(Icons.AutoMirrored.Rounded.Send, stringResource(R.string.g2_cd_send)) } } } }
@@ -1106,7 +1106,7 @@ fun CloudChatScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onOpenLi
                                     if (ref.kind == "plan" && com.bucks.app.data.SocialWave.plans) com.bucks.app.ui.social.PlanCard(vm, plans, ref.id, fg, onFocus = { jumpTo(m.id) })
                                     // A plan card while chat_plans_on is 0 stays read-only; it is in this chat already, so tapping it only lights it up.
                                     else com.bucks.app.ui.social.ChatCard(vm, ref, cards.resolved[ref], fg, onOpen = { if (ref.kind == "plan") jumpTo(m.id) else vm.open(it) }, onVoted = { cards.refresh(ref) }) } }
-                                val shownBody = cardRef?.let { CardText.note(m.body, it) } ?: m.body
+                                val shownBody = cardRef?.let { CardText.note(m.body, it) } ?: com.bucks.app.ui.social.TranslateUi.shown(m.id, m.body) // Translate (wave 2)
                                 if (m.deletedAt == null && m.momentId != null) Text(stringResource(R.string.chat_moment_reply), style = MaterialTheme.typography.labelSmall, color = fg.copy(alpha = .75f), modifier = Modifier.padding(start = 9.dp, end = 9.dp, top = 5.dp))
                                 if (m.deletedAt != null) Text(stringResource(R.string.g2_message_deleted), style = MaterialTheme.typography.bodyMedium.copy(fontStyle = androidx.compose.ui.text.font.FontStyle.Italic), color = fg.copy(alpha = .7f), modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp))
                                 else if (shownBody.isNotBlank()) Text(com.bucks.app.ui.components.Links.annotate(shownBody, accent), style = MaterialTheme.typography.bodyLarge, color = fg, modifier = Modifier.padding(start = 9.dp, end = 9.dp, top = if (m.momentId != null) 2.dp else 5.dp))
@@ -1119,6 +1119,7 @@ fun CloudChatScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onOpenLi
                         }
                         }
                         com.bucks.app.ui.social.ScamShieldBanner(vm, m, indent = kind != "DIRECT")   // Scam Shield (Brief 4): incoming only, behind scam_shield_on
+                        com.bucks.app.ui.social.TranslateNote(m.id, m.body, eligible = m.card == null && m.deletedAt == null && !isCallCard, mine = mine, indent = kind != "DIRECT") // Translate (wave 2)
                     }
                 } }
             }
@@ -1248,6 +1249,7 @@ fun CloudChatScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onOpenLi
             action(Icons.Rounded.Reply, stringResource(R.string.chat_reply)) { startReply(m) }
             val sealed = com.bucks.app.data.e2ee.E2ee.isEncrypted(m.id)   // an encrypted message can't be forwarded or edited (E1)
             if (!sealed && m.attachment?.s("type") != "call" && (m.body.isNotBlank() || m.attachment != null)) action(Icons.Rounded.Forward, stringResource(R.string.chat_forward)) { forwarding = m }
+            com.bucks.app.ui.social.translateAction(m.id, m.body)?.let { (label, run) -> action(Icons.Rounded.Translate, stringResource(label), onClick = run) } // Translate (wave 2)
             if (m.body.isNotBlank()) action(Icons.Rounded.ContentCopy, stringResource(R.string.chat_copy)) { clipboard.setText(androidx.compose.ui.text.AnnotatedString(m.body)); vm.toast(Str.get(R.string.chat_copied)) }
             if (mine) action(Icons.Rounded.Info, stringResource(R.string.chat_info)) { infoFor = m }
             if (mine && !sealed && m.body.isNotBlank() && m.card == null) action(Icons.Rounded.Edit, stringResource(R.string.g2_edit)) { replyTo = null; editing = m; text = m.body }
