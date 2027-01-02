@@ -269,7 +269,7 @@ struct PostCard: View {
                 header
                 AskBadge(postId: post.id) // Ask my Syncs (Brief 2): "Ask · answers · Solved" on an ask
                 if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    Text(text).bucks(.bodyMedium).foregroundStyle(BucksColor.onSurface).padding(.top, 10).frame(maxWidth: .infinity, alignment: .leading)
+                    TranslatableText(id: post.id, text: text) { Text($0).bucks(.bodyMedium).foregroundStyle(BucksColor.onSurface).padding(.top, 10).frame(maxWidth: .infinity, alignment: .leading) } // Translate (wave 2)
                 }
                 PostMediaView(media: post.media)
                 // Brief 5: the balanced action bar (↑ | ↓, comments, Save, Send) and a slim comment row, in PostActionBar.swift.
@@ -387,7 +387,7 @@ struct CommentsSheet: View {
                                 Button { openFromSheet(c.authorId) } label: {
                                     (Text(commenter).font(.bucks(.titleSmall)).foregroundColor(BucksColor.onSurface) + Text("  \(feedAgo(c.createdAt))").font(.bucks(.bodySmall)).foregroundColor(BucksColor.onSurfaceVariant))
                                 }.buttonStyle(.plain).accessibilityHint("Opens \(commenter)'s profile")
-                                Text(c.body).bucks(.bodyMedium).foregroundStyle(BucksColor.onSurface)
+                                TranslatableText(id: c.id, text: c.body) { Text($0).bucks(.bodyMedium).foregroundStyle(BucksColor.onSurface) } // Translate (wave 2)
                             }.frame(maxWidth: .infinity, alignment: .leading)
                             if canRemove(c) {
                                 Button { removing = c } label: {

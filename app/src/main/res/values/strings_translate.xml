@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Social wave 2, Translate (docs/SOCIAL_WAVE.md). English only for now; other languages fall back to it. Same copy on iOS (Screens/Social/Translate.swift). -->
+<resources>
+    <string name="tr_translate">Translate</string>
+    <string name="tr_show_original">Show original</string>
+    <string name="tr_translated_from">Translated from %1$s</string>
+    <string name="tr_translating">Translating…</string>
+    <string name="tr_downloading">Downloading…</string>
+    <string name="tr_and">%1$s and %2$s</string>
+    <string name="tr_download_title">Translate on this phone</string>
+    <string name="tr_download_body">Bucks needs to download %1$s first, about %2$d MB. Translation then happens on your phone: the text never leaves it.</string>
+    <string name="tr_mobile_data">Use mobile data</string>
+    <string name="tr_wifi_only">Off: downloads on Wi-Fi only.</string>
+    <string name="tr_download">Download</string>
+    <string name="tr_not_now">Not now</string>
+    <string name="tr_need_wifi">Connect to Wi-Fi to download, or allow mobile data.</string>
+    <string name="tr_download_failed">Couldn\'t download. Try again.</string>
+    <string name="tr_failed">Couldn\'t translate this. Try again.</string>
+</resources>

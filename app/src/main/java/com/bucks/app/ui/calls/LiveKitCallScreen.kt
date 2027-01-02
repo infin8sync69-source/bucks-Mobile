@@ -43,7 +43,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import com.bucks.app.R
 import com.bucks.app.data.Backend
+import com.bucks.app.data.Str
 import com.bucks.app.data.CallRow
 import com.bucks.app.data.InboxRow
 import com.bucks.app.data.MessageRow
@@ -72,6 +74,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import androidx.compose.ui.res.stringResource
 
 /** Active 1:1 or multi-party call session shared across BucksAppUi (started from chat or received via Realtime/push). */
 data class ActiveCall(
@@ -746,8 +750,10 @@ fun LiveKitCallScreen(
         QuickReplyDeclineSheet(
             onSelect = { text ->
                 showQuickReply = false
+                // The call screen closes right away; a reply that didn't go is said, so the caller isn't left without an answer unknowingly.
                 CoroutineScope(Dispatchers.IO).launch {
                     runCatching { Backend.send(call.row.conversationId, myId, text) }
+                        .onFailure { if (it !is kotlinx.coroutines.CancellationException) withContext(Dispatchers.Main) { vm.toast(Str.get(R.string.call_reply_failed)) } }
                 }
                 finish("DECLINED")
             },
@@ -858,13 +864,17 @@ private fun InCallChatSheet(
     var rows by remember(conversationId) { mutableStateOf<List<MessageRow>>(emptyList()) }
     var draft by remember(conversationId) { mutableStateOf("") }
     var sending by remember(conversationId) { mutableStateOf(false) }
+    // A message that didn't go comes back into the box with a line saying so; a chat that can't load says that, not nothing.
+    var sendFailed by remember(conversationId) { mutableStateOf(false) }
+    var loadFailed by remember(conversationId) { mutableStateOf(false) }
     val listState = rememberLazyListState()
 
     suspend fun load() {
         runCatching { Backend.messages(conversationId, limit = 40) }
             .onSuccess { list ->
-                rows = list.filter { it.deletedAt == null && it.attachment?.get("type")?.toString() != "\"call\"" }
+                rows = list.filter { it.deletedAt == null && it.attachment?.get("type")?.toString() != "\"call\"" }; loadFailed = false
             }
+            .onFailure { if (it !is kotlinx.coroutines.CancellationException) loadFailed = true }
     }
 
     LaunchedEffect(conversationId) {
@@ -905,10 +915,12 @@ private fun InCallChatSheet(
                 }
             }
             Spacer(Modifier.height(8.dp))
+            if (sendFailed) Text(stringResource(R.string.call_chat_send_failed), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(bottom = 6.dp))
+            else if (loadFailed && rows.isEmpty()) Text(stringResource(R.string.gl_load_failed), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(bottom = 6.dp))
             Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     value = draft,
-                    onValueChange = { draft = it },
+                    onValueChange = { draft = it; sendFailed = false },
                     placeholder = { Text("Send message, PIN or address…") },
                     singleLine = true,
                     modifier = Modifier.weight(1f)
@@ -919,11 +931,11 @@ private fun InCallChatSheet(
                         val text = draft.trim()
                         if (text.isEmpty()) return@FilledIconButton
                         draft = ""
-                        sending = true
+                        sending = true; sendFailed = false
                         scope.launch {
-                            runCatching { Backend.send(conversationId, myId, text) }
+                            val sent = try { Backend.send(conversationId, myId, text); true } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { false }
                             sending = false
-                            load()
+                            if (!sent) { if (draft.isBlank()) draft = text; sendFailed = true } else load()
                         }
                     }
                 ) {

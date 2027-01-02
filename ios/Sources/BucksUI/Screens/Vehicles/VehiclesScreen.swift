@@ -31,6 +31,9 @@ struct VehiclesScreen: View {
     @State private var bookings: [VehicleBooking] = []
     @State private var fleetDrivers: [FleetDriver] = []
     @State private var fleetPayouts: [FleetPayout] = []
+    /// A failed read keeps what was shown and says "couldn't load" with Try again, never "no jobs yet".
+    @State private var jobsFailed = false
+    @State private var fleetFailed = false
     @State private var started = false
 
     private var fleetEnabled: Bool { Features.shared.isOn(.fleet) }
@@ -72,12 +75,14 @@ struct VehiclesScreen: View {
         await store.refresh()
         await store.refreshStats()
         if let me = session.me?.id {
-            deliveryTasks = (try? await Backend.shared.myDeliveryTasks(me: me, limit: 40)) ?? []
+            var jobs = false, fleet = false
+            do { deliveryTasks = try await Backend.shared.myDeliveryTasks(me: me, limit: 40) } catch is CancellationError { return } catch { jobs = true }
             if fleetEnabled {
-                bookings = (try? await Backend.shared.vehicleBookings()) ?? []
-                fleetDrivers = (try? await Backend.shared.fleetDrivers()) ?? []
-                fleetPayouts = (try? await Backend.shared.fleetPayouts()) ?? []
+                do { bookings = try await Backend.shared.vehicleBookings() } catch is CancellationError { return } catch { jobs = true }
+                do { fleetDrivers = try await Backend.shared.fleetDrivers() } catch is CancellationError { return } catch { fleet = true }
+                do { fleetPayouts = try await Backend.shared.fleetPayouts() } catch is CancellationError { return } catch { fleet = true }
             }
+            jobsFailed = jobs; fleetFailed = fleet
         }
         tasksLoaded = true
     }
@@ -211,6 +216,7 @@ struct VehiclesScreen: View {
     }
 
     @ViewBuilder private var jobsTab: some View {
+        if jobsFailed { LoadFailedBar(kept: !deliveryTasks.isEmpty || !bookings.isEmpty) { Task { await reload() } } }
         if let dr = d.driverRide {
             SectionTitle("Active & incoming")
             BucksCard(tint: true, onTap: { router.select(.home) }) {
@@ -240,7 +246,7 @@ struct VehiclesScreen: View {
         }
         if !tasksLoaded {
             ProgressView().frame(maxWidth: .infinity).padding(.vertical, 24)
-        } else if deliveryTasks.isEmpty && d.driverRide == nil && bookings.isEmpty {
+        } else if !jobsFailed && deliveryTasks.isEmpty && d.driverRide == nil && bookings.isEmpty {
             BucksCard {
                 Text("No delivery trips yet").bucks(.titleMedium).foregroundStyle(BucksColor.onSurface)
                 Muted("Go online once a vehicle is active to start receiving local delivery and ride alerts.").padding(.top, 4)
@@ -268,6 +274,7 @@ struct VehiclesScreen: View {
     }
 
     @ViewBuilder private var earningsTab: some View {
+        if fleetFailed { LoadFailedBar(kept: !fleetDrivers.isEmpty || !fleetPayouts.isEmpty) { Task { await reload() } } }
         let rows = store.stats
         BucksCard(tint: true) {
             Muted("Last 30 days, all vehicles")

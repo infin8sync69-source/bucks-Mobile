@@ -3,7 +3,7 @@
     <string name="you_pro_id_label">BUCKS PRO ID</string>
     <string name="you_valid_until_label">VALID UNTIL</string>
     <string name="you_pro_licence_card">Pro licence</string>
-    <string name="you_public_profile">Public profile</string>
+    <string name="you_renew_licence">Renew licence</string>
     <string name="you_my_listings">My listings</string>
     <string name="you_orders">Orders</string>
     <string name="you_payment_qr">Payment QR</string>
@@ -13,7 +13,6 @@
     <string name="you_earn_onboard">Create business</string>
     <string name="you_earn_biz">Products</string>
     <string name="you_earn_skills">Services</string>
-    <string name="you_row_licence">Pro Licence &amp; status</string>
     <string name="you_row_add_vehicle">Add a vehicle</string>
     <string name="you_row_attach_bike">Attach vehicle</string>
     <string name="you_row_attach_bike_sub">Delivery · 3 km</string>

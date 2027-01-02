@@ -13,10 +13,21 @@ What `supabase/migrations/social_wave.sql` gives the Android and iOS apps for Br
 | `social_asks_on` | posts with `is_ask = true`, `ask_suggestions` | ask refused; suggestions empty |
 | `chat_plans_on` | `create_plan` | refused |
 | `scam_shield_on` | the Scam Shield warning under incoming chat messages (checked on the phone only; no backend) | no banner. There is no row on live yet: insert one with value 1 to turn it on |
+| `translate_on` | Social wave 2, Translate: the master switch for "Translate" on posts, comments and chat messages (on the phone only; no backend) | no Translate anywhere. There is no row on live yet |
+| `translate_en`, `translate_hi`, `translate_kn`, `translate_ta`, `translate_te`, `translate_mr`, `translate_gu`, `translate_bn`, `translate_ur` | one language each, as the source or the target of a translation; both sides of a pair must be on. iOS reads only `translate_en` and `translate_hi` (Hindi first). There is no Malayalam switch: ML Kit has no Malayalam model | that language is never offered. Turn one on only after a native speaker has checked 30 real messages translated from and into it |
 | `call_e2ee_on` | frame encryption of 1:1 voice and video calls (`call_media_keys.sql`, docs/E2EE_ARCHITECTURE.md §4.1) | `offer_call_key` returns `stored: false` and calls connect unencrypted as before. There is no row on live yet: insert one with value 1 to turn it on |
 | `ask_min_sync_up` | Syncs' ↑ needed before a page is suggested for an ask (never under 2) | — |
 
 An app hides a feature while its switch is 0. Refusals for a switch that is off always carry `BK_FEATURE_OFF`.
+
+## Translate (social wave 2)
+
+No backend: no migration, function or table. The apps read the switches above with the others (a missing row is off) and translate on
+the phone only, with Google ML Kit on Android and Apple's Translation framework on iOS 18+. Nothing is sent to a server, written to disk
+or logged: translations are cached in memory for the session. The action shows only when the master switch and both languages'
+switches are on, the detected source differs from the target (the app's chosen language, else the phone's), and the text is not a
+card, a deleted or a call message. Models (about 30 MB per language) download only after the person agrees, on Wi-Fi unless they
+allow mobile data. It keeps working once chats are end-to-end encrypted: it only reads text the phone has already decrypted.
 
 ## Cards (Brief 1)
 

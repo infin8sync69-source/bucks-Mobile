@@ -257,6 +257,8 @@ public final class CommerceStore {
     public private(set) var myOrders: [OrderRow] = []
     /// False until the first load finishes, so the empty state is not shown while loading.
     public private(set) var myOrdersLoaded = false
+    /// The last read of my orders failed: screens say "couldn't load" with Try again, not "no orders yet" (the rows I had stay).
+    public private(set) var myOrdersFailed = false
     /// Listing id -> title, for order lists.
     public private(set) var listingTitles: [String: String] = [:]
     /// Order id -> the latest full row seen, shared by the order page and the lists.
@@ -268,9 +270,9 @@ public final class CommerceStore {
                 guard let me = self.session.me else { return }
                 let rows = try await Backend.shared.myOrders(me: me.id)
                 if self.session.me?.id != me.id { return }
-                self.myOrders = rows; self.myOrdersLoaded = true
+                self.myOrders = rows; self.myOrdersLoaded = true; self.myOrdersFailed = false
                 await self.titlesFor(rows.map(\.listingId))
-            } catch is CancellationError {} catch { if !quiet { self.toast(friendlyError(error)) } }
+            } catch is CancellationError {} catch { if self.session.me != nil { self.myOrdersFailed = true }; if !quiet { self.toast(friendlyError(error)) } }
         }
     }
     public func titlesFor(_ ids: [String]) async {
@@ -349,7 +351,7 @@ public final class CommerceStore {
     public func signedOut() {
         stopOrders(); clear(); placing = false; refs = [:]; cartNotes = []
         addresses = []; addressesLoaded = false
-        myOrders = []; myOrdersLoaded = false; listingTitles = [:]; orders = [:]
+        myOrders = []; myOrdersLoaded = false; myOrdersFailed = false; listingTitles = [:]; orders = [:]
         vendorOrders = []; vendorLoaded = false; actingOn = []; deliveries = [:]; riders = [:]
     }
 

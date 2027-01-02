@@ -1,7 +1,7 @@
 import SwiftUI
 import BucksCore
 
-/// Stitch "You" hub: Bucks Pro ID card with scannable QR and public-profile switch, 3-tile quick grid (My listings, Orders,
+/// Stitch "You" hub: Bucks Pro card (scannable QR, licence ID to copy, validity bar, Renew licence), 3-tile quick grid (My listings, Orders,
 /// Payment QR), "Earn with 0% commission" Pro onboarding card, and grouped shortcuts for vehicles, skills, business, jobs,
 /// invites, local recommendations, and account activity.
 struct YouHubView: View {
@@ -108,131 +108,112 @@ struct YouHubView: View {
         let lic = upfrontLicence ?? primaryLicence
         let extraCount = max(0, licences.count - 1)
         let pro = session.proAccess
-        let limit = max(pro.freeOrdersLimit, 1)
-        let remaining = max(0, pro.ordersRemaining)
-        let remainingFraction = min(max(Double(remaining) / Double(limit), 0), 1)
-        let statusText: String = {
-            if pro.paidActive { return "Active · \(session.proStatus?.planLabel ?? "Bucks Pro")" }
-            if pro.subscriptionRequired { return "0 left · Renewal notice" }
-            if let lic { return "\(lic.planLabel) · \(lic.state.capitalized)" }
-            return "\(remaining) left · Active"
-        }()
-        let validityValue: String = {
-            if pro.paidActive, let till = session.proStatus?.validTill { return "Till \(LicenceRow.day(till))" }
-            return "\(remaining) / \(limit) orders"
-        }()
+        let validity = proValidity(pro, session.proStatus)
+        let renew = pro.subscriptionRequired && !pro.paidActive
+        let statusText = proStatusPill(pro, licencePlanLabel: lic?.planLabel, licenceState: lic?.state)
         let sub: String = {
             if let lic {
                 let base = lic.subject.isEmpty ? lic.planLabel : lic.subject
                 return "\(base) · \(lic.prettyCode)" + (extraCount > 0 ? " +\(extraCount)" : "")
             }
-            if pro.paidActive { return "Bucks Pro Licence" }
-            return area.isEmpty ? "Starter Licence" : "Starter Licence · \(area)"
+            return area
         }()
+        let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
 
-        return VStack(alignment: .leading, spacing: 12) {
+        return VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 8) {
-                Image(systemName: "rosette").font(.system(size: 16, weight: .semibold)).foregroundStyle(Color(hex: 0xFDE047))
-                Text("BUCKS LICENCE").font(.bucks(.labelSmall)).fontWeight(.heavy).tracking(0.8).foregroundStyle(Color.white.opacity(0.88))
+                Image(systemName: "rosette").font(.system(size: 14, weight: .semibold)).foregroundStyle(ProCardInk.champagne)
+                Text("BUCKS PRO").font(.bucks(.labelSmall)).fontWeight(.bold).tracking(2).foregroundStyle(ProCardInk.silver)
                 Spacer(minLength: 8)
                 Text(statusText)
-                    .font(.bucks(.labelSmall)).fontWeight(.bold)
-                    .foregroundStyle(.white)
+                    .font(.bucks(.labelSmall)).fontWeight(.semibold)
+                    .foregroundStyle(renew ? ProCardInk.champagne : ProCardInk.text)
                     .lineLimit(1)
                     .padding(.horizontal, 10).padding(.vertical, 4)
-                    .background(Capsule().fill(Color.white.opacity(0.18)))
+                    .overlay(Capsule().strokeBorder(renew ? ProCardInk.champagne.opacity(0.6) : ProCardInk.hairline, lineWidth: 1))
             }
 
-            HStack(alignment: .center, spacing: 12) {
+            HStack(alignment: .center, spacing: 14) {
                 Avatar(initials: initials(name).isEmpty ? "?" : initials(name), size: 48, photoUrl: me.photoUrl)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(name).font(.bucks(.titleMedium)).fontWeight(.bold).foregroundStyle(.white).lineLimit(1)
-                    Text(sub).font(.bucks(.bodySmall)).foregroundStyle(Color.white.opacity(0.82)).lineLimit(2)
+                    Text(name).font(.bucks(.titleMedium)).fontWeight(.bold).foregroundStyle(ProCardInk.text).lineLimit(1)
+                    if !sub.isEmpty {
+                        Text(sub).font(.bucks(.bodySmall)).foregroundStyle(ProCardInk.silver).lineLimit(2)
+                    }
                 }
                 Spacer(minLength: 8)
                 Button {
                     qrSheetScanTab = false
                     showQrSheet = true
                 } label: {
-                    VStack(spacing: 2) {
-                        QRBox(text: BucksQr.forBucksId(me.shortCode), side: 64, label: "Sync QR code", padding: 5, bordered: false)
-                        Text("Sync QR").font(.bucks(.labelSmall)).fontWeight(.semibold).foregroundStyle(Color.white.opacity(0.9))
+                    VStack(spacing: 4) {
+                        QRBox(text: BucksQr.forBucksId(me.shortCode), side: 92, label: "Sync QR code", padding: 8, bordered: false)
+                        Text("Sync QR").font(.bucks(.labelSmall)).fontWeight(.semibold).foregroundStyle(ProCardInk.silver)
                     }
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Show Sync QR code")
             }
 
-            HStack(spacing: 20) {
+            Button { copyLicenceId(me.shortCode) } label: {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("LICENCE ID").font(.bucks(.labelSmall)).tracking(0.8).foregroundStyle(Color.white.opacity(0.68))
-                    Text(BucksIdCode.pretty(me.shortCode)).font(.bucks(.titleSmall)).monospaced().foregroundStyle(.white)
+                    Text("LICENCE ID").font(.bucks(.labelSmall)).tracking(1.5).foregroundStyle(ProCardInk.silver)
+                    HStack(spacing: 8) {
+                        Text(BucksIdCode.pretty(me.shortCode))
+                            .font(.bucks(.titleLarge)).fontWeight(.semibold).monospaced().tracking(3)
+                            .foregroundStyle(ProCardInk.text).lineLimit(1)
+                        Image(systemName: "doc.on.doc").font(.system(size: 12, weight: .semibold)).foregroundStyle(ProCardInk.silver)
+                    }
                 }
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("VALIDITY").font(.bucks(.labelSmall)).tracking(0.8).foregroundStyle(Color.white.opacity(0.68))
-                    Text(validityValue).font(.bucks(.titleSmall)).fontWeight(.bold).foregroundStyle(.white)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .contextMenu { Button { copyLicenceId(me.shortCode) } label: { Label("Copy ID", systemImage: "doc.on.doc") } }
+            .accessibilityLabel("Licence ID \(BucksIdCode.pretty(me.shortCode))")
+            .accessibilityHint("Copies your Bucks ID")
+
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text("VALIDITY").font(.bucks(.labelSmall)).tracking(1.5).foregroundStyle(ProCardInk.silver)
+                    Spacer(minLength: 8)
+                    Text(validity.value).font(.bucks(.labelLarge)).fontWeight(.semibold).foregroundStyle(ProCardInk.text).lineLimit(1)
                 }
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(ProCardInk.track).frame(height: 4)
+                        Capsule()
+                            .fill(validity.fraction > 0.1 ? ProCardInk.champagne : ProCardInk.low)
+                            .frame(width: max(0, geo.size.width * validity.fraction), height: 4)
+                    }
+                }
+                .frame(height: 4)
+                .accessibilityHidden(true)
+            }
+            .accessibilityElement(children: .combine)
+
+            HStack {
                 Spacer(minLength: 0)
-            }
-
-            if !pro.paidActive {
-                VStack(alignment: .leading, spacing: 4) {
-                    GeometryReader { geo in
-                        ZStack(alignment: .leading) {
-                            Capsule().fill(Color.white.opacity(0.22)).frame(height: 6)
-                            Capsule()
-                                .fill(remaining > 0 ? Color(hex: 0x86EFAC) : Color(hex: 0xFCA5A5))
-                                .frame(width: max(0, geo.size.width * remainingFraction), height: 6)
-                        }
-                    }
-                    .frame(height: 6)
-                    Text(
-                        pro.subscriptionRequired
-                            ? "100 successful orders used · Tap to check licence status"
-                            : "Auto-deducts 1 on each successful order (\(pro.ordersUsed) completed)"
-                    )
-                    .font(.bucks(.labelSmall)).foregroundStyle(Color.white.opacity(0.78))
-                }
-            }
-
-            HStack(spacing: 8) {
-                Button {
-                    qrSheetScanTab = false
-                    showQrSheet = true
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "qrcode.viewfinder").font(.system(size: 14, weight: .semibold))
-                        Text("Scan / QR").font(.bucks(.labelLarge)).fontWeight(.semibold)
-                    }
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 12).frame(minHeight: 36)
-                    .background(Capsule().fill(Color.white.opacity(0.18)))
-                }
-                .buttonStyle(.plain)
-                Spacer(minLength: 8)
-                Button(action: onPublicProfile) {
-                    Text("Public profile")
+                Button { router.push(.proOnboard) } label: {
+                    Text("Renew licence")
                         .font(.bucks(.labelLarge)).fontWeight(.bold)
-                        .foregroundStyle(BucksColor.purpleDeep)
-                        .padding(.horizontal, 16).frame(minHeight: 36)
-                        .background(Capsule().fill(Color.white))
+                        .foregroundStyle(ProCardInk.bottom)
+                        .padding(.horizontal, 18).frame(minHeight: 38)
+                        .background(Capsule().fill(ProCardInk.text))
                 }
                 .buttonStyle(.plain)
             }
         }
-        .padding(18)
+        .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .fill(LinearGradient(colors: [BucksColor.purple, Color(hex: 0x5B12C8), BucksColor.purpleDeep], startPoint: .topLeading, endPoint: .bottomTrailing))
-        )
-        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Color.white.opacity(0.16), lineWidth: 1))
-        .contentShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .onTapGesture { router.push(.bucksId) }
+        .background(shape.fill(LinearGradient(colors: [ProCardInk.top, ProCardInk.bottom], startPoint: .topLeading, endPoint: .bottomTrailing)))
+        .overlay(shape.strokeBorder(ProCardInk.hairline, lineWidth: 1))
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Bucks Licence card for \(name)")
-        .accessibilityAddTraits(.isButton)
-        .accessibilityHint("Opens your Bucks ID and full licence status")
+        .accessibilityLabel("Bucks Pro card for \(name)")
+    }
+
+    private func copyLicenceId(_ code: String) {
+        copyToClipboard(code)
+        session.toast("Bucks ID copied.")
     }
 
     private var quickTiles: some View {
@@ -324,8 +305,6 @@ struct YouHubView: View {
                 BucksDivider()
             }
             hubRow("Attach vehicle", badge: "Delivery · Rides") { router.push(.vehicleEdit(nil)) }
-            BucksDivider()
-            hubRow("Pro licence & status", badge: primaryLicence?.planLabel, badgeGood: true) { router.push(.bucksId) }
             BucksDivider()
             hubRow("Jobs and applications") { router.push(.myApplications) }
             // Posts saved from the share drawer (social wave 1), once Save is switched on.
@@ -504,4 +483,16 @@ private struct YouHubQrSheet: View {
             }
         }
     }
+}
+
+/// Bucks Pro card colours: near-black with silver text and a champagne accent, the same in light and dark mode (Android `ProCardInk`).
+private enum ProCardInk {
+    static let top = Color(hex: 0x1A1A1D)
+    static let bottom = Color(hex: 0x0A0A0B)
+    static let hairline = Color.white.opacity(0.14)
+    static let text = Color(hex: 0xF5F5F7)
+    static let silver = Color(hex: 0xB8B8BE)
+    static let champagne = Color(hex: 0xD9C7A3)
+    static let track = Color.white.opacity(0.12)
+    static let low = Color(hex: 0xE2A9A3)
 }
