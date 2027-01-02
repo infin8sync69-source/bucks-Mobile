@@ -31,7 +31,7 @@ concurrency:
 jobs:
   release:
     runs-on: xcode-27
-    timeout-minutes: 60
+    timeout-minutes: 80   # includes building crypto/ on a cold cache
     defaults:
       run:
         working-directory: ios
@@ -54,6 +54,10 @@ jobs:
       APNS_KEY_TEAM_ID: Z8SQVR6GUD
     steps:
       - uses: actions/checkout@v5
+      - name: Encrypted chats core (Rust)
+        uses: ./.github/actions/crypto
+        with:
+          platform: apple
       - name: Check the secrets are set
         run: |
           VERSION="${VERSION#ios-v}"; VERSION="${VERSION#release-v}"; echo "APP_VERSION=$VERSION" >> "$GITHUB_ENV"   # a step-level copy: a job-level env value may win over GITHUB_ENV

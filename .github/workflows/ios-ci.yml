@@ -8,6 +8,9 @@ on:
   pull_request:
     paths:
       - 'ios/**'
+      - 'crypto/**'
+      - 'scripts/crypto/**'
+      - '.github/actions/crypto/**'
       - '.github/workflows/ios-ci.yml'
       - 'store/APP_STORE_CONNECT.md'
       - 'scripts/check_privacy.py'
@@ -23,12 +26,16 @@ permissions:
 jobs:
   package:
     runs-on: xcode-27
-    timeout-minutes: 40
+    timeout-minutes: 60   # includes building crypto/ on a cold cache
     defaults:
       run:
         working-directory: ios
     steps:
       - uses: actions/checkout@v5
+      - name: Encrypted chats core (Rust)
+        uses: ./.github/actions/crypto
+        with:
+          platform: apple
       - name: Toolchain
         run: xcodebuild -version && swift --version
       - name: Build (core, screens, preview harness)
@@ -42,12 +49,16 @@ jobs:
 
   app:
     runs-on: xcode-27
-    timeout-minutes: 50
+    timeout-minutes: 70   # includes building crypto/ on a cold cache
     defaults:
       run:
         working-directory: ios
     steps:
       - uses: actions/checkout@v5
+      - name: Encrypted chats core (Rust)
+        uses: ./.github/actions/crypto
+        with:
+          platform: apple
       - name: XcodeGen
         run: brew install xcodegen
       - name: Config

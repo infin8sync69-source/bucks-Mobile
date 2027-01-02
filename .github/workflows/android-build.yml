@@ -29,6 +29,10 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
+      - name: Encrypted chats core (Rust)
+        uses: ./.github/actions/crypto
+        with:
+          platform: android
 
       # Optional: add the whole google-services.json as a repository secret named GOOGLE_SERVICES_JSON
       # (Settings > Secrets and variables > Actions) to build with Firebase switched on.

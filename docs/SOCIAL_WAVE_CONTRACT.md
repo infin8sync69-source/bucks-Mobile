@@ -13,6 +13,7 @@ What `supabase/migrations/social_wave.sql` gives the Android and iOS apps for Br
 | `social_asks_on` | posts with `is_ask = true`, `ask_suggestions` | ask refused; suggestions empty |
 | `chat_plans_on` | `create_plan` | refused |
 | `scam_shield_on` | the Scam Shield warning under incoming chat messages (checked on the phone only; no backend) | no banner. There is no row on live yet: insert one with value 1 to turn it on |
+| `chat_e2ee_on` | end-to-end encrypted direct chats (chat_e2ee.sql, docs/E2EE_ARCHITECTURE.md): phones register keys and new direct chats between two new-build users are encrypted | no registration and no new encrypted chats; phones send readable text even in a chat encrypted earlier (kill switch). There is no row on live until chat_e2ee.sql is applied; it adds one with 0. Stays 0 until the security review |
 | `ask_min_sync_up` | Syncs' ↑ needed before a page is suggested for an ask (never under 2) | — |
 
 An app hides a feature while its switch is 0. Refusals for a switch that is off always carry `BK_FEATURE_OFF`.
@@ -82,6 +83,15 @@ An app hides a feature while its switch is 0. Refusals for a switch that is off 
   - An answer is reported as a `COMMENT`.
   - An ask is reported as a `POST`.
 - `delete_my_account` removes saves, plan replies and the person's plans. Their messages' cards are cleared along with the messages.
+
+## Known limit: cards and end-to-end encryption
+
+`card_guard` reads the message body (it wants the fallback link) and the `card` column, so it can't check an encrypted message. In an
+encrypted chat (chat_e2ee.sql) the phone puts `{kind, id}` inside the ciphertext and leaves `card` null; `bk_e2ee_guard` runs before
+`card_guard` and refuses a `card` column on an envelope, so `card_guard` returns at its first line. The phone resolves the card with
+`resolve_cards` as for any other message, so price, stock and visibility stay current. What the server no longer does for these cards:
+check that the sender can see what they share, and rate-limit card sends (`rate_card_per_hour`). `resolve_cards` still answers
+`UNAVAILABLE` to a recipient who can't see it.
 
 ## Known limit: Plans and end-to-end encryption
 

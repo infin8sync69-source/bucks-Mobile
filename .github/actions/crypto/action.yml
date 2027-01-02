@@ -1,0 +1,47 @@
+# Builds crypto/ (the OpenMLS core of encrypted chats, docs/E2EE_ARCHITECTURE.md §5) before an app build, with a cache.
+#   platform: android  -> crypto/target/android-jniLibs/<abi>/libbucks_crypto.so (packaged by app/build.gradle.kts)
+#   platform: apple    -> ios/Frameworks/BucksCryptoFFI.xcframework (picked up by ios/Package.swift)
+# The Rust version is crypto/rust-toolchain.toml; crates are pinned by crypto/Cargo.lock (--locked).
+name: Encrypted chats core
+description: Build the Rust crypto core for the Android or Apple app
+inputs:
+  platform:
+    description: android or apple
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Rust
+      shell: bash
+      run: |
+        if ! command -v rustup >/dev/null 2>&1; then
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"; export PATH="$HOME/.cargo/bin:$PATH"
+        fi
+        cd crypto
+        rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)" --profile minimal
+        if [ "${{ inputs.platform }}" = android ]; then
+          rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+        else
+          rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios aarch64-apple-darwin x86_64-apple-darwin
+        fi
+        rustc --version
+    - uses: actions/cache@v4
+      with:
+        path: |
+          ~/.cargo/registry/index/
+          ~/.cargo/registry/cache/
+          ~/.cargo/bin/cargo-ndk
+          crypto/target/
+        key: crypto-${{ inputs.platform }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('crypto/Cargo.lock', 'crypto/Cargo.toml', 'crypto/rust-toolchain.toml', 'crypto/.cargo/config.toml', 'crypto/uniffi.toml', 'crypto/src/**') }}
+        restore-keys: crypto-${{ inputs.platform }}-${{ runner.os }}-${{ runner.arch }}-
+    - name: Build (Android)
+      if: inputs.platform == 'android'
+      shell: bash
+      run: |
+        command -v cargo-ndk >/dev/null 2>&1 || cargo install cargo-ndk --version 4.1.2 --locked
+        scripts/crypto/build-android.sh
+    - name: Build (Apple)
+      if: inputs.platform == 'apple'
+      shell: bash
+      run: scripts/crypto/build-apple.sh
