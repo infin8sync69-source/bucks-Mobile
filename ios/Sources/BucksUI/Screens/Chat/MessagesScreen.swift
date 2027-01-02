@@ -102,7 +102,7 @@ struct MessagesScreen: View {
         // A listing chat names the customer for the people who run the listing (the server fills other_* only for them); customers see the listing.
         let customerRow = c.kind == "LISTING" && c.otherName != nil
         let name = c.otherName ?? c.title ?? (c.kind == "GROUP" ? "Group" : "Chat")
-        let sub = [customerRow ? c.title.map { "about \($0)" } : nil, c.lastBody.map { String($0.prefix(60)) }, feedAgo(c.lastAt)].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "  ·  ")
+        let sub = [customerRow ? c.title.map { "about \($0)" } : nil, E2eeRules.inboxPreview(c.lastBody).map { String($0.prefix(60)) }, feedAgo(c.lastAt)].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "  ·  ")
         return ListRow(name, subtitle: sub, onTap: { router.push(.chat(c.conversationId)) }, leading: {
             ZStack(alignment: .bottomTrailing) {
                 if c.kind == "GROUP" { Avatar(systemImage: "person.2.fill") }

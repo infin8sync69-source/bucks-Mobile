@@ -38,6 +38,8 @@ public final class Features {
         case scamShield = "scam_shield_on"
         /// Brief 3: making plans in chats (Plans.swift). A plan card still shows while it is 0.
         case chatPlans = "chat_plans_on"
+        /// Encrypted direct chats, Phase E1 (chat_e2ee.sql, E2ee.swift; same row as Android). 0 is also the kill switch.
+        case chatE2ee = "chat_e2ee_on"
     }
 
     public private(set) var on: Set<Key> = []

@@ -79,6 +79,8 @@ struct ChatScreen: View {
     /// Plans in this chat (social wave 1, Brief 3: Screens/Social/Plans.swift), live while the chat is open.
     @State private var plans = PlanStore()
     @State private var planSheet = false
+    /// Encrypted direct chats (E2eeViews.swift): the Safety number screen.
+    @State private var safetySheet = false
     @FocusState private var composing: Bool
 
     private var chat: ChatStore { session.chat }
@@ -120,12 +122,14 @@ struct ChatScreen: View {
             MessageInfoSheet(m: item.m).presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $showMembers) { membersSheet }
+        .sheet(isPresented: $safetySheet) { SafetyNumberSheet(conversationId: id, peerId: inboxRow?.otherId ?? "", peerName: title) }
     }
 
     /// The chat itself with its loading and pickers; `body` adds the menus and sheets (split so each type-checks quickly).
     private var base: some View {
         VStack(spacing: 0) {
             topBar
+            if kind == "DIRECT" && E2ee.shared.isEncrypted(id) { E2eeHeaderLine { safetySheet = true } }
             messageList
             if chat.uploading { ProgressView().progressViewStyle(.linear).tint(BucksColor.primary) }
             if let r = replyTo { replyBanner(r) }
@@ -139,6 +143,7 @@ struct ChatScreen: View {
             loaded = false; positioned = false; receipts = nil; replyTo = nil; flash = nil; editing = nil; text = ""; unseenBelow = 0; atBottom = true; conv = nil; members = []
             unreadAtOpen = inboxRow?.unread ?? 0
             conv = await chat.conversation(id)
+            if let me = meId { await E2ee.shared.prepare(id, kind: kind, me: me) }   // encrypted chats: join, catch up, or start
             do { msgs = try await chat.messages(id); loadFailed = false } catch is CancellationError { return } catch { loadFailed = true }
             loaded = true
             chat.markRead(id)
@@ -184,7 +189,8 @@ struct ChatScreen: View {
     private func hasText(_ m: MessageRow) -> Bool { !m.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     private func canForward(_ m: MessageRow) -> Bool {
         let isCall = m.attachment?["type"]?.string == "call"
-        return !isCall && (hasText(m) || m.attachment != nil)
+        // An encrypted message isn't forwarded in E1: its file is sealed to this chat.
+        return !isCall && (hasText(m) || m.attachment != nil) && !E2ee.shared.isEnvelope(messageId: m.id)
     }
     @ViewBuilder private func messageActions(_ m: MessageRow) -> some View {
         Button("Reply") { startReply(m) }
@@ -192,7 +198,7 @@ struct ChatScreen: View {
         if hasText(m) { Button("Copy text") { copy(m.body) } }
         if m.senderId == meId {
             Button("Message info") { infoFor = m }
-            if m.card == nil && hasText(m) { Button("Edit") { replyTo = nil; editing = m; text = m.body; composing = true } }
+            if m.card == nil && hasText(m) && !E2ee.shared.isEnvelope(messageId: m.id) { Button("Edit") { replyTo = nil; editing = m; text = m.body; composing = true } }
             Button("Delete for everyone", role: .destructive) { delete(m) }
         } else {
             Button("Report message", role: .destructive) { report(m) }
@@ -319,6 +325,7 @@ struct ChatScreen: View {
 
     /// Photos, videos and PDFs open inside Bucks; other documents open with the phone's own viewer. Nothing goes to a browser.
     private func open(_ a: ChatAttachment) {
+        if a.isE2ee { E2eeAttachmentView.open(a, session: session); return }
         if a.isImage || a.isVideo || a.isPDF { openMedia?(.attachment(AttachmentRef(bucket: "chat", path: a.path, name: a.name, mime: a.isPDF ? "application/pdf" : a.mime))); return }
         session.toast("Opening…")
         Task {
@@ -341,7 +348,7 @@ struct ChatScreen: View {
     private func startReply(_ m: MessageRow) { if editing != nil { editing = nil; text = "" }; replyTo = m; composing = true }
     /// Photos show a thumbnail in the quote; everything else is said in words.
     private func replyThumb(_ m: MessageRow) -> String? {
-        guard m.deletedAt == nil, let a = ChatAttachment(m.attachment), a.isImage else { return nil }
+        guard m.deletedAt == nil, let a = ChatAttachment(m.attachment), a.isImage, !a.isE2ee else { return nil }
         return a.path
     }
     /// Tapping a quote: bring the original to the middle of the screen and light it up briefly so the eye finds it.
@@ -516,7 +523,8 @@ struct ChatScreen: View {
 
     private func live() async {
         for await change in Backend.shared.changes(table: "messages", filter: "conversation_id=eq.\(id)", events: ["INSERT"]) {
-            guard let data = change.record, let m = Backend.shared.decodeRecord(MessageRow.self, from: data), !msgs.contains(where: { $0.id == m.id }) else { continue }
+            guard let data = change.record, let raw = Backend.shared.decodeRecord(MessageRow.self, from: data), !msgs.contains(where: { $0.id == raw.id }) else { continue }
+            let m = await chat.reveal(raw)
             await session.social.namesFor([m.senderId])
             append(m)
             if m.senderId != meId { chat.markRead(id) }
@@ -685,7 +693,9 @@ private struct MessageBubble: View {
     }
 
     @ViewBuilder private func attachmentView(_ a: ChatAttachment, _ fg: Color) -> some View {
-        if a.isImage {
+        if a.isE2ee {
+            E2eeAttachmentView(a: a, fg: fg)
+        } else if a.isImage {
             SignedImage(bucket: "chat", path: a.path).frame(width: 240, height: 240)
                 .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous)).contentShape(Rectangle())
                 .onTapGesture { onOpen(a) }.accessibilityLabel("Photo").accessibilityAddTraits(.isButton)

@@ -37,6 +37,7 @@ public final class ChatStore {
                 guard let self else { return }
                 if let id = self.session.me?.id {
                     if signedInAs != id { signedInAs = id; tick = 0; self.session.social.signedIn(); await self.refreshInboxNow() }
+                    if tick % 30 == 0 { await E2ee.shared.start(me: id) }   // encrypted chats: puts this phone in the key directory
                     else if tick % 30 == 0 { self.inbox = (try? await Backend.shared.inbox()) ?? self.inbox; self.notes = (try? await Backend.shared.notifications()) ?? self.notes; try? await Backend.shared.markChatsDelivered() }
                     tick += 1
                 } else if signedInAs != nil { signedInAs = nil; self.signedOut(); self.session.social.signedOut() }
@@ -44,7 +45,7 @@ public final class ChatStore {
             }
         }
     }
-    public func signedOut() { inbox = []; notes = [] }
+    public func signedOut() { inbox = []; notes = []; E2ee.shared.signedOut() }
 
     @discardableResult
     private func go(_ block: @escaping @MainActor () async throws -> Void) -> Task<Void, Never> {
@@ -92,12 +93,26 @@ public final class ChatStore {
     public func messages(_ conv: String) async throws -> [MessageRow] {
         let rows = try await Backend.shared.messages(conv)
         await session.social.namesFor(rows.map(\.senderId))
-        return rows
+        return await E2ee.shared.reveal(rows, conversation: conv, me: me?.id)
+    }
+    /// One message as this phone shows it (a Realtime insert): an encrypted one decrypted.
+    public func reveal(_ m: MessageRow) async -> MessageRow { await E2ee.shared.reveal([m], conversation: m.conversationId, me: me?.id).first ?? m }
+    /// In an encrypted chat: seals the payload, sends the envelope and keeps my own copy of the text.
+    private func sendSealed(_ conv: String, me: String, payload: E2eePayload, replyTo: String?) async throws -> MessageRow {
+        let body: String
+        do { body = try await E2ee.shared.seal(conv, me: me, payload: payload) }
+        catch E2eeError.tooLong { throw E2eeSendError(text: E2eeCopy.tooLong) }
+        catch { throw E2eeSendError(text: E2eeCopy.settingUp) }
+        do { return E2ee.shared.remember(try await Backend.shared.send(conv, me: me, body: body, replyTo: replyTo), payload: payload) }
+        catch { if let t = E2eeRules.sendError(code: errorCode(error)) { throw E2eeSendError(text: t) }; throw error }
     }
     /// Sends a text message; the stored row, or nil after a failure (already toasted).
     public func send(_ conv: String, body: String, replyTo: String? = nil) async -> MessageRow? {
         guard let p = me else { return nil }
-        do { return try await Backend.shared.send(conv, me: p.id, body: body, replyTo: replyTo) } catch is CancellationError { return nil } catch { session.toast(friendlyError(error)); return nil }
+        do {
+            if E2ee.shared.isEncrypted(conv) { return try await sendSealed(conv, me: p.id, payload: E2eePayload(text: body), replyTo: replyTo) }
+            return try await Backend.shared.send(conv, me: p.id, body: body, replyTo: replyTo)
+        } catch is CancellationError { return nil } catch { session.toast((error as? E2eeSendError)?.text ?? E2eeRules.sendError(code: errorCode(error)) ?? friendlyError(error)); return nil }
     }
     /// Uploads the file to the `chat` bucket and sends it as an attachment.
     /// A file, with an optional caption as the same message's text.
@@ -105,10 +120,14 @@ public final class ChatStore {
         guard let p = me else { return nil }
         uploading = true; defer { uploading = false }
         do {
+            if E2ee.shared.isEncrypted(conv) {
+                let file = try await E2ee.shared.sealFile(conv, f)
+                return try await sendSealed(conv, me: p.id, payload: E2eePayload(text: caption, file: file), replyTo: nil)
+            }
             let path = "\(conv)/\(f.objectName())"
             try await Backend.shared.upload(bucket: "chat", path: path, data: f.data, contentType: f.mime)
             return try await Backend.shared.send(conv, me: p.id, body: caption, attachment: FileRef(path: path, name: f.name, mime: f.mime, size: f.data.count))
-        } catch is CancellationError { return nil } catch { session.toast(friendlyError(error)); return nil }
+        } catch is CancellationError { return nil } catch { session.toast((error as? E2eeSendError)?.text ?? E2eeRules.sendError(code: errorCode(error)) ?? friendlyError(error)); return nil }
     }
 
     /// Forwards a message to other chats, from this phone: its text as it reads here, and its file downloaded once and uploaded

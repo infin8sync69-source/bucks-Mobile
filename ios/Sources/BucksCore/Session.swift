@@ -262,7 +262,8 @@ public final class AppSession: DispatchHost {
         guard !reporting else { return false }
         reporting = true; defer { reporting = false }
         do {
-            _ = try await Backend.shared.reportContent(kind: t.kind, target: t.targetId, reason: reason.rawValue, detail: detail)
+            let rid = try await Backend.shared.reportContent(kind: t.kind, target: t.targetId, reason: reason.rawValue, detail: detail)
+            if t.kind == "MESSAGE" { await E2ee.shared.attachToReport(reportId: rid, messageId: t.targetId) }   // encrypted chats: the text this phone read
             if alsoBlock, let o = t.ownerId, o != me?.id { social.block(o) }
             toast("Thanks. Bucks staff will review this report.")
             return true

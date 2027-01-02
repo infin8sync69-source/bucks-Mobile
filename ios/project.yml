@@ -43,6 +43,19 @@ targets:
         product: FirebaseCrashlytics
       - package: LiveKit
         product: LiveKit
+    # Encrypted chats: the Rust core is linked from Frameworks/BucksCryptoFFI.xcframework (Package.swift adds it when it exists; it is
+    # built by scripts/crypto/build-apple.sh, never committed). A Debug build without it still works, with encrypted chats unavailable;
+    # a Release build without it fails, so an App Store build never ships without the crypto core.
+    preBuildScripts:
+      - name: Encrypted chats core
+        basedOnDependencyAnalysis: false
+        script: |
+          [ -d "${PROJECT_DIR}/Frameworks/BucksCryptoFFI.xcframework" ] && exit 0
+          if [ "$CONFIGURATION" = "Release" ]; then
+            echo "error: ios/Frameworks/BucksCryptoFFI.xcframework is missing: run scripts/crypto/build-apple.sh, then xcodegen generate"
+            exit 1
+          fi
+          echo "warning: ios/Frameworks/BucksCryptoFFI.xcframework is missing: encrypted chats are unavailable in this build (scripts/crypto/build-apple.sh)"
     # Crashlytics needs each release's dSYM to turn crash addresses into file and line. Only Release builds with GoogleService-Info.plist
     # upload (the release workflow); other builds skip it. Firebase's script reads files outside the declared inputs, hence no sandbox.
     postBuildScripts:

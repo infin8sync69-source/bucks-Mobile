@@ -12,6 +12,10 @@ struct ChatAttachment: Hashable {
     var callStatus: String = "ENDED"
     var durationSec: Int = 0
     var callerId: String = ""
+    /// An encrypted chat's file (E2ee.swift): sealed in the chat-e2ee bucket, opened with this key and nonce.
+    var e2eeKey: String?
+    var e2eeNonce: String?
+    var isE2ee: Bool { e2eeKey != nil }
 
     init?(_ json: JSONValue?) {
         guard let o = json?.object else { return nil }
@@ -22,6 +26,7 @@ struct ChatAttachment: Hashable {
         callStatus = s("status").isEmpty ? "ENDED" : s("status")
         durationSec = Int(s("duration_sec")) ?? 0
         callerId = s("caller_id")
+        if s("bucket") == E2eeFiles.bucket { e2eeKey = o["key"]?.string; e2eeNonce = o["nonce"]?.string }
     }
     var isCall: Bool { type == "call" }
     var isImage: Bool { mime.hasPrefix("image/") }
