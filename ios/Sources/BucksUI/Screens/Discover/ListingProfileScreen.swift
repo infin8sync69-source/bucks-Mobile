@@ -87,6 +87,8 @@ struct ListingProfileScreen: View {
             if l.gallery.isEmpty || p.posts.contains(where: { !$0.media.isEmpty }) {
                 AccountMediaTab(posts: p.posts, failed: false, emptyText: "\(l.title) hasn't added photos or videos yet.", part: .visual)
             }
+            // A business page's documents follow its gallery in Media (QA BUG-080).
+            if l.kind == "BUSINESS" { BusinessDocsTab(listingId: l.id, isOwner: p.mine) }
         case "files":
             if l.kind == "BUSINESS" {
                 BusinessDocsTab(listingId: l.id, isOwner: p.mine)

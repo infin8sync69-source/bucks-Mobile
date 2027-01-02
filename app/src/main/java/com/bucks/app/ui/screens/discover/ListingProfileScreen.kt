@@ -184,7 +184,7 @@ fun ListingProfileScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onO
                 }),
                 extra = {
                     val docCount by rememberShowcaseCount(id)
-                    docCount?.takeIf { it > 0 }?.let { n -> Chip(pluralStringResource(R.plurals.g3_lp_documents, n, n), icon = Icons.Rounded.Description) { tab = ProfileTab.FILES } }
+                    docCount?.takeIf { it > 0 }?.let { n -> Chip(pluralStringResource(R.plurals.g3_lp_documents, n, n), icon = Icons.Rounded.Description) { tab = if (l.kind == "BUSINESS") ProfileTab.MEDIA else ProfileTab.FILES } }
                     if (!p.mine && l.kind == "BUSINESS") Muted(if (synced) stringResource(R.string.g3_lp_synced_note, l.title) else stringResource(R.string.g3_lp_sync_note, l.title))
                     if (p.mine) Notice(stringResource(R.string.g3_lp_mine_note))
                     if (asCustomer) Notice(stringResource(R.string.gl_lp_customer_view))
@@ -204,15 +204,10 @@ fun ListingProfileScreen(vm: BucksViewModel, id: String, onBack: () -> Unit, onO
                 ProfileTab.FEED -> FeedTab(vm, p)
                 ProfileTab.ABOUT -> { LaunchedEffect(p.listing.id) { vm.services.loadBadges(p.listing.id) }; AboutTab(p, type, vk, distance, onOpenListing, vm.services.badges[p.listing.id].orEmpty())
                     if (l.kind == "BUSINESS" && (p.members >= 2 || p.mine) && type?.tabs?.contains("team") != false) { SectionTitle(stringResource(R.string.g3_lp_stat_team), Modifier.padding(start = Gutter, end = Gutter, top = 8.dp)); TeamTab(vm, p) } }
-                ProfileTab.MEDIA -> GalleryTab(vm, l, p.mine)
+                // A business page's documents follow its gallery in Media (QA BUG-080); other pages keep a Files tab.
+                ProfileTab.MEDIA -> { GalleryTab(vm, l, p.mine); if (l.kind == "BUSINESS") PageDocuments(vm, id, p.mine, business = true) { onShowcaseDocs(id) } }
                 ProfileTab.FILES -> {
-                    var docsRefresh by remember(id) { mutableIntStateOf(0) }
-                    if (l.kind == "BUSINESS" && p.mine) {
-                        BusinessUploadedDocsSection(vm, id) { docsRefresh++ }
-                    }
-                    key(docsRefresh) {
-                        ShowcaseDocsSection(vm, id, p.mine, onManage = { onShowcaseDocs(id) })
-                    }
+                    PageDocuments(vm, id, p.mine, business = l.kind == "BUSINESS") { onShowcaseDocs(id) }
                     if (l.kind != "BUSINESS") {
                         val postFiles = p.posts.flatMap { it.media }.mapNotNull { m ->
                             (m as? JsonObject)?.let { o ->
@@ -686,6 +681,14 @@ private fun servicePrice(s: ItemRow): String {
 }
 
 /** A listing's photos (portfolio for a pro, gallery or campus for a page) in a grid; tap for full size with the caption. Owners see a hint when it is empty. */
+/** A page's documents: what the owner uploaded during setup (owner only, business pages), then its showcase documents. */
+@Composable
+private fun PageDocuments(vm: BucksViewModel, id: String, mine: Boolean, business: Boolean, onManage: () -> Unit) {
+    var docsRefresh by remember(id) { mutableIntStateOf(0) }
+    if (business && mine) BusinessUploadedDocsSection(vm, id) { docsRefresh++ }
+    key(docsRefresh) { ShowcaseDocsSection(vm, id, mine, onManage = onManage) }
+}
+
 @Composable
 private fun GalleryTab(vm: BucksViewModel, l: ListingRow, mine: Boolean = false) {
     var open by remember { mutableStateOf<Int?>(null) }
