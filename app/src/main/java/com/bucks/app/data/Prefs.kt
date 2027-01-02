@@ -139,4 +139,17 @@ object Prefs {
     /** Launches since install: the notification prompt waits for the second visit instead of greeting a new person. */
     val launches: Int get() = if (::sp.isInitialized) sp.getInt("launches", 0) else 0
     fun countLaunch() { if (::sp.isInitialized) sp.edit().putInt("launches", launches + 1).apply() }
+
+    // ---------- first-run guidance (FirstRun.kt) ----------
+    /** The three intro cards before sign-in were seen (finished or skipped). */
+    var introCardsSeen: Boolean get() = !::sp.isInitialized || sp.getBoolean("introCardsSeen", false); set(v) { if (::sp.isInitialized) sp.edit().putBoolean("introCardsSeen", v).apply() }
+    /** The Home tour was seen (finished or skipped); Help → "Show the app tour" clears it. */
+    var tourSeen: Boolean get() = !::sp.isInitialized || sp.getBoolean("tourSeen", false); set(v) { if (::sp.isInitialized) sp.edit().putBoolean("tourSeen", v).apply() }
+    /** When the location explainer last showed on launch (ms), so it comes back at most every 3 days. */
+    var locationAskedAt: Long get() = if (::sp.isInitialized) sp.getLong("locationAskedAt", 0L) else Long.MAX_VALUE; set(v) { if (::sp.isInitialized) sp.edit().putLong("locationAskedAt", v).apply() }
+    /** The launch-time notification request was made once; other reasons to ask (going online as a driver) still ask. */
+    var notifAskedOnLaunch: Boolean get() = !::sp.isInitialized || sp.getBoolean("notifAskedOnLaunch", false); set(v) { if (::sp.isInitialized) sp.edit().putBoolean("notifAskedOnLaunch", v).apply() }
+    /** The "open a page or add a vehicle" card: when it last showed (ms) and how often it was dismissed. */
+    var nudgeShownAt: Long get() = if (::sp.isInitialized) sp.getLong("nudgeShownAt", 0L) else Long.MAX_VALUE; set(v) { if (::sp.isInitialized) sp.edit().putLong("nudgeShownAt", v).apply() }
+    var nudgeDismissals: Int get() = if (::sp.isInitialized) sp.getInt("nudgeDismissals", 0) else Int.MAX_VALUE; set(v) { if (::sp.isInitialized) sp.edit().putInt("nudgeDismissals", v).apply() }
 }

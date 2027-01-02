@@ -159,7 +159,11 @@ fun HelpScreen(vm: BucksViewModel, onBack: () -> Unit, onFeedback: () -> Unit = 
     val ctx = LocalContext.current
     ContentColumn(Modifier.fillMaxHeight()) { BucksTopBar(stringResource(R.string.g2_set_help), onBack = onBack)
         Column(Modifier.verticalScroll(rememberScrollState()).padding(Gutter)) {
-            Text(stringResource(R.string.g2_help_common), style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
+            // The Home tour again, whenever someone wants it (FirstRun.kt).
+            Item(Icons.Rounded.Explore, stringResource(R.string.fr_show_tour), stringResource(R.string.fr_show_tour_sub)) {
+                com.bucks.app.data.LaunchPrompt.tourRequested = true; vm.open(com.bucks.app.ui.nav.Routes.HOME)
+            }
+            Text(stringResource(R.string.g2_help_common), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 16.dp).semantics { heading() })
             FAQ.forEach { (q, a) -> FaqItem(stringResource(q), stringResource(a)) }
             Text(stringResource(R.string.g2_help_contact), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 24.dp).semantics { heading() })
             if (Legal.supportEmail.isNotBlank()) {

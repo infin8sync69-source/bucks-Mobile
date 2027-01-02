@@ -81,6 +81,11 @@ public enum RingAlert {
         default: return s.soundSetting == .disabled ? .quiet : nil
         }
     }
+    /// Notifications have never been asked for on this phone (iOS shows its prompt only then).
+    public static func notDetermined() async -> Bool {
+        guard enabled else { return false }
+        return await UNUserNotificationCenter.current().notificationSettings().authorizationStatus == .notDetermined
+    }
     public static func requestPermission() async -> Bool {
         guard enabled else { return false }
         return (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])) ?? false

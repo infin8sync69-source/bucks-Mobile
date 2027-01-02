@@ -223,7 +223,7 @@ private fun BucksBottomBarGlass(current: BottomTab, modifier: Modifier = Modifie
             Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(6.dp).selectableGroup(), verticalAlignment = Alignment.CenterVertically) {
                 BottomTab.entries.forEach { t -> val sel = t == current; val tl = stringResource(t.labelRes)
                     val w by animateFloatAsState(if (sel) 2f else 1f, spring(Spring.DampingRatioNoBouncy, Spring.StiffnessMediumLow), label = "tabWidth")
-                    Row(Modifier.weight(w).heightIn(min = 52.dp).clip(CircleShape)
+                    Row(Modifier.weight(w).then(if (t == BottomTab.SERVICES) Modifier.tourTarget(TourTargets.SERVICES) else Modifier).heightIn(min = 52.dp).clip(CircleShape)
                         .then(if (sel) Modifier.background(selBg).border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f), CircleShape) else Modifier)
                         .selectable(sel, role = androidx.compose.ui.semantics.Role.Tab) { onSelect(t) }.padding(horizontal = 6.dp),
                         horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
